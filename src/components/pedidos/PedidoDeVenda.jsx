@@ -5,6 +5,7 @@ import { useState } from "react";
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import Card from "@/components/ui/Card";
 
+import AbaAnexos from "./AbaAnexos";
 import AbaEnvio from "./AbaEnvio";
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
@@ -37,6 +38,8 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, nfe
     { id: "envio", rotulo: "Envio" },
     { id: "nf", rotulo: "Nota fiscal" },
     { id: "historico", rotulo: "Histórico" },
+    // Os anexos da proposta de origem (30/11/2026): so no pedido que veio de uma proposta.
+    pedido.proposta && { id: "anexos", rotulo: `Anexos (${pedido.proposta.anexos?.length ?? 0})` },
     // Lucro por ultimo (pedido do dono em 04/11/2026).
     veCusto && { id: "lucro", rotulo: "Lucro" },
   ]
@@ -114,6 +117,11 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, nfe
         <Painel id="historico" aba={aba}>
           <AbaHistorico historico={pedido.historico} />
         </Painel>
+        {pedido.proposta && (
+          <Painel id="anexos" aba={aba}>
+            <AbaAnexos proposta={pedido.proposta} />
+          </Painel>
+        )}
       </Card>
 
       <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} nfeLigada={nfeLigada} />

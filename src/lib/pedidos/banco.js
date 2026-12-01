@@ -632,14 +632,26 @@ export async function lerPedidoDeVenda(id) {
   // Frete diluido da proposta (30/11/2026, pedido do dono no 18409 do SENAI): o cliente pagou o frete dentro do preco dos
   // itens, entao o Bling (e a NF) nao tem frete, e a aba Envio mostrava R$ 0,00 cobrado. A proposta que gerou o pedido diz
   // quanto foi; e so para a tela, o total e o lucro nao mudam (o valor ja esta nos itens).
+  // A proposta de origem (30/11/2026, pedido do dono): o pedido mostra de que proposta veio, a OC do cliente e os anexos
+  // dela (a OC e os e-mails), lidos de la a cada abertura: anexar na proposta depois ja aparece aqui, sem copia.
   const proposta =
     p.origem === "BLING"
-      ? await prisma.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(p.idExterno) }, select: { numero: true, frete: true, freteDiluido: true } })
+      ? await prisma.propostaParaCliente.findFirst({
+          where: { pedidoDeVendaBlingId: String(p.idExterno) },
+          select: {
+            numero: true,
+            ocCliente: true,
+            frete: true,
+            freteDiluido: true,
+            anexos: { orderBy: { criadoEm: "asc" }, select: { id: true, nomeOriginal: true, tipo: true, tamanho: true, criadoEm: true } },
+          },
+        })
       : null;
   const freteNoPreco = proposta?.freteDiluido && numero(proposta.frete) > 0 ? { valor: numero(proposta.frete), proposta: proposta.numero } : null;
   return {
     ...p,
     freteNoPreco,
+    proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
     totalProdutos: numero(p.totalProdutos),
     desconto: numero(p.desconto),
     freteCobrado: numero(p.freteCobrado),

@@ -36,6 +36,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   // Dado pessoal e custo saem no servidor para quem nao os ve (o que vai ao componente de cliente chega ao navegador).
   const pedido = projetarPedido(await lerPedidoDeVenda(id), acesso.pode);
   if (!pedido) notFound();
+  // Os anexos da proposta (OC, e-mails) so para quem ve as propostas: o download (/api/propostas/anexos) exige o mesmo.
+  const verPropostas = acesso.pode("tela.propostas", "ver");
+  if (pedido.proposta && !verPropostas) pedido.proposta = { ...pedido.proposta, anexos: [] };
 
   const pode = {
     marcarSeparacao: acesso.pode("acao.pedidos.marcarSeparacao", "executar"),
@@ -86,6 +89,16 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
               {pedido.statusDaOrigem && <BolhaDeAjuda variante="inline" texto={`No canal: ${pedido.statusDaOrigem}`} />}
             </span>
             {pedido.blingNumero && <span>Bling {pedido.blingNumero}</span>}
+            {/* De que proposta veio e a OC do cliente (30/11/2026). */}
+            {pedido.proposta &&
+              (verPropostas ? (
+                <a href={`/propostas/${pedido.proposta.numero}`} className="text-acento hover:underline">
+                  Proposta {pedido.proposta.numero}
+                </a>
+              ) : (
+                <span>Proposta {pedido.proposta.numero}</span>
+              ))}
+            {pedido.proposta?.oc && <span>OC do cliente {pedido.proposta.oc}</span>}
           </span>
         }
       />
