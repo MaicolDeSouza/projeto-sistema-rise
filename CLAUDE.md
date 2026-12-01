@@ -527,6 +527,14 @@ cópia; só para quem vê Propostas). Medido no mesmo dia: a leitura do Bling li
 alterados entram) e a rotina releu o 18409 sozinha depois de um PUT pela API. Conferido: as 6 respostas de fora; a tela não foi
 vista (pede login).
 
+**Deploy 01.12.2026.159 (commit `7273855`, 01/12/2026):** "sim" do dono, sem migration. Levou a **hora da venda do pedido do
+Bling** (`50b6c905`, Opção 1 do dono): o Bling só guarda a DATA do pedido (`data: "2026-11-30"`), então a hora é a de quando a
+proposta gerou o pedido (`PropostaParaCliente.pedidoDeVendaEm`) ou a da 1ª leitura no mesmo dia; lido em outro dia fica à
+meia-noite e a tela mostra só a data, com a bolha "i" (`src/lib/pedidos/horaDaVenda.js`, ligado no `aplicarPedidoLido`). Levou
+também o prompt de painéis solares de outra sessão (`72738558`, só `docs/`). Conferido: as 6 respostas de fora; o 18409 ficou
+com 30/11/2026 20:40 sozinho (a rotina releu antes de mim). **2 falhas antigas no `teste:pedidos`** ("lista do mes" das notas de
+devolução), que já falhavam antes da mudança, perto da virada do mês em UTC: não investigadas.
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
