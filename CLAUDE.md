@@ -551,6 +551,14 @@ antes era "NX NOME DO PRODUTO". Ficaram de fora, de propósito: os 5 Premium ant
 geral e minutos depois já estava igual) e os 3 kits de acoplamento reaproveitados no dia (o ajuste trocaria o vínculo fiscal do
 anúncio do código unitário para o do kit; fica para o Sincronizar ou Publicar de cada um).
 
+**Deploy 01.12.2026.161 (commit `4fe6591`, 01/12/2026):** "Sim, subir" do dono, sem migration. Levou o **título único da nota
+por código de kit** (`donoDoTituloFiscal`; ver "Dados fiscais do ML"). Conferido: as 6 respostas de fora e os 6 contêineres de
+pé. Medido logo depois, só lendo, nos 105 kits publicados: 95 iguais, nenhum "!" fiscal aceso, e os 3 kits de acoplamento já
+com dados fiscais (o dono sincronizou). **Os 10 anúncios dos 5 pares de 900203_10 a 900207_10 saem "título do kit
+diferente"**: o dono sincronizou os Premium antes deste deploy e o ML ficou com o título velho deles; os dois anúncios de cada
+par passam a pedir o título do Clássico. Um Sincronizar em um anúncio de cada par grava o título certo e os dois ficam iguais
+de vez.
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
@@ -4226,7 +4234,7 @@ publicou, os 1.007 antigos da conta ficam de fora):**
   `teste:anuncios-ml`, o kit de título próprio; e a asserção "o envio que deu certo apaga o aviso" passou a usar o relógio do
   teste (falhava desde 23/11/2026: o anúncio de teste fica "não apto a faturar" há mais de 24 h pelo relógio de verdade).
 - **Título ÚNICO da nota por código de kit** (01/12/2026, pedido do dono: "pode fazer o ajuste do título único na nota"; ele
-  decidiu MANTER os 5 Premium antigos de 900203_10 a 900207_10 ao lado do Clássico novo; SEM deploy). O cadastro fiscal do ML é
+  decidiu MANTER os 5 Premium antigos de 900203_10 a 900207_10 ao lado do Clássico novo; NO AR em 01.12.2026.161). O cadastro fiscal do ML é
   um por código, e dois anúncios do mesmo código com títulos diferentes trocavam o título da nota a cada Sincronizar e acendiam
   o "!" um do outro. Agora o título da nota do kit é o do anúncio **dono do código** (`donoDoTituloFiscal` em
   `dadosFiscais.js`, regra pura): o criado pelo Rise antes do reaproveitado da conta, o Clássico antes do Premium, e o mais
