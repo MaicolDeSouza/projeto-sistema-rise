@@ -1,0 +1,120 @@
+Escreva a descrição de um acoplamento de eixo para máquina CNC, impressora 3D ou projeto com motor em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para acoplamentos que ligam dois eixos pela ponta: rígido, flexível helicoidal (de mola, cortado em espiral), de garra (jaw, com o elastômero no meio) e de fole. Acoplamentos industriais de engrenagem, de corrente ou de disco grandes, juntas universais (cardã), polias, mancais, fusos, castanhas e kits com várias peças diferentes não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Tamanho, contando espaços: o primeiro até 330 caracteres, o segundo até 550. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O <nome do produto> é um acoplamento <tipo> de <material> que liga um eixo de <furo 1> a um eixo de <furo 2>, usado para unir o motor ao fuso ou a outro eixo em <máquina CNC / impressora 3D / projetos com motor>.” Só o que estiver confirmado.
+
+Segundo parágrafo, 3 ou 4 frases, uma para cada recurso confirmado, dizendo o que ele faz na prática e por quê:
+- as medidas dos furos: explique uma vez que “<furo 1>x<furo 2>” quer dizer um lado com furo de <furo 1> e o outro com furo de <furo 2>, então você confere o diâmetro dos dois eixos antes de comprar;
+- o tipo: o rígido não dobra, então os dois eixos precisam estar bem alinhados e em troca ele não deixa folga entre o motor e o fuso; o flexível (helicoidal, de garra ou de fole) absorve um pequeno desalinhamento e a vibração, o que poupa o rolamento do motor;
+- a fixação: os parafusos de aperto (ou a abraçadeira) prendem cada eixo, por isso a peça sai e volta ao lugar sem ferramenta especial, só com chave Allen;
+- o material: o alumínio deixa a peça leve, então ela gira com pouco esforço do motor.
+Exemplo: “O acoplamento rígido não dobra, então os dois eixos precisam estar bem alinhados, e em troca ele não deixa nenhuma folga entre o motor e o fuso.”
+
+Palavras do dia a dia: quem lê pode nunca ter montado uma máquina. Trocas: fuso = a barra roscada que move o eixo da máquina; set screw = parafuso de aperto; clamp = abraçadeira; shaft = eixo. Ao voltar a falar do produto, use “o acoplamento” como sujeito. Sem elogios vazios (“altíssima precisão”, “acabamento perfeito”, “máxima durabilidade”), sem repetir o título inteiro e sem enumerar especificações.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Fabricante: substitui Marca. Quem fabrica a peça, como está na marca do cadastro do produto ou no catálogo do fabricante. Peça genérica, sem fabricante declarado (as lojas escrevem OEM, IMP, Genérica): OEM. Nunca o nome da loja.
+
+Modelo: o código do fabricante, como “GS-D14L25”; substitui Código, Referência e Part Number. Sem código de fabricante confirmado, omita o campo.
+
+Tipo: substitui Modelo do acoplamento e Tipo de acoplamento: “rígido”, “flexível helicoidal (de mola)”, “flexível de garra (jaw)” ou “flexível de fole”. “Modelo rígido”, “rigid” e “sólido” são rígido; “helicoidal”, “de mola”, “beam” e “flexível 5x8” (sem garra nem fole) são flexível helicoidal; “jaw”, “castanha”, “aranha” e “plum” são de garra.
+
+Furação: substitui Diâmetros internos, Diâmetro do eixo, Furos e Bore: os dois furos no formato do título, “5x8mm”, “6,35x8mm”. Furo em polegada vem com a medida entre parênteses no texto, nunca no campo: 6,35mm é 1/4".
+
+Diâmetro Externo: substitui Diâmetro, OD e D: “14mm”, “19mm”.
+
+Comprimento: substitui Altura, Comprimento total e L: “25mm”. As lojas chamam de altura a medida de ponta a ponta, que neste prompt é o Comprimento.
+
+Fixação: substitui Tipo de fixação e Parafusos: “parafusos de aperto Allen” (set screw, 2 por lado) ou “abraçadeira com parafuso Allen” (clamp). Só com fonte da mesma peça ou da foto da peça vendida.
+
+Material: substitui Composição: “alumínio”, “alumínio anodizado”, “aço inox”; no de garra, o elastômero vai junto: “alumínio / elastômero de poliuretano”.
+
+Cor: substitui Acabamento: “azul”, “prata”. Só com fonte (loja ou foto da peça vendida).
+
+Desalinhamento Permitido: substitui Desalinhamento e Tolerância: “angular 3° / radial 0,2mm / axial 0,5mm”, como a fonte publica. Só no flexível e só com fonte da mesma peça.
+
+Torque Máximo: substitui Torque nominal e Torque: “1,2N.m”. Só com fonte da mesma peça.
+
+Rotação Máxima: substitui RPM Máxima, Velocidade Máxima e Rotação: “10.000RPM”. Só com fonte da MESMA peça (mesmo fabricante e modelo, catálogo do fabricante). As lojas publicam números muito diferentes para o mesmo acoplamento genérico (3.000 a 19.000RPM), então em peça OEM sem catálogo do fabricante, omita o campo e registre os números em decisoes.
+
+Aplicação: substitui Indicação e Uso: “motor de passo NEMA 17 com fuso de 8mm, impressora 3D, máquina CNC”, só o que a fonte confirma.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Furação”, valor “5x8mm”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: País de Origem, Certificação, Peso com embalagem, Temperatura de trabalho sem fonte).
+
+Campos obrigatórios:
+Fabricante; Tipo; Furação; Diâmetro Externo; Comprimento; Material.
+
+Campos condicionais (só com fonte), cada um na posição indicada:
+Modelo (logo depois de Fabricante); Fixação e Cor (logo depois de Material); Desalinhamento Permitido, Torque Máximo e Rotação Máxima (depois de Cor, nesta ordem); Aplicação (por último).
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos e são OBRIGATÓRIOS (o Rise calcula o frete com eles; ver PESO E DIMENSÕES). Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+Não entram em caracteristicas: Origem, Garantia, Unidade de venda, a embalagem, textos de aplicação e propaganda (“Alta durabilidade”, “Montagem profissional”, “Visual elegante”).
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 5mm, 14mm, 25mm, 10.000RPM, 1,2N.m. Use vírgula decimal (6,35mm, nunca 6.35mm). Nunca use ponto e vírgula dentro de um valor. Informações distintas no mesmo valor se separam por “ / ”; itens da mesma lista, por vírgula.
+
+REGRAS ESPECÍFICAS
+
+As medidas decidem a compra: a furação, o diâmetro externo e o comprimento vêm do título e do cadastro. Acoplamento de outra furação nunca confirma número (o 5x8mm não é o 8x8mm). Acoplamento da MESMA família (mesmo tipo, mesmo diâmetro externo e mesmo comprimento, outra furação) pode confirmar o material, a cor, a fixação, o diâmetro externo e o comprimento, porque o corpo é o mesmo e só o furo muda; o peso muda um pouco e se calcula (ver PESO E DIMENSÕES).
+
+Rígido e flexível são peças diferentes: nunca use a ficha de um acoplamento flexível para o rígido, nem o contrário. Nunca escreva que o rígido absorve desalinhamento ou vibração.
+
+Parafusos: se a fonte diz que os parafusos acompanham, eles entram nos itens inclusos; se diz que não acompanham, escreva isso em decisoes e não os coloque nos itens. Sem fonte, não fale dos parafusos nos itens.
+
+Lista de fornecedor e título de marketplace sem ficha técnica confirmam a furação do título e o material declarado, nunca rotação, torque ou desalinhamento.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência; prefira o catálogo do fabricante. Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro item é o próprio acoplamento, com quantidade e nome técnico: “01 ACOPLAMENTO RÍGIDO 5X8MM EM ALUMÍNIO”. Pacote com várias peças iguais: a quantidade do cadastro (“03 ACOPLAMENTOS ...”). Os parafusos só entram com fonte (ver REGRAS ESPECÍFICAS).
+
+PESO E DIMENSÕES (OBRIGATÓRIOS)
+
+O Rise usa o peso e as medidas para calcular o frete: pesoGramas e dimensoesMm são obrigatórios e só ficam null quando nenhum passo abaixo der resultado, e então decisoes diz o que foi procurado.
+
+dimensoesMm: comprimento x diâmetro externo x diâmetro externo, em milímetros, da peça sem embalagem (25 x 14 x 14).
+
+pesoGramas: procure nesta ordem e pare no primeiro que der o número:
+1. O cadastro do produto ou uma referência que publique o peso da MESMA peça (mesma furação, diâmetro externo e comprimento), sem embalagem.
+2. O catálogo do fabricante da mesma peça.
+3. Cálculo pelo volume: um cilindro cheio (diâmetro externo pelo comprimento) menos os dois furos (cada furo pela metade do comprimento), em mm³ ÷ 1000 × a densidade (alumínio 2,7g/cm³; aço inox 7,9g/cm³). Ex.: 14mm por 25mm = 3.848mm³; furo de 5mm e de 8mm com 12,5mm cada = 874mm³; 2.974mm³ de alumínio = 8,0g. No flexível helicoidal o corte em espiral tira pouco material: use a mesma conta. Registre a conta em decisoes.
+
+O cadastro guarda o peso em gramas inteiras: arredonde ao grama (8,0g vira 8g), com 1g no mínimo. Medidas ao décimo de milímetro. Não deduza medida pela foto.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt (divergências do mesmo campo compartilham o nome). opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira o título e o cadastro para as medidas e fontes independentes da mesma peça para o resto. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.

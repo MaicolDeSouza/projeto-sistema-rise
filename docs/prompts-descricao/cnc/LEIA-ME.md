@@ -19,6 +19,15 @@
   APROVADO pelo dono em 08/11/2026 ("aprovo. Apenas mudar de raspa para cavaco"): o texto escreve sempre "cavaco", nunca
   "raspas". Gravado na biblioteca da VPS com o nome "CNC-Fresas de Topo".
 
+- [Acoplamentos](02-acoplamentos.txt) (01/12/2026, pedido do dono com os rígidos 121110, 121111 e 121112 de 14x25mm em
+  alumínio): acoplamentos de eixo rígidos, flexíveis helicoidais, de garra (jaw) e de fole. A furação ("5x8mm" = um lado
+  de 5mm e o outro de 8mm), o diâmetro externo e o comprimento decidem a compra; a mesma família (tipo e corpo iguais)
+  confirma material, cor, fixação e medidas do corpo; rígido nunca "absorve desalinhamento"; rotação, torque e
+  desalinhamento só da mesma peça (as lojas dão 3.000 a 19.000RPM para o mesmo rígido genérico); peso pelo cilindro de
+  alumínio menos os furos (o 5x8mm dá 8g, o mesmo da Mamute). APROVADO pelo dono em 01/12/2026 ("Aprovo") e gravado
+  na biblioteca da VPS com o nome "CNC-Acoplamentos" (o texto da biblioteca é o arquivo sem a quebra de linha final, que a
+  gravação tira).
+
 Segue as regras dos prompts de Embarcados e de Componentes (ver `../embarcados/LEIA-ME.md` e
 `../componentes/LEIA-ME.md`): campo sem dado confirmado sai da descrição, nomes padronizados por campo, "possui" em vez
 de "tem" e " / " entre informações distintas no mesmo valor.
