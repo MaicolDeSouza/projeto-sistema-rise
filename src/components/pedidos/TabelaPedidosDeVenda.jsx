@@ -14,6 +14,7 @@ import FiltroDaColuna from "./FiltroDaColuna";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
 import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, situacaoDoPedido } from "./textos";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
+import { horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 
 // O prazo de envio (08/11/2026): vermelho atrasado, ambar hoje, o resto discreto.
 const COR_DO_DESPACHO = { atrasado: "font-semibold text-red-700", hoje: "font-semibold text-amber-700", amanha: "text-suave", depois: "text-suave" };
@@ -302,7 +303,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 {/* Data em cima e hora embaixo (pedido do dono em 09/11/2026). */}
                 <td className="whitespace-nowrap px-2 py-2 tabular-nums" title={dataCompleta(linha.dataDaVenda)}>
                   <span className="block">{diaMes(linha.dataDaVenda) || "—"}</span>
-                  <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>
+                  {/* Pedido do Bling sem hora conhecida (o Bling so tem a data): sem a linha da hora. */}
+                  {horaDaVendaConhecida(linha) && <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>}
                 </td>
                 <td className="truncate px-2 py-2 text-left font-mono text-xs font-semibold">
                   {noCanal ? (

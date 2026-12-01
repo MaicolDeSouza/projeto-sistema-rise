@@ -10,6 +10,7 @@ import { codigoVendido } from "@/lib/pedidos/codigo";
 import { conferirComMercadoPago, mercadoPagoParaTela } from "@/lib/pedidos/mercadoPago";
 import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
+import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 
 /**
@@ -215,8 +216,13 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
 
   return transacao(async (tx) => {
     const chave = { origem_idExterno: { origem: n.origem, idExterno: String(n.idExterno) } };
-    const existente = await tx.pedidoDeVenda.findUnique({ where: chave, select: { id: true, clienteId: true } });
+    const existente = await tx.pedidoDeVenda.findUnique({ where: chave, select: { id: true, clienteId: true, dataDaVenda: true } });
     const cabecalho = cabecalhoDe(n);
+    // O Bling so tem a data (30/11/2026): a hora e a de quando a proposta gerou o pedido ou a da 1a leitura no mesmo dia.
+    if (n.origem === "BLING") {
+      const proposta = await tx.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(n.idExterno) }, select: { pedidoDeVendaEm: true } });
+      cabecalho.dataDaVenda = horaDaVendaDoBling({ lida: cabecalho.dataDaVenda, guardada: existente?.dataDaVenda ?? null, geradoPelaPropostaEm: proposta?.pedidoDeVendaEm ?? null, agora });
+    }
     const gravado = existente
       ? await tx.pedidoDeVenda.update({ where: { id: existente.id }, data: cabecalho })
       : await tx.pedidoDeVenda.create({ data: { ...cabecalho, origem: n.origem, idExterno: String(n.idExterno), status: "AGUARDANDO_PAGAMENTO", historico: [] } });

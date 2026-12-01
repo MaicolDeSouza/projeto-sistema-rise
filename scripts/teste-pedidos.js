@@ -343,6 +343,19 @@ try {
     conferir("Bling: totais, item e envio", [bl1.totais, bl1.itens[0].total, bl1.envio.rastreio, bl1.envio.fonteDoCusto, bl1.envio.custoDoVendedor], [{ totalProdutos: 119.8, desconto: 0, freteCobrado: 18.12, total: 137.92 }, 119.8, "QB123456789BR", "estimado", null]);
     conferir("Bling: nf", [bl1.nf.origem, bl1.nf.numero, bl1.nf.status, bl1.nf.urlPdf, bl1.nf.urlXml], ["BLING", "1234", "autorizada", "https://www.bling.com.br/relatorios/nfe.pdf?id=9001", null]);
     conferir("Bling: sem nf", normalizarPedidoBling({ pedido: fx("bling-pedido")[1], formas: [], situacoes: [], nfe: null }).nf, null);
+    // A hora da venda do Bling (30/11/2026): o Bling so tem a data; a hora e a da proposta ou a da 1a leitura no mesmo dia.
+    {
+      const { horaDaVendaDoBling, horaDaVendaConhecida, ehMeiaNoite } = await import("../src/lib/pedidos/horaDaVenda.js");
+      const lida = new Date("2026-11-30T03:00:00Z"); // 30/11 00:00 em Sao Paulo
+      const iso = (d) => new Date(d).toISOString();
+      conferir("hora: a da proposta no mesmo dia", iso(horaDaVendaDoBling({ lida, geradoPelaPropostaEm: "2026-11-30T23:41:00Z", agora: new Date("2026-12-01T00:00:00Z") })), "2026-11-30T23:41:00.000Z");
+      conferir("hora: 1a leitura no mesmo dia", iso(horaDaVendaDoBling({ lida, agora: new Date("2026-11-30T15:05:00Z") })), "2026-11-30T15:05:00.000Z");
+      conferir("hora: a guardada fica na releitura", iso(horaDaVendaDoBling({ lida, guardada: new Date("2026-11-30T15:05:00Z"), agora: new Date("2026-11-30T18:00:00Z") })), "2026-11-30T15:05:00.000Z");
+      conferir("hora: lido em outro dia fica a meia-noite", iso(horaDaVendaDoBling({ lida, agora: new Date("2026-12-02T12:00:00Z") })), iso(lida));
+      conferir("hora: data mudada no Bling volta a meia-noite", iso(horaDaVendaDoBling({ lida: new Date("2026-12-01T03:00:00Z"), guardada: new Date("2026-11-30T15:05:00Z"), agora: new Date("2026-12-02T12:00:00Z") })), "2026-12-01T03:00:00.000Z");
+      conferir("hora: proposta de outro dia não vale", iso(horaDaVendaDoBling({ lida, geradoPelaPropostaEm: "2026-11-29T15:00:00Z", agora: new Date("2026-12-02T12:00:00Z") })), iso(lida));
+      conferir("hora conhecida: Bling à meia-noite não, ML sim", [ehMeiaNoite(lida), horaDaVendaConhecida({ origem: "BLING", dataDaVenda: lida }), horaDaVendaConhecida({ origem: "MERCADO_LIVRE", dataDaVenda: lida }), horaDaVendaConhecida({ origem: "BLING", dataDaVenda: "2026-11-30T23:41:00Z" })], [true, false, true, true]);
+    }
     // O `valor` do item no GET ja vem com o desconto (pedido 18363, 26/11/2026: 100 com 30% voltou valor 70): o total e 70, nao 49.
     const comDesconto = normalizarPedidoBling({ pedido: { ...fx("bling-pedido")[1], itens: [{ codigo: "999906", descricao: "Servico", quantidade: 1, valor: 70, desconto: 30 }], totalProdutos: 70 }, formas: [], situacoes: [], nfe: null }).itens[0];
     conferir("Bling: desconto do item nao e tirado duas vezes", [comDesconto.precoUnitario, comDesconto.desconto, comDesconto.total], [100, 30, 70]);

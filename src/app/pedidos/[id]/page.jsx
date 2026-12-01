@@ -14,6 +14,7 @@ import { listarCaixas } from "@/lib/frete/caixas";
 import { lerConfigDeFrete } from "@/lib/frete/configuracao";
 import { cotacaoDaPropostaDoPedido, cotacaoParaATela, envioParaATela, lerEnvioDoPedido } from "@/lib/frete/envios";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
+import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { projetarPedido } from "@/lib/pedidos/projecao";
 
 export const dynamic = "force-dynamic";
@@ -82,7 +83,16 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         }
         descricao={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="tabular-nums">Vendido em {dataCompleta(pedido.dataDaVenda)}</span>
+            <span className="inline-flex items-center gap-1.5 tabular-nums">
+              {/* O Bling so tem a data (30/11/2026): a hora e a da criacao pelo Rise; sem ela, so a data. */}
+              Vendido em {horaDaVendaConhecida(pedido) ? dataCompleta(pedido.dataDaVenda) : diaEmSaoPaulo(pedido.dataDaVenda)?.split("-").reverse().join("/")}
+              {pedido.origem === "BLING" && (
+                <BolhaDeAjuda
+                  variante="inline"
+                  texto={horaDaVendaConhecida(pedido) ? "O Bling guarda só a data do pedido. A hora é a de quando o Rise criou o pedido (pela proposta) ou o viu pela primeira vez." : "O Bling guarda só a data do pedido, e o Rise não o viu no dia em que foi criado."}
+                />
+              )}
+            </span>
             <span className="inline-flex items-center gap-1.5 font-medium text-texto">
               <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COR_DO_STATUS[pedido.status] ?? "bg-zinc-300"}`} />
               {TEXTO_DO_STATUS[pedido.status] ?? pedido.status}
