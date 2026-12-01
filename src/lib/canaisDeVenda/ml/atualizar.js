@@ -131,7 +131,8 @@ async function enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso }) {
       return { ok: false, enviadas, parte: "fiscal", erro: textoDe(erro) };
     }
     progresso.andando("fiscal");
-    const fiscal = await garantirFiscalNoML(ml, await planoFiscalDoRascunho(rascunho), { itemId });
+    // Com o `anuncioId`: no kit, o titulo da nota e o do anuncio dono do codigo (`tituloDaNotaDoKit`, 01/12/2026).
+    const fiscal = await garantirFiscalNoML(ml, await planoFiscalDoRascunho(rascunho, { anuncioId }), { itemId });
     if (!fiscal.ok) return { ok: false, enviadas, parte: "fiscal", erro: `Dados fiscais: ${fiscal.erro}` };
     // O "nao apto a faturar" saiu da janela (dono, 11/11/2026): o ML leva um tempo para processar os dados que acabaram de ir.
     // Fica gravado, e o "!" vem da releitura de hora em hora se passar de 24 h (`faturaPendente`).

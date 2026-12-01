@@ -4105,6 +4105,55 @@ try {
       await relerEstadosML({ ml: mlKitFiscal, bling: blingSemKits({ produtos: [], saldos: {} }), agora: new Date("2026-12-01T10:00:00Z"), anuncioIds: [aKitFiscal.id] });
       const fiscalDoKit = (await prisma.anuncio.findUnique({ where: { id: aKitFiscal.id }, select: { dados: true } })).dados.publicacao.fiscal ?? null;
       conferir("fiscal do kit: a releitura nao acende o '!' com o ML igual ao titulo do anuncio", fiscalDoKit?.igual === false ? fiscalDoKit.diferencas : [], []);
+
+      // DOIS anuncios do mesmo codigo de kit com titulos diferentes (01/12/2026, os kits de 10 do 900203 ao 900207: o Premium
+      // antigo reaproveitado e o Classico novo). O ML guarda UM titulo de nota por codigo, entao os dois usam o do anuncio dono
+      // do codigo: o criado pelo Rise antes do reaproveitado, o Classico antes do Premium, e o mais antigo.
+      const { donoDoTituloFiscal } = await import("../src/lib/canaisDeVenda/ml/dadosFiscais.js");
+      const candidato = (id, extra = {}) => ({ id, titulo: `titulo ${id}`, reaproveitado: false, tipoAnuncio: "gold_special", criadoEm: "2026-11-10T00:00:00.000Z", ...extra });
+      conferir(
+        "titulo unico: o do Rise antes do reaproveitado, o Classico antes do Premium, o mais antigo, e sem titulo nao conta",
+        [
+          donoDoTituloFiscal([candidato("velho", { reaproveitado: true, criadoEm: "2020-01-01T00:00:00.000Z" }), candidato("novo")])?.id,
+          donoDoTituloFiscal([candidato("premium", { tipoAnuncio: "gold_pro", criadoEm: "2020-01-01T00:00:00.000Z" }), candidato("classico")])?.id,
+          donoDoTituloFiscal([candidato("depois", { criadoEm: "2026-11-20T00:00:00.000Z" }), candidato("antes")])?.id,
+          donoDoTituloFiscal([candidato("vazio", { titulo: "  ", criadoEm: "2020-01-01T00:00:00.000Z" }), candidato("cheio")])?.id,
+          donoDoTituloFiscal([]),
+        ],
+        ["novo", "classico", "antes", "cheio", null],
+      );
+      const tituloDoPremium = "Peca Titulo Velho Do Premium 10pcs";
+      const aPremiumFiscal = await prisma.anuncio.create({
+        data: {
+          produtoId: pecaDoKit.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", situacaoCanal: "ATIVA", idExterno: "MLB910011", titulo: tituloDoPremium, criadoEm: new Date("2020-01-01T00:00:00Z"),
+          dados: { tipoAnuncio: "gold_pro", composicao: composicaoFiscal, publicacao: { itemId: "MLB910011", reaproveitado: { em: "2026-11-26T00:00:00.000Z" } } },
+        },
+      });
+      conferir(
+        "titulo unico: o Premium reaproveitado usa na nota o titulo do Classico do Rise (conferencia, codigo do kit e Sincronizar)",
+        [
+          (await fiscalDoRise.anuncioComPlano(aPremiumFiscal.id)).plano.corpos[0].title,
+          (await fiscalDoRise.anuncioComPlano(aKitFiscal.id)).plano.corpos[0].title,
+          (await fiscalDoRise.planoFiscalDoSku("ZZ-ML-FISK_10")).corpos[0].title,
+          (await fiscalDoRise.planoFiscalDoRascunho({ produtoId: pecaDoKit.id, titulo: tituloDoPremium, tipoAnuncio: "gold_pro", composicao: composicaoFiscal }, { anuncioId: aPremiumFiscal.id })).corpos[0].title,
+          (await fiscalDoRise.situacaoFiscalDoAnuncio(aPremiumFiscal.id, { ml: mlKitFiscal })).diferencas,
+        ],
+        [tituloDoAnuncio, tituloDoAnuncio, tituloDoAnuncio, tituloDoAnuncio, []],
+      );
+      await relerEstadosML({ ml: mlKitFiscal, bling: blingSemKits({ produtos: [], saldos: {} }), agora: new Date("2026-12-02T10:00:00Z"), anuncioIds: [aKitFiscal.id, aPremiumFiscal.id] });
+      const avisosDoPar = (await prisma.anuncio.findMany({ where: { id: { in: [aKitFiscal.id, aPremiumFiscal.id] } }, select: { dados: true } })).filter((linha) => linha.dados?.publicacao?.fiscal?.igual === false).length;
+      conferir("titulo unico: a releitura nao acende o '!' em nenhum dos dois anuncios do codigo", avisosDoPar, 0);
+      // O anuncio que ainda NAO foi publicado (o Publicar de um Classico novo com o reaproveitado ja no ar) entra como dono.
+      const tituloDoNovo = "10x PECA DO ANUNCIO QUE VAI SER PUBLICADO";
+      await prisma.anuncio.update({ where: { id: aKitFiscal.id }, data: { status: "RASCUNHO", idExterno: null, titulo: tituloDoNovo } });
+      conferir(
+        "titulo unico: o anuncio do Rise em publicacao e o dono; sem ele, vale o publicado",
+        [
+          (await fiscalDoRise.planoFiscalDoRascunho({ produtoId: pecaDoKit.id, titulo: tituloDoNovo, tipoAnuncio: "gold_special", composicao: composicaoFiscal }, { anuncioId: aKitFiscal.id })).corpos[0].title,
+          (await fiscalDoRise.anuncioComPlano(aPremiumFiscal.id)).plano.corpos[0].title,
+        ],
+        [tituloDoNovo, `10X ${tituloDoPremium}`],
+      );
     }
 
     const { estadoDoIconeML, rotuloDoIconeML } = await import("../src/lib/canaisDeVenda/ml/icone.js");

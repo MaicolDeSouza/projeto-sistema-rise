@@ -107,7 +107,8 @@ async function prepararInterno(anuncioId, { ml, bling }) {
 
   // Dados fiscais (05/11/2026, "todos os produtos devem nascer ja com dados fiscais"): NCM e origem de cada produto do
   // anuncio conferidos ANTES de escrever, para o Publicar nao parar com o item criado e pausado por falta deles.
-  const fiscal = await planoFiscalDoRascunho(rascunho);
+  // Com o `anuncioId`: o anuncio em publicacao concorre a dono do titulo da nota do codigo do kit (`tituloDaNotaDoKit`).
+  const fiscal = await planoFiscalDoRascunho(rascunho, { anuncioId });
   if (!fiscal.ok) motivos.push(...fiscal.problemas);
 
   const payload = montarPayloadML(rascunho, contexto);

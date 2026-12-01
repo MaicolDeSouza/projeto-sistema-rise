@@ -149,6 +149,27 @@ export function corpoFiscalDoKit({ sku, titulo, pecas }) {
 }
 
 /**
+ * O anuncio DONO do titulo da nota de um codigo de kit (pedido do dono em 01/12/2026: "pode fazer o ajuste do titulo unico
+ * na nota"). O ML guarda UM cadastro fiscal por codigo, e dois anuncios do mesmo codigo com titulos diferentes (o Premium
+ * antigo reaproveitado e o Classico novo do 900205_10) trocavam o titulo da nota a cada Sincronizar e acendiam o "!" um do
+ * outro. Vale, nesta ordem: o anuncio criado pelo Rise antes do reaproveitado da conta (o titulo velho do ML nao volta para
+ * a nota), o Classico antes do Premium, e o mais antigo. Anuncio sem titulo nao conta. `null` = nenhum candidato.
+ *
+ * @param {Array<{ id?: string, titulo?: string, reaproveitado?: boolean, tipoAnuncio?: string, criadoEm?: string|Date }>} anuncios
+ */
+export function donoDoTituloFiscal(anuncios) {
+  const peso = (anuncio) => [anuncio.reaproveitado ? 1 : 0, anuncio.tipoAnuncio === "gold_pro" ? 1 : 0, new Date(anuncio.criadoEm ?? 0).getTime() || 0];
+  const candidatos = (Array.isArray(anuncios) ? anuncios : []).filter((anuncio) => String(anuncio?.titulo ?? "").trim() !== "");
+  const ordenados = [...candidatos].sort((a, b) => {
+    const [pa, pb] = [peso(a), peso(b)];
+    const posicao = pa.findIndex((valor, indice) => valor !== pb[indice]);
+    // No empate total, o id decide: a ordem nao pode depender de como o banco devolveu as linhas.
+    return posicao === -1 ? String(a.id ?? "").localeCompare(String(b.id ?? "")) : pa[posicao] - pb[posicao];
+  });
+  return ordenados[0] ?? null;
+}
+
+/**
  * O plano fiscal de um anuncio: o SKU do anuncio e, no kit, os SKUs das pecas que precisam existir antes. Devolve
  * `{ ok, sku, corpos, problemas }`, com `corpos` na ordem de envio (pecas primeiro, o do anuncio por ultimo).
  *

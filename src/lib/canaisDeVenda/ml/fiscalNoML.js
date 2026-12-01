@@ -13,7 +13,7 @@
  */
 
 import { prisma } from "@/lib/db";
-import { planoFiscal, fiscalIgual, mesclarComML, diferencasFiscais } from "./dadosFiscais";
+import { planoFiscal, fiscalIgual, mesclarComML, diferencasFiscais, donoDoTituloFiscal } from "./dadosFiscais";
 import { faturaDepoisDoEnvio } from "./estadoNoML";
 import { textoDaRecusaML } from "./respostas";
 
@@ -22,10 +22,46 @@ const CAMPOS_DO_PRODUTO = { id: true, sku: true, tituloBase: true, tipo: true, n
 const textoDe = (erro) => erro?.message ?? String(erro);
 
 /**
- * O plano fiscal de um anuncio do Rise a partir do rascunho: kit do ML (`composicao`) e produto com composicao do cadastro =
- * UM item com o titulo do kit (desde 06/11/2026; ver `corpoFiscalDoKit`); produto simples = single.
+ * O titulo que vai na nota de um codigo de kit do ML. O cadastro fiscal do ML e UM por codigo, entao todos os anuncios do
+ * Rise com o mesmo codigo usam o titulo do anuncio DONO dele (`donoDoTituloFiscal`, 01/12/2026). Concorrem os publicados e
+ * nao encerrados com esse codigo e o proprio anuncio (`anuncioId`), que pode ainda nao estar publicado (o Publicar) e vale
+ * pelo titulo e pelo tipo que a tela tem agora. Sem candidato, o titulo recebido.
  */
-export async function planoFiscalDoRascunho(rascunho) {
+async function tituloDaNotaDoKit(rascunho, anuncioId) {
+  const proprio = String(rascunho.titulo ?? "").trim();
+  const codigo = String(rascunho.composicao?.codigo ?? "").trim();
+  if (!codigo) return proprio;
+  const linhas = await prisma.anuncio.findMany({
+    where: {
+      canal: "MERCADO_LIVRE",
+      dados: { path: ["composicao", "codigo"], equals: codigo },
+      OR: [{ status: "PUBLICADO", idExterno: { not: null }, situacaoCanal: { not: "ENCERRADA" } }, ...(anuncioId ? [{ id: anuncioId }] : [])],
+    },
+    select: { id: true, titulo: true, criadoEm: true, dados: true },
+  });
+  const candidatos = linhas.map((linha) => {
+    const eOProprio = Boolean(anuncioId) && linha.id === anuncioId;
+    return {
+      id: linha.id,
+      titulo: eOProprio ? proprio : linha.titulo,
+      tipoAnuncio: (eOProprio ? rascunho.tipoAnuncio : null) ?? linha.dados?.tipoAnuncio,
+      reaproveitado: Boolean(linha.dados?.publicacao?.reaproveitado),
+      criadoEm: linha.criadoEm,
+    };
+  });
+  // O anuncio que o banco ainda nao tem com este codigo (o Salvar e o Publicar chegam juntos): concorre como anuncio do Rise.
+  if (anuncioId && !candidatos.some((candidato) => candidato.id === anuncioId)) {
+    candidatos.push({ id: anuncioId, titulo: proprio, tipoAnuncio: rascunho.tipoAnuncio, reaproveitado: false, criadoEm: new Date() });
+  }
+  return String(donoDoTituloFiscal(candidatos)?.titulo ?? "").trim() || proprio;
+}
+
+/**
+ * O plano fiscal de um anuncio do Rise a partir do rascunho: kit do ML (`composicao`) e produto com composicao do cadastro =
+ * UM item com o titulo do kit (desde 06/11/2026; ver `corpoFiscalDoKit`); produto simples = single. `anuncioId` e o anuncio
+ * do rascunho, para ele concorrer a dono do titulo da nota mesmo antes de publicado (`tituloDaNotaDoKit`).
+ */
+export async function planoFiscalDoRascunho(rascunho, { anuncioId = null } = {}) {
   if (rascunho?.composicao) {
     const itens = (rascunho.composicao.itens ?? []).filter((item) => item?.produtoId);
     const produtos = await prisma.produto.findMany({ where: { id: { in: itens.map((item) => item.produtoId) } }, select: CAMPOS_DO_PRODUTO });
@@ -33,7 +69,7 @@ export async function planoFiscalDoRascunho(rascunho) {
     const principal = porId.get(rascunho.produtoId);
     return planoFiscal({
       sku: rascunho.composicao.codigo,
-      titulo: String(rascunho.titulo ?? "").trim() || principal?.tituloBase,
+      titulo: (await tituloDaNotaDoKit(rascunho, anuncioId)) || principal?.tituloBase,
       pecas: itens.map((item) => ({ produto: porId.get(item.produtoId), quantidade: Number(item.quantidade) })),
     });
   }
@@ -41,13 +77,16 @@ export async function planoFiscalDoRascunho(rascunho) {
 }
 
 /**
- * O plano fiscal de um anuncio GRAVADO (a linha do banco, com `produtoId`, `titulo` e `dados`). O titulo e o da COLUNA
+ * O plano fiscal de um anuncio GRAVADO (a linha do banco, com `id`, `produtoId`, `titulo` e `dados`). O titulo e o da COLUNA
  * `titulo`: o Salvar nunca o grava em `dados`. De 05/11 a 01/12/2026 quem conferia lia `dados.titulo` (sempre vazio) e caia
  * no nome do produto, enquanto o Sincronizar mandava o titulo do anuncio: no kit de titulo proprio (o 900204_20) o "!"
  * fiscal voltava a cada releitura e o Sincronizar respondia "ja estavam no ML". Todo leitor passa por aqui.
  */
 export function planoFiscalDoAnuncio(anuncio) {
-  return planoFiscalDoRascunho({ produtoId: anuncio?.produtoId, titulo: anuncio?.titulo, composicao: anuncio?.dados?.composicao ?? null });
+  return planoFiscalDoRascunho(
+    { produtoId: anuncio?.produtoId, titulo: anuncio?.titulo, tipoAnuncio: anuncio?.dados?.tipoAnuncio, composicao: anuncio?.dados?.composicao ?? null },
+    { anuncioId: anuncio?.id ?? null },
+  );
 }
 
 /** O plano fiscal de um produto do Rise, pelo id ou pelo SKU. Produto com composicao vira um item so, pelas pecas dele. */
@@ -79,6 +118,7 @@ export async function planoFiscalDoSku(sku) {
     where: { canal: "MERCADO_LIVRE", dados: { path: ["composicao", "codigo"], equals: codigo } },
     select: { produtoId: true, titulo: true, dados: true },
   });
+  // Sem o `id`: pelo codigo, quem decide o titulo da nota sao os anuncios publicados (um rascunho achado aqui nao concorre).
   if (anuncio?.dados?.composicao) return planoFiscalDoAnuncio(anuncio);
   return { ok: false, sku: codigo, corpos: [], problemas: [`O SKU ${codigo} não é produto nem kit do Rise.`] };
 }
@@ -149,7 +189,7 @@ export async function anuncioComPlano(anuncioId) {
   const anuncio = await prisma.anuncio.findFirst({ where: { id: anuncioId, canal: "MERCADO_LIVRE" }, select: { produtoId: true, titulo: true, idExterno: true, dados: true } });
   if (!anuncio) return { ok: false, erro: "Anúncio não encontrado." };
   if (!anuncio.idExterno) return { ok: false, erro: "O anúncio ainda não foi publicado: os dados fiscais vão no Publicar." };
-  const plano = await planoFiscalDoAnuncio(anuncio);
+  const plano = await planoFiscalDoAnuncio({ ...anuncio, id: anuncioId });
   return { ok: true, itemId: anuncio.idExterno, plano, fatura: anuncio.dados?.publicacao?.fatura ?? null };
 }
 

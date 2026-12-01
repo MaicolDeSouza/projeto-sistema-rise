@@ -4225,6 +4225,18 @@ publicou, os 1.007 antigos da conta ficam de fora):**
   Clássico novo de 900203_10 a 900207_10) dividem um SKU fiscal só, e um dos dois fica "título diferente" até o antigo sair. No
   `teste:anuncios-ml`, o kit de título próprio; e a asserção "o envio que deu certo apaga o aviso" passou a usar o relógio do
   teste (falhava desde 23/11/2026: o anúncio de teste fica "não apto a faturar" há mais de 24 h pelo relógio de verdade).
+- **Título ÚNICO da nota por código de kit** (01/12/2026, pedido do dono: "pode fazer o ajuste do título único na nota"; ele
+  decidiu MANTER os 5 Premium antigos de 900203_10 a 900207_10 ao lado do Clássico novo; SEM deploy). O cadastro fiscal do ML é
+  um por código, e dois anúncios do mesmo código com títulos diferentes trocavam o título da nota a cada Sincronizar e acendiam
+  o "!" um do outro. Agora o título da nota do kit é o do anúncio **dono do código** (`donoDoTituloFiscal` em
+  `dadosFiscais.js`, regra pura): o criado pelo Rise antes do reaproveitado da conta, o Clássico antes do Premium, e o mais
+  antigo; anúncio sem título não conta. Quem aplica é a `tituloDaNotaDoKit` (`fiscalNoML.js`), dentro da
+  `planoFiscalDoRascunho(rascunho, { anuncioId })`: concorrem os anúncios do Rise PUBLICADOS e não encerrados com o código e o
+  próprio anúncio (pelo `anuncioId`), que pode ainda não estar publicado (o Publicar) e vale pelo título e tipo da tela. O
+  Publicar, o Sincronizar e a `planoFiscalDoAnuncio` passam o `anuncioId`; a `planoFiscalDoSku` não passa (só os publicados
+  decidem). **Quem monta plano fiscal de kit passa o `anuncioId`**, senão o anúncio em publicação não concorre. Uma consulta a
+  mais por plano de kit (cerca de 100 por rodada da releitura). Anúncio de 1 unidade e produto com composição do cadastro não
+  mudam.
 - **Anúncios antigos com o mesmo SKU** (fora do Rise): `scripts/ml-igualar-antigos.js` (33800e3) iguala preço e vínculo
   fiscal ao anúncio do Rise; rodado em 05/11/2026 (48 antigos, 45 preços). Simula sem `--confirmo`.
 - **Popup depois do Publicar** (pedido do dono no mesmo dia): com a publicação feita, a `JanelaPublicarML` lê os outros
