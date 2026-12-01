@@ -515,6 +515,18 @@ respostas de fora ok.
 
 **Deploy 28.11.2026.157 (commit `6738387`, 28/11/2026):** "Sim, subir" do dono, sem migration. Levou a imagem "Compre em kit e economize" como 3ª foto do anúncio do ML ainda não publicado (`1ce37135`) e os mínimos do preço do ML, R$5 de lucro e R$19 de preço (`e8a4ee25`). Conferido: as 6 respostas de fora, o chat da loja respondendo e os contêineres de pé. As seções acima que dizem "SEM deploy" para esses dois itens estão obsoletas.
 
+**Deploy 30.11.2026.158 (commit `a109d51`, 30/11/2026):** "Sim" do dono, a partir da OC 2822 do SENAI (proposta 2038, pedido 18409).
+Levou: o pedido de venda gerado pela proposta com **parcelas no Bling** (`parcelasDoPedido` em `propostas/pedidoDeVenda.js`: dias da
+condição, entrada hoje, centavos na última, forma casada pelo nome com `/formas-pagamentos`; antes ia sem parcelas e o Bling punha
+uma à vista vencendo no dia); a condição **"28 dias após o recebimento"** (migration `20261130_condicao_28_dias_recebimento`, backup
+de 406 MB antes), que conta da entrega estimada = hoje + maior prazo dos itens + 5 dias úteis de aceite (`inicioDosPrazos`); a aba
+Pagamento do pedido do Bling com parcela, vencimento e condição (`normalizarPedidoBling` guarda `vencimento`/`observacao`); a aba
+Envio com o frete diluído da proposta como "Cobrado do cliente" (`freteNoPreco`, só tela; NF e total não mudam); e no pedido
+gerado por proposta o link "Proposta N", a "OC do cliente" no topo e a aba **Anexos** com os anexos da proposta (lidos dela, sem
+cópia; só para quem vê Propostas). Medido no mesmo dia: a leitura do Bling lista por data de ALTERAÇÃO (pedidos antigos
+alterados entram) e a rotina releu o 18409 sozinha depois de um PUT pela API. Conferido: as 6 respostas de fora; a tela não foi
+vista (pede login).
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
