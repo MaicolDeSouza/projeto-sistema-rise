@@ -40,6 +40,16 @@ export async function planoFiscalDoRascunho(rascunho) {
   return planoFiscalDoProduto({ id: rascunho?.produtoId });
 }
 
+/**
+ * O plano fiscal de um anuncio GRAVADO (a linha do banco, com `produtoId`, `titulo` e `dados`). O titulo e o da COLUNA
+ * `titulo`: o Salvar nunca o grava em `dados`. De 05/11 a 01/12/2026 quem conferia lia `dados.titulo` (sempre vazio) e caia
+ * no nome do produto, enquanto o Sincronizar mandava o titulo do anuncio: no kit de titulo proprio (o 900204_20) o "!"
+ * fiscal voltava a cada releitura e o Sincronizar respondia "ja estavam no ML". Todo leitor passa por aqui.
+ */
+export function planoFiscalDoAnuncio(anuncio) {
+  return planoFiscalDoRascunho({ produtoId: anuncio?.produtoId, titulo: anuncio?.titulo, composicao: anuncio?.dados?.composicao ?? null });
+}
+
 /** O plano fiscal de um produto do Rise, pelo id ou pelo SKU. Produto com composicao vira um item so, pelas pecas dele. */
 export async function planoFiscalDoProduto({ id = null, sku = null }) {
   const where = id ? { id } : sku ? { sku } : null;
@@ -67,11 +77,9 @@ export async function planoFiscalDoSku(sku) {
   if (produto) return planoFiscalDoProduto({ id: produto.id });
   const anuncio = await prisma.anuncio.findFirst({
     where: { canal: "MERCADO_LIVRE", dados: { path: ["composicao", "codigo"], equals: codigo } },
-    select: { produtoId: true, dados: true },
+    select: { produtoId: true, titulo: true, dados: true },
   });
-  if (anuncio?.dados?.composicao) {
-    return planoFiscalDoRascunho({ produtoId: anuncio.produtoId, titulo: anuncio.dados.titulo, composicao: anuncio.dados.composicao });
-  }
+  if (anuncio?.dados?.composicao) return planoFiscalDoAnuncio(anuncio);
   return { ok: false, sku: codigo, corpos: [], problemas: [`O SKU ${codigo} não é produto nem kit do Rise.`] };
 }
 
@@ -138,10 +146,10 @@ export async function garantirFiscalNoML(ml, plano, { itemId, simular = false })
 
 /** O anuncio do ML do Rise com o MLB e o plano fiscal dele. `{ ok, itemId, plano }` ou `{ ok: false, erro }`. */
 export async function anuncioComPlano(anuncioId) {
-  const anuncio = await prisma.anuncio.findFirst({ where: { id: anuncioId, canal: "MERCADO_LIVRE" }, select: { produtoId: true, idExterno: true, dados: true } });
+  const anuncio = await prisma.anuncio.findFirst({ where: { id: anuncioId, canal: "MERCADO_LIVRE" }, select: { produtoId: true, titulo: true, idExterno: true, dados: true } });
   if (!anuncio) return { ok: false, erro: "Anúncio não encontrado." };
   if (!anuncio.idExterno) return { ok: false, erro: "O anúncio ainda não foi publicado: os dados fiscais vão no Publicar." };
-  const plano = await planoFiscalDoRascunho({ produtoId: anuncio.produtoId, titulo: anuncio.dados?.titulo, composicao: anuncio.dados?.composicao ?? null });
+  const plano = await planoFiscalDoAnuncio(anuncio);
   return { ok: true, itemId: anuncio.idExterno, plano, fatura: anuncio.dados?.publicacao?.fatura ?? null };
 }
 

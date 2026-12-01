@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { gravarPublicacao } from "./banco";
 import { clienteML } from "./cliente";
 import { seguirCatalogoDosAnuncios } from "./concorrentes";
-import { conferirFiscalNoML, planoFiscalDoRascunho } from "./fiscalNoML";
+import { conferirFiscalNoML, planoFiscalDoAnuncio } from "./fiscalNoML";
 import { ETIQUETA_DE_PENALIDADE, catalogoDoItem, estadoDoItem, estadoMudou, seguidasComDiferenca, situacaoDoEstado } from "./estadoNoML";
 
 /**
@@ -153,7 +153,8 @@ async function conferirFiscal(cliente, anuncios, { agora, espera }) {
   const resultado = { conferidos: 0, mudaram: 0, falhas: 0 };
   let primeira = true;
   for (const anuncio of anuncios) {
-    const plano = await planoFiscalDoRascunho({ produtoId: anuncio.produtoId, titulo: anuncio.dados?.titulo, composicao: anuncio.dados?.composicao ?? null }).catch(() => null);
+    // Pelo titulo do ANUNCIO (a coluna `titulo`), o mesmo que o Sincronizar manda (`planoFiscalDoAnuncio`, 01/12/2026).
+    const plano = await planoFiscalDoAnuncio(anuncio).catch(() => null);
     if (!plano?.ok) continue;
     const assinatura = JSON.stringify(plano.corpos);
     const lido = fiscalLido.get(anuncio.id);
@@ -198,7 +199,8 @@ export async function relerEstadosML({ ml, bling, agora = new Date(), anuncioIds
         situacaoCanal: { not: "ENCERRADA" },
         ...(Array.isArray(anuncioIds) ? { id: { in: anuncioIds } } : {}),
       },
-      select: { id: true, produtoId: true, idExterno: true, situacaoCanal: true, dados: true, produto: { select: { blingSaldo: true } } },
+      // `titulo`: o plano fiscal do kit sai dele (o "!" fiscal).
+      select: { id: true, produtoId: true, titulo: true, idExterno: true, situacaoCanal: true, dados: true, produto: { select: { blingSaldo: true } } },
       orderBy: { id: "asc" },
     });
   } catch (erro) {

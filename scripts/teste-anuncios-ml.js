@@ -4071,11 +4071,40 @@ try {
       await relerEstadosML({ ml: mlFiscal, agora: new Date("2026-11-22T11:00:00Z"), anuncioIds: [aFiscal.id] });
       conferir("fiscal: sem mudanca no Rise, nao rele na hora seguinte", leiturasFiscais(), antes);
       await marcarFiscalEnviado(aFiscal.id);
-      conferir("fiscal: o envio que deu certo apaga o aviso", [(await fiscalDe())?.igual, temProblemaNoIconeML(iconeFiscal(await linhaFiscal()))], [true, false]);
+      // Com o relogio do teste: o anuncio esta "nao apto a faturar" desde a rodada de 22/11 10h, e com o relogio de verdade
+      // esse outro "!" acendia 24 h depois (a assercao passou a falhar em 23/11/2026, sem nada ter mudado).
+      conferir("fiscal: o envio que deu certo apaga o aviso", [(await fiscalDe())?.igual, temProblemaNoIconeML(iconeFiscal(await linhaFiscal(), { agora: new Date("2026-11-22T12:00:00Z") }))], [true, false]);
       await prisma.produto.update({ where: { id: pFiscal.id }, data: { ncm: "8542.31.90" } });
       mlFiscal.fiscais.set("ZZ-ML-FIS1", { ...corpoDoRise, tax_information: { ...corpoDoRise.tax_information, ncm: "85423190" } });
       await relerEstadosML({ ml: mlFiscal, agora: new Date("2026-11-22T12:00:00Z"), anuncioIds: [aFiscal.id] });
       conferir("fiscal: NCM do Rise mudou e o ML ja igual: rele e fica sem aviso", [(await fiscalDe())?.igual, leiturasFiscais() > antes], [true, true]);
+
+      // O "!" fiscal do KIT com titulo proprio (01/12/2026, o 900204_20: o dono sincronizava, a janela dizia "ja estavam no
+      // ML" e o aviso voltava). O Sincronizar manda o titulo do ANUNCIO (a coluna `titulo`); quem confere lia `dados.titulo`,
+      // que o Salvar nunca grava, e caia no nome do produto.
+      const fiscalDoRise = await import("../src/lib/canaisDeVenda/ml/fiscalNoML.js");
+      const { criarBlingFalso: blingSemKits } = await import("./lib/blingFalso.js");
+      const pecaDoKit = await prisma.produto.create({ data: { sku: "ZZ-ML-FISK", tituloBase: "PECA COM NOME DO CADASTRO 180°", conferido: true, ncm: "8531.20.00", origem: 0 } });
+      const composicaoFiscal = { codigo: "ZZ-ML-FISK_10", itens: [{ produtoId: pecaDoKit.id, quantidade: 10 }] };
+      const tituloDoAnuncio = "10x PECA COM TITULO DO ANUNCIO";
+      const aKitFiscal = await prisma.anuncio.create({
+        data: { produtoId: pecaDoKit.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", situacaoCanal: "ATIVA", idExterno: "MLB910010", titulo: tituloDoAnuncio, dados: { composicao: composicaoFiscal, publicacao: { itemId: "MLB910010" } } },
+      });
+      // O que o Sincronizar deixou no ML: o plano pelo titulo do anuncio.
+      const enviadoPeloSincronizar = (await fiscalDoRise.planoFiscalDoRascunho({ produtoId: pecaDoKit.id, titulo: tituloDoAnuncio, composicao: composicaoFiscal })).corpos[0];
+      const mlKitFiscal = criarMLFalso({ fiscais: { "ZZ-ML-FISK_10": enviadoPeloSincronizar }, ligacoesFiscais: { MLB910010: "ZZ-ML-FISK_10" } });
+      conferir(
+        "fiscal do kit: quem confere usa o titulo do ANUNCIO, como o Sincronizar",
+        [
+          (await fiscalDoRise.anuncioComPlano(aKitFiscal.id)).plano.corpos[0].title,
+          (await fiscalDoRise.planoFiscalDoSku("ZZ-ML-FISK_10")).corpos[0].title,
+          (await fiscalDoRise.situacaoFiscalDoAnuncio(aKitFiscal.id, { ml: mlKitFiscal })).diferencas,
+        ],
+        [tituloDoAnuncio, tituloDoAnuncio, []],
+      );
+      await relerEstadosML({ ml: mlKitFiscal, bling: blingSemKits({ produtos: [], saldos: {} }), agora: new Date("2026-12-01T10:00:00Z"), anuncioIds: [aKitFiscal.id] });
+      const fiscalDoKit = (await prisma.anuncio.findUnique({ where: { id: aKitFiscal.id }, select: { dados: true } })).dados.publicacao.fiscal ?? null;
+      conferir("fiscal do kit: a releitura nao acende o '!' com o ML igual ao titulo do anuncio", fiscalDoKit?.igual === false ? fiscalDoKit.diferencas : [], []);
     }
 
     const { estadoDoIconeML, rotuloDoIconeML } = await import("../src/lib/canaisDeVenda/ml/icone.js");
