@@ -642,6 +642,28 @@ try {
   );
   conferir("fator: quantidade em unidades do Rise e valor por unidade", [noBling?.itens?.[0]?.quantidade, noBling?.itens?.[0]?.valor, noBling?.itens?.[1]?.quantidade], [20, 10, 1]);
   conferir("internas levam o numero da proposta", /Proposta \d+ do Rise/.test(noBling?.observacoesInternas ?? ""), true);
+  // Parcelas no pedido (30/12/2026, o 18409 do SENAI saiu "a vista" vencendo no dia): a soma bate com o total do pedido.
+  const somaDasParcelas = Math.round((noBling?.parcelas ?? []).reduce((soma, parcela) => soma + parcela.valor * 100, 0));
+  const totalDaProposta = Math.round((await banco.lerProposta(p2.numero)).totais.total * 100);
+  conferir("pedido leva parcelas que somam o total", [Boolean(noBling?.parcelas?.length), somaDasParcelas], [true, totalDaProposta]);
+  conferir("dias: 28 dias", pedido.diasDasParcelas("28 dias"), [28]);
+  conferir("dias: 30/60/90", pedido.diasDasParcelas("30/60/90 dias"), [30, 60, 90]);
+  conferir("dias: 3x mensal", pedido.diasDasParcelas("Cartão em 3x"), [30, 60, 90]);
+  conferir("dias: à vista", pedido.diasDasParcelas("À vista"), [0]);
+  conferir("dias: sem condição com 2 parcelas", pedido.diasDasParcelas(null, 2), [30, 60]);
+  const senai = pedido.parcelasDoPedido({ condicaoNome: "28 dias", formaPagamento: "Transferência", parcelas: 1, entradaPercentual: 0 }, { total: 405, hoje: "2026-11-30", formaId: 294946 });
+  conferir("SENAI: 1 parcela em 28 dias com a forma", senai.map((p) => [p.dataVencimento, p.valor, p.formaPagamento?.id]), [["2026-12-28", 405, 294946]]);
+  conferir("SENAI: observação da condição", senai[0].observacoes, "28 dias após emissão da NF · Transferência");
+  const tres = pedido.parcelasDoPedido({ condicaoNome: "30/60/90 dias", parcelas: 3, entradaPercentual: 0 }, { total: 100, hoje: "2026-11-30" });
+  conferir("3 parcelas: centavos na última, sem forma", [tres.map((p) => p.valor), tres.map((p) => p.dataVencimento), "formaPagamento" in tres[0]], [[33.33, 33.33, 33.34], ["2026-12-30", "2027-01-29", "2027-02-28"], false]);
+  const comEntrada = pedido.parcelasDoPedido({ condicaoNome: "50% de entrada + 30 dias", parcelas: 1, entradaPercentual: 50 }, { total: 200, hoje: "2026-11-30" });
+  conferir("entrada hoje e o resto no prazo", comEntrada.map((p) => [p.dataVencimento, p.valor]), [["2026-11-30", 100], ["2026-12-30", 100]]);
+  const formasDoBling = [{ id: 97046, descricao: "Boleto - Moip" }, { id: 800048, descricao: "Cartão Debito/Credito" }, { id: 294946, descricao: "Deposito Bancario/Transferencia" }, { id: 1216567, descricao: "Devolução de mercadorias" }, { id: 92116, descricao: "Dinheiro" }];
+  conferir(
+    "forma do Bling pelo nome",
+    ["Transferência", "Pix", "Boleto", "Cartão de crédito", "Dinheiro", "Permuta", ""].map((f) => pedido.escolherFormaDoBling(formasDoBling, f)),
+    [294946, 294946, 97046, 800048, 92116, null, null],
+  );
   const deNovoPedido = await pedido.gerarPedidoDeVenda(p2.numero, { bling: falso, exigirEscrita: exigir });
   conferir("repetir nao duplica", [deNovoPedido.blingPedidoId, deNovoPedido.jaExistia, falso.estado.pedidosDeVenda.size], [gerado.blingPedidoId, true, 1]);
 

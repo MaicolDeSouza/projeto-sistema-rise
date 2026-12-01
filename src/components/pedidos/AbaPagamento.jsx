@@ -45,7 +45,10 @@ export default function AbaPagamento({ pedido }) {
                 {forma}
                 {pg.forma && pg.forma !== forma && <span className="ml-2 text-sm font-normal text-suave">{pg.forma}</span>}
               </Linha>
-              <Linha rotulo="Parcelas">{parcelas > 1 ? `${parcelas}× de ${moeda.format(valor / parcelas)}` : "À vista"}</Linha>
+              {/* Parcela do Bling (com vencimento): cada uma e um pagamento com o proprio valor; "A vista" so sem vencimento. */}
+              <Linha rotulo="Parcelas">{pg.vencimento ? (parcelas > 1 ? `${pg.parcela ?? indice + 1}ª de ${parcelas}` : "1 parcela") : parcelas > 1 ? `${parcelas}× de ${moeda.format(valor / parcelas)}` : "À vista"}</Linha>
+              <Linha rotulo="Vencimento">{pg.vencimento ? <span className="tabular-nums">{pg.vencimento.split("-").reverse().join("/")}</span> : null}</Linha>
+              <Linha rotulo="Condição">{pg.observacao || null}</Linha>
               <Linha rotulo="Valor">
                 <span className="tabular-nums">{moeda.format(valor)}</span>
               </Linha>

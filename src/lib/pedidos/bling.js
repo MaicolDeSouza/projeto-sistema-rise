@@ -84,12 +84,18 @@ export function normalizarPedidoBling({ pedido, formas = [], situacoes = [], nfe
   p.statusDaOrigemDetalhe = null;
 
   const parcelas = pedido.parcelas ?? [];
-  p.pagamento = parcelas.map((parcela) => {
+  p.pagamento = parcelas.map((parcela, indice) => {
     const forma = formas.find((f) => String(f.id) === String(parcela.formaPagamento?.id));
+    // No Bling cada parcela e um pagamento com o proprio valor e vencimento (30/11/2026: o pedido do SENAI vence em 28 dias
+    // e a tela dizia "A vista"). `parcela` e a posicao dela; vencimento AAAA-MM-DD ("0000-00-00" = sem data).
+    const vencimento = /^\d{4}-\d{2}-\d{2}$/.test(String(parcela.dataVencimento ?? "")) && !String(parcela.dataVencimento).startsWith("0000") ? parcela.dataVencimento : null;
     return {
       forma: texto(forma?.descricao),
       tipo: null,
       parcelas: parcelas.length,
+      parcela: indice + 1,
+      vencimento,
+      observacao: texto(parcela.observacoes),
       valor: dinheiro(parcela.valor),
       valorPago: null,
       status: null,

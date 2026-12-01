@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { lerProposta } from "@/lib/propostas/banco";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
-import { hojeEmSaoPaulo, itensComFreteDiluido, prazoGeral, textoDoPagamento, TEXTO_DO_FRETE } from "@/lib/propostas/regras";
+import { hojeEmSaoPaulo, itensComFreteDiluido, prazoGeral, somarDias, textoDoPagamento, TEXTO_DO_FRETE, valoresDoPagamento } from "@/lib/propostas/regras";
 
 /**
  * A proposta APROVADA vira pedido de venda no Bling (spec 2026-11-12, extra B). O pedido volta sozinho para Vendas pela
@@ -12,14 +12,91 @@ import { hojeEmSaoPaulo, itensComFreteDiluido, prazoGeral, textoDoPagamento, TEX
  * no Bling (`blingId`): item avulso e recusado com o motivo, para o operador cadastrar o produto antes.
  *
  * NUNCA MEDIDO: o corpo exato que o Bling aceita em `POST /pedidos/vendas`. O primeiro envio real e no produto de teste
- * (ZZ-TESTE-BLING), com o OK do dono. As parcelas NAO vao (a forma de pagamento do Bling tem id da conta e a soma das
- * parcelas tem de bater com o total): o pagamento combinado vai nas observacoes internas.
+ * (ZZ-TESTE-BLING), com o OK do dono. As parcelas vao desde 30/12/2026 (pedido do dono no 18409 do SENAI: sem elas o Bling
+ * punha uma parcela a vista vencendo no dia, sem forma, e o pedido ficava diferente da OC): vencimento pelos dias da
+ * condicao, forma casada pelo nome com as formas do Bling, soma igual ao total. O pagamento combinado continua nas internas.
  */
 
 /** fretePorConta do Bling: 0 remetente (CIF), 1 destinatario (FOB), 9 sem transporte (cliente retira). */
 const FRETE_NO_BLING = { CIF: 0, FOB: 1, RETIRA: 9 };
 
-export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling, hoje = hojeEmSaoPaulo() }) {
+const semAcento = (texto) =>
+  String(texto ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+
+/**
+ * Os dias de cada parcela, contados de hoje (a condicao conta da emissao da NF, que sai junto do pedido): "28 dias" = [28],
+ * "30/60/90 dias" = [30, 60, 90], "3x" = [30, 60, 90] (mensal), "A vista"/"Antecipado"/sem condicao = [0]. Com N parcelas na
+ * proposta e a condicao sem prazos, N mensais.
+ */
+export function diasDasParcelas(condicaoNome, parcelas = 1) {
+  const texto = semAcento(condicaoNome);
+  // So o numero colado em "dias": "50% de entrada + 30 dias" e [30], nao [50].
+  const prazos = texto.match(/(\d+(?:\s*\/\s*\d+)*)\s*dias?\b/);
+  if (prazos) return prazos[1].split("/").map((dia) => Number(dia.trim()));
+  const vezes = Number(texto.match(/(\d+)\s*x\b/)?.[1] ?? parcelas) || 1;
+  if (vezes <= 1) return [0];
+  return Array.from({ length: Math.min(vezes, 48) }, (_, indice) => 30 * (indice + 1));
+}
+
+/**
+ * As parcelas do pedido no Bling: a entrada (quando ha) vence hoje e o resto se divide pelos prazos, em centavos, com a
+ * diferenca na ultima (a soma tem de bater com o total do pedido). A observacao e o resumo da condicao (o Bling corta em
+ * ~150 caracteres). `formaId` = a forma de pagamento do Bling; sem ela, a parcela vai sem forma.
+ */
+export function parcelasDoPedido(proposta, { total, hoje = hojeEmSaoPaulo(), formaId = null }) {
+  const dias = diasDasParcelas(proposta.condicaoNome, proposta.parcelas);
+  const valores = valoresDoPagamento({ total, parcelas: dias.length, entradaPercentual: proposta.entradaPercentual, entradaTipo: proposta.entradaTipo, entradaValor: proposta.entradaValor });
+  const observacoes = String(textoDoPagamento({ ...proposta, pagamentoTexto: null }).split("\n")[0] ?? "").slice(0, 150);
+  const forma = formaId ? { formaPagamento: { id: Number(formaId) } } : {};
+  const lista = [];
+  if (valores.entrada > 0) lista.push({ dataVencimento: hoje, valor: valores.entrada, observacoes: `Entrada${observacoes ? ` · ${observacoes}` : ""}`.slice(0, 150), ...forma });
+  let restante = Math.round(valores.restante * 100);
+  dias.forEach((dia, indice) => {
+    const ultima = indice === dias.length - 1;
+    const valor = ultima ? restante : Math.round(valores.parcela * 100);
+    restante -= valor;
+    lista.push({ dataVencimento: somarDias(hoje, dia), valor: valor / 100, observacoes, ...forma });
+  });
+  return lista.filter((parcela) => parcela.valor > 0);
+}
+
+/**
+ * A forma de pagamento do Bling para a da proposta, pelo nome (as formas sao da conta: "Deposito Bancario/Transferencia",
+ * "Boleto ...", "Cartao ...", "Dinheiro"): o nome contido primeiro, depois o grupo (Pix/TED/transferencia vao para deposito).
+ * Sem casar, ou com o Bling fora, null: o pedido sai sem forma, como antes.
+ */
+export function escolherFormaDoBling(formas = [], formaPagamento) {
+  const alvo = semAcento(formaPagamento).trim();
+  if (!alvo) return null;
+  const ativas = formas.filter((forma) => forma?.id && forma?.descricao);
+  const direta = ativas.find((forma) => semAcento(forma.descricao).includes(alvo));
+  if (direta) return direta.id;
+  const GRUPOS = [
+    [/pix|transfer|deposito|ted\b|doc\b/, /deposito|transfer|pix/],
+    [/boleto/, /boleto/],
+    [/cart|credito|debito/, /cart/],
+    [/dinheiro|especie/, /dinheiro/],
+  ];
+  for (const [daProposta, doBling] of GRUPOS) {
+    if (daProposta.test(alvo)) return ativas.find((forma) => doBling.test(semAcento(forma.descricao)) && !/devolu/.test(semAcento(forma.descricao)))?.id ?? null;
+  }
+  return null;
+}
+
+async function formaDoBlingPara(bling, formaPagamento) {
+  if (!String(formaPagamento ?? "").trim()) return null;
+  try {
+    const resposta = await bling.get("/formas-pagamentos", { situacao: 1, limite: 100 });
+    return escolherFormaDoBling(Array.isArray(resposta?.dados?.data) ? resposta.dados.data : [], formaPagamento);
+  } catch {
+    return null;
+  }
+}
+
+export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling, hoje = hojeEmSaoPaulo(), formaId = null }) {
   const totais = proposta.totais;
   // Frete diluido (17/11/2026): os itens vao com o frete no preco e o pedido vai sem frete (o total e o mesmo).
   const diluido = Boolean(proposta.freteDiluido) && proposta.fretePorConta === "CIF" && totais.frete > 0;
@@ -62,6 +139,8 @@ export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling,
       : {}),
     ...(proposta.observacoesNf ? { observacoes: proposta.observacoesNf } : {}),
     observacoesInternas: internas,
+    // O total do pedido no Bling = itens - desconto + frete (o diluido ja esta nos itens): e o total da proposta.
+    parcelas: parcelasDoPedido(proposta, { total: totais.total, hoje, formaId }),
   };
 }
 
@@ -125,7 +204,8 @@ export async function gerarPedidoDeVenda(numero, { bling = clienteBling(), db = 
     return { ok: false, erro: contato.erro };
   }
 
-  const corpo = montarCorpoDoPedido(proposta, { blingContatoId: contato.blingContatoId, produtosNoBling });
+  const formaId = await formaDoBlingPara(bling, proposta.formaPagamento);
+  const corpo = montarCorpoDoPedido(proposta, { blingContatoId: contato.blingContatoId, produtosNoBling, formaId });
   let resposta;
   try {
     resposta = await bling.post("/pedidos/vendas", corpo);

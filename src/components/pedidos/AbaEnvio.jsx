@@ -208,7 +208,11 @@ export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCo
         <dl className="space-y-1.5 text-sm">
           <div className="flex justify-between gap-4">
             <dt className="text-suave">Cobrado do cliente</dt>
-            <dd className="tabular-nums">{moeda.format(pedido.freteCobrado ?? 0)}</dd>
+            {/* Frete diluido da proposta: cobrado dentro do preco dos itens, fora da NF (o Bling fica com 0). */}
+            <dd className="text-right tabular-nums" title={pedido.freteNoPreco ? `Proposta ${pedido.freteNoPreco.proposta}: frete incluído no preço dos produtos; não sai na nota fiscal` : undefined}>
+              {moeda.format(pedido.freteNoPreco ? pedido.freteNoPreco.valor : (pedido.freteCobrado ?? 0))}
+              {pedido.freteNoPreco && <span className="block text-xs text-suave">incluído no preço dos produtos</span>}
+            </dd>
           </div>
           {pedido.origem !== "BLING" && (
             <div className="flex justify-between gap-4">
