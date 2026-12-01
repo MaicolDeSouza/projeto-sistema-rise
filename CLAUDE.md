@@ -542,7 +542,14 @@ conferência nova nos 102 kits publicados: 73 iguais; **16 com o "!" aceso apaga
 com diferença de verdade** ("título do kit diferente": o SKU fiscal no ML ficou com "NX nome do produto", gravado pelo
 `ml-dados-fiscais.js` de antes, e o anúncio tem outro título; um Sincronizar em cada um, ou o script com `--confirmo`, resolve);
 os 5 Premium antigos de 900203_10 a 900207_10 ficam "diferente" enquanto dividirem o código com o Clássico novo; e 121110_3,
-121111_3 e 121112_3 seguem "sem dados fiscais no ML" (falta o Sincronizar deles).
+121111_3 e 121112_3 seguem "sem dados fiscais no ML" (falta o Sincronizar deles). **Os 21 foram igualados no mesmo dia**
+("sim, faça apenas dessa vez" do dono: autorização em massa só daquela vez, não repetir sem perguntar), por um script de uso
+único que chamou o `enviarDadosFiscaisDoAnuncio` (o botão do editor) em cada um: 19 SKUs com o `PUT`, 2 já iguais pelo par de
+mesmo código, nenhuma falha, e os 21 relidos iguais. O título da nota desses kits passou a ser o do ANÚNCIO; nos anúncios
+antigos reaproveitados ele é o título velho do ML ("5x Módulo Relé 1 Canal 5v 10a 5", "10X Níquel ... Com 100mm 10pçs"), e
+antes era "NX NOME DO PRODUTO". Ficaram de fora, de propósito: os 5 Premium antigos, o 220801 (apareceu diferente na simulação
+geral e minutos depois já estava igual) e os 3 kits de acoplamento reaproveitados no dia (o ajuste trocaria o vínculo fiscal do
+anúncio do código unitário para o do kit; fica para o Sincronizar ou Publicar de cada um).
 
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
