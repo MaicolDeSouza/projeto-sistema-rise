@@ -46,8 +46,35 @@ export function diasDasParcelas(condicaoNome, parcelas = 1) {
  * diferenca na ultima (a soma tem de bater com o total do pedido). A observacao e o resumo da condicao (o Bling corta em
  * ~150 caracteres). `formaId` = a forma de pagamento do Bling; sem ela, a parcela vai sem forma.
  */
+/** Soma dias uteis (segunda a sexta; feriado nao conta) a uma data AAAA-MM-DD. */
+export function somarDiasUteis(data, dias) {
+  let atual = data;
+  let faltam = Math.max(0, Math.floor(Number(dias) || 0));
+  while (faltam > 0) {
+    atual = somarDias(atual, 1);
+    const semana = new Date(`${atual}T12:00:00Z`).getUTCDay();
+    if (semana !== 0 && semana !== 6) faltam -= 1;
+  }
+  return atual;
+}
+
+/** Dias uteis que o cliente leva para dar o aceite depois de receber (OC da FIESC/SENAI, item 10: ate 5). */
+const DIAS_UTEIS_DO_ACEITE = 5;
+
+/**
+ * De onde os prazos contam. "28 dias apos o recebimento" (pedido do dono em 30/11/2026, a OC 2822 do SENAI conta do
+ * recebimento e aceite da mercadoria): da entrega estimada = hoje + o maior prazo dos itens + 5 dias uteis de aceite. As
+ * outras condicoes contam da emissao da NF, que sai junto do pedido (hoje).
+ */
+export function inicioDosPrazos(proposta, hoje = hojeEmSaoPaulo()) {
+  if (!/receb|entrega|aceite/.test(semAcento(proposta.condicaoNome))) return hoje;
+  const prazo = Math.max(0, ...(proposta.itens ?? []).map((item) => (item.prontaEntrega ? 0 : Number(item.prazoDiasUteis) || 0)));
+  return somarDiasUteis(hoje, prazo + DIAS_UTEIS_DO_ACEITE);
+}
+
 export function parcelasDoPedido(proposta, { total, hoje = hojeEmSaoPaulo(), formaId = null }) {
   const dias = diasDasParcelas(proposta.condicaoNome, proposta.parcelas);
+  const inicio = inicioDosPrazos(proposta, hoje);
   const valores = valoresDoPagamento({ total, parcelas: dias.length, entradaPercentual: proposta.entradaPercentual, entradaTipo: proposta.entradaTipo, entradaValor: proposta.entradaValor });
   const observacoes = String(textoDoPagamento({ ...proposta, pagamentoTexto: null }).split("\n")[0] ?? "").slice(0, 150);
   const forma = formaId ? { formaPagamento: { id: Number(formaId) } } : {};
@@ -58,7 +85,7 @@ export function parcelasDoPedido(proposta, { total, hoje = hojeEmSaoPaulo(), for
     const ultima = indice === dias.length - 1;
     const valor = ultima ? restante : Math.round(valores.parcela * 100);
     restante -= valor;
-    lista.push({ dataVencimento: somarDias(hoje, dia), valor: valor / 100, observacoes, ...forma });
+    lista.push({ dataVencimento: somarDias(inicio, dia), valor: valor / 100, observacoes, ...forma });
   });
   return lista.filter((parcela) => parcela.valor > 0);
 }

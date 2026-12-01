@@ -658,6 +658,12 @@ try {
   conferir("3 parcelas: centavos na última, sem forma", [tres.map((p) => p.valor), tres.map((p) => p.dataVencimento), "formaPagamento" in tres[0]], [[33.33, 33.33, 33.34], ["2026-12-30", "2027-01-29", "2027-02-28"], false]);
   const comEntrada = pedido.parcelasDoPedido({ condicaoNome: "50% de entrada + 30 dias", parcelas: 1, entradaPercentual: 50 }, { total: 200, hoje: "2026-11-30" });
   conferir("entrada hoje e o resto no prazo", comEntrada.map((p) => [p.dataVencimento, p.valor]), [["2026-11-30", 100], ["2026-12-30", 100]]);
+  // "28 dias após o recebimento" (30/11/2026): conta da entrega estimada = hoje + prazo dos itens + 5 dias uteis de aceite.
+  conferir("dias úteis pulam o fim de semana", pedido.somarDiasUteis("2026-11-27", 1), "2026-11-30");
+  const aposReceber = { condicaoNome: "28 dias após o recebimento", formaPagamento: "Transferência", parcelas: 1, entradaPercentual: 0, itens: [{ prazoDiasUteis: 10 }, { prontaEntrega: true }] };
+  conferir("recebimento: início = 10 + 5 dias úteis", pedido.inicioDosPrazos(aposReceber, "2026-11-30"), "2026-12-21");
+  conferir("recebimento: vence 28 dias depois", pedido.parcelasDoPedido(aposReceber, { total: 405, hoje: "2026-11-30" }).map((p) => [p.dataVencimento, p.observacoes]), [["2027-01-18", "28 dias após o recebimento · Transferência"]]);
+  conferir("sem recebimento conta de hoje", pedido.inicioDosPrazos({ condicaoNome: "28 dias", itens: [{ prazoDiasUteis: 10 }] }, "2026-11-30"), "2026-11-30");
   const formasDoBling = [{ id: 97046, descricao: "Boleto - Moip" }, { id: 800048, descricao: "Cartão Debito/Credito" }, { id: 294946, descricao: "Deposito Bancario/Transferencia" }, { id: 1216567, descricao: "Devolução de mercadorias" }, { id: 92116, descricao: "Dinheiro" }];
   conferir(
     "forma do Bling pelo nome",
