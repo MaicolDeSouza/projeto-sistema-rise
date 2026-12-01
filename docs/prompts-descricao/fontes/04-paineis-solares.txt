@@ -1,0 +1,108 @@
+Escreva a descrição de um mini painel solar fotovoltaico para projetos eletrônicos em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para os mini painéis e as células solares de 0,5V a 18V e até uns 10W, retangulares, quadrados ou redondos, encapsulados em resina epóxi, laminados em PET ou com moldura, vendidos com terminais de solda, com fios soldados ou com cabo e conector, usados para carregar baterias pequenas e alimentar circuitos de baixo consumo. Painéis de telhado com moldura de alumínio e conector MC4, controladores de carga, módulos carregadores (CN3065, TP4056), estruturas, presilhas e kits educacionais montados não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Tamanho, contando espaços: o primeiro até 250 caracteres, o segundo até 400. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O Mini Painel Solar <tensão> <potência> <medidas> é uma placa fotovoltaica que transforma a luz do sol em energia elétrica para <2 ou 3 usos confirmados: carregar baterias pequenas, alimentar sensores e placas de baixo consumo, projetos escolares>, e oferece <o diferencial: tamanho compacto, corrente para carregar uma bateria por dia, fios já soldados>.” Só o que estiver confirmado.
+
+Segundo parágrafo: o porquê de ele ser bom, em 2 ou 3 frases. Diga como ele é ligado (pelos terminais de solda do verso, pelos fios soldados ou pelo conector, conforme o produto) e, a cada recurso citado, o que ele permite: a tensão (alimentar um módulo carregador ou um regulador), a corrente (quanto tempo leva para repor a carga), a ligação em série ou em paralelo (somar tensão ou corrente com outro painel igual). Feche com o cuidado de uso: para carregar bateria de lítio, o painel vai ligado a um módulo carregador ou controlador de carga, nunca direto nos polos da bateria.
+
+Ao voltar a falar do produto, use “o painel” ou “a placa solar” como sujeito. Evite elogios vazios (“altíssima eficiência”, “energia infinita”, “o melhor do mercado”), repetir o título inteiro ou enumerar especificações. Não mencione valores desconhecidos ou divergentes. Não prometa que ele carrega celular, liga motor, funciona na sombra, atrás do vidro ou com luz de lâmpada sem fonte que diga isso para o mesmo painel.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Tensão de Saída: substitui Tensão, Tensão de trabalho, Tensão de operação, Tensão nominal, Voltagem e Vmp: a tensão de trabalho sob sol pleno, “6V”.
+
+Corrente Máxima: substitui Corrente, Corrente de trabalho, Corrente fornecida, Corrente de funcionamento e Imp: a corrente sob sol pleno, “160mA”. A faixa “0 a 200mA” vira o valor máximo, e só se ele não divergir (ver REGRAS ESPECÍFICAS).
+
+Potência: substitui Potência máxima, Potência de saída e Pmax: “1W”.
+
+Tipo de Célula: substitui Material, Tipo e Tecnologia: “silício policristalino”, “silício monocristalino” ou “silício amorfo”. “Silicatos”, “metal” e “fotocélula” não são tipo de célula.
+
+Encapsulamento: “resina epóxi”, “laminado PET” ou “vidro temperado com moldura de alumínio”. Só com fonte do mesmo painel.
+
+Terminais: “pads de solda no verso”, “fios vermelho (+) e preto (-) soldados” ou “cabo com conector <tipo>”. Com o comprimento do fio ou do cabo quando a fonte disser.
+
+Tensão em Circuito Aberto: substitui Voc e Tensão a vazio: “7,2V”. Corrente de Curto-Circuito: substitui Isc: “180mA”. Só com fonte do mesmo painel; nunca calcule.
+
+Eficiência: “17%”. Temperatura de Operação: “-20°C a 65°C”. Só com fonte do mesmo painel.
+
+Use Tensão e Corrente, nunca Voltagem e Amperagem.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Tensão de Saída”, valor “6V”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Cor, Origem, Número de células, Material “silicatos / metal”, Aplicações, “estrutura leve e compacta”).
+
+Campos obrigatórios:
+Tensão de Saída; Corrente Máxima; Potência; Tipo de Célula; Terminais.
+
+Campos condicionais (só com fonte):
+Encapsulamento; Tensão em Circuito Aberto; Corrente de Curto-Circuito; Eficiência; Temperatura de Operação.
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos e são OBRIGATÓRIOS (ver PESO E DIMENSÕES). Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 6V, 160mA, 1W, 110x60mm, 5,5V. Use vírgula decimal (0,36W, nunca 0.36W). Nunca use ponto e vírgula dentro de um valor.
+
+REGRAS ESPECÍFICAS
+
+Tensão, potência e medidas vêm do título e do cadastro: elas identificam o painel. Painel com as mesmas tensão e potência e outra medida é OUTRO painel (o 6V 1W de 110x60mm não é o de 112x84mm nem o de 133x73mm): a ficha dele não vale como referência.
+
+Corrente diverge muito entre as lojas para o mesmo painel. Escolha, nesta ordem: a que o fornecedor publica; a mais repetida entre as lojas que vendem a MESMA medida; e, no empate, a que fica mais perto de potência ÷ tensão (1W ÷ 6V = 167mA). A faixa “0 a 200mA” e as correntes acima de potência ÷ tensão não valem sozinhas. Registre a escolha em decisoes. Sem nenhuma fonte, a corrente não é calculada: omita o campo.
+
+Potência sem fonte e com tensão e corrente confirmadas: tensão × corrente, arredondada como a família vende (6V × 0,16A = 0,96W, escrito “1W” só se o título disser 1W). Registre a conta em decisoes.
+
+Terminais decidem a compra: o mesmo painel é vendido sem fios (pads de solda no verso) e com fios soldados, e o fornecedor trata os dois como produtos diferentes. Use o título, o cadastro e o código do fornecedor do produto; uma loja que vende a versão com fios não prova que este tem fios. Sem fonte, omita o campo e registre em decisoes.
+
+Tensão em circuito aberto é sempre maior que a tensão de saída e nunca é estimada por porcentagem. Não escreva que o painel é à prova d’água, resiste à chuva ou ao granizo sem fonte do mesmo painel. Não escreva que ele carrega bateria de lítio direto: diga que precisa de um módulo carregador ou controlador de carga, e um diodo Schottky em série só quando a fonte disser.
+
+O módulo carregador, a bateria, os fios e o multímetro que aparecem nas fotos não acompanham o painel, a não ser que o título diga.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência. Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro e único item é o próprio painel, com quantidade e nome técnico: “01 MINI PAINEL SOLAR 6V 1W 110X60MM”. Fios ou cabo só entram no nome quando o título disser (“COM FIOS SOLDADOS”).
+
+PESO E DIMENSÕES (OBRIGATÓRIOS)
+
+O Rise usa o peso e as medidas para calcular o frete: pesoGramas e dimensoesMm são obrigatórios.
+
+dimensoesMm: comprimento, largura e espessura do painel, em milímetros, com o maior lado primeiro (110 x 60 x 2,5). Comprimento e largura vêm do título; a espessura, da referência da mesma medida. O fio solto não conta na medida.
+
+pesoGramas: procure nesta ordem e pare no primeiro que der o número:
+1. O cadastro do produto ou uma referência que publique o peso da MESMA medida, desde que o número caiba no painel.
+2. O datasheet ou uma loja que publique o peso do mesmo painel (mesma tensão, potência e medida).
+3. Cálculo pela área: os painéis de epóxi em placa de fibra de vidro pesam perto de 0,4g por cm² com 2,5 a 3mm de espessura (110 x 60mm = 66cm² ≈ 27g). Registre a conta em decisoes.
+Peso abaixo de 0,15g por cm² num painel de epóxi é erro de digitação da loja (ex.: 5g num painel de 110x60mm): descarte e registre em decisoes. Peso com embalagem nunca. Peso com uma casa decimal quando menor que 10g. Não deduza medida pela foto.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt (divergências do mesmo campo compartilham o nome). opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira o título e o cadastro para tensão, potência e medidas, e as regras acima para corrente e terminais. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.

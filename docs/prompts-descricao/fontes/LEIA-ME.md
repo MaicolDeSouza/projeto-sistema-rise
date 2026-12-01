@@ -47,3 +47,14 @@ Segue as regras dos prompts de Embarcados e de Componentes (ver `../embarcados/L
 de "tem" e " / " entre informações distintas no mesmo valor.
 
 - **09/11/2026:** a seção PARÁGRAFOS de todos os prompts desta pasta passou a trazer o bloco ESTILO DOS PARÁGRAFOS (regras comuns em `../LEIA-ME.md`, pedido do dono: o texto não fluía); o conteúdo de cada parágrafo continua o mesmo.
+- [Painéis solares](04-paineis-solares.txt) (30/11/2026, pedido do dono com o 220801, mini painel 6V 1W 110x60mm, "estarei
+  comprando mais desses painéis solares similares"): os mini painéis e células de 0,5V a 18V e até uns 10W (epóxi, PET ou
+  com moldura; terminais de solda, fios soldados ou cabo), a família que a Fortek vende (3V 0,36W, 4V 130mA, 5,5V 240mA,
+  6V 1W com e sem fios, 6V 210mA, 6V 1,5W, 6V 3W, 12V 150mA). Feito a partir das 9 lojas vinculadas ao 220801 (Smartkits,
+  Piscaled, Mamute, Saravati, Eletrogate, Proesi) e das fichas de fora (Soldered 108763, BC Robotics, Jameco). Regras
+  próprias: a corrente diverge muito entre lojas para o mesmo painel (160, 180, 200 e 220mA no 6V 1W), então vale a do
+  fornecedor, depois a mais repetida na MESMA medida e, no empate, a mais perto de potência ÷ tensão; o mesmo painel com
+  outra medida é outro painel; terminais (sem fios × com fios soldados) decidem a compra e só com fonte do próprio produto;
+  peso abaixo de 0,15g/cm² num painel de epóxi é erro da loja (a Saravati publica 5g no 110x60mm, a Soldered mede 27,5g) e
+  o cálculo pela área usa ~0,4g/cm². Ficam de fora os painéis de telhado com MC4, controladores, módulos carregadores e
+  estruturas. Parágrafos até 250 e 400. Na biblioteca da VPS, o nome "Fontes-Painéis Solares". Esperando a aprovação do dono.
