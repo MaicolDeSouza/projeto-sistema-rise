@@ -535,6 +535,15 @@ também o prompt de painéis solares de outra sessão (`72738558`, só `docs/`).
 com 30/11/2026 20:40 sozinho (a rotina releu antes de mim). **2 falhas antigas no `teste:pedidos`** ("lista do mes" das notas de
 devolução), que já falhavam antes da mudança, perto da virada do mês em UTC: não investigadas.
 
+**Deploy 01.12.2026.160 (commit `8e5d738`, 01/12/2026):** "Subir a correção" do dono, sem migration. Levou o **"!" fiscal do kit
+pelo título do anúncio** (`planoFiscalDoAnuncio`; ver "Dados fiscais do ML") e o prompt de acoplamentos de outra sessão
+(`0040a7fd`, só `docs/`). Conferido: as 6 respostas de fora e os 6 contêineres de pé. Medido logo depois, só lendo, com a
+conferência nova nos 102 kits publicados: 73 iguais; **16 com o "!" aceso apagam** na releitura seguinte do worker; **21 acendem
+com diferença de verdade** ("título do kit diferente": o SKU fiscal no ML ficou com "NX nome do produto", gravado pelo
+`ml-dados-fiscais.js` de antes, e o anúncio tem outro título; um Sincronizar em cada um, ou o script com `--confirmo`, resolve);
+os 5 Premium antigos de 900203_10 a 900207_10 ficam "diferente" enquanto dividirem o código com o Clássico novo; e 121110_3,
+121111_3 e 121112_3 seguem "sem dados fiscais no ML" (falta o Sincronizar deles).
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
@@ -4198,7 +4207,7 @@ publicou, os 1.007 antigos da conta ficam de fora):**
   no ML desde dd/mm" da aba Divergências (com o link do painel) só vêm depois de 24 h não apto** (`faturaPendente`,
   `HORAS_PARA_AVISAR_FATURA` em `estadoNoML.js`). O log do worker ganhou a linha "faturamento dos anuncios do ML".
 - **O "!" fiscal do kit que voltava depois do Sincronizar** (01/12/2026, print do dono no 900204_20: a aba Status dizia
-  "Diferente do Rise... o Sincronizar corrige" e o Sincronizar respondia "já estavam no ML"; SEM deploy). O título do anúncio
+  "Diferente do Rise... o Sincronizar corrige" e o Sincronizar respondia "já estavam no ML"; NO AR em 01.12.2026.160). O título do anúncio
   mora na COLUNA `Anuncio.titulo` (`salvarRascunhoML` o tira do `dados`), e os três leitores do plano fiscal (`anuncioComPlano`,
   `planoFiscalDoSku` e a `conferirFiscal` da releitura) liam `dados.titulo`, que não existe: caíam no nome do produto base,
   enquanto o Sincronizar (`carregarAnuncioML`) mandava o título do anúncio. Só aparecia no kit de título diferente de "Nx +
