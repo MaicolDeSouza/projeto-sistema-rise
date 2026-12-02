@@ -630,7 +630,18 @@ try {
       [69.28, 69.28],
     );
     conferir("rastreio: pacote e linha ligada", [d.pacotes, p1d.linhas[0].pacote?.codigo, p1d.pacotes[0]?.ultimoEvento, p1d.pacotes[0]?.transportadora], [1, "NN446506474BR", "Chegou ao armazém de consolidação", "AliExpress Selection Standard"]);
-    conferir("depois do detalhe, nao pede de novo", (await importarLista(lista, { cliente: falso })).precisaDetalhe, ["9915189636893461"]);
+    // Consolidacao (PC-0028, 02/12/2026): o AliExpress junta o pacote num codigo novo e o antigo deixa de vir.
+    const consolidado = structuredClone(detalhes);
+    const rastreioDoP1 = consolidado.rastreios.find((rastreio) => rastreio.orderId === "9915244197193461");
+    rastreioDoP1.pacotes = [{ ...rastreioDoP1.pacotes[0], codigo: "NN999999999BR", codigoOrigem: rastreioDoP1.pacotes[0].codigo }];
+    consolidado.detalhes = [];
+    consolidado.rastreios = [rastreioDoP1];
+    await importarDetalhes(consolidado);
+    const p1consolidado = await lerAli("9915244197193461");
+    conferir("consolidado: o pacote antigo sai e a linha vai para o novo", [p1consolidado.pacotes.map((pacote) => pacote.codigo), p1consolidado.linhas[0].pacote?.codigo], [["NN999999999BR"], "NN999999999BR"]);
+    await importarDetalhes({ detalhes: [], rastreios: [{ ...rastreioDoP1, pacotes: [] }] });
+    conferir("rastreio vazio nao apaga os pacotes", (await lerAli("9915244197193461")).pacotes.length, 1);
+    conferir("depois do detalhe, nao pede de novo",(await importarLista(lista, { cliente: falso })).precisaDetalhe, ["9915189636893461"]);
 
     const r2 = await importarLista(lista, { cliente: falso });
     conferir("reimportar nao duplica", [r2.novos, r2.atualizados, await prisma.pedidoAliExpress.count({ where: { externoId: { startsWith: "9915" } } }), falso.estado.lancamentos.length], [0, 2, 2, 2]);

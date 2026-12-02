@@ -285,6 +285,13 @@ export async function importarDetalhes({ detalhes = [], rastreios = [] } = {}) {
       gravados.set(pacote.codigo, gravado.id);
       resumo.pacotes++;
     }
+    // Pacote que o AliExpress deixou de mandar sai (PC-0028, 02/12/2026): no armazem de consolidacao ele junta os pacotes
+    // num codigo novo (com o antigo em `codigoOrigem`) e o antigo some da resposta. Guardado, ficava parado para sempre
+    // em "Chegou ao armazem de consolidacao" e impedia o "todos entregues" do pedido. So com a resposta trazendo algum
+    // pacote, para uma leitura vazia nunca apagar o rastreio inteiro.
+    if (gravados.size > 0) {
+      await prisma.pacoteAliExpress.deleteMany({ where: { pedidoAliExpressId: ali.id, codigo: { notIn: [...gravados.keys()] } } });
+    }
     for (const linha of ali.linhas) {
       const codigo = pacoteDaLinha(rastreio.pacotes, linha);
       if (codigo) await prisma.linhaAliExpress.update({ where: { id: linha.id }, data: { pacoteId: gravados.get(codigo) } });
