@@ -564,6 +564,25 @@ ML preso no anúncio já publicado** (a `enviarMudancasML` apaga a proposta no e
 Conferido: as 6 respostas de fora do script. O "P" do 120608 sai no próximo Sincronizar dele (não some sozinho); não foi visto
 na tela.
 
+**Frete: compra de etiqueta ligada na VPS (02/12/2026):** "quero fazer a compra da primeira etiqueta" do dono: `FRETE_COMPRA=true`
+no `.env` da VPS (cópia `.env.bak-*` ao lado; `app` e `worker` recriados). `EMAIL_ENVIO` continua fora. Na mesma conversa o
+dono trocou o endereço em Dados da empresa (Comunidade Urbana Altos de Galópolis, 2135, CEP 95090-899; a conta do Melhor Envio
+ainda tem Rua Hércules Gallo, CEP 95090-110, que a etiqueta não usa) e foi cadastrada a caixa **CX 16x11x13** (peso vazio
+0,07 kg copiado da CX 19x12x12, direto no banco da VPS). **O remetente é COPIADO para o envio ao cotar**: trocar a empresa
+não muda um rascunho já cotado; o "Cotar de novo" regrava.
+
+**Deploy 02.12.2026.163 (commit `a959fc6`, 02/12/2026):** "Sim, subir" do dono, sem migration. A janela Comprar etiqueta e o
+"Cotar de novo" abrem em **"Outra medida"** com as três medidas do envio quando ele não tem caixa cadastrada (antes o select ficava
+sem valor e MOSTRAVA a primeira caixa, e o "Conferir preço" voltava com o erro das medidas escondido: parecia não fazer nada);
+erro de campo que a janela não desenha vai para a linha geral. Levou também um commit de prompts de outra sessão (`240a686f`, só
+`docs/`). Conferido: as 6 respostas de fora.
+
+**Frete da proposta na estimativa do pedido (02/12/2026, pedido do dono no 18409, commit `76616c5e`, SEM deploy):** o pedido do
+Bling gerado por proposta **CIF** usa o frete que a proposta cobrou do cliente (`PropostaParaCliente.frete`) como "Frete pago" da
+estimativa, no lugar do frete padrão das Taxas (`freteDaPropostaDoPedido` em `pedidos/banco.js`, parâmetro `freteDaProposta` da
+`parcelasDaEstimativa`). A estimativa congelada antes disso sem esse frete é refeita UMA vez na próxima leitura do pedido
+(`estimativaValida` com `freteDaProposta`; a nova grava `freteDaProposta: true`). Asserções no `teste:pedidos`.
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
