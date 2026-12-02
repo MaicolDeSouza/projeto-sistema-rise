@@ -294,6 +294,8 @@ export function PopupEstoque({ produto, aoFechar }) {
   const leituraIniciada = useRef(false);
   // O numero que a lista mostrava ao abrir: se o Bling disse outro, a lista e atualizada.
   const estoqueAoAbrir = useRef(produto.estoque);
+  // O mesmo numero para o desenho (ref nao se le durante o render).
+  const [listaAoAbrir] = useState(produto.estoque);
 
   async function lerSaldo() {
     let lida;
@@ -329,7 +331,19 @@ export function PopupEstoque({ produto, aoFechar }) {
     limparErro();
   }
 
+  // Zerar = Balanco com contagem 0 (pedido do dono em 02/12/2026): no 170114 uma Saida de 13 sobre o saldo de 14 lido
+  // do Bling deixou 1 unidade, que o Mercado Livre vendeu com a prateleira vazia. O Balanco grava o total, a Saida
+  // subtrai do saldo, e o saldo pode ter mudado desde que a lista foi lida.
+  function zerar() {
+    setTipo("BALANCO");
+    setQuantidade("0");
+    setMotivo(MOTIVOS.BALANCO[0]);
+    limparErro();
+  }
+
   const saldo = leitura?.ok ? leitura.estoque : null;
+  // A lista mostrava outro numero: quem pensou a conta pelo da lista erraria a Saida (o caso do 170114).
+  const listaDiferente = saldo !== null && listaAoAbrir !== null && listaAoAbrir !== undefined && saldo !== listaAoAbrir;
   const digitada = quantidade === "" ? null : Number(quantidade);
   const depois = digitada === null || saldo === null ? null : novoSaldo(tipo, saldo, digitada);
   const diferenca = depois === null ? null : depois - saldo;
@@ -402,11 +416,28 @@ export function PopupEstoque({ produto, aoFechar }) {
               Lendo o Bling...
             </span>
           ) : (
-            <span className="text-2xl font-medium tabular-nums">
-              {saldo ?? "—"} <span className="text-xs font-normal text-suave">un.</span>
+            <span className="flex items-baseline gap-3">
+              {saldo > 0 && (
+                <button
+                  type="button"
+                  onClick={zerar}
+                  title="Balanço com contagem 0: o saldo fica 0 no Rise e no Bling, qualquer que seja o saldo de agora"
+                  className="rounded border border-borda px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-50"
+                >
+                  Zerar
+                </button>
+              )}
+              <span className="text-2xl font-medium tabular-nums">
+                {saldo ?? "—"} <span className="text-xs font-normal text-suave">un.</span>
+              </span>
             </span>
           )}
         </div>
+        {listaDiferente && (
+          <p className="mt-1 rounded bg-amber-50 px-2 py-1 text-xs text-amber-900" role="status">
+            A lista mostrava {listaAoAbrir} un.; o saldo agora é {saldo} un. Faça a conta por este.
+          </p>
+        )}
         {leitura?.ok && leitura.noBling && (
           <p className="text-right text-[11px] text-suave">
             {leitura.pendentes > 0
