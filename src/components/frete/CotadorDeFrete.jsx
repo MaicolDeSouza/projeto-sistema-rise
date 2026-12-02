@@ -34,12 +34,15 @@ const ORDENS = {
  * `inicial`: { cepDestino, caixaId, pesoKg, valorDeclarado, incompletos, motivo, cidadeDestino }, tudo opcional.
  */
 export default function CotadorDeFrete({ caixas, inicial = {}, aoEscolher, rotuloDaEscolha = "Usar" }) {
+  // Medida digitada a mao (sem caixa) volta como "Outra medida" com os numeros: antes caia na primeira caixa da lista
+  // e o "Cotar de novo" trocava em silencio o pacote que o operador tinha medido (ENV-0001, 02/12/2026).
+  const medidaPropria = !inicial.caixaId && [inicial.comprimentoCm, inicial.larguraCm, inicial.alturaCm].every((valor) => Number(valor) > 0);
   const [campos, setCampos] = useState({
     cepDestino: formatarCep(String(inicial.cepDestino ?? "")),
-    caixaId: inicial.caixaId ?? (caixas[0]?.id || "outra"),
-    comprimentoCm: "",
-    larguraCm: "",
-    alturaCm: "",
+    caixaId: inicial.caixaId ?? (medidaPropria ? "outra" : caixas[0]?.id || "outra"),
+    comprimentoCm: medidaPropria ? paraTexto(inicial.comprimentoCm) : "",
+    larguraCm: medidaPropria ? paraTexto(inicial.larguraCm) : "",
+    alturaCm: medidaPropria ? paraTexto(inicial.alturaCm) : "",
     pesoKg: paraTexto(inicial.pesoKg),
     valorDeclarado: paraTexto(inicial.valorDeclarado),
   });

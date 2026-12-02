@@ -31,8 +31,10 @@ export default function EnvioDoPedido({ pedido, envio, caixas, cotacaoDaProposta
         valorDeclarado: pedido.totalProdutos,
       };
       // Recotar parte do rascunho; o primeiro cotar, da cotacao da proposta de origem; sem nenhum, da sugestao pelos itens.
-      if (envio) return setInicial({ ...base, caixaId: envio.caixaDeEnvioId ?? undefined, pesoKg: envio.pesoKg, valorDeclarado: envio.valorDeclarado });
-      if (cotacaoDaProposta) return setInicial({ ...base, caixaId: cotacaoDaProposta.caixaId ?? undefined, pesoKg: cotacaoDaProposta.pesoKg });
+      // As tres medidas vao junto: sem caixa cadastrada, o cotador abre em "Outra medida" com elas (e nao na 1a caixa).
+      const medidas = (de) => ({ comprimentoCm: de.comprimentoCm, larguraCm: de.larguraCm, alturaCm: de.alturaCm });
+      if (envio) return setInicial({ ...base, ...medidas(envio), caixaId: envio.caixaDeEnvioId ?? undefined, pesoKg: envio.pesoKg, valorDeclarado: envio.valorDeclarado });
+      if (cotacaoDaProposta) return setInicial({ ...base, ...medidas(cotacaoDaProposta), caixaId: cotacaoDaProposta.caixaId ?? undefined, pesoKg: cotacaoDaProposta.pesoKg });
       const itens = (pedido.itens ?? []).filter((item) => item.produtoId).map((item) => ({ produtoId: item.produtoId, quantidade: item.quantidade, valorUnitario: item.precoUnitario }));
       const sugerido = itens.length ? await pacoteSugeridoAcao(itens) : null;
       setInicial({

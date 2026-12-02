@@ -20,8 +20,14 @@ const BOTAO = "inline-flex items-center gap-1.5 rounded px-4 py-2 text-sm font-m
  */
 export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = false, aoFechar, aoConcluir }) {
   const [passo, setPasso] = useState(retomar ? "confirmar" : "pacote");
+  // Envio sem caixa cadastrada (medida digitada no cotador) abre em "Outra medida" com as tres medidas. Sem essa opcao o
+  // select ficava sem valor e o navegador MOSTRAVA a primeira caixa, enquanto ia vazio ao servidor (ENV-0001, 02/12/2026).
+  const emTexto = (valor) => (valor === null || valor === undefined ? "" : String(valor).replace(".", ","));
   const [campos, setCampos] = useState({
-    caixaId: envio.caixaDeEnvioId ?? "",
+    caixaId: envio.caixaDeEnvioId ?? "outra",
+    comprimentoCm: envio.caixaDeEnvioId ? "" : emTexto(envio.comprimentoCm),
+    larguraCm: envio.caixaDeEnvioId ? "" : emTexto(envio.larguraCm),
+    alturaCm: envio.caixaDeEnvioId ? "" : emTexto(envio.alturaCm),
     pesoKg: String(envio.pesoKg ?? "").replace(".", ","),
     tipoDeDocumento: envio.tipoDeDocumento ?? (chaveDaNota ? "NFE" : "DECLARACAO"),
     chaveNfe: envio.chaveNfe ?? chaveDaNota ?? "",
@@ -39,7 +45,13 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
   function conferir(evento) {
     evento.preventDefault();
     iniciar(async () => {
-      const resposta = await conferirPacoteAcao(envio.id, { ...campos, chaveNfe: campos.tipoDeDocumento === "NFE" ? campos.chaveNfe : null });
+      const outra = campos.caixaId === "outra";
+      const resposta = await conferirPacoteAcao(envio.id, {
+        ...campos,
+        caixaId: outra ? null : campos.caixaId,
+        ...(outra ? {} : { comprimentoCm: null, larguraCm: null, alturaCm: null }),
+        chaveNfe: campos.tipoDeDocumento === "NFE" ? campos.chaveNfe : null,
+      });
       if (!resposta?.ok) return setErros(resposta?.erros ?? { geral: resposta?.erro ?? "Não foi possível conferir." });
       setConferido(resposta);
       setPasso("confirmar");
@@ -98,6 +110,7 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
                       {caixa.nome}
                     </option>
                   ))}
+                  <option value="outra">Outra medida</option>
                 </select>
                 {erros.caixaId && <span className="mt-1 block text-[11px] font-normal text-red-700">{erros.caixaId}</span>}
               </label>
@@ -112,6 +125,27 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
                 {erros.pesoKg && <span className="mt-1 block text-[11px] font-normal text-red-700">{erros.pesoKg}</span>}
               </label>
             </div>
+
+            {campos.caixaId === "outra" && (
+              <div className="grid grid-cols-3 gap-4">
+                {[
+                  ["comprimentoCm", "Compr. (cm)"],
+                  ["larguraCm", "Larg. (cm)"],
+                  ["alturaCm", "Alt. (cm)"],
+                ].map(([campo, rotulo]) => (
+                  <label key={campo} className="text-sm font-semibold">
+                    {rotulo}
+                    <input
+                      inputMode="decimal"
+                      value={campos[campo]}
+                      onChange={(e) => mudar(campo, e.target.value.replace(/[^\d.,]/g, ""))}
+                      className={`${CLASSE_CAMPO} ${bordaDoCampo(erros[campo])} tabular-nums`}
+                    />
+                    {erros[campo] && <span className="mt-1 block text-[11px] font-normal text-red-700">{erros[campo]}</span>}
+                  </label>
+                ))}
+              </div>
+            )}
 
             <fieldset>
               <legend className="text-sm font-semibold">Documento</legend>
