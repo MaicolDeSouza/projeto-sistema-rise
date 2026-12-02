@@ -559,6 +559,11 @@ diferente"**: o dono sincronizou os Premium antes deste deploy e o ML ficou com 
 par passam a pedir o título do Clássico. Um Sincronizar em um anúncio de cada par grava o título certo e os dois ficam iguais
 de vez.
 
+**Deploy 01.12.2026.162 (commit `d08c9ff`, 01/12/2026):** "Sim, subir" do dono, sem migration. Levou só a correção do **"P" do
+ML preso no anúncio já publicado** (a `enviarMudancasML` apaga a proposta no envio que dá certo; ver "Dados fiscais do ML").
+Conferido: as 6 respostas de fora do script. O "P" do 120608 sai no próximo Sincronizar dele (não some sozinho); não foi visto
+na tela.
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
@@ -4233,7 +4238,7 @@ publicou, os 1.007 antigos da conta ficam de fora):**
   Clássico novo de 900203_10 a 900207_10) dividem um SKU fiscal só, e um dos dois fica "título diferente" até o antigo sair. No
   `teste:anuncios-ml`, o kit de título próprio; e a asserção "o envio que deu certo apaga o aviso" passou a usar o relógio do
   teste (falhava desde 23/11/2026: o anúncio de teste fica "não apto a faturar" há mais de 24 h pelo relógio de verdade).
-- **O "P" do ML que ficava preso no anúncio JÁ PUBLICADO** (01/12/2026, o 120608; "Sim, corrigir" do dono; SEM deploy). A
+- **O "P" do ML que ficava preso no anúncio JÁ PUBLICADO** (01/12/2026, o 120608; "Sim, corrigir" do dono; NO AR em 01.12.2026.162). A
   proposta (`Anuncio.dados.proposta`, o "P" do ícone) só saía no Publicar de anúncio novo (`publicar.js`, `apagarProposta`).
   Desde 24/11/2026 a `fichaNoPublicado` (`propostaDeAnuncio/ml.js`) também a grava no anúncio que já está publicado (o
   reaproveitado recebe a ficha), e o envio dele, a `enviarMudancasML` (`atualizar.js`: o Sincronizar e o Publicar do
