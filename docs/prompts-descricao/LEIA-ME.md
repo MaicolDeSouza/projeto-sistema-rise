@@ -36,3 +36,7 @@ Em 09/11/2026 os 18 prompts da biblioteca eram cópia exata dos arquivos (confer
 Raspberry Pi (`embarcados/03` a `05`) nunca foram para a biblioteca. Para gravar: pela tela ("Criar descrição", escolher o
 prompt e Salvar) ou por script com `criarPromptDaDescricao` e `salvarPromptDaDescricao` (`src/lib/ia/promptsDescricao.js`)
 dentro do contêiner do app, numa conexão SSH só.
+
+Em 01/12/2026 entraram na biblioteca, conferidos por hash: "CNC-Hotends", "Módulos-Conversores de Comunicação",
+"Módulos-Relés Temporizadores", "Módulos-Sensores Reed" (aprovados pelo dono) e "Embarcados-STM32" (`embarcados/04`, refeito
+no molde novo para o 260103). ESP32 LoRa e Raspberry Pi continuam fora.

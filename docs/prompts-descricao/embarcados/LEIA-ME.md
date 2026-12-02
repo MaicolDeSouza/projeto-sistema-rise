@@ -7,7 +7,9 @@ Versão de trabalho: 12/10/2026. Cinco prompts completos e independentes, para e
 - [Arduino](01-arduino.txt)
 - [ESP32 (sem câmera)](02-esp32.txt)
 - [ESP32 LoRa](03-esp32-lora.txt)
-- [STM32](04-stm32.txt)
+- [STM32](04-stm32.txt) (refeito em 01/12/2026 no molde do Pico, a partir do 260103 e das 12 lojas vinculadas: Blue Pill,
+  Black Pill, placas mínimas e Nucleo; o código do chip decide a memória; a USB da Blue Pill só grava com bootloader; CAN sem
+  transceptor na placa; GPIO do chip x expostos). Na biblioteca da VPS, o nome "Embarcados-STM32".
 - [Raspberry Pi: computadores Model B e Zero](05-raspberry-pi.txt)
 - [ESP32-CAM e ESP32-S3-CAM](06-esp32-cam.txt) (25/10/2026, a partir dos 43 ESP32-CAM coletados de 16 lojas e do 170105:
   câmera, PSRAM e cartão primeiro; a base de gravação ESP32-CAM-MB nos itens só quando o cadastro confirma; Fabricante OEM só

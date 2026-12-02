@@ -27,6 +27,9 @@
   alumínio menos os furos (o 5x8mm dá 8g, o mesmo da Mamute). APROVADO pelo dono em 01/12/2026 ("Aprovo") e gravado
   na biblioteca da VPS com o nome "CNC-Acoplamentos" (o texto da biblioteca é o arquivo sem a quebra de linha final, que a
   gravação tira).
+- [Hotends](03-hotends.txt) (01/12/2026, pedido do dono com o 180601 e o 180612, E3D V6 Bowden e Direct Drive): a
+  garganta (PTFE ou all metal) decide a temperatura e os filamentos; bico, filamento, termistor e aquecedor só da mesma
+  versão. APROVADO pelo dono em 01/12/2026 ("Aprovo os 4") e gravado na biblioteca da VPS como "CNC-Hotends".
 
 Segue as regras dos prompts de Embarcados e de Componentes (ver `../embarcados/LEIA-ME.md` e
 `../componentes/LEIA-ME.md`): campo sem dado confirmado sai da descrição, nomes padronizados por campo, "possui" em vez

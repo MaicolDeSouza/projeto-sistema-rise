@@ -1,0 +1,134 @@
+Escreva a descrição de um módulo conversor de comunicação serial em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para as placas que traduzem o sinal serial de um microcontrolador para outro padrão de comunicação: TTL para RS485 (MAX485, MAX3485, com controle de direção manual ou automático), TTL para RS232 (MAX3232), USB para TTL (CH340, CP2102, FT232RL), USB para RS485 e TTL para CAN (TJA1050, MCP2515). Conversores de nível lógico de 3,3V para 5V, módulos Ethernet, Wi-Fi ou Bluetooth e cabos prontos não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Tamanho, contando espaços: o primeiro até 330 caracteres, o segundo até 550. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O <nome do produto> é uma placa com o chip <MAX485> que converte o sinal serial <TTL> do <Arduino, ESP32 ou outro microcontrolador> para o padrão <RS485> e o caminho de volta, usada para ligar a sua placa a <CLPs, inversores, IHMs e sensores industriais> por um par de fios.” Só o que estiver confirmado.
+
+Segundo parágrafo, 3 ou 4 frases, uma para cada recurso confirmado, dizendo o que ele faz na prática e por quê:
+- o padrão de destino: o RS485 manda o sinal por dois fios (A e B) em modo diferencial, então ele aguenta cabos longos e ruído de motores e máquinas, e vários equipamentos podem ficar no mesmo par de fios (o protocolo Modbus RTU usa esse padrão);
+- o modo de comunicação: no half-duplex a placa ora envia ora recebe, por isso o microcontrolador liga os pinos DE e RE para escolher a direção (ou a placa faz isso sozinha, quando o controle é automático);
+- a ligação: os pinos de 2,54mm vão direto ao microcontrolador e o borne com parafuso recebe os fios A e B da rede, então você monta sem solda;
+- no USB: o chip aparece no computador como uma porta COM, então você grava placas ou conversa com o equipamento pelo programa de terminal, depois de instalar o driver do chip.
+Exemplo: “O RS485 manda o sinal por dois fios em modo diferencial, então ele aguenta cabos longos e o ruído de motores sem perder a mensagem.”
+
+Palavras do dia a dia: quem lê pode nunca ter usado uma rede industrial. Trocas: transceiver = chip conversor; half-duplex = envia ou recebe, um de cada vez; full-duplex = envia e recebe ao mesmo tempo; terminal block e KRE = borne com parafuso; baud rate = velocidade. Ao voltar a falar do produto, use “o módulo” ou “o conversor” como sujeito. Sem elogios vazios (“extremamente funcional”, “excelente relação custo-benefício”, “alta imunidade a ruídos” sem dizer por quê), sem repetir o título inteiro e sem enumerar especificações.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Fabricante: substitui Marca. Placa genérica, sem fabricante declarado (as lojas escrevem OEM, IMP, Importado, Genérica): OEM. Nunca o nome da loja.
+
+Modelo: o código impresso na PLACA, como “HW-97”, “XY-017”. O código do chip não é o modelo da placa: ele vai em Chip. Código interno de loja (“CDT11”, “9217”) não é modelo. Sem código confirmado da mesma placa, omita o campo.
+
+Conversão: substitui Conversor de dados, Conversão de nível de sinal e Tipo: “TTL para RS485 e RS485 para TTL”, “USB para TTL”.
+
+Chip: substitui CI conversor, Controlador e Circuito integrado: “MAX485”, com o sufixo do encapsulamento só quando a fonte da mesma placa o trouxer (“MAX485ESA”, “MAX485CSA”). Sufixos diferentes entre lojas são a mesma peça em outra faixa de temperatura: registre a divergência e, sem decisão, escreva só “MAX485”.
+
+Tensão de Alimentação: substitui Tensão de operação, Tensão de trabalho e Alimentação: “5V”. Ver REGRAS ESPECÍFICAS antes de escrever 3,3V.
+
+Nível Lógico: substitui Nível de sinal: “TTL de 5V”, “TTL de 3,3V e 5V (selecionável por jumper)”.
+
+Modo de Comunicação: substitui Suporta comunicação e Modo: “half-duplex”, “full-duplex”.
+
+Controle de Direção: “pinos DE e RE ligados ao microcontrolador” ou “automático (dispensa os pinos DE e RE)”. Só no RS485 e com fonte da mesma placa ou pelo esquema dela.
+
+Velocidade Máxima: substitui Taxa de transmissão, Velocidade e Baud rate máximo: “até 2,5Mbps”. Para o chip, vale o datasheet do fabricante (MAX485: 2,5Mbps).
+
+Distância Máxima: substitui Alcance e Distância: “até 1.200m em baixa velocidade”. A distância cai quando a velocidade sobe: nunca escreva 1.200m junto da velocidade máxima como se valessem ao mesmo tempo.
+
+Dispositivos na Rede: substitui Quantidade de dispositivos e Unidades de carga: “até 32 dispositivos no mesmo par de fios”, pelo datasheet do chip.
+
+Resistor de Terminação: “resistor de 120Ω na placa”. Só com fonte da mesma placa ou do esquema dela.
+
+Conector de Ligação: substitui Conexão, Conectividade, Pinos e Bornes: “barra de pinos de 2,54mm (RO, RE, DE, DI, VCC, GND) e borne de 2 vias (A e B)”.
+
+Indicação: substitui LED indicador: “LED de alimentação”. Só com fonte.
+
+Driver: só no conversor USB: “CH340 para Windows, Linux e macOS”, com fonte.
+
+Fixação: substitui Furos: “2 furos de 3mm”. Só com fonte.
+
+Compatibilidade: as placas e equipamentos que a fonte confirma, “Arduino, ESP32, Raspberry Pi, CLPs e inversores com RS485”.
+
+Use Tensão, nunca Voltagem; Velocidade, nunca Taxa de bits.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Chip”, valor “MAX485”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Material, Origem, Aplicações, Benefícios, Corrente de 300mA).
+
+Campos obrigatórios:
+Fabricante; Conversão; Chip; Tensão de Alimentação; Nível Lógico; Modo de Comunicação; Conector de Ligação.
+
+Campos condicionais (só com fonte), cada um na posição indicada:
+Modelo (logo depois de Fabricante); Controle de Direção, Velocidade Máxima, Distância Máxima, Dispositivos na Rede e Resistor de Terminação (depois de Modo de Comunicação, nesta ordem); Indicação, Driver, Fixação e Compatibilidade (depois de Conector de Ligação, nesta ordem).
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos e são OBRIGATÓRIOS (o Rise calcula o frete com eles; ver PESO E DIMENSÕES). Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+Não entram em caracteristicas: Origem, Garantia, Unidade de venda, a embalagem, textos de aplicação e propaganda (“Compacto”, “Extremamente funcional”, “Permite comunicação com dois dispositivos de comunicação divergente”).
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 5V, 2,5Mbps, 1.200m, 120Ω, 2,54mm. Use vírgula decimal (2,5Mbps, nunca 2.5Mbps). Nunca use ponto e vírgula dentro de um valor. Informações distintas no mesmo valor se separam por “ / ”; itens da mesma lista, por vírgula.
+
+REGRAS ESPECÍFICAS
+
+Tensão do MAX485: o datasheet da Maxim pede 5V (4,75V a 5,25V). Nunca escreva “3V a 5V” nem “funciona com 3,3V” para placa com MAX485, mesmo que uma loja escreva; 3,3V só com o chip próprio para 3,3V (MAX3485, SP3485) confirmado na mesma placa. Ao falar do ESP32 ou da Raspberry Pi (3,3V) com o MAX485, só diga que funcionam se a fonte da mesma placa explicar a ligação.
+
+Corrente: o MAX485 consome cerca de 300µA (microampères) parado. Lojas escrevem “corrente nominal de 300mA”, que é um erro de unidade: nunca copie 300mA, e omita a corrente se não houver o datasheet.
+
+Placa com controle automático de direção (sem pinos DE e RE, como a XY-017) é outro produto: a ficha dela nunca confirma a do módulo com DE e RE, nem o contrário.
+
+Placa da mesma família com outra medida (31x13mm e 44x14mm) é outra placa: confira a medida antes de usar a referência para peso, conector ou resistor de terminação.
+
+Velocidade, distância e quantidade de dispositivos são do chip, pelo datasheet do fabricante; a loja que publica esses números confirma só quando bate com o datasheet.
+
+Texto marcado pela loja como “gerado por IA” não comprova especificação: use só a ficha técnica dela, e com cuidado. Lista de fornecedor sem ficha técnica não comprova especificação.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência; prefira o datasheet do chip (Maxim/Analog Devices, WCH, Silicon Labs, FTDI) para os dados do chip. Dados do chip não comprovam medidas, conectores ou componentes da placa. Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro item é o próprio módulo, com quantidade e nome técnico, sem acessórios no nome. Cabo, jumpers e barra de pinos solta só quando o cadastro ou o título confirmarem que acompanham.
+
+PESO E DIMENSÕES (OBRIGATÓRIOS)
+
+O Rise usa o peso e as medidas para calcular o frete: pesoGramas e dimensoesMm são obrigatórios e só ficam null quando nenhum passo abaixo der resultado, e então decisoes diz o que foi procurado.
+
+pesoGramas: número em gramas, com uma casa decimal quando for menor que 10. dimensoesMm: comprimento, largura e altura da placa montada em milímetros (a altura inclui os pinos e o borne). Nunca a embalagem.
+
+Procure nesta ordem e pare no primeiro que der o número:
+1. O cadastro do produto ou as referências fornecidas da MESMA placa (mesmo chip e mesma medida); com várias, a mais repetida.
+2. O fabricante da placa ou uma loja na internet que publique a MESMA placa.
+3. Placa de outra medida NÃO serve como está: deixe null e diga em decisoes o que foi procurado.
+
+Peso muito acima dos outros (15g para uma placa de 4g) é peso com embalagem: descarte e registre. As lojas trocam a ordem dos eixos: o comprimento é o maior lado. Não deduza medida pela foto.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt (divergências do mesmo campo compartilham o nome). opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira o datasheet do chip para os dados dele, a mesma placa para medidas e conectores e fontes independentes. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.

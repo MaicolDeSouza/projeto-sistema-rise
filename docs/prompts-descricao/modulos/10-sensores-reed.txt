@@ -1,0 +1,127 @@
+Escreva a descrição de um sensor magnético reed switch em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para os interruptores acionados por ímã: a ampola reed de vidro (2 terminais NA, 3 terminais com NA e NF), os módulos reed em placa (KY-021, KY-025, com comparador) e os sensores magnéticos de porta e janela com o ímã (MC-38). Sensores de efeito Hall, ímãs avulsos, chaves fim de curso e sensores indutivos não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Tamanho, contando espaços: o primeiro até 330 caracteres, o segundo até 550. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O <nome do produto> é um interruptor <normalmente aberto> que fecha o contato quando um ímã chega perto, usado para detectar <portas e janelas abertas, a volta de uma roda, o nível de um líquido ou a posição de uma peça> em projetos com <Arduino, ESP32 ou circuitos de alarme>.” Só o que estiver confirmado.
+
+Segundo parágrafo, 3 ou 4 frases, uma para cada recurso confirmado, dizendo o que ele faz na prática e por quê:
+- como funciona: duas lâminas de metal ficam presas dentro de uma ampola de vidro fechada e se encostam quando o ímã chega perto, então o contato fecha sem nenhum toque e não se desgasta com poeira ou umidade;
+- o tipo de contato: no NA o circuito fica aberto sem ímã e fecha com o ímã; no NF é o contrário; com 3 terminais você escolhe o NA ou o NF pela ligação;
+- a ligação com o microcontrolador: o reed é passivo e não precisa de alimentação própria, por isso basta ligá-lo entre um pino de entrada e o GND, com o resistor de pull-up interno da placa ligado;
+- o limite do contato: as lâminas aguentam pouca corrente, então o reed comanda sinais e relés, e não liga lâmpadas, motores ou outras cargas direto;
+- o cuidado com o vidro: a ampola é de vidro fino, por isso você dobra os terminais segurando perto do vidro com um alicate, para a dobra não forçar a ampola.
+Exemplo: “O reed switch fecha o contato quando o ímã chega perto, porque as duas lâminas dentro da ampola são atraídas pelo campo e se encostam.”
+
+Palavras do dia a dia: quem lê pode nunca ter usado um sensor magnético. Trocas: NO = NA (normalmente aberto); NC = NF (normalmente fechado); glass envelope e bulbo = ampola; leads = terminais; AT (ampère-espira) = sensibilidade. Ao voltar a falar do produto, use “o reed switch” ou “o sensor” como sujeito. Sem elogios vazios (“verificação precisa e eficiente”, “alta qualidade”, “invólucro resistente”), sem repetir o título inteiro e sem enumerar especificações. Não diga a distância em que o ímã aciona sem fonte: ela depende do ímã usado.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Fabricante: substitui Marca. Quem fabrica a ampola ou o sensor (ex.: Fluxus, Standex-Meder, OKI). Peça genérica, sem fabricante declarado: OEM. Nunca o nome da loja. A ficha de um fabricante (Fluxus BH-2X14) não faz da peça genérica uma Fluxus: ela só vale como referência da medida.
+
+Modelo: o código do fabricante, como “BH-2X14MM-GRN-GP”, “MKA-14103”. Sem código do fabricante confirmado na mesma peça, omita o campo.
+
+Tipo de Contato: substitui Contato, Tipo de contato e Posição do contato: “NA (normalmente aberto)”, “NF (normalmente fechado)”, “reversível (NA e NF)”.
+
+Terminais: substitui Quantidade de terminais e Pinos: “2”, “3”.
+
+Dimensões da Ampola: substitui Dimensões da ampola, Comprimento do vidro e Diâmetro: diâmetro x comprimento do VIDRO, no formato do título: “2x14mm”.
+
+Comprimento Total: substitui Comprimento total: a peça de ponta a ponta com os terminais, “44mm”.
+
+Corrente Máxima de Comutação: substitui Corrente máxima e Corrente: “0,5A”.
+
+Tensão Máxima de Comutação: substitui Tensão máxima e Tensão (max): a tensão que o contato pode ligar e desligar, “100V”. Ver REGRAS ESPECÍFICAS.
+
+Potência Máxima de Comutação: substitui Potência máxima e Potência (max): “10W”.
+
+Sensibilidade: substitui Operação, Sensibilidade magnética e Faixa de acionamento: “10AT a 20AT”.
+
+Resistência de Contato: substitui Resistência inicial de contato: “até 100mΩ”.
+
+Material da Ampola: substitui Material do encapsulamento: “vidro”.
+
+Vida Útil: substitui Vida elétrica e Operações: “10.000.000 de operações”, só com fonte da mesma peça e com a condição de carga quando a fonte a der.
+
+Distância de Acionamento: só no módulo e no sensor de porta, com fonte da mesma peça e o ímã que a acompanha: “até 15mm com o ímã incluso”.
+
+Use Tensão, nunca Voltagem; Corrente, nunca Amperagem.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Tipo de Contato”, valor “NA (normalmente aberto)”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Capacitância, Frequência de operação, Rigidez dielétrica, Origem).
+
+Campos obrigatórios:
+Fabricante; Tipo de Contato; Terminais; Dimensões da Ampola; Comprimento Total; Corrente Máxima de Comutação.
+
+Campos condicionais (só com fonte), cada um na posição indicada:
+Modelo (logo depois de Fabricante); Tensão Máxima de Comutação, Potência Máxima de Comutação, Sensibilidade e Resistência de Contato (depois de Corrente Máxima de Comutação, nesta ordem); Material da Ampola, Vida Útil e Distância de Acionamento (no fim, nesta ordem).
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos e são OBRIGATÓRIOS (o Rise calcula o frete com eles; ver PESO E DIMENSÕES). Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+Não entram em caracteristicas: Origem, Garantia, Unidade de venda, a embalagem, textos de aplicação e propaganda.
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 0,5A, 100V, 10W, 2x14mm, 20AT, 100mΩ. Use vírgula decimal (0,5A, nunca 0.5A). Nunca use ponto e vírgula dentro de um valor. Informações distintas no mesmo valor se separam por “ / ”; itens da mesma lista, por vírgula.
+
+REGRAS ESPECÍFICAS
+
+Tensão de comutação não é rigidez dielétrica: a ampola de 2x14mm comuta até cerca de 100V e isola cerca de 250V entre os contatos aberta. O “300VDC” ou “250V” que as lojas escrevem costuma ser a rigidez dielétrica (ou a de outra ampola maior): só escreva a Tensão Máxima de Comutação com fonte que diga que é a de comutação, e registre a divergência.
+
+A medida decide a peça: 2x14mm é o diâmetro e o comprimento do vidro. A loja que escreve “Comprimento 15mm” fala da ampola, e “44mm” ou “45mm” é a peça com os terminais; não troque uma pela outra. Ampola de outro tamanho (2,5x14mm, 3x20mm) é outra peça e não confirma corrente, tensão, potência nem sensibilidade.
+
+A sensibilidade varia por lote e fabricante (as lojas dão 10AT a 20AT e 20AT a 70AT para a mesma ampola genérica): com números diferentes, registre a divergência e, sem fonte do fabricante da mesma peça, omita o campo.
+
+Corrente, tensão e potência valem juntas: a carga não pode passar de nenhuma das três (0,5A em 100V passaria dos 10W). Não escreva no texto que o reed liga 0,5A em qualquer tensão.
+
+Texto marcado pela loja como “gerado por IA” não comprova especificação. Lista de fornecedor sem ficha técnica não comprova especificação.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência; prefira o datasheet do fabricante da ampola da mesma medida (Standex-Meder, OKI, Fluxus). Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro item é o próprio sensor, com quantidade e nome técnico, sem acessórios no nome. O ímã só entra quando o cadastro ou o título confirmarem que acompanha (o sensor de porta MC-38 vem com ele; a ampola avulsa, não). Pacote com várias peças iguais: a quantidade do cadastro.
+
+PESO E DIMENSÕES (OBRIGATÓRIOS)
+
+O Rise usa o peso e as medidas para calcular o frete: pesoGramas e dimensoesMm são obrigatórios e só ficam null quando nenhum passo abaixo der resultado, e então decisoes diz o que foi procurado.
+
+pesoGramas: número em gramas, com uma casa decimal quando for menor que 10 (a ampola de 2x14mm fica perto de 0,3g a 0,5g; o cadastro guarda no mínimo 1g, e o Rise arredonda para cima). dimensoesMm: comprimento total com os terminais retos x diâmetro x diâmetro da ampola, em milímetros (44 x 2 x 2); no módulo e no sensor de porta, a peça montada. Nunca a embalagem.
+
+Procure nesta ordem e pare no primeiro que der o número:
+1. O cadastro do produto ou as referências fornecidas da MESMA medida de ampola (ou do mesmo módulo).
+2. O datasheet do fabricante de uma ampola da mesma medida.
+3. Cálculo pelo volume: o vidro como um cilindro de vidro (2,5g/cm³) e os terminais como fios de níquel-ferro (8,2g/cm³, diâmetro de 0,5mm), registrando a conta em decisoes.
+
+Não deduza medida pela foto.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt (divergências do mesmo campo compartilham o nome). opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira o título e o cadastro para o tipo de contato e a medida, e o datasheet do fabricante da mesma medida para os números elétricos. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.

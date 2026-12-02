@@ -1,0 +1,129 @@
+Escreva a descrição de um módulo relé temporizador em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para as placas que ligam e desligam uma carga por tempo, sozinhas, sem microcontrolador: temporizadores digitais com display e botões (XY-J02, XY-LJ02, JZ-801, T2310), temporizadores cíclicos de liga e desliga e módulos de atraso com potenciômetro (NE555). Módulos relé comandados por microcontrolador (sem contagem de tempo própria), relés de trilho DIN, timers de tomada e controladores de temperatura não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Tamanho, contando espaços: o primeiro até 330 caracteres, o segundo até 550. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O <nome do produto> é uma placa com relé de <10A> que liga e desliga uma carga sozinha pelo tempo que você ajusta, de <0,1 segundo a 999 minutos>, indicada para <2 ou 3 usos: chocadeiras, irrigação, bombas, iluminação, máquinas>, e dispensa Arduino ou outro microcontrolador.” Só o que estiver confirmado.
+
+Segundo parágrafo, 3 ou 4 frases, uma para cada recurso confirmado, dizendo o que ele faz na prática e por quê:
+- os modos de funcionamento: cada modo (P1 a P4) muda como o tempo conta, por exemplo ligar por um tempo e desligar sozinho, ou repetir liga e desliga em ciclo, então você escolhe o comportamento sem programar nada;
+- o disparo: a contagem começa ao ligar a placa ou quando chega um sinal no borne de disparo (trigger), por isso um botão, um sensor ou outra placa pode iniciar o tempo;
+- o display e os botões: o display mostra o tempo e o modo, e os botões ajustam tudo na própria placa, então você confere a programação sem medir nada;
+- os contatos do relé: o Comum com o NA ou o NF deixam a carga ligada ou desligada enquanto o tempo corre, conforme a ligação que você escolher;
+- a memória: a programação fica guardada quando a energia cai, por isso a placa volta com os mesmos tempos.
+Exemplo: “O modo P1 liga o relé quando chega o sinal de disparo e desliga sozinho no fim do tempo ajustado, então uma bomba pode funcionar só os minutos que você programou.”
+
+Palavras do dia a dia: quem lê pode nunca ter usado um relé. Trocas: trigger = disparo; loop = repetição; NO = NA (normalmente aberto); NC = NF (normalmente fechado); COM = Comum; delay = atraso. Ao voltar a falar do produto, use “o temporizador” ou “a placa” como sujeito. Sem elogios vazios (“controle preciso”, “alta qualidade”, “construção robusta”), sem repetir o título inteiro e sem enumerar especificações. Não prometa ligar motores, compressores ou chuveiros pela corrente do relé: carga de partida alta só entra no texto se a fonte disser.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Fabricante: substitui Marca. Placa genérica, sem fabricante declarado: OEM. Nunca o nome da loja.
+
+Modelo: o código impresso na PLACA, como “XY-J02”. Código que a loja dá como alternativo (“XY-J02 ou JZ-801”) só entra se a foto do produto vendido mostrar qual é. Código interno de loja não é modelo.
+
+Tensão de Alimentação: substitui Alimentação do módulo, Tensão de trabalho e Tensão de operação: “6V a 30V (corrente contínua)”.
+
+Entrada de Alimentação: substitui Conector de alimentação: “borne com parafuso e micro USB (5V)”. O micro USB só com fonte ou pela foto da mesma placa.
+
+Tensão de Disparo: substitui Tensão do sinal e Sinal trigger: “3V a 24V”, só com fonte da mesma placa.
+
+Modos de Funcionamento: substitui Modos, Funções e Modos de funcionamento: “P1 a P4 (com submodos)”, sem explicar cada modo aqui (a explicação vai no texto).
+
+Faixa de Tempo: substitui Tempo de ajuste, Tempo e Temporização: “0,1s a 99,9s / 1s a 999s / 1min a 999min”.
+
+Display: substitui Mostrador e Visor: “LED de 3 dígitos”. Só com fonte.
+
+Capacidade dos Contatos: substitui Carga nominal, Corrente por canal, Especificações do relé e Corrente máxima. Quando a corrente é a MESMA em todas as tensões, escreva só a corrente: “10A” (regra do dono, a mesma do prompt de módulos relé). Só quando a corrente muda com a tensão, escreva cada par.
+
+Contatos: substitui Saídas e Pinagem do relé: “NA, NF e Comum”.
+
+Consumo: substitui Corrente em repouso e Corrente de funcionamento: “20mA parado / 50mA com o relé ligado”. Só com fonte da mesma placa.
+
+Memória: “guarda a programação sem energia”. Só com fonte.
+
+Conector de Ligação: substitui Bornes e Conexões: “bornes com parafuso para alimentação, disparo e saída do relé”.
+
+Fixação: substitui Furos: “4 furos de 3mm”. Só com fonte.
+
+Use Tensão, nunca Voltagem; Corrente, nunca Amperagem.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Faixa de Tempo”, valor “0,1s a 99,9s / 1s a 999s / 1min a 999min”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Vida útil, Temperatura de trabalho sem fonte, Origem, Material).
+
+Campos obrigatórios:
+Fabricante; Modelo; Tensão de Alimentação; Modos de Funcionamento; Faixa de Tempo; Capacidade dos Contatos; Contatos; Conector de Ligação.
+
+Campos condicionais (só com fonte), cada um na posição indicada:
+Entrada de Alimentação (logo depois de Tensão de Alimentação); Tensão de Disparo (depois de Entrada de Alimentação); Display (depois de Faixa de Tempo); Consumo e Memória (depois de Contatos, nesta ordem); Fixação (por último).
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos e são OBRIGATÓRIOS (o Rise calcula o frete com eles; ver PESO E DIMENSÕES). Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+Não entram em caracteristicas: Origem, Garantia, Unidade de venda, a embalagem, textos de aplicação e propaganda (“Fácil de usar”, “Ideal para chocadeira”).
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 10A, 30V, 0,1s, 999min, 20mA. Use vírgula decimal (0,1s, nunca 0.1s). Nunca use ponto e vírgula dentro de um valor. Informações distintas no mesmo valor se separam por “ / ”; itens da mesma lista, por vírgula.
+
+REGRAS ESPECÍFICAS
+
+O mesmo código tem versões diferentes: o XY-J02 é vendido na versão nova (6V a 30V, com micro USB) e na antiga de 12V (10V a 16V, sem USB, com relé de 5 pinos). A ficha de uma versão nunca confirma a tensão, a entrada de alimentação, as medidas ou o consumo da outra. Siga o cadastro e as fotos do produto; sem como decidir, registre a divergência da Tensão de Alimentação com as duas opções.
+
+Faixa de tensão divergente na mesma versão (6V a 20V contra 6V a 30V) é divergência: registre e use a da maioria das fontes independentes, nunca a maior só por ser maior.
+
+Capacidade dos contatos: o relé de 10A da placa é marcado 10A 250VAC, 10A 125VAC, 10A 30VDC e 10A 28VDC; na ficha vale “10A”. Não escreva 15A.
+
+Faixa de tempo: escreva as faixas como a placa mostra. Não converta para horas (“até 16 horas”) se a fonte não disser assim, e não some as faixas.
+
+“Peso com embalagem” não vale como peso da placa (ver PESO E DIMENSÕES).
+
+Texto marcado pela loja como “gerado por IA” não comprova especificação: use só a ficha técnica dela, e com cuidado. Lista de fornecedor sem ficha técnica não comprova especificação.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência; prefira o manual da placa (o de 4 modos, com P1 a P4) quando a loja o publica. Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro item é o próprio produto, com quantidade e nome técnico, sem acessórios no nome. Cabo USB, fonte e caixa só quando o cadastro ou o título confirmarem que acompanham.
+
+PESO E DIMENSÕES (OBRIGATÓRIOS)
+
+O Rise usa o peso e as medidas para calcular o frete: pesoGramas e dimensoesMm são obrigatórios e só ficam null quando nenhum passo abaixo der resultado, e então decisoes diz o que foi procurado.
+
+pesoGramas: número em gramas, com uma casa decimal quando for menor que 10. dimensoesMm: comprimento, largura e altura da placa montada em milímetros (a altura inclui o relé e os bornes). Nunca a embalagem.
+
+Procure nesta ordem e pare no primeiro que der o número:
+1. O cadastro do produto ou as referências fornecidas da MESMA versão da placa que publiquem o peso SEM embalagem.
+2. O fabricante da placa ou uma loja na internet que publique a mesma versão.
+3. Sem peso sem embalagem em nenhuma fonte, o “peso com embalagem” da mesma versão serve como teto: use-o e diga em decisoes que é o peso com embalagem, para o frete não ficar sem número.
+
+As lojas trocam a ordem dos eixos: o comprimento é o maior lado. Arredonde ao milímetro. Não deduza medida pela foto.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt (divergências do mesmo campo compartilham o nome). opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira a mesma versão da placa, o manual e fontes independentes. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.

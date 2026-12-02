@@ -1,0 +1,130 @@
+Escreva a descrição de um hotend (a parte da impressora 3D que derrete o filamento) em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para os conjuntos de hotend para impressora 3D FDM vendidos montados ou em kit: padrão E3D V6, V5, Volcano, MK8 e MK10, nas versões Bowden e Direct Drive, com ou sem a ventoinha, o termistor e o cartucho aquecedor. Peças avulsas (bico, bloco aquecedor, heatbreak, termistor, cartucho, tubo PTFE), a extrusora de tração sozinha (engrenagem e motor que empurram o filamento), mesas aquecidas, placas controladoras e filamentos não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Tamanho, contando espaços: o primeiro até 330 caracteres, o segundo até 550. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O <nome do produto> é um hotend <padrão E3D V6 / MK8> no sistema <Bowden / Direct Drive> que derrete filamento de <1,75mm> num bico de <0,4mm>, aquecido por um cartucho de <12V 40W>, usado para montar ou consertar <impressoras 3D FDM>.” Só o que estiver confirmado.
+
+Segundo parágrafo, 3 ou 4 frases, uma para cada recurso confirmado, dizendo o que ele faz na prática e por quê:
+- o sistema: no Bowden o motor que empurra o filamento fica preso na estrutura e o filamento chega ao hotend por um tubo PTFE longo, então a cabeça fica mais leve e pode andar mais rápido; no Direct Drive o motor fica logo acima do hotend, então o filamento percorre um caminho curto e você imprime filamento flexível com mais facilidade;
+- o aquecimento: o cartucho aquecedor esquenta o bloco e o termistor mede a temperatura, por isso a placa da impressora mantém o bico na temperatura certa para cada filamento;
+- o dissipador e a ventoinha: o dissipador de alumínio com a ventoinha resfria a parte de cima, então o filamento só amolece perto do bico e não entope a garganta;
+- a garganta: com tubo PTFE por dentro o filamento desliza com pouco atrito, mas o PTFE limita a temperatura; a garganta all metal (toda em metal) aguenta temperaturas mais altas.
+Exemplo: “O sistema Bowden deixa o motor preso na estrutura da impressora, então a cabeça fica mais leve e pode se mover mais rápido sem tremer.”
+
+Palavras do dia a dia: quem lê pode estar montando a primeira impressora. Trocas: nozzle = bico; heater block = bloco aquecedor; heater cartridge = cartucho aquecedor; heatsink = dissipador; throat ou heatbreak = garganta; cooler e fan = ventoinha; teflon = PTFE. Ao voltar a falar do produto, use “o hotend” como sujeito. Sem elogios vazios (“altíssima precisão”, “melhor custo-benefício”, “qualidade profissional”), sem repetir o título inteiro e sem enumerar especificações.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Fabricante: substitui Marca. Quem fabrica o hotend. E3D é a fabricante do V6 original: o hotend “padrão E3D V6” genérico é compatível com o desenho da E3D, mas não é fabricado por ela, então o Fabricante é OEM, nunca E3D. Sem fabricante declarado (as lojas escrevem OEM, IMP, Genérica): OEM. Nunca o nome da loja.
+
+Modelo: o padrão do hotend, como “E3D V6”, “E3D V6 Volcano”, “MK8”. Substitui Modelo, Tipo e Versão.
+
+Sistema: substitui Tipo de extrusão e Sistema: “Bowden” ou “Direct Drive”.
+
+Diâmetro do Bico: substitui Bico, Nozzle e Diâmetro de saída: “0,4mm”.
+
+Filamento: substitui Filamento compatível e Diâmetro do filamento: “1,75mm”.
+
+Tensão: substitui Tensão do aquecedor, Alimentação e Voltagem: “12V”, “24V”. A tensão do cartucho e da ventoinha; se forem diferentes, cada uma no seu campo.
+
+Potência do Aquecedor: substitui Potência, Aquecedor e Resistência: “40W”.
+
+Termistor: substitui Sensor de temperatura: “NTC 100K B3950”, com o comprimento do cabo só com fonte.
+
+Garganta: substitui Garganta, Throat e Heatbreak: “com tubo PTFE interno” ou “all metal (toda em metal)”.
+
+Temperatura Máxima: substitui Temperatura máxima de operação e Temperatura de trabalho: “até 260°C”. Só com fonte da MESMA peça, e nunca acima do que a garganta aguenta (ver REGRAS ESPECÍFICAS).
+
+Rosca do Bico: substitui Rosca e Bloco rosca: “M6”.
+
+Ventoinha: substitui Cooler e Fan: “30x30x10mm 12V”.
+
+Dissipador: substitui Dissipador em e Heatsink: “alumínio”.
+
+Comprimento dos Cabos: substitui Cabo e Comprimento do fio: “1m (cartucho e termistor)”. Só com fonte.
+
+Filamentos Compatíveis: substitui Material e Materiais: “PLA, ABS, PETG e TPU”. Só com fonte da mesma peça e sem filamento que precise de temperatura acima da Temperatura Máxima.
+
+Use Tensão, nunca Voltagem; Potência, nunca Wattagem.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Diâmetro do Bico”, valor “0,4mm”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Suporte MK8, Velocidade de impressão, Precisão, Origem, Cor).
+
+Campos obrigatórios:
+Fabricante; Modelo; Sistema; Diâmetro do Bico; Filamento; Tensão; Potência do Aquecedor.
+
+Campos condicionais (só com fonte), nesta ordem, depois de Potência do Aquecedor:
+Termistor; Garganta; Temperatura Máxima; Rosca do Bico; Dissipador; Ventoinha; Comprimento dos Cabos; Filamentos Compatíveis.
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos e são OBRIGATÓRIOS (o Rise calcula o frete com eles; ver PESO E DIMENSÕES). Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+Não entram em caracteristicas: Origem, Garantia, Unidade de venda, a embalagem, textos de aplicação e propaganda (“Alta qualidade e precisão”, “Ideal para quem está montando”, “Melhor custo-benefício”).
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 0,4mm, 1,75mm, 12V, 40W, 260°C. Use vírgula decimal (1,75mm, nunca 1.75mm). Nunca use ponto e vírgula dentro de um valor. Informações distintas no mesmo valor se separam por “ / ”; itens da mesma lista, por vírgula.
+
+REGRAS ESPECÍFICAS
+
+Bowden e Direct Drive são versões diferentes do mesmo hotend: o corpo, o bloco e o bico são iguais, e muda a parte de cima (o engate rápido e o tubo PTFE longo no Bowden; o encaixe curto para a extrusora no Direct Drive). Uma referência da outra versão confirma o bico, o filamento, o cartucho, o termistor e a ventoinha, nunca o sistema, as medidas ou o peso. Anúncio que mistura as duas versões (título Direct e ficha Bowden) não confirma o sistema: siga o título do produto e registre em decisoes.
+
+Garganta e temperatura: o tubo PTFE dentro da garganta começa a se desfazer acima de cerca de 240°C a 250°C, então hotend com PTFE nunca recebe Temperatura Máxima acima de 250°C, nem filamentos de alta temperatura (nylon, policarbonato), mesmo que a loja escreva. Só o all metal comprovado (pela ficha da mesma peça) pode passar disso, e só com fonte. Nunca escreva que o hotend com PTFE é all metal, nem o contrário.
+
+Bico de outro diâmetro (0,3mm, 0,2mm) e filamento de 3mm são outras variantes: nunca confirmam o bico nem o filamento do produto.
+
+O nome “E3D” no título descreve o padrão do desenho. Escreva “padrão E3D V6” ou “compatível com o E3D V6” no texto do produto genérico; nunca diga que é original da E3D sem fonte.
+
+Itens que acompanham variam entre lojas (ventoinha, termistor, tubo PTFE, engate, suporte). Só entram nos itens inclusos com o cadastro ou a foto do próprio produto; a lista de outra loja não comprova o que a 4hobby vende.
+
+Texto marcado pela loja como “gerado por IA” ou perguntas frequentes que trocam o produto de nome não comprovam especificação. Lista de fornecedor sem ficha técnica não comprova especificação.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência; prefira a documentação da E3D para as medidas do padrão V6. Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro item é o próprio hotend, com quantidade e nome técnico, sem acessórios no nome: “01 HOTEND PADRÃO E3D V6 BOWDEN BICO 0,4MM 1,75MM 12V”. Ventoinha, termistor, cartucho aquecedor, tubo PTFE e engate só entram com o cadastro ou a foto do próprio produto, cada um numa linha (“01 VENTOINHA 30X30X10MM 12V”).
+
+PESO E DIMENSÕES (OBRIGATÓRIOS)
+
+O Rise usa o peso e as medidas para calcular o frete: pesoGramas e dimensoesMm são obrigatórios e só ficam null quando nenhum passo abaixo der resultado, e então decisoes diz o que foi procurado.
+
+dimensoesMm: comprimento, largura e altura do hotend montado com a ventoinha, em milímetros (o comprimento é o maior lado, do engate ao bico). Os cabos ficam de fora das medidas. Nunca a embalagem.
+
+pesoGramas: procure nesta ordem e pare no primeiro que der o número:
+1. O cadastro do produto ou uma referência da MESMA versão (mesmo padrão e mesmo sistema) que publique o peso do hotend sem embalagem.
+2. A documentação do fabricante ou uma loja na internet que publique a mesma versão.
+3. Soma das peças com fonte (hotend, ventoinha, cartucho e termistor com os cabos), registrando a conta em decisoes.
+
+“Peso com embalagem” não vale como peso. Arredonde ao grama. Não deduza medida pela foto.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt (divergências do mesmo campo compartilham o nome). opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira o título e o cadastro para o sistema, o bico e a tensão, e fontes independentes da mesma versão para o resto. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.
