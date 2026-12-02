@@ -76,6 +76,19 @@ function unirHistorico(gravado, lido) {
   return [...porInstante.values()].sort((a, b) => a.em.localeCompare(b.em));
 }
 
+/**
+ * O frete que a proposta de origem cobrou do cliente (02/12/2026): so a proposta CIF (no FOB o cliente paga direto a
+ * transportadora). Entra como o "Frete pago" estimado do pedido do Bling gerado por ela; sem proposta, null.
+ */
+async function freteDaPropostaDoPedido(tx, idExterno) {
+  if (!idExterno) return null;
+  const proposta = await tx.propostaParaCliente
+    .findFirst({ where: { pedidoDeVendaBlingId: String(idExterno), fretePorConta: "CIF" }, select: { frete: true } })
+    .catch(() => null);
+  const valor = Number(proposta?.frete ?? 0);
+  return valor > 0 ? valor : null;
+}
+
 async function taxasDoCanal(tx, origem) {
   const linha = await tx.configCanal.findUnique({ where: { canal: origem }, select: { taxas: true } }).catch(() => null);
   return linha?.taxas ?? null;
@@ -100,9 +113,10 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
   if (origem === "MERCADO_LIVRE") {
     estimativa = pedido.estimativa?.origem === "contaDoEditor" ? pedido.estimativa : await estimativaPelaContaDoEditor(tx, itens, pedido.dataDaVenda, agora);
   } else {
-    estimativa = estimativaValida(pedido.estimativa, itens) ? pedido.estimativa : null;
+    const freteDaProposta = origem === "BLING" ? await freteDaPropostaDoPedido(tx, pedido.idExterno) : null;
+    estimativa = estimativaValida(pedido.estimativa, itens, { freteDaProposta }) ? pedido.estimativa : null;
     if (!estimativa) {
-      estimativa = parcelasDaEstimativa({ origem, itens, totais: n.totais, custosML: null, taxas, calculadoEm: agora });
+      estimativa = parcelasDaEstimativa({ origem, itens, totais: n.totais, custosML: null, taxas, freteDaProposta, calculadoEm: agora });
       estimativa = { ...estimativa, calculadoEm: new Date(estimativa.calculadoEm).toISOString() };
     }
   }

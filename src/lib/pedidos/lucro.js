@@ -49,7 +49,7 @@ const totalDosServicos = (itens) => dinheiro(itens.filter(ehServico).reduce((som
  * do anuncio (`custosML = { percentual, tarifaFixa, frete }`), vezes a quantidade. LI e Bling: o "Lucro na loja"
  * (`lucroLiquido`) por item, mais o frete padrao das Taxas quando o dono o configurar.
  */
-export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, taxas = null, calculadoEm = new Date() }) {
+export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, taxas = null, freteDaProposta = null, calculadoEm = new Date() }) {
   const linhas = lista(itens);
   const vazio = { receita: 0, comissao: 0, tarifaFixa: 0, frete: 0, imposto: 0, custo: null, lucro: null, calculadoEm, origem: null };
   if (origem === "MERCADO_LIVRE") {
@@ -102,7 +102,10 @@ export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, t
   // LI e Bling: o "Lucro na loja" do editor (preco liquido de imposto menos o custo), sem taxa.
   const receita = receitaDe(linhas, totais);
   const custo = custoDe(linhas);
-  const frete = dinheiro(taxas?.padrao?.frete ?? 0);
+  // Pedido do Bling gerado por proposta CIF (02/12/2026, pedido do dono no 18409): o frete estimado e o que a proposta
+  // cobrou do cliente, e nao o frete padrao das Taxas (que dava R$ 0,00 e o lucro estimado saia R$ 35 acima do real).
+  const pelaProposta = numeroOuNulo(freteDaProposta);
+  const frete = dinheiro(pelaProposta !== null && pelaProposta > 0 ? pelaProposta : (taxas?.padrao?.frete ?? 0));
   const imposto = dinheiro((receita - totalDosServicos(linhas)) * IMPOSTO_PADRAO);
   let lucro = 0;
   let semCusto = custo === null;
@@ -130,6 +133,7 @@ export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, t
     calculadoEm,
     origem: "lucroNaLoja",
     porKit: true,
+    ...(pelaProposta !== null && pelaProposta > 0 ? { freteDaProposta: true } : {}),
   };
 }
 
@@ -148,8 +152,10 @@ function porKit(item) {
  * A estimativa gravada ainda vale? A de um pedido com kit feita antes de 09/11/2026 (sem `porKit`) multiplicava o preco do
  * kit pelas unidades e e refeita na proxima leitura; o resto continua congelado como sempre.
  */
-export function estimativaValida(estimativa, itens) {
+export function estimativaValida(estimativa, itens, { freteDaProposta = null } = {}) {
   if (!estimativa?.origem) return false;
+  // A estimativa congelada antes de 02/12/2026 num pedido de proposta CIF saiu sem o frete: e refeita uma vez, com ele.
+  if (Number(freteDaProposta) > 0 && estimativa.origem === "lucroNaLoja" && !estimativa.freteDaProposta) return false;
   const temKit = lista(itens).some((item) => Number(item?.quantidadeDoKit ?? 1) > 1);
   return !temKit || estimativa.porKit === true;
 }

@@ -364,6 +364,15 @@ try {
     // O lucro na loja sai do preco PAGO (45), nao do cheio (48): 28 x (45 x 0,94 - 17,58) = 692,16, o lucro real do 18311.
     const estimado = parcelasDaEstimativa({ origem: "BLING", itens: [{ ...vinteOito, custoUnitarioCongelado: 17.58 }], totais: { totalProdutos: 1260 } });
     conferir("Bling: lucro estimado pelo preco pago, nao pelo cheio", estimado.lucro, 692.16);
+    // Pedido gerado por proposta CIF (02/12/2026, o 18409): o frete cobrado do cliente e o frete estimado, no lugar do padrao.
+    const daProposta = parcelasDaEstimativa({ origem: "BLING", itens: [{ ...vinteOito, custoUnitarioCongelado: 17.58 }], totais: { totalProdutos: 1260 }, taxas: { padrao: { frete: 5 } }, freteDaProposta: 35.33 });
+    conferir("Bling: frete estimado = o cobrado pela proposta CIF", [daProposta.frete, daProposta.lucro, daProposta.freteDaProposta], [35.33, 656.83, true]);
+    conferir("Bling: sem proposta segue o frete padrao das Taxas", parcelasDaEstimativa({ origem: "BLING", itens: [{ ...vinteOito, custoUnitarioCongelado: 17.58 }], totais: { totalProdutos: 1260 }, taxas: { padrao: { frete: 5 } } }).frete, 5);
+    conferir(
+      "Bling: estimativa antiga sem o frete da proposta e refeita uma vez",
+      [estimativaValida({ origem: "lucroNaLoja" }, [], { freteDaProposta: 35.33 }), estimativaValida({ origem: "lucroNaLoja", freteDaProposta: true }, [], { freteDaProposta: 35.33 }), estimativaValida({ origem: "lucroNaLoja" }, [])],
+      [false, true, true],
+    );
     const cem = normalizarPedidoBling({ pedido: { ...fx("bling-pedido")[1], itens: [{ codigo: "X", descricao: "X", quantidade: 1, valor: 0, desconto: 100 }] }, formas: [], situacoes: [], nfe: null }).itens[0];
     conferir("Bling: desconto de 100% fica no valor", [cem.precoUnitario, cem.desconto, cem.total], [0, 0, 0]);
     // Prazo de envio do Bling (08/11/2026): a data prevista do pedido, ate o fim do dia; sem data, sem prazo.
