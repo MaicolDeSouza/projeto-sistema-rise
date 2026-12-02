@@ -52,7 +52,14 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
         ...(outra ? {} : { comprimentoCm: null, larguraCm: null, alturaCm: null }),
         chaveNfe: campos.tipoDeDocumento === "NFE" ? campos.chaveNfe : null,
       });
-      if (!resposta?.ok) return setErros(resposta?.erros ?? { geral: resposta?.erro ?? "Não foi possível conferir." });
+      if (!resposta?.ok) {
+        const recebidos = resposta?.erros ?? { geral: resposta?.erro ?? "Não foi possível conferir." };
+        // Erro de um campo que a janela nao desenha (ex.: medida com uma caixa escolhida) vai para a linha geral: antes o
+        // "Conferir preco" voltava com o erro escondido e parecia nao fazer nada (02/12/2026).
+        const visiveis = new Set(["caixaId", "pesoKg", "tipoDeDocumento", "chaveNfe", "geral", ...(campos.caixaId === "outra" ? ["comprimentoCm", "larguraCm", "alturaCm"] : [])]);
+        const escondido = Object.entries(recebidos).find(([chave, texto]) => texto && !visiveis.has(chave));
+        return setErros(escondido && !recebidos.geral ? { ...recebidos, geral: escondido[1] } : recebidos);
+      }
       setConferido(resposta);
       setPasso("confirmar");
     });
