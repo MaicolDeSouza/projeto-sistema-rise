@@ -4233,6 +4233,14 @@ publicou, os 1.007 antigos da conta ficam de fora):**
   Clássico novo de 900203_10 a 900207_10) dividem um SKU fiscal só, e um dos dois fica "título diferente" até o antigo sair. No
   `teste:anuncios-ml`, o kit de título próprio; e a asserção "o envio que deu certo apaga o aviso" passou a usar o relógio do
   teste (falhava desde 23/11/2026: o anúncio de teste fica "não apto a faturar" há mais de 24 h pelo relógio de verdade).
+- **O "P" do ML que ficava preso no anúncio JÁ PUBLICADO** (01/12/2026, o 120608; "Sim, corrigir" do dono; SEM deploy). A
+  proposta (`Anuncio.dados.proposta`, o "P" do ícone) só saía no Publicar de anúncio novo (`publicar.js`, `apagarProposta`).
+  Desde 24/11/2026 a `fichaNoPublicado` (`propostaDeAnuncio/ml.js`) também a grava no anúncio que já está publicado (o
+  reaproveitado recebe a ficha), e o envio dele, a `enviarMudancasML` (`atualizar.js`: o Sincronizar e o Publicar do
+  reutilizado), nunca a apagava: o "P" não saía por mais que o dono sincronizasse. Agora o envio que dá certo apaga a proposta
+  (junto do carimbo da revisão do reutilizado, ou numa gravação própria); o que falha volta antes e não apaga. Medido na VPS
+  antes da correção: só o 120608 preso (proposta às 20:32, enviado às 22:20); o 930204 tinha proposta e ainda não tinha sido
+  enviado. Asserção no `teste:anuncios-ml` (falha mantém, sucesso apaga).
 - **Título ÚNICO da nota por código de kit** (01/12/2026, pedido do dono: "pode fazer o ajuste do título único na nota"; ele
   decidiu MANTER os 5 Premium antigos de 900203_10 a 900207_10 ao lado do Clássico novo; NO AR em 01.12.2026.161). O cadastro fiscal do ML é
   um por código, e dois anúncios do mesmo código com títulos diferentes trocavam o título da nota a cada Sincronizar e acendiam

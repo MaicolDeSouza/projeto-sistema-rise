@@ -183,9 +183,15 @@ async function enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso }) {
   }
 
   // A revisao do dono (o Publicar do editor) e carimbada por ULTIMO: o selo "Reutilizado" e o "!" saem so com tudo feito.
+  // A proposta de anuncio gravada neste publicado (o reaproveitado recebe a ficha da proposta desde 24/11/2026) sai no envio
+  // que deu certo, como no Publicar do anuncio novo: o "P" do icone some. Ate 01/12/2026 so o Publicar a apagava, e o "P" do
+  // publicado ficava preso por mais que o dono sincronizasse (o 120608). O envio que falha volta antes daqui e nao apaga.
+  const semProposta = contexto.proposta ? { apagarProposta: true } : {};
   if (revisar) {
     reaproveitado = { ...reaproveitado, revisadoEm: new Date().toISOString() };
-    await gravarPublicacao(anuncioId, { reaproveitado });
+    await gravarPublicacao(anuncioId, { reaproveitado }, {}, semProposta);
+  } else if (contexto.proposta) {
+    await gravarPublicacao(anuncioId, {}, {}, semProposta);
   }
   return pronto(movido ? { bling: movido } : {});
 }

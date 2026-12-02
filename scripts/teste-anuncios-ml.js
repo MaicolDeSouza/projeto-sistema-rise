@@ -2362,6 +2362,21 @@ try {
         );
       }
 
+      // A proposta gravada num anuncio JA PUBLICADO (o reaproveitado, desde 24/11/2026) sai no envio que da certo, como no
+      // Publicar: o "P" do icone so apagava no Publicar de anuncio novo e ficava preso (01/12/2026, o 120608). Falha nao apaga.
+      {
+        const dadosDeAgora = (await prisma.anuncio.findUnique({ where: { id }, select: { dados: true } })).dados;
+        await prisma.anuncio.update({ where: { id }, data: { dados: { ...dadosDeAgora, proposta: { versaoDoRoteiro: "15", criadaEm: "2026-12-01T23:32:09.850Z", campos: ["atributos.BRAND"], valores: {}, sugestoes: {}, relatorio: "" } } } });
+        const temProposta = async () => Boolean((await prisma.anuncio.findUnique({ where: { id }, select: { dados: true } })).dados?.proposta);
+        // Um ML falso novo: a falha do `mlFalha` de cima vale uma vez so e ja foi gasta.
+        const mlQueFalha = criarMLFalso({ falhas: [{ metodo: "PUT", caminho: `/items/${itemId}`, exato: true, status: 400, dados: { message: "bad", cause: [{ type: "error", code: "x", message: "Fotos recusadas" }] } }] });
+        mlQueFalha.itens.set(itemId, structuredClone(ml.itens.get(itemId)));
+        const falhou = await enviarMudancasML(id, { ml: mlQueFalha, lerFoto });
+        const depoisDaFalha = await temProposta();
+        const deuCerto = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("enviar: a proposta do anuncio publicado fica na falha e sai no envio que da certo", [falhou.ok, depoisDaFalha, deuCerto.ok, await temProposta()], [false, true, true, false]);
+      }
+
       // Encerrado no ML: recusa sem escrever.
       ml.itens.get(itemId).status = "closed";
       novas = desde();
