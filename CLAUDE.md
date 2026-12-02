@@ -585,7 +585,7 @@ estimativa, no lugar do frete padrão das Taxas (`freteDaPropostaDoPedido` em `p
 script de uso único: a estimativa foi de frete R$0,00 e lucro R$213,10 para frete R$45,00 (o frete da proposta 2038) e lucro R$168,10;
 o real segue R$177,77 com a etiqueta de R$35,33.
 
-**Ajustar estoque: botão Zerar e aviso da lista (02/12/2026, "Sim, melhorar" do dono, SEM deploy):** no 170114 uma Saída de 13
+**Ajustar estoque: botão Zerar e aviso da lista (02/12/2026, "Sim, melhorar" do dono, NO AR no deploy 02.12.2026.165):** no 170114 uma Saída de 13
 sobre o saldo de 14 lido do Bling deixou 1 unidade, que o ML vendeu com a prateleira vazia (Rise, Bling e ML estavam iguais, em 1;
 a sincronia funcionou). O popup ganhou **Zerar** ao lado do saldo (Balanço com contagem 0, só com saldo maior que 0) e o aviso
 âmbar "A lista mostrava X un.; o saldo agora é Y un." quando o Bling lido na abertura difere do número da lista (`PopupEstoque`
