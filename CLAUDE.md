@@ -577,11 +577,13 @@ sem valor e MOSTRAVA a primeira caixa, e o "Conferir preço" voltava com o erro 
 erro de campo que a janela não desenha vai para a linha geral. Levou também um commit de prompts de outra sessão (`240a686f`, só
 `docs/`). Conferido: as 6 respostas de fora.
 
-**Frete da proposta na estimativa do pedido (02/12/2026, pedido do dono no 18409, commit `76616c5e`, SEM deploy):** o pedido do
+**Frete da proposta na estimativa do pedido (02/12/2026, pedido do dono no 18409, commit `76616c5e`, NO AR no deploy 02.12.2026.164):** o pedido do
 Bling gerado por proposta **CIF** usa o frete que a proposta cobrou do cliente (`PropostaParaCliente.frete`) como "Frete pago" da
 estimativa, no lugar do frete padrão das Taxas (`freteDaPropostaDoPedido` em `pedidos/banco.js`, parâmetro `freteDaProposta` da
 `parcelasDaEstimativa`). A estimativa congelada antes disso sem esse frete é refeita UMA vez na próxima leitura do pedido
-(`estimativaValida` com `freteDaProposta`; a nova grava `freteDaProposta: true`). Asserções no `teste:pedidos`.
+(`estimativaValida` com `freteDaProposta`; a nova grava `freteDaProposta: true`). Asserções no `teste:pedidos`. Depois do deploy 164 ("Sim, subir" do dono; as 6 respostas de fora ok) o 18409 foi relido do Bling por um
+script de uso único: a estimativa foi de frete R$0,00 e lucro R$213,10 para frete R$45,00 (o frete da proposta 2038) e lucro R$168,10;
+o real segue R$177,77 com a etiqueta de R$35,33.
 
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
