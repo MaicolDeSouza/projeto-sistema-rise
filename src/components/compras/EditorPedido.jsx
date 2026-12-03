@@ -3,9 +3,9 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCheck, FileDown, Loader2, MoreVertical, Send, Undo2 } from "lucide-react";
+import { ArrowLeft, CheckCheck, FileDown, Loader2, MoreVertical, RotateCcw, Send, Undo2 } from "lucide-react";
 
-import { adicionarItemAcao, desfazerCasamentoAliExpressAcao, mudarStatusAcao, salvarPedidoAcao } from "@/app/compras/acoes";
+import { adicionarItemAcao, desfazerCasamentoAliExpressAcao, mudarStatusAcao, reabrirPedidoAcao, salvarPedidoAcao } from "@/app/compras/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { marcarTelaIniciada } from "@/components/mercados/NavegacaoDoTopo";
 import { faltaLancar } from "@/lib/compras/regras";
@@ -121,6 +121,19 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
       router.refresh();
     });
 
+  // "Reabrir pedido" (pedido do dono em 02/12/2026): o Finalizado volta a Entrega parcial (com estoque lancado) ou a Enviado.
+  const reabrir = () =>
+    iniciar(async () => {
+      const resposta = await reabrirPedidoAcao(pedido.id);
+      setPergunta(null);
+      if (!resposta?.ok) {
+        setErroGeral(resposta?.erro ?? "Não foi possível reabrir o pedido.");
+        return;
+      }
+      aplicar(resposta.pedido);
+      router.refresh();
+    });
+
   const pendentes = pedido.itens.filter((item) => faltaLancar(item) > 0);
   const casavel = podeCasar && podeEditar && !["FINALIZADO", "CANCELADO"].includes(pedido.status);
   // O rastreio da J&T (23/11/2026) pelo codigo SALVO: o digitado e ainda nao salvo nao e consultado.
@@ -174,6 +187,13 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
         Quantidades e preços voltam a ser editáveis e o pedido deixa de contar como estoque a caminho. Depois de corrigir, marque como enviado de novo e mande o PDF novo ao fornecedor.
       </Pergunta>
     ),
+    reabrir: (
+      <Pergunta titulo={`Reabrir ${pedido.codigo}?`} confirmar="Reabrir pedido" ocupado={ocupado} aoRecuar={() => setPergunta(null)} aoConfirmar={reabrir}>
+        {pedido.itens.some((item) => (Number(item.quantidadeLancada) || 0) > 0)
+          ? "O pedido volta a Entrega parcial. Depois use Desfazer na coluna Chegada para tirar do estoque o que foi lançado por engano."
+          : "O pedido volta a Enviado e os itens voltam a contar como estoque a caminho."}
+      </Pergunta>
+    ),
     cancelar: (
       <Pergunta titulo={`Cancelar ${pedido.codigo}?`} confirmar="Cancelar pedido" recuar="Voltar" destrutiva ocupado={ocupado} aoRecuar={() => setPergunta(null)} aoConfirmar={() => mudarStatus("CANCELADO")}>
         O pedido de {pedido.fornecedor.nome} fica cancelado e as quantidades deixam de contar como estoque a caminho.
@@ -212,6 +232,15 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-acento px-3.5 py-1.5 text-sm font-semibold text-acento transition-[background-color,transform] duration-150 hover:bg-acento/5 active:scale-[0.97] disabled:opacity-50"
     >
       <CheckCheck size={15} /> Finalizar pedido
+    </button>
+  ) : pedido.status === "FINALIZADO" && podeEditar ? (
+    <button
+      type="button"
+      onClick={() => setPergunta("reabrir")}
+      disabled={ocupado}
+      className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-borda px-3.5 py-1.5 text-sm font-semibold text-texto transition-[background-color,transform] duration-150 hover:bg-fundo active:scale-[0.97] disabled:opacity-50"
+    >
+      <RotateCcw size={15} /> Reabrir pedido
     </button>
   ) : null;
 

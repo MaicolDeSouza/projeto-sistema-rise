@@ -19,7 +19,7 @@ export default function CelulaDeLancamento({ item, status, podeLancar, aviso, ao
   const bloqueio = alterado ? "Salve as alterações antes de lançar" : undefined;
 
   return (
-    <div className="w-52 space-y-1 text-xs">
+    <div className="w-28 space-y-1 text-xs">
       {item.quantidadeLancada > 0 && (
         <p className={falta === 0 ? "font-medium text-emerald-700" : "text-texto"}>
           Lançado {item.quantidadeLancada} de {item.quantidade}
@@ -45,12 +45,24 @@ export default function CelulaDeLancamento({ item, status, podeLancar, aviso, ao
               onClick={() => aoDesfazer(item)}
               disabled={alterado}
               title={bloqueio ?? `Desfazer o último lançamento (${ultimo?.quantidade} un.)`}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-suave hover:bg-fundo hover:text-texto disabled:opacity-50"
+              className="inline-flex items-center gap-1 rounded-md border border-borda px-2 py-1.5 text-texto hover:bg-fundo disabled:opacity-50"
             >
               <RotateCcw size={13} /> Desfazer
             </button>
           )}
         </div>
+      )}
+      {/* No Finalizado o Desfazer aparece desabilitado com o motivo (regra 8: botao nao some sem dizer por que). */}
+      {status === "FINALIZADO" && podeLancar && item.quantidadeLancada > 0 && (
+        <span className="inline-block" title="Pedido finalizado: use Reabrir pedido, no topo, para desfazer o lançamento">
+          <button
+            type="button"
+            disabled
+            className="pointer-events-none inline-flex items-center gap-1 rounded-md border border-borda px-2 py-1.5 text-suave opacity-60"
+          >
+            <RotateCcw size={13} /> Desfazer
+          </button>
+        </span>
       )}
       {aviso && (
         <p className="rounded bg-amber-50 px-2 py-1 text-amber-800" title={`O Bling recusou: ${aviso}`}>

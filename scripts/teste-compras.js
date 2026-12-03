@@ -478,6 +478,12 @@ try {
     conferir("finalizado nao volta", (await banco.mudarStatus(criado.pedidoId, "ENVIADO")).ok, false);
     conferir("finalizado nao salva", (await banco.salvarPedido(criado.pedidoId, { observacoes: "x" })).ok, false);
     conferir("finalizado nao volta para rascunho", (await banco.mudarStatus(criado.pedidoId, "RASCUNHO")).ok, false);
+    // Reabrir (02/12/2026): sem estoque lancado volta a Enviado, sem a data de finalizacao; so o finalizado reabre.
+    const reaberto = await banco.reabrirPedido(criado.pedidoId);
+    const lidoReaberto = await prisma.pedidoDeCompra.findUnique({ where: { id: criado.pedidoId } });
+    conferir("reabrir sem lancamento: enviado", [reaberto.ok, lidoReaberto.status, lidoReaberto.finalizadoEm], [true, "ENVIADO", null]);
+    conferir("reabrir o que nao esta finalizado: recusa", (await banco.reabrirPedido(criado.pedidoId)).ok, false);
+    conferir("finalizar de novo", (await banco.mudarStatus(criado.pedidoId, "FINALIZADO")).ok, true);
 
     // Entrada: o valor ja pago ao fazer o pedido (pedido do dono em 26/10/2026). Muda ate o pedido fechar.
     const comEntrada = await banco.criarPedido((await criarFornecedor("ZZ Compra Entrada")).id);
@@ -577,6 +583,18 @@ try {
     await gravarAjusteDeEstoque(produto.id, { tipo: "SAIDA", quantidade: 12, motivo: "Venda fora dos canais" });
     const antes = await estoque();
     resultado = await lancamento.desfazerUltimoLancamento(itemId, { cliente: falso });
+    // Finalizado por engano (PC-0043, 02/12/2026): desfazer recusa; reabrir volta a parcial e o desfazer passa.
+    {
+      const engano = await pedidoEnviado(2);
+      await lancamento.lancarEstoqueDoItem(engano.itemId, 2, { cliente: falso });
+      await banco.mudarStatus(engano.pedidoId, "FINALIZADO");
+      const estoqueFinalizado = await estoque();
+      conferir("finalizado: desfazer recusa", (await lancamento.desfazerUltimoLancamento(engano.itemId, { cliente: falso })).ok, false);
+      const reaberto = await banco.reabrirPedido(engano.pedidoId);
+      conferir("reabrir com lancamento: parcial", [reaberto.ok, await statusDe(engano.pedidoId)], [true, "PARCIAL"]);
+      const desfeito = await lancamento.desfazerUltimoLancamento(engano.itemId, { cliente: falso });
+      conferir("reaberto: desfazer tira o lancado e volta a enviado", [desfeito.ok, await estoque(), await statusDe(engano.pedidoId)], [true, estoqueFinalizado - 2, "ENVIADO"]);
+    }
     conferir("desfazer com o estoque ja vendido: recusa", [resultado.ok, /Já saíram/.test(resultado.erro ?? ""), await estoque()], [false, true, antes]);
 
     // Bling recusa (codigo fora da trava): a entrada fica no Rise, pendente, e nada repete.

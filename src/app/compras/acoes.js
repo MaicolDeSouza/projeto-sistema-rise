@@ -21,6 +21,7 @@ import {
   fornecedoresParaCompra,
   lerPedido,
   mudarStatus,
+  reabrirPedido,
   salvarPedido,
 } from "@/lib/compras/banco";
 import { linkPublicoDoPedido } from "@/lib/compras/linkPublico";
@@ -86,6 +87,16 @@ export async function mudarStatusAcao(id, para) {
   const negado = await negarSemAcesso("tela.compras.pedidos", "editar");
   if (negado) return negado;
   const resultado = await mudarStatus(String(id ?? ""), String(para ?? ""));
+  if (!resultado.ok) return resultado;
+  revalidar();
+  return { ok: true, pedido: await pedidoParaQuemVe(id) };
+}
+
+/** Reabre o pedido finalizado (volta a Entrega parcial ou a Enviado). Mesmo acesso de mudar a situacao. */
+export async function reabrirPedidoAcao(id) {
+  const negado = await negarSemAcesso("tela.compras.pedidos", "editar");
+  if (negado) return negado;
+  const resultado = await reabrirPedido(String(id ?? ""));
   if (!resultado.ok) return resultado;
   revalidar();
   return { ok: true, pedido: await pedidoParaQuemVe(id) };

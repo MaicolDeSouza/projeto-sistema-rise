@@ -1080,6 +1080,28 @@ export async function mudarStatus(id, para) {
   }
 }
 
+/**
+ * "Reabrir pedido" (pedido do dono em 02/12/2026: finalizou o PC-0043 por engano e nao tinha como desfazer o lancamento).
+ * O Finalizado volta a Entrega parcial quando ha estoque lancado (dali o Desfazer funciona) e a Enviado quando nao ha.
+ * Fica fora do PROXIMOS_STATUS de proposito: o MCP e a importacao do AliExpress/ML continuam tratando o Finalizado como
+ * fechado; so a tela, com o pop-up, reabre.
+ */
+export async function reabrirPedido(id) {
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const [linha] = await tx.$queryRaw`SELECT "status"::text AS "status" FROM "PedidoDeCompra" WHERE "id" = ${String(id ?? "")} FOR UPDATE`;
+      if (!linha) return { ok: false, erro: "Pedido não encontrado." };
+      if (linha.status !== "FINALIZADO") return { ok: false, erro: "Só se reabre pedido finalizado." };
+      const vivos = await tx.lancamentoDoItemDeCompra.count({ where: { item: { pedidoId: id }, desfeitoEm: null } });
+      const status = vivos ? "PARCIAL" : "ENVIADO";
+      await tx.pedidoDeCompra.update({ where: { id }, data: { status, finalizadoEm: null } });
+      return { ok: true, status };
+    });
+  } catch (erro) {
+    return { ok: false, erro: `Não foi possível reabrir: ${erro.message}` };
+  }
+}
+
 // ---- Comprovantes de pagamento (pedido do dono em 09/11/2026) ----
 
 /** A lista de comprovantes do pedido, para a tela (do mais antigo ao mais novo). */
