@@ -50,7 +50,7 @@ programa no PC através de rotas com chave, e a rota pública `/q/<sku>` que red
 
 ---
 
-### Tarefa 1: regras do código do saquinho
+### Task 1: regras do código do saquinho
 
 **Arquivos:**
 - Criar: `src/lib/etiquetas/codigo.js`
@@ -100,7 +100,7 @@ conferir("12 simbolos cabem", modulosCode128("100101_5-3-1") <= 176, true);
 - [ ] **Passo 4:** `npm run teste:etiquetas` → todas `ok`.
 - [ ] **Passo 5:** commit `feat(etiquetas): regras do codigo do saquinho` (só os arquivos da tarefa e o `package-lock.json`).
 
-### Tarefa 2: desenho da etiqueta (imagem e PDF)
+### Task 2: desenho da etiqueta (imagem e PDF)
 
 **Arquivos:**
 - Criar: `src/lib/etiquetas/desenho.js`
@@ -145,7 +145,7 @@ conferir("pdf", (await pdfDasEtiquetas([etq("A"), etq("B"), etq("C")])).subarray
   relativos, acentos). Diferença de arranjo = corrigir antes do commit.
 - [ ] **Passo 5:** commit `feat(etiquetas): desenho da etiqueta em imagem e PDF`.
 
-### Tarefa 3: linguagem da impressora
+### Task 3: linguagem da impressora
 
 **Arquivos:** criar `src/lib/etiquetas/linguagem.js`; modificar `scripts/teste-etiquetas.js`.
 
@@ -160,7 +160,7 @@ conferir("pdf", (await pdfDasEtiquetas([etq("A"), etq("B"), etq("C")])).subarray
 - [ ] **Passo 2:** rodar → FALHA. **Passo 3:** escrever. **Passo 4:** rodar → `ok`.
 - [ ] **Passo 5:** commit `feat(etiquetas): bytes TSPL e ZPL da linha de etiquetas`.
 
-### Tarefa 4: tabelas
+### Task 4: tabelas
 
 **Arquivos:** modificar `prisma/schema.prisma`; criar `prisma/migrations/20261202_etiquetas_de_estoque/migration.sql`.
 
@@ -203,7 +203,7 @@ model ConfigDeEtiquetas {
   `npm run teste:compras` continuam passando.
 - [ ] **Passo 4:** commit `feat(etiquetas): tabelas de lote, saquinho, fila de impressao e configuracao`.
 
-### Tarefa 5: lotes
+### Task 5: lotes
 
 **Arquivos:**
 - Criar: `src/lib/etiquetas/lotes.js`, `scripts/etiquetas-lote-inicial.js`
@@ -238,7 +238,7 @@ resultado. Em `desfazerUltimoLancamento`, depois de marcar `desfeitoEm`, `desfaz
   `teste:producao` e `teste:aliexpress` → todos passam.
 - [ ] **Passo 5:** commit `feat(etiquetas): lote por chegada, producao e manual; lote 1 do estoque antigo`.
 
-### Tarefa 6: saquinhos
+### Task 6: saquinhos
 
 **Arquivos:** criar `src/lib/etiquetas/saquinhos.js`; modificar `scripts/teste-etiquetas.js`.
 
@@ -261,7 +261,7 @@ resultado. Em `desfazerUltimoLancamento`, depois de marcar `desfeitoEm`, `desfaz
 - [ ] **Passo 2:** FALHA. **Passo 3:** escrever. **Passo 4:** `ok`.
 - [ ] **Passo 5:** commit `feat(etiquetas): saquinhos numerados no lote`.
 
-### Tarefa 7: fila de impressão, chave e rotas do programa
+### Task 7: fila de impressão, chave e rotas do programa
 
 **Arquivos:**
 - Criar: `src/lib/etiquetas/fila.js`, `src/lib/etiquetas/chave.js`, `src/lib/etiquetas/config.js`,
@@ -296,7 +296,7 @@ resultado. Em `desfazerUltimoLancamento`, depois de marcar `desfeitoEm`, `desfaz
   `npm run teste:mcp` (confere o Caddyfile) continua passando.
 - [ ] **Passo 5:** commit `feat(etiquetas): fila de impressao e rotas do programa do PC`.
 
-### Tarefa 8: programa de impressão no PC
+### Task 8: programa de impressão no PC
 
 **Arquivos:**
 - Criar: `scripts/impressao-pc.js`, `scripts/impressao-pc/imprimir-cru.ps1`
@@ -315,7 +315,7 @@ Windows** (tarefa do Agendador "Sistema Rise - Impressão" ao fazer logon) só c
 - [ ] **Passo 2:** derrubar o programa no meio (sem resultado) → depois de 2 min a tela mostra "sem confirmação".
 - [ ] **Passo 3:** commit `feat(etiquetas): programa de impressao no PC`.
 
-### Tarefa 9: rota pública do QR
+### Task 9: rota pública do QR
 
 **Arquivos:** criar `src/app/q/[codigo]/route.js`, `src/lib/etiquetas/destinoDoQr.js`; modificar `deploy/caddy/Caddyfile`,
 `scripts/teste-etiquetas.js`.
@@ -331,7 +331,7 @@ inicial da loja (`LI_DOMINIO`). A rota responde **302** e nada mais. Caddy: `@qr
   cai na página do produto.
 - [ ] **Passo 5:** commit `feat(etiquetas): link publico do QR`.
 
-### Tarefa 10: acessos e Configurações › Etiquetas
+### Task 10: acessos e Configurações › Etiquetas
 
 **Arquivos:**
 - Modificar: `src/lib/acessos/recursos.js` (`sub("tela.estoque.etiquetas", "Estoque › Etiquetas", "tela.estoque")` depois do
@@ -352,7 +352,7 @@ agora)` → `info` "Programa não instalado" sem sinal nunca; `atencao` com trab
   tela (largura de notebook): salvar medidas, gerar chave, Imprimir teste com o programa em `--arquivo`.
 - [ ] **Passo 5:** commit `feat(etiquetas): configuracoes do rolo, chave da impressora e Saude`.
 
-### Tarefa 11: Estoque › Etiquetas e a janela
+### Task 11: Estoque › Etiquetas e a janela
 
 **Arquivos:**
 - Criar: `src/lib/etiquetas/lista.js`, `src/app/estoque/etiquetas/page.jsx`, `src/app/estoque/etiquetas/acoes.js`,
@@ -382,7 +382,7 @@ vermelha/âmbar na janela com Reimprimir. Saquinhos: tabela com número, tamanho
   conferir as 4 etiquetas com o desenho aprovado; passar por `ecc:make-interfaces-feel-better`.
 - [ ] **Passo 5:** commit `feat(etiquetas): tela Estoque > Etiquetas e janela de impressao`.
 
-### Tarefa 12: atalhos na compra e em Produtos
+### Task 12: atalhos na compra e em Produtos
 
 **Arquivos:** modificar `src/components/compras/EditorDoPedidoCompleto.jsx`, `src/components/compras/PopupLancarEstoque.jsx`,
 `src/components/compras/PopupLancarTodos.jsx`, o menu ⋮ da lista de Produtos (achar pelo item "Ajustar estoque"), e a página
@@ -398,7 +398,7 @@ que os monta (para passar `podeEtiquetas`).
 - [ ] **Passo 2:** `teste:compras` e `teste:acessos` → passam.
 - [ ] **Passo 3:** commit `feat(etiquetas): atalhos no pedido de compra e na lista de Produtos`.
 
-### Tarefa 13: fechamento
+### Task 13: fechamento
 
 - [ ] **Passo 1:** `npm run lint` sem erro novo; `teste:etiquetas`, `teste:compras`, `teste:producao`, `teste:acessos`,
   `teste:saude`, `teste:mcp`, `teste:aliexpress` e os 4 do ritual de fim de sessão (memória "Ritual de fim de sessão").
@@ -409,7 +409,7 @@ que os monta (para passar `podeEtiquetas`).
 - [ ] **Passo 4:** entregar ao dono com "O que foi feito" + "Testes que fazer", com links; pedir o ok para o deploy (migration
   com backup antes, a linha nova do Caddy) e para rodar o `etiquetas-lote-inicial.js --confirmo` **na VPS**.
 
-### Tarefa 14: primeira impressão na IT-200 (quando a impressora chegar)
+### Task 14: primeira impressão na IT-200 (quando a impressora chegar)
 
 Com o dono, no PC da impressora: instalar o driver, rodar `npm run impressao:pc`, escolher a impressora em Configurações ›
 Etiquetas e **Imprimir teste**. Conferir: alinhamento das duas colunas (ajustar margem e espaço), nitidez das barras com o
