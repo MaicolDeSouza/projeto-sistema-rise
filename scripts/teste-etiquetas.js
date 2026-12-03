@@ -81,6 +81,78 @@ function conferir(nome, obtido, esperado) {
   conferir("qr sem barra", linkDoQr("100101", "https://rise.4hobby.com.br"), "https://rise.4hobby.com.br/q/100101");
 }
 
+// ---------------------------------------------------------------------------
+// Desenho da etiqueta (puro, grava a amostra em dados/diag/ para conferir a olho)
+// ---------------------------------------------------------------------------
+{
+  const { desenharLinha, pngDaLinha, pdfDasEtiquetas, quebrarNome, carregarFontes, larguraDoNome, MEDIDAS_PADRAO } = await import(
+    "../src/lib/etiquetas/desenho.js"
+  );
+  const { codigoDeBarras, linkDoQr } = await import("../src/lib/etiquetas/codigo.js");
+  const { mkdir, writeFile } = await import("node:fs/promises");
+
+  const etq = (nome, extra = {}) => {
+    const dados = { sku: "100101", unidades: 5, unidadeDoProduto: "UN", localizacao: "M2", lote: 3, numero: 1, ...extra };
+    return {
+      nome,
+      ...dados,
+      codigoDeBarras: codigoDeBarras({ ...dados, sequencial: 1 }).texto,
+      linkQr: linkDoQr(dados.sku, "https://rise.4hobby.com.br"),
+    };
+  };
+  const opcoes = { larguraPontos: larguraDoNome(MEDIDAS_PADRAO), fonte: (await carregarFontes()).regular };
+
+  const linha = await desenharLinha([etq("Módulo Relé 1 Canal 5V 10A com Optoacoplador para Arduino R3"), etq("Sensor de gás MQ-2")]);
+  conferir("tamanho da linha", [linha.largura, linha.altura], [840, 240]);
+  conferir("bits", linha.bits.length, (840 / 8) * 240);
+  conferir("tem preto", linha.bits.some((byte) => byte !== 0), true);
+
+  const sozinha = await desenharLinha([etq("Sensor de gás MQ-2")]);
+  const bytesPorLinha = sozinha.largura / 8;
+  let direitaEmBranco = true;
+  for (let y = 0; y < sozinha.altura; y++) {
+    for (let x = 53; x < bytesPorLinha; x++) if (sozinha.bits[y * bytesPorLinha + x] !== 0) direitaEmBranco = false;
+  }
+  conferir("coluna vazia em branco", direitaEmBranco, true);
+
+  const sessenta = quebrarNome("Conector JST-XH 2 Vias Fêmea com Cabo 20cm 22AWG Kit 10 Pçs", opcoes);
+  conferir("60 caracteres em 3 linhas", sessenta.linhas.length <= 3, true);
+  conferir("60 caracteres sem corte", sessenta.linhas.every((l) => !l.endsWith("…")), true);
+  conferir(
+    "palavra longa",
+    quebrarNome("ESP32-S3-WROOM-1-N16R8 Módulo WiFi Bluetooth Dual Core 240MHz", opcoes).linhas.every((l) => !l.endsWith("…")),
+    true,
+  );
+  conferir("nome curto no tamanho cheio", quebrarNome("Sensor de gás MQ-2", opcoes), { linhas: ["Sensor de gás MQ-2"], tamanho: 20 });
+  const longo = quebrarNome("x".repeat(120), opcoes);
+  conferir("piso", longo.tamanho, 16);
+  conferir("corta com reticencias", [longo.linhas.length, longo.linhas[2].endsWith("…")], [3, true]);
+  conferir("nome vazio", quebrarNome("", opcoes).linhas, []);
+
+  conferir("pdf", (await pdfDasEtiquetas([etq("A"), etq("B"), etq("C")])).subarray(0, 4).toString(), "%PDF");
+
+  // As 4 etiquetas do ultimo desenho aprovado, em duas linhas do rolo, para conferir arranjo, tamanhos e acentos.
+  const amostra = [
+    [
+      etq("Módulo Relé 1 Canal 5V 10A com Optoacoplador para Arduino R3"),
+      etq("Sensor de Gás e Fumaça MQ-2", { sku: "100102", unidades: 1, localizacao: "A14", lote: 1, numero: 7 }),
+    ],
+    [
+      etq("Conector JST-XH 2 Vias Fêmea com Cabo 20cm 22AWG Kit 10 Pçs", { sku: "900315", unidades: 10, localizacao: "G3", lote: 1, numero: 12 }),
+      etq("Cabo Flat 10 Vias 28AWG Cinza", { sku: "930303", unidades: 5, unidadeDoProduto: "M", localizacao: null, lote: 2, numero: 3 }),
+    ],
+  ];
+  const sharp = (await import("sharp")).default;
+  const pngs = await Promise.all(amostra.map((par) => pngDaLinha(par)));
+  const juntas = await sharp({ create: { width: 840, height: 240 * 2 + 16, channels: 3, background: "#c8c8c8" } })
+    .composite(pngs.map((input, i) => ({ input, top: i * (240 + 16), left: 0 })))
+    .png()
+    .toBuffer();
+  await mkdir("dados/diag", { recursive: true });
+  await writeFile("dados/diag/etiquetas-amostra.png", juntas);
+  console.log("      amostra em dados/diag/etiquetas-amostra.png");
+}
+
 // (proximos blocos)
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
