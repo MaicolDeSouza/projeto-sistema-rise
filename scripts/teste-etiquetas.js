@@ -186,6 +186,24 @@ function conferir(nome, obtido, esperado) {
     recusou = true;
   }
   conferir("linguagem desconhecida", recusou, true);
+
+  // Modo de impressao (ribbon ou termica direta), contraste e velocidade (03/12/2026, pedido do dono ao trocar para ribbon).
+  // Sem ajuste nenhum, os bytes ficam como antes: a impressora usa o que estiver gravado nela.
+  conferir("tspl sem ajustes nao manda modo", /SET RIBBON|DENSITY|SPEED/.test(textoTspl), false);
+  const tsplRibbon = bytesTspl([linha], MEDIDAS_PADRAO, { modo: "RIBBON", contraste: 10, velocidade: 3 }).toString("latin1");
+  conferir("tspl ribbon", tsplRibbon.includes("SET RIBBON ON\r\n"), true);
+  conferir("tspl contraste", tsplRibbon.includes("DENSITY 10\r\n"), true);
+  conferir("tspl velocidade", tsplRibbon.includes("SPEED 3\r\n"), true);
+  conferir("tspl ajustes antes do CLS", tsplRibbon.indexOf("SPEED 3") < tsplRibbon.indexOf("CLS"), true);
+  const tsplDireta = bytesTspl([linha], MEDIDAS_PADRAO, { modo: "DIRETA", contraste: null, velocidade: null }).toString("latin1");
+  conferir("tspl termica direta", tsplDireta.includes("SET RIBBON OFF\r\n"), true);
+  conferir("tspl sem contraste nem velocidade", /DENSITY|SPEED/.test(tsplDireta), false);
+
+  const zplRibbon = bytesZpl([linha, linha], MEDIDAS_PADRAO, { modo: "RIBBON", contraste: 20, velocidade: 4 }).toString("latin1");
+  conferir("zpl contraste uma vez no inicio", zplRibbon.startsWith("~SD20^XA^MTT^PR4^PW840"), true);
+  conferir("zpl ribbon em cada etiqueta", (zplRibbon.match(/\^XA\^MTT\^PR4/g) || []).length, 2);
+  conferir("zpl contraste com dois digitos", bytesZpl([linha], MEDIDAS_PADRAO, { modo: "DIRETA", contraste: 5, velocidade: null }).toString("latin1").startsWith("~SD05^XA^MTD^PW840"), true);
+  conferir("pela linguagem com ajustes", bytesDaLinguagem("TSPL", [linha], MEDIDAS_PADRAO, { modo: "RIBBON", contraste: 10, velocidade: 3 }).toString("latin1"), tsplRibbon);
 }
 
 // (proximos blocos)
@@ -406,6 +424,18 @@ try {
       conferir("config recusa 4 colunas", (await config.salvarConfigDeEtiquetas({ ...lida, colunas: 4 })).ok, false);
       conferir("config grava", (await config.salvarConfigDeEtiquetas({ ...lida, alturaMm: "30,5" })).ok, true);
       conferir("config com virgula", (await config.lerConfigDeEtiquetas()).alturaMm, 30.5);
+      conferir("config modo padrao ribbon", [lida.modoDeImpressao, lida.contraste, lida.velocidade], ["RIBBON", null, null]);
+      conferir("config recusa modo estranho", (await config.salvarConfigDeEtiquetas({ ...lida, modoDeImpressao: "LASER" })).ok, false);
+      conferir("config recusa contraste 16 no TSPL", (await config.salvarConfigDeEtiquetas({ ...lida, linguagem: "TSPL", contraste: "16" })).ok, false);
+      conferir("config recusa velocidade 7", (await config.salvarConfigDeEtiquetas({ ...lida, velocidade: "7" })).ok, false);
+      conferir("config contraste 20 no ZPL", (await config.salvarConfigDeEtiquetas({ ...lida, linguagem: "ZPL", modoDeImpressao: "DIRETA", contraste: "20", velocidade: "4" })).ok, true);
+      conferir(
+        "config ajustes da impressao",
+        config.impressaoDaConfig(await config.lerConfigDeEtiquetas()),
+        { modo: "DIRETA", contraste: 20, velocidade: 4 },
+      );
+      conferir("config contraste vazio = da impressora", (await config.salvarConfigDeEtiquetas({ ...lida, contraste: "", velocidade: "" })).ok, true);
+      conferir("config vazio vira nulo", [(await config.lerConfigDeEtiquetas()).contraste, (await config.lerConfigDeEtiquetas()).velocidade], [null, null]);
       await config.salvarConfigDeEtiquetas({ ...lida });
 
       const { chave: segredo } = await chave.gerarChaveDaImpressora();

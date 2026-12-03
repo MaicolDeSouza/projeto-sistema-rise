@@ -10,6 +10,9 @@ import Card from "@/components/ui/Card";
 
 const paraTexto = (valor) => String(valor ?? "").replace(".", ",");
 
+// Copia do CONTRASTE_MAXIMO de lib/etiquetas/config.js (que importa o banco e nao entra no navegador); o servidor confere.
+const CONTRASTE_MAXIMO = { TSPL: 15, ZPL: 30 };
+
 const AJUDA_DO_PROGRAMA = (
   <>
     <span className="block">No PC da impressora: cole a chave em RISE_IMPRESSAO_CHAVE no .env e rode npm run impressao:pc.</span>
@@ -32,6 +35,8 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
     vaoMm: paraTexto(inicial.vaoMm),
     colunas: String(inicial.colunas),
     dpi: String(inicial.dpi),
+    contraste: String(inicial.contraste ?? ""),
+    velocidade: String(inicial.velocidade ?? ""),
   });
   const [erros, setErros] = useState({});
   const [salvo, setSalvo] = useState(false);
@@ -202,7 +207,7 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
               ))}
             </select>
           </Campo>
-          <Campo nome="linguagem" rotulo="Linguagem" ajuda="TSPL nas térmicas chinesas (C3Tech IT-200); ZPL nas Zebra." erro={erros.linguagem}>
+          <Campo nome="linguagem" rotulo="Linguagem" ajuda="Está na ficha técnica da impressora. TSPL nas TSC e nas chinesas (C3Tech); ZPL nas Zebra e compatíveis." erro={erros.linguagem}>
             <select id="linguagem" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.linguagem)}`} value={campos.linguagem} onChange={(e) => mudar("linguagem", e.target.value)}>
               <option value="TSPL">TSPL</option>
               <option value="ZPL">ZPL</option>
@@ -212,6 +217,44 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
             <select id="dpi" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.dpi)}`} value={campos.dpi} onChange={(e) => mudar("dpi", e.target.value)}>
               <option value="203">203 dpi</option>
               <option value="300">300 dpi</option>
+            </select>
+          </Campo>
+          <Campo
+            nome="modoDeImpressao"
+            rotulo="Tipo de impressão"
+            ajuda="Ribbon imprime com fita de tinta e não apaga com sol e atrito. Térmica direta escurece o papel térmico, sem fita."
+            erro={erros.modoDeImpressao}
+          >
+            <select
+              id="modoDeImpressao"
+              disabled={!podeEditar}
+              className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.modoDeImpressao)}`}
+              value={campos.modoDeImpressao}
+              onChange={(e) => mudar("modoDeImpressao", e.target.value)}
+            >
+              <option value="RIBBON">Ribbon</option>
+              <option value="DIRETA">Térmica direta</option>
+            </select>
+          </Campo>
+          <Campo
+            nome="contraste"
+            rotulo="Contraste"
+            ajuda={`De 0 a ${CONTRASTE_MAXIMO[campos.linguagem] ?? 15} no ${campos.linguagem}. Vazio usa o que está gravado na impressora.`}
+            erro={erros.contraste}
+            inputMode="numeric"
+            placeholder="Da impressora"
+            disabled={!podeEditar}
+            value={campos.contraste}
+            onChange={(e) => mudar("contraste", e.target.value.replace(/\D/g, ""))}
+          />
+          <Campo nome="velocidade" rotulo="Velocidade" ajuda="Mais devagar imprime mais escuro e mais nítido." erro={erros.velocidade}>
+            <select id="velocidade" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.velocidade)}`} value={campos.velocidade} onChange={(e) => mudar("velocidade", e.target.value)}>
+              <option value="">Da impressora</option>
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n} pol/s
+                </option>
+              ))}
             </select>
           </Campo>
         </div>

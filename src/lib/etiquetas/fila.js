@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { linkDoQr } from "@/lib/etiquetas/codigo";
-import { lerConfigDeEtiquetas, medidasDaConfig } from "@/lib/etiquetas/config";
+import { impressaoDaConfig, lerConfigDeEtiquetas, medidasDaConfig } from "@/lib/etiquetas/config";
 import { desenharLinha } from "@/lib/etiquetas/desenho";
 import { bytesDaLinguagem } from "@/lib/etiquetas/linguagem";
 import { dadosParaDesenho } from "@/lib/etiquetas/saquinhos";
@@ -26,7 +26,7 @@ async function bytesDasEtiquetas(etiquetas, config) {
   for (let i = 0; i < etiquetas.length; i += medidas.colunas) {
     linhas.push(await desenharLinha(etiquetas.slice(i, i + medidas.colunas), medidas));
   }
-  return bytesDaLinguagem(config.linguagem, linhas, medidas);
+  return bytesDaLinguagem(config.linguagem, linhas, medidas, impressaoDaConfig(config));
 }
 
 /** Desenha os saquinhos (na ordem dos numeros), converte e poe na fila. */

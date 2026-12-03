@@ -3910,6 +3910,12 @@ model ConfigDeEtiquetas {
   vaoMm                Float                 @default(3)
   dpi                  Int                   @default(203)
   linguagem            LinguagemDaImpressora @default(TSPL)
+  /// "RIBBON" (transferencia termica, a fita de tinta: nao apaga com sol e atrito) ou "DIRETA" (papel termico, a IT-200).
+  /// O dono trocou para ribbon em 03/12/2026; a impressora ainda nao foi escolhida.
+  modoDeImpressao      String                @default("RIBBON")
+  /// Contraste (TSPL DENSITY 0-15, ZPL ~SD 0-30) e velocidade (pol/s, 1-6); nulo = o que estiver gravado na impressora.
+  contraste            Int?
+  velocidade           Int?
   impressora           String?
   /// "loja" (Loja Integrada, senao ML, senao a pagina publica do Rise) ou "fixo" (destinoFixo + o codigo).
   destinoQr            String                @default("loja")

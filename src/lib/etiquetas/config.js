@@ -9,6 +9,10 @@ const ID = "etiquetas";
 
 export const LINGUAGENS = ["TSPL", "ZPL"];
 export const DESTINOS_DO_QR = ["loja", "fixo"];
+export const MODOS_DE_IMPRESSAO = ["RIBBON", "DIRETA"];
+// A escala do contraste e a de cada linguagem (TSPL DENSITY 0-15, ZPL ~SD 0-30); a velocidade, em pol/s, cabe nas duas.
+export const CONTRASTE_MAXIMO = { TSPL: 15, ZPL: 30 };
+export const VELOCIDADE = { minimo: 1, maximo: 6 };
 
 export async function lerConfigDeEtiquetas() {
   return prisma.configDeEtiquetas.upsert({ where: { id: ID }, create: { id: ID }, update: {} });
@@ -25,6 +29,11 @@ export function medidasDaConfig(config) {
     vaoMm: config.vaoMm,
     dpi: config.dpi,
   };
+}
+
+/** Os ajustes que vao no comeco dos bytes da impressora (`bytesDaLinguagem`); nulo = o que estiver gravado nela. */
+export function impressaoDaConfig(config) {
+  return { modo: config.modoDeImpressao, contraste: config.contraste ?? null, velocidade: config.velocidade ?? null };
 }
 
 const numero = (valor) => Number(String(valor ?? "").trim().replace(",", "."));
@@ -48,6 +57,18 @@ export async function salvarConfigDeEtiquetas(dados = {}) {
   if (![203, 300].includes(dpi)) erros.dpi = "Resolução: 203 ou 300 dpi.";
   const linguagem = String(dados.linguagem ?? "");
   if (!LINGUAGENS.includes(linguagem)) erros.linguagem = "Linguagem: TSPL ou ZPL.";
+  const modoDeImpressao = String(dados.modoDeImpressao ?? "RIBBON");
+  if (!MODOS_DE_IMPRESSAO.includes(modoDeImpressao)) erros.modoDeImpressao = "Tipo de impressão inválido.";
+  // Vazio = deixar o da impressora (o que se acertou no painel dela ou no utilitario do fabricante).
+  const inteiroOpcional = (campo, minimo, maximo, rotulo) => {
+    const texto = String(dados[campo] ?? "").trim();
+    if (!texto) return null;
+    const valor = Number(texto);
+    if (!Number.isInteger(valor) || valor < minimo || valor > maximo) erros[campo] = `${rotulo}: de ${minimo} a ${maximo}, ou vazio.`;
+    return valor;
+  };
+  const contraste = inteiroOpcional("contraste", 0, CONTRASTE_MAXIMO[linguagem] ?? 15, "Contraste");
+  const velocidade = inteiroOpcional("velocidade", VELOCIDADE.minimo, VELOCIDADE.maximo, "Velocidade");
   const destinoQr = String(dados.destinoQr ?? "loja");
   if (!DESTINOS_DO_QR.includes(destinoQr)) erros.destinoQr = "Destino do QR inválido.";
   const destinoFixo = String(dados.destinoFixo ?? "").trim() || null;
@@ -64,7 +85,22 @@ export async function salvarConfigDeEtiquetas(dados = {}) {
   });
   await prisma.configDeEtiquetas.update({
     where: { id: ID },
-    data: { larguraMm, alturaMm, margemLateralMm, espacoEntreColunasMm, vaoMm, colunas, dpi, linguagem, destinoQr, destinoFixo, impressora },
+    data: {
+      larguraMm,
+      alturaMm,
+      margemLateralMm,
+      espacoEntreColunasMm,
+      vaoMm,
+      colunas,
+      dpi,
+      linguagem,
+      modoDeImpressao,
+      contraste,
+      velocidade,
+      destinoQr,
+      destinoFixo,
+      impressora,
+    },
   });
   return { ok: true };
 }
