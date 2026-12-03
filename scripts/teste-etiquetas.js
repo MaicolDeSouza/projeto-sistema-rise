@@ -560,6 +560,54 @@ try {
     conferir("cartao em Configuracoes", CARTOES_DE_CONFIGURACOES.find((c) => c.href === "/configuracoes/etiquetas")?.recurso, "tela.configuracoes.etiquetas");
   }
 
+  {
+    console.log("\nLista de Estoque › Etiquetas");
+    const { listarProdutosParaEtiquetas } = await import("../src/lib/etiquetas/lista.js");
+    const lotes = await import("../src/lib/etiquetas/lotes.js");
+    await criarProdutoEtq("ZZ-ETQ-L1", { estoque: 3, localizacao: "M10" });
+    const l2 = await criarProdutoEtq("ZZ-ETQ-L2", { estoque: 5, localizacao: "M2" });
+    await criarProdutoEtq("ZZ-ETQ-L3", { estoque: 1, localizacao: "A1" });
+    await criarProdutoEtq("ZZ-ETQ-L4", { estoque: 2 });
+    await criarProdutoEtq("ZZ-ETQ-L0", { estoque: 0, localizacao: "B1" });
+    await criarProdutoEtq("ZZ-ETQ-LS", { estoque: 4, servico: true });
+    const lote = await lotes.criarLoteManual(l2.id, { quantidade: 5 });
+    await prisma.saquinho.createMany({
+      data: [
+        { loteId: lote.lote.id, numero: 1, unidades: 2, codigo: "ZZ-ETQ-L2-1-1" },
+        { loteId: lote.lote.id, numero: 2, unidades: 3, codigo: "ZZ-ETQ-L2-1-2", canceladoEm: new Date() },
+      ],
+    });
+    const skus = (r) => r.linhas.map((linha) => linha.sku);
+
+    const porLugar = await listarProdutosParaEtiquetas({ busca: "zz-etq-l", ordenar: "localizacao", direcao: "asc" });
+    conferir("so com estoque e fora servico", porLugar.total, 4);
+    conferir("localizacao em ordem de prateleira (A1, M2, M10) e sem localizacao no fim", skus(porLugar), ["ZZ-ETQ-L3", "ZZ-ETQ-L2", "ZZ-ETQ-L1", "ZZ-ETQ-L4"]);
+    conferir(
+      "decrescente, sem localizacao ainda no fim",
+      skus(await listarProdutosParaEtiquetas({ busca: "zz-etq-l", ordenar: "localizacao", direcao: "desc" })),
+      ["ZZ-ETQ-L1", "ZZ-ETQ-L2", "ZZ-ETQ-L3", "ZZ-ETQ-L4"],
+    );
+    const linhaL2 = porLugar.linhas.find((linha) => linha.sku === "ZZ-ETQ-L2");
+    conferir("colunas da linha", [linhaL2.nome, linhaL2.localizacao, linhaL2.estoque, typeof linhaL2.id], ["PRODUTO ZZ-ETQ-L2", "M2", 5, "string"]);
+    conferir("com etiqueta ignora o cancelado", linhaL2.comEtiqueta, 2);
+    conferir(
+      "ordena por com etiqueta",
+      skus(await listarProdutosParaEtiquetas({ busca: "zz-etq-l", ordenar: "comEtiqueta", direcao: "desc" }))[0],
+      "ZZ-ETQ-L2",
+    );
+    conferir("busca pela localizacao", skus(await listarProdutosParaEtiquetas({ busca: "zz-etq-l m10" })), ["ZZ-ETQ-L1"]);
+    conferir("busca sem acento e caixa", skus(await listarProdutosParaEtiquetas({ busca: "PRODUTO zz-etq-l3" })), ["ZZ-ETQ-L3"]);
+    conferir("coluna desconhecida cai na ordem do codigo", skus(await listarProdutosParaEtiquetas({ busca: "zz-etq-l", ordenar: "drop" })), [
+      "ZZ-ETQ-L1",
+      "ZZ-ETQ-L2",
+      "ZZ-ETQ-L3",
+      "ZZ-ETQ-L4",
+    ]);
+    const pagina2 = await listarProdutosParaEtiquetas({ busca: "zz-etq-l", pagina: 2, porPagina: 3 });
+    conferir("paginacao", [pagina2.pagina, pagina2.totalPaginas, skus(pagina2)], [2, 2, ["ZZ-ETQ-L4"]]);
+    conferir("pagina alem do fim volta para a ultima", (await listarProdutosParaEtiquetas({ busca: "zz-etq-l", pagina: 9, porPagina: 3 })).pagina, 2);
+  }
+
   // (proximos blocos com banco)
 } finally {
   await limparEtiquetas();

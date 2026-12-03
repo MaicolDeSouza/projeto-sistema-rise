@@ -1,4 +1,4 @@
-import { Boxes, Factory } from "lucide-react";
+import { Boxes, Factory, Tags } from "lucide-react";
 import GradeDeCartoes from "@/components/ui/GradeDeCartoes";
 
 import CartaoDeAtalho from "@/components/ui/CartaoDeAtalho";
@@ -35,10 +35,11 @@ export default async function EstoquePage() {
   const acesso = await exigirAcessoNaPagina("tela.estoque", "ver");
   const veOrdens = acesso.pode("tela.estoque.producao", "ver");
   const veMapa = acesso.pode("tela.estoque.mapa", "ver");
+  const veEtiquetas = acesso.pode("tela.estoque.etiquetas", "ver");
 
   return (
     <>
-      <PageHeader titulo="Estoque" descricao="Ordens de produção e o mapa das prateleiras." />
+      <PageHeader titulo="Estoque" descricao="Ordens de produção, o mapa das prateleiras e as etiquetas." />
       <GradeDeCartoes pagina="estoque" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {veOrdens && (
           <CartaoDeAtalho
@@ -51,6 +52,9 @@ export default async function EstoquePage() {
         )}
         {veMapa && (
           <CartaoDeAtalho href="/estoque/mapa" icone={Boxes} titulo="Mapa do estoque" descricao="As prateleiras e as caixinhas dos três estoques, em 3D." />
+        )}
+        {veEtiquetas && (
+          <CartaoDeAtalho href="/estoque/etiquetas" icone={Tags} titulo="Etiquetas" descricao="Etiquetar os saquinhos de cada lote, com código e QR." />
         )}
       </GradeDeCartoes>
     </>
