@@ -486,6 +486,52 @@ try {
     }
   }
 
+  {
+    console.log("\nLink do QR");
+    const { destinoDoQr, paginaInicialDaLoja } = await import("../src/lib/etiquetas/destinoDoQr.js");
+    const rotaQr = await import("../src/app/q/[codigo]/route.js");
+    const { readFileSync } = await import("node:fs");
+    const loja = paginaInicialDaLoja();
+    conferir("loja com endereco completo", /^https:\/\/[^/]+$/.test(loja), true);
+
+    await criarProdutoEtq("ZZ-ETQ-QR1", { urlLojaIntegrada: "https://www.4hobby.com.br/modulo-zz-etq" });
+    await criarProdutoEtq("ZZ-ETQ-QR2");
+    await criarProdutoEtq("ZZ-ETQ-QR3", { urlLojaIntegrada: "/so-o-caminho" });
+    conferir("produto com pagina", await destinoDoQr("ZZ-ETQ-QR1"), "https://www.4hobby.com.br/modulo-zz-etq");
+    conferir("sem diferenca de maiusculas", await destinoDoQr("zz-etq-qr1"), "https://www.4hobby.com.br/modulo-zz-etq");
+    conferir("produto sem pagina vai para a loja", await destinoDoQr("ZZ-ETQ-QR2"), loja);
+    conferir("pagina so com o caminho ganha o dominio", await destinoDoQr("ZZ-ETQ-QR3"), `${loja}/so-o-caminho`);
+    conferir("codigo que nao existe vai para a loja", await destinoDoQr("ZZ-ETQ-NADA"), loja);
+    conferir("codigo invalido vai para a loja", await destinoDoQr("../x"), loja);
+    conferir("codigo vazio vai para a loja", await destinoDoQr(""), loja);
+
+    const pedirQr = (codigo) => new Request(`https://rise.4hobby.com.br/q/${codigo}`);
+    let resposta = await rotaQr.GET(pedirQr("ZZ-ETQ-QR1"), { params: Promise.resolve({ codigo: "ZZ-ETQ-QR1" }) });
+    conferir("rota responde 302 para a pagina", [resposta.status, resposta.headers.get("location")], [302, "https://www.4hobby.com.br/modulo-zz-etq"]);
+    conferir("rota sem corpo", await resposta.text(), "");
+    resposta = await rotaQr.HEAD(pedirQr("ZZ-ETQ-NADA"), { params: Promise.resolve({ codigo: "ZZ-ETQ-NADA" }) });
+    conferir("HEAD tambem", [resposta.status, resposta.headers.get("location")], [302, loja]);
+
+    const original = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" }, select: { destinoQr: true, destinoFixo: true } });
+    try {
+      await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { destinoQr: "fixo", destinoFixo: "https://www.4hobby.com.br/promocao" } });
+      conferir("destino fixo", await destinoDoQr("ZZ-ETQ-QR1"), "https://www.4hobby.com.br/promocao");
+      conferir("destino fixo vale ate sem produto", await destinoDoQr("ZZ-ETQ-NADA"), "https://www.4hobby.com.br/promocao");
+    } finally {
+      await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: original });
+    }
+
+    const caddy = readFileSync(new URL("../deploy/caddy/Caddyfile", import.meta.url), "utf8");
+    // O bloco termina no "}" sozinho na linha (o `{1,64}` da regex tem chave tambem).
+    const bloco = /@qrPublico \{\n([\s\S]*?)\n\t\}/.exec(caddy.replace(/\r/g, ""))?.[1]?.replace(/\s+/g, " ").trim() ?? "";
+    conferir("caddy: so GET e HEAD em /q/<codigo>", bloco, "method GET HEAD path_regexp ^/q/[A-Za-z0-9_.-]{1,64}$");
+    conferir(
+      "caddy: qr antes do ramo com login",
+      caddy.indexOf("handle @qrPublico") > 0 && caddy.indexOf("handle @qrPublico") < caddy.indexOf("forward_auth auth:3000"),
+      true,
+    );
+  }
+
   // (proximos blocos com banco)
 } finally {
   await limparEtiquetas();

@@ -122,6 +122,16 @@ rise.4hobby.com.br {
 		reverse_proxy app:3000
 	}
 
+	# QR das etiquetas de estoque (02/12/2026): o cliente le no celular, sem login. A rota (src/app/q/[codigo]/route.js) so
+	# responde 302 para a pagina do produto na loja, sem dado nenhum do Rise. SO GET e HEAD, com um codigo simples.
+	@qrPublico {
+		method GET HEAD
+		path_regexp ^/q/[A-Za-z0-9_.-]{1,64}$
+	}
+	handle @qrPublico {
+		reverse_proxy app:3000
+	}
+
 	# Link publico do pedido de compra (07/11/2026): o fornecedor le o pedido sem login. Quem autoriza e a chave aleatoria
 	# de 43 caracteres no caminho (src/lib/compras/linkPublico.js); so GET e HEAD, e so esse formato EXATO: qualquer
 	# outro caminho debaixo de /p cai no ramo com login. A pagina nao usa /_next (HTML inteiro, sem script).
