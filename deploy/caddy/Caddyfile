@@ -112,6 +112,16 @@ rise.4hobby.com.br {
 		reverse_proxy app:3000
 	}
 
+	# Programa de impressao de etiquetas do PC (02/12/2026, `npm run impressao:pc`): autentica pela chave da impressora
+	# (src/lib/etiquetas/chave.js, conferida a cada pedido), sem o login do Tinyauth, como as extensoes. SO estes tres
+	# caminhos, exatos: o sinal de vida, pegar o proximo trabalho e devolver o resultado. Nenhum apaga nada.
+	@programaDeImpressao {
+		path /api/impressao/sinal /api/impressao/proximo /api/impressao/resultado
+	}
+	handle @programaDeImpressao {
+		reverse_proxy app:3000
+	}
+
 	# Link publico do pedido de compra (07/11/2026): o fornecedor le o pedido sem login. Quem autoriza e a chave aleatoria
 	# de 43 caracteres no caminho (src/lib/compras/linkPublico.js); so GET e HEAD, e so esse formato EXATO: qualquer
 	# outro caminho debaixo de /p cai no ramo com login. A pagina nao usa /_next (HTML inteiro, sem script).

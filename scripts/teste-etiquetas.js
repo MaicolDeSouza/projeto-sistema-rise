@@ -385,6 +385,107 @@ try {
     conferir("link do qr so com o produto", desenho[0].linkQr.endsWith("/q/ZZ-ETQ-1"), true);
   }
 
+  {
+    console.log("\nFila de impressão");
+    const fila = await import("../src/lib/etiquetas/fila.js");
+    const chave = await import("../src/lib/etiquetas/chave.js");
+    const config = await import("../src/lib/etiquetas/config.js");
+    const sq = await import("../src/lib/etiquetas/saquinhos.js");
+    const { criarLoteManual } = await import("../src/lib/etiquetas/lotes.js");
+    const rotaSinal = await import("../src/app/api/impressao/sinal/route.js");
+    const rotaProximo = await import("../src/app/api/impressao/proximo/route.js");
+    const rotaResultado = await import("../src/app/api/impressao/resultado/route.js");
+    const { readFileSync } = await import("node:fs");
+
+    // A configuracao do dono volta como estava no fim; os trabalhos de teste saem.
+    const original = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" } });
+    try {
+      const lida = await config.lerConfigDeEtiquetas();
+      conferir("config padrao", [lida.larguraMm, lida.alturaMm, lida.colunas, lida.linguagem, lida.destinoQr], [50, 30, 2, "TSPL", "loja"]);
+      conferir("config recusa medida absurda", (await config.salvarConfigDeEtiquetas({ ...lida, larguraMm: 5 })).ok, false);
+      conferir("config recusa 4 colunas", (await config.salvarConfigDeEtiquetas({ ...lida, colunas: 4 })).ok, false);
+      conferir("config grava", (await config.salvarConfigDeEtiquetas({ ...lida, alturaMm: "30,5" })).ok, true);
+      conferir("config com virgula", (await config.lerConfigDeEtiquetas()).alturaMm, 30.5);
+      await config.salvarConfigDeEtiquetas({ ...lida });
+
+      const { chave: segredo } = await chave.gerarChaveDaImpressora();
+      conferir("chave nova", segredo.startsWith("rise_imp_"), true);
+      conferir("so o hash no banco", (await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" } })).chaveHash !== segredo, true);
+      const pedir = (rota, metodo, corpo, k = segredo) =>
+        new Request(`https://rise.local/api/impressao/${rota}`, {
+          method: metodo,
+          headers: { ...(k ? { authorization: `Bearer ${k}` } : {}), "content-type": "application/json" },
+          ...(corpo ? { body: JSON.stringify(corpo) } : {}),
+        });
+      conferir("chave errada 401", (await rotaProximo.GET(pedir("proximo", "GET", null, "rise_imp_errada"))).status, 401);
+      conferir("sem chave 401", (await rotaSinal.POST(pedir("sinal", "POST", { versao: "1" }, null))).status, 401);
+
+      const produto = await criarProdutoEtq("ZZ-ETQ-2", { estoque: 10, localizacao: "B1" });
+      const { lote } = await criarLoteManual(produto.id, { quantidade: 10 });
+      const { saquinhos } = await sq.criarSaquinhos(lote.id, [{ unidades: 2, quantos: 3 }]);
+      const ids = saquinhos.map((s) => s.id);
+      const enfileirado = await fila.enfileirarSaquinhos(ids, { pedidoPor: "zz-etq" });
+      conferir("enfileirar", [enfileirado.ok, (await fila.estadoDoTrabalho(enfileirado.trabalhoId)).situacao], [true, "PENDENTE"]);
+      conferir("pendente conta", (await fila.estadoDaImpressora(new Date())).pendentes >= 1, true);
+
+      let resposta = await rotaProximo.GET(pedir("proximo", "GET"));
+      const corpo = await resposta.json();
+      conferir(
+        "proximo devolve os bytes",
+        [resposta.status, corpo.id, Buffer.from(corpo.bytes ?? "", "base64").toString("latin1").startsWith("SIZE 105 mm,30 mm")],
+        [200, enfileirado.trabalhoId, true],
+      );
+      conferir("duas linhas para 3 etiquetas", (Buffer.from(corpo.bytes, "base64").toString("latin1").match(/PRINT 1,1/g) || []).length, 2);
+      conferir("fica imprimindo", (await fila.estadoDoTrabalho(enfileirado.trabalhoId)).situacao, "IMPRIMINDO");
+      conferir("segundo proximo vazio", (await rotaProximo.GET(pedir("proximo", "GET"))).status, 204);
+
+      resposta = await rotaResultado.POST(pedir("resultado", "POST", { id: enfileirado.trabalhoId, ok: true }));
+      const trabalho = await prisma.trabalhoDeImpressao.findUnique({ where: { id: enfileirado.trabalhoId } });
+      conferir("resultado ok", [resposta.status, trabalho.situacao, trabalho.bytes], [200, "IMPRESSO", null]);
+      conferir("saquinhos impressos", (await prisma.saquinho.findMany({ where: { id: { in: ids } } })).every((s) => s.impressoEm), true);
+      conferir("resultado de trabalho que nao existe", (await rotaResultado.POST(pedir("resultado", "POST", { id: "nao-existe", ok: true }))).status, 404);
+
+      // Pego e sem resultado: depois de 2 min vira SEM_CONFIRMACAO e nunca volta para a fila (Foco da revisao 2)
+      const teste = await fila.enfileirarTeste({ pedidoPor: "zz-etq" });
+      const pego = await fila.pegarProximoTrabalho(new Date());
+      conferir("pega o teste", pego?.id, teste.trabalhoId);
+      conferir("um minuto depois ainda imprimindo", [await fila.pegarProximoTrabalho(new Date(Date.now() + 60_000)), (await fila.estadoDoTrabalho(teste.trabalhoId)).situacao], [null, "IMPRIMINDO"]);
+      conferir("tres minutos depois nada na fila", await fila.pegarProximoTrabalho(new Date(Date.now() + 3 * 60_000)), null);
+      conferir("sem confirmacao", (await fila.estadoDoTrabalho(teste.trabalhoId)).situacao, "SEM_CONFIRMACAO");
+      conferir("nunca volta a pendente", await fila.pegarProximoTrabalho(new Date(Date.now() + 10 * 60_000)), null);
+      conferir("sem confirmacao sem bytes", (await prisma.trabalhoDeImpressao.findUnique({ where: { id: teste.trabalhoId } })).bytes, null);
+
+      const falha = await fila.enfileirarTeste({ pedidoPor: "zz-etq" });
+      await fila.pegarProximoTrabalho(new Date());
+      await fila.registrarResultado(falha.trabalhoId, { ok: false, erro: "Impressora sem papel" });
+      conferir("falhou", await fila.estadoDoTrabalho(falha.trabalhoId), { situacao: "FALHOU", erro: "Impressora sem papel" });
+
+      await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { programaSinalEm: null } });
+      conferir("sem sinal desconectada", (await fila.estadoDaImpressora(new Date())).conectada, false);
+      resposta = await rotaSinal.POST(pedir("sinal", "POST", { versao: "1.0.0", impressoras: ["IT-200", "Microsoft Print to PDF"] }));
+      conferir("sinal conecta", [resposta.status, (await fila.estadoDaImpressora(new Date())).conectada], [200, true]);
+      conferir("impressoras do programa", (await config.lerConfigDeEtiquetas()).programaImpressoras, ["IT-200", "Microsoft Print to PDF"]);
+      conferir("sinal velho desconecta", (await fila.estadoDaImpressora(new Date(Date.now() + 31_000))).conectada, false);
+
+      const caddy = readFileSync(new URL("../deploy/caddy/Caddyfile", import.meta.url), "utf8");
+      const bloco = /@programaDeImpressao \{([^}]*)\}/.exec(caddy)?.[1]?.trim() ?? "";
+      conferir("caddy: so os tres caminhos", bloco, "path /api/impressao/sinal /api/impressao/proximo /api/impressao/resultado");
+      conferir(
+        "caddy: antes do ramo com login",
+        caddy.indexOf("handle @programaDeImpressao") > 0 && caddy.indexOf("handle @programaDeImpressao") < caddy.indexOf("forward_auth auth:3000"),
+        true,
+      );
+    } finally {
+      await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-etq" } });
+      if (original) {
+        const { id, atualizadoEm, ...resto } = original;
+        void atualizadoEm;
+        const { Prisma } = await import("../src/generated/prisma/client.ts");
+        await prisma.configDeEtiquetas.update({ where: { id }, data: { ...resto, programaImpressoras: resto.programaImpressoras ?? Prisma.DbNull } });
+      }
+    }
+  }
+
   // (proximos blocos com banco)
 } finally {
   await limparEtiquetas();

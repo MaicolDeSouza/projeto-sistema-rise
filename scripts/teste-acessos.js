@@ -888,6 +888,9 @@ try {
       fonte.includes("exigirTokenMcp(") ||
       // As duas rotas da extensao do AliExpress: autenticam pela chave da extensao (sem sessao), como o /mcp pelo token.
       fonte.includes("conferirChaveDaExtensao(") ||
+      // As tres rotas do programa de impressao de etiquetas do PC (02/12/2026): autenticam pela chave da impressora
+      // (src/lib/etiquetas/chave.js), sem sessao, como as extensoes.
+      fonte.includes("conferirChaveDaImpressora(") ||
       // A rota dos webhooks dos canais (Pedidos de venda, fase 2): confere quem mandou (assinatura do Bling, token da LI,
       // conta e app do ML) em src/lib/pedidos/webhooks.js, sem sessao, e so grava na fila.
       fonte.includes("conferirNotificacao(") ||
