@@ -3,6 +3,7 @@ import { urlDe } from "@/lib/arquivos";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarAjustesDeEstoque } from "@/lib/blingSync/envio";
 import { prisma } from "@/lib/db";
+import { criarLoteNaTransacao } from "@/lib/etiquetas/lotes";
 
 import { lerPecasDoProduto } from "./pecas.js";
 import { faltasParaBaixa, numeroDaOrdem, quantidadeTotalDaPeca, SITUACOES, validarQuantidadeProduzida } from "./regras.js";
@@ -237,6 +238,8 @@ export async function concluir(id, quantidadeProduzida, { cliente = clienteBling
       where: { id: ordem.id },
       data: { situacao: "CONCLUIDA", quantidadeProduzida: valida.quantidade, concluidaEm: new Date(), entradaMovimentoId: ajuste.movimentoId },
     });
+    // O que a ordem produziu e um lote do produto montado (etiquetas de estoque).
+    await criarLoteNaTransacao(tx, { produtoId: ordem.produtoId, origem: "PRODUCAO", quantidade: valida.quantidade, ordemDeProducaoId: ordem.id });
     const produto = await tx.produto.findUnique({ where: { id: ordem.produtoId }, select: { id: true, sku: true } });
     return { ok: true, produtos: [{ produtoId: produto.id, sku: produto.sku }] };
   }, "concluir");

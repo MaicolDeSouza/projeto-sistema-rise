@@ -190,5 +190,132 @@ function conferir(nome, obtido, esperado) {
 
 // (proximos blocos)
 
+// ---------------------------------------------------------------------------
+// Banco (Postgres local). So produtos ZZ-ETQ-* e o fornecedor "ZZ Etq *", apagados no comeco e no fim.
+// ---------------------------------------------------------------------------
+const { prisma } = await import("../src/lib/db.js");
+const ZZ = { sku: { startsWith: "ZZ-ETQ" } };
+
+async function limparEtiquetas() {
+  await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { startsWith: "ZZ Etq" } } } });
+  await prisma.ordemDeProducao.deleteMany({ where: { produto: ZZ } });
+  await prisma.pecaPropriaDoProduto.deleteMany({ where: { produto: ZZ } });
+  await prisma.produtoFornecedor.deleteMany({ where: { produto: ZZ } });
+  await prisma.produto.deleteMany({ where: ZZ });
+  await prisma.fornecedor.deleteMany({ where: { nome: { startsWith: "ZZ Etq" } } });
+}
+
+const criarProdutoEtq = (sku, dados = {}) =>
+  prisma.produto.create({ data: { sku, tituloBase: `PRODUTO ${sku}`, conferido: true, ativo: true, estoque: 0, ...dados } });
+
+try {
+  await limparEtiquetas();
+
+  {
+    console.log("\nLotes");
+    const lotes = await import("../src/lib/etiquetas/lotes.js");
+    const compras = await import("../src/lib/compras/banco.js");
+    const lancamento = await import("../src/lib/compras/lancamento.js");
+    const ordens = await import("../src/lib/producao/banco.js");
+    const { gravarPecasProprias } = await import("../src/lib/producao/pecas.js");
+    const { criarBlingFalso } = await import("./lib/blingFalso.js");
+
+    const noBling = (codigo, id) => ({ id, codigo, nome: `Produto ${codigo}`, preco: 10, situacao: "A", formato: "S", tipo: "P" });
+    const skus = ["ZZ-ETQ-C1", "ZZ-ETQ-I1", "ZZ-ETQ-F1"];
+    const falso = criarBlingFalso({
+      produtos: skus.map((sku, i) => noBling(sku, 15000000971 + i)),
+      saldos: { "ZZ-ETQ-C1": 0, "ZZ-ETQ-I1": 7, "ZZ-ETQ-F1": 0 },
+      codigosLiberados: skus,
+    });
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ Etq Fornecedor", cnpj: null, prazoEntregaDias: 7 } });
+    async function pedidoEnviado(produto, quantidade) {
+      const vinculo = await prisma.produtoFornecedor.create({
+        data: { produtoId: produto.id, fornecedorId: fornecedor.id, codigo: `ZZCF-${produto.sku}`, descricao: "x", precoFornecedor: 10, precoCusto: 10 },
+      });
+      const novo = await compras.adicionarAoPedido({ produtoId: produto.id, vinculoId: vinculo.id, quantidade });
+      await compras.mudarStatus(novo.pedidoId, "ENVIADO");
+      return (await prisma.itemDoPedidoDeCompra.findFirst({ where: { pedidoId: novo.pedidoId } })).id;
+    }
+    const lote = (id) => prisma.loteDeEstoque.findUnique({ where: { id: id ?? "" }, include: { saquinhos: { orderBy: { numero: "asc" } } } });
+
+    // Chegadas de compra
+    const novo = await criarProdutoEtq("ZZ-ETQ-C1", { blingSaldo: 0 });
+    const itemNovo = await pedidoEnviado(novo, 10);
+    let resultado = await lancamento.lancarEstoqueDoItem(itemNovo, 4, { cliente: falso });
+    const primeiro = await lote(resultado.loteId);
+    conferir(
+      "primeira chegada = lote 1",
+      [resultado.ok, primeiro?.numero, primeiro?.origem, primeiro?.quantidade, primeiro?.lancamentoId === resultado.lancamentoId],
+      [true, 1, "COMPRA", 4, true],
+    );
+    resultado = await lancamento.lancarEstoqueDoItem(itemNovo, 3, { cliente: falso });
+    const segundo = await lote(resultado.loteId);
+    conferir("segunda chegada = lote 2", [resultado.ok, segundo?.numero, segundo?.quantidade], [true, 2, 3]);
+
+    // Desfazer o lancamento com 2 saquinhos impressos (Foco da revisao 5)
+    await prisma.saquinho.createMany({
+      data: [1, 2].map((numero) => ({ loteId: segundo.id, numero, unidades: 1, codigo: `ZZ-ETQ-C1-2-${numero}`, impressoEm: new Date() })),
+    });
+    resultado = await lancamento.desfazerUltimoLancamento(itemNovo, { cliente: falso });
+    const desfeito = await lote(segundo.id);
+    conferir("desfazer marca o lote", [resultado.ok, Boolean(desfeito.desfeitoEm)], [true, true]);
+    conferir("desfazer cancela os saquinhos", desfeito.saquinhos.map((s) => Boolean(s.canceladoEm)), [true, true]);
+    conferir("o lote 1 fica", (await lote(primeiro.id)).desfeitoEm, null);
+    resultado = await lancamento.lancarEstoqueDoItem(itemNovo, 2, { cliente: falso });
+    const terceiro = await lote(resultado.loteId);
+    conferir("depois do desfeito vem o 3", terceiro?.numero, 3);
+    await prisma.saquinho.create({ data: { loteId: terceiro.id, numero: 1, unidades: 2, codigo: "ZZ-ETQ-C1-3-1" } });
+
+    // Lote 1 do estoque antigo
+    const antigo = await criarProdutoEtq("ZZ-ETQ-I1", { estoque: 7, blingSaldo: 7 });
+    await criarProdutoEtq("ZZ-ETQ-I0", { estoque: 0 });
+    await criarProdutoEtq("ZZ-ETQ-IS", { estoque: 5, servico: true });
+    await criarProdutoEtq("ZZ-ETQ-IK", { estoque: 5, tipo: "COMPOSICAO" });
+    const contarIniciais = () => prisma.loteDeEstoque.count({ where: { produto: { sku: { startsWith: "ZZ-ETQ-I" } } } });
+    const simulado = await lotes.criarLotesIniciais({ confirmar: false, skuComeca: "ZZ-ETQ-I" });
+    conferir("simular lista e nao grava", [simulado.produtos.map((p) => [p.sku, p.quantidade]), await contarIniciais()], [[["ZZ-ETQ-I1", 7]], 0]);
+    const feito = await lotes.criarLotesIniciais({ confirmar: true, skuComeca: "ZZ-ETQ-I" });
+    const inicial = await prisma.loteDeEstoque.findFirst({ where: { produtoId: antigo.id } });
+    conferir("confirmo cria o lote 1 INICIAL", [feito.criados, inicial?.numero, inicial?.origem, inicial?.quantidade], [1, 1, "INICIAL", 7]);
+    conferir("rodar de novo nao cria nada", [(await lotes.criarLotesIniciais({ confirmar: true, skuComeca: "ZZ-ETQ-I" })).criados, await contarIniciais()], [0, 1]);
+    resultado = await lancamento.lancarEstoqueDoItem(await pedidoEnviado(antigo, 5), 5, { cliente: falso });
+    conferir("chegada depois do inicial = lote 2", (await lote(resultado.loteId))?.numero, 2);
+
+    // Ordem de producao concluida
+    const final = await criarProdutoEtq("ZZ-ETQ-F1", { blingSaldo: 0 });
+    await prisma.$transaction((tx) =>
+      gravarPecasProprias(tx, final.id, {
+        pecasProprias: true,
+        pecas: [{ componenteId: null, descricao: "cola", custoManual: 1, quantidade: 1, ordem: 0 }],
+      }),
+    );
+    const ordem = await ordens.criarOrdem(final.id, { quantidade: 4 });
+    await ordens.darBaixa(ordem.id, { cliente: falso });
+    resultado = await ordens.concluir(ordem.id, 3, { cliente: falso });
+    const produzido = await prisma.loteDeEstoque.findFirst({ where: { ordemDeProducaoId: ordem.id } });
+    conferir("ordem concluida = lote PRODUCAO", [resultado.ok, produzido?.origem, produzido?.quantidade, produzido?.numero], [true, "PRODUCAO", 3, 1]);
+
+    // Lote manual
+    const estoqueAntes = (await prisma.produto.findUnique({ where: { id: antigo.id } })).estoque;
+    conferir("manual com 0 recusa", (await lotes.criarLoteManual(antigo.id, { quantidade: 0 })).ok, false);
+    conferir("manual com 1,5 recusa", (await lotes.criarLoteManual(antigo.id, { quantidade: "1,5" })).ok, false);
+    const manual = await lotes.criarLoteManual(antigo.id, { quantidade: "5", observacao: "achado na prateleira", criadoPor: "zz" });
+    conferir("manual", [manual.ok, manual.lote?.numero, manual.lote?.origem], [true, 3, "MANUAL"]);
+    conferir("manual nao mexe no estoque", (await prisma.produto.findUnique({ where: { id: antigo.id } })).estoque, estoqueAntes);
+
+    // Lista do produto
+    const doAntigo = await lotes.lotesDoProduto(antigo.id);
+    conferir("lista do mais recente", doAntigo.map((l) => [l.numero, l.origem]), [[3, "MANUAL"], [2, "COMPRA"], [1, "INICIAL"]]);
+    conferir("numero do pedido no lote da compra", /^PC-\d{4,}$/.test(doAntigo[1].numeroDoPedido ?? ""), true);
+    const doNovo = await lotes.lotesDoProduto(novo.id);
+    conferir("com etiqueta sem os cancelados", doNovo.map((l) => [l.numero, l.comEtiqueta, Boolean(l.desfeitoEm)]), [[3, 2, false], [2, 0, true], [1, 0, false]]);
+    conferir("numero da ordem no lote da producao", /^OP-\d{4,}$/.test((await lotes.lotesDoProduto(final.id))[0]?.numeroDaOrdem ?? ""), true);
+  }
+
+  // (proximos blocos com banco)
+} finally {
+  await limparEtiquetas();
+}
+
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
 process.exit(falhas ? 1 : 0);

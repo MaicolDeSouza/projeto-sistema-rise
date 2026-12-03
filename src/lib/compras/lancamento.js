@@ -4,6 +4,7 @@ import { virtualNaChegada } from "@/lib/compras/aliexpress/casamento";
 import { enviarAjustesDeEstoque } from "@/lib/blingSync/envio";
 import { prisma } from "@/lib/db";
 import { faltaLancar, numeroDoPedido, statusDepoisDeLancar, unidadesNoRise, validarQuantidadeDeLancamento } from "@/lib/compras/regras";
+import { criarLoteNaTransacao, desfazerLoteDoLancamento } from "@/lib/etiquetas/lotes";
 
 /**
  * Lancar no estoque o que chegou de um item do pedido de compra, e desfazer (spec §7.5). Nenhum caminho novo de escrita
@@ -76,8 +77,15 @@ export async function lancarEstoqueDoItem(itemId, quantidade, { cliente = client
         data: { itemId: String(itemId), quantidade: valida.quantidade, movimentoId: ajuste.movimentoId },
         select: { id: true },
       });
+      // Cada chegada e um lote do produto (etiquetas de estoque, decisao do dono em 02/12/2026), em pecas.
+      const lote = await criarLoteNaTransacao(tx, {
+        produtoId: item.produtoId,
+        origem: "COMPRA",
+        quantidade: unidadesNoRise(valida.quantidade, item),
+        lancamentoId: lancamento.id,
+      });
       const status = await acertarItemEPedido(tx, String(itemId), item.pedidoId, item.status);
-      return { ok: true, lancamentoId: lancamento.id, saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(valida.quantidade, item) };
+      return { ok: true, lancamentoId: lancamento.id, loteId: lote.id, saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(valida.quantidade, item) };
     });
   } catch (erro) {
     return { ok: false, erro: `Não foi possível lançar: ${erro.message}` };
@@ -121,6 +129,8 @@ export async function desfazerUltimoLancamento(itemId, { cliente = clienteBling(
       }
 
       await tx.lancamentoDoItemDeCompra.update({ where: { id: ultimo.id }, data: { desfeitoEm: new Date() } });
+      // O lote da chegada fica desfeito (o numero nao volta) e as etiquetas dele deixam de valer.
+      await desfazerLoteDoLancamento(tx, ultimo.id);
       const status = await acertarItemEPedido(tx, String(itemId), item.pedidoId, item.status);
       return { ok: true, lancamentoId: ultimo.id, saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(ultimo.quantidade, item) };
     });
