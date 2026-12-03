@@ -1776,6 +1776,13 @@ sem sessão (medido sem cookie: 1.997 na Pronta Entrega, 4 na Lista de Reserva, 
   grava `listaArquivos`/`listaEnviadaEm` e segue pelo `reprocessarArquivos` de sempre (ao vivo, junção pelo código com o
   `sufixoDeCarga`, conciliação, trava de queda). Página que falha derruba o conjunto sem tocar no gravado. A rodada de sábado já
   inclui a Fortek (`fontesDaRodada`), e "Atualizar dados" é a varredura manual. Medido no PC: 6 s para baixar, 15-27 s no total.
+- **Desde 03/12/2026 o portal NÃO tem mais a página Em Montagem** (`/montagem/` dá HTTP 404; a Fortek falhava inteira com
+  "Em Montagem do portal Benser não baixou"). Os itens foram para a Lista de Reserva (648 itens, `loc` A-DEZEMBRO, A-JANEIRO,
+  JANEIRO e FEVEREIRO), então aparecem como "a chegar" com a previsão. A página virou `opcional` em `PAGINAS_DA_BENSER`: com 404
+  fica de fora e a varredura segue com as outras duas; outra falha nela ainda derruba o conjunto; se voltar, entra sozinha. E o
+  `paresDaFuncao` lê condição com várias chaves (`if(k==='A-JANEIRO'||k==='JANEIRO')return '...'`), senão a carga aérea de
+  janeiro ficava sem previsão. Medido nas páginas do dia: 2.339 produtos, 1.363 com estoque e 615 a chegar, todos com previsão
+  (commit `fbb16bac`).
 - **Em Montagem é a modalidade `MONTAGEM`** (`modalidadeDoArquivo`, título "Benser · Em Montagem"); lê o ao vivo da reserva
   (`/api/estoque-reserva`, o mesmo da página). Vai para colunas próprias: `emMontagem` e `precoMontagem` (migration
   `20261101_fortek_tres_listas`, também em `PrecoHistorico`). **Nunca** entra em `quantidade` (pronta entrega) nem em `aChegar`.
