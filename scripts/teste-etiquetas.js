@@ -153,6 +153,41 @@ function conferir(nome, obtido, esperado) {
   console.log("      amostra em dados/diag/etiquetas-amostra.png");
 }
 
+// ---------------------------------------------------------------------------
+// Linguagem da impressora (puro)
+// ---------------------------------------------------------------------------
+{
+  const { bytesTspl, bytesZpl, bytesDaLinguagem } = await import("../src/lib/etiquetas/linguagem.js");
+  const { MEDIDAS_PADRAO } = await import("../src/lib/etiquetas/desenho.js");
+  const bits = Buffer.alloc((840 / 8) * 240);
+  bits[0] = 0x80; // um ponto preto no canto
+  const linha = { largura: 840, altura: 240, bits };
+
+  const tspl = bytesTspl([linha], MEDIDAS_PADRAO);
+  const textoTspl = tspl.toString("latin1");
+  conferir("tspl size", textoTspl.startsWith("SIZE 105 mm,30 mm\r\n"), true);
+  const inicioDoBitmap = textoTspl.indexOf("BITMAP 0,0,105,240,0,") + "BITMAP 0,0,105,240,0,".length;
+  conferir("tspl bitmap", inicioDoBitmap > 20, true);
+  conferir("tspl 0 = preto", tspl[inicioDoBitmap], 0x7f);
+  conferir("tspl resto branco", tspl[inicioDoBitmap + 1], 0xff);
+  conferir("tspl imprime", textoTspl.includes("PRINT 1,1\r\n"), true);
+  conferir("tspl duas linhas", (bytesTspl([linha, linha], MEDIDAS_PADRAO).toString("latin1").match(/PRINT 1,1/g) || []).length, 2);
+
+  const zpl = bytesZpl([linha], MEDIDAS_PADRAO).toString("latin1");
+  conferir("zpl cabecalho", zpl.startsWith("^XA^PW840^LL240^FO0,0^GFA,25200,25200,105,"), true);
+  conferir("zpl primeiro byte", zpl.slice("^XA^PW840^LL240^FO0,0^GFA,25200,25200,105,".length).slice(0, 2), "80");
+  conferir("zpl fim", zpl.endsWith("^FS^XZ"), true);
+
+  conferir("pela linguagem", bytesDaLinguagem("ZPL", [linha], MEDIDAS_PADRAO).toString("latin1"), zpl);
+  let recusou = false;
+  try {
+    bytesDaLinguagem("EPL", [linha], MEDIDAS_PADRAO);
+  } catch {
+    recusou = true;
+  }
+  conferir("linguagem desconhecida", recusou, true);
+}
+
 // (proximos blocos)
 
 console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
