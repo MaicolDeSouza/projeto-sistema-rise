@@ -3733,6 +3733,18 @@ console.log("\n— Fortek: tres listas do portal —");
   conferir("fortek: quem saiu de todas as listas fica com pronta entrega 0 (os outros fornecedores seguem com null)", [comZero.produtos[0].stock.quantity, comZero.produtos[0].ausente?.motivo, semZero.produtos[0].stock.quantity], [0, "nao veio na ultima lista do fornecedor", null]);
 
   conferir("fortek: uma pagina que falha derruba o conjunto", [falhou.erro, falhou.arquivos], ["Lista de Reserva do portal Benser não baixou: HTTP 503", undefined]);
+  const duasChaves = previsoesDaBenser("<script>function cargaLabel(loc){const k=cargaKey(loc);if(k==='A-JANEIRO')return 'A\\u00e9reo Janeiro';if(k==='JANEIRO')return 'Mar\\u00edtimo Janeiro';return ''}function cargaPrev(loc){const k=cargaKey(loc);if(k==='A-JANEIRO'||k==='JANEIRO')return 'Chegada prevista para a SEGUNDA SEMANA DE JANEIRO';return ''}</script>");
+  conferir("fortek: previsao escrita para duas cargas na mesma condicao vale para as duas", [duasChaves.get("A-JANEIRO"), duasChaves.get("JANEIRO")], [
+    "Aéreo Janeiro — Chegada prevista para a SEGUNDA SEMANA DE JANEIRO",
+    "Marítimo Janeiro — Chegada prevista para a SEGUNDA SEMANA DE JANEIRO",
+  ]);
+  // 03/12/2026: o portal tirou a pagina Em Montagem (404) e a varredura inteira falhava.
+  const sem404 = await baixarListasDaBenser({ buscar: async (url) => (url.endsWith("/montagem/") ? { ok: false, status: 404, erro: "HTTP 404" } : { ok: true, bytes: new Uint8Array([60]) }) });
+  conferir("fortek: Em Montagem fora do ar (404) nao derruba, seguem as outras duas", [sem404.erro, sem404.arquivos?.map((a) => a.nome)], [undefined, ["benser-pronta-entrega.html", "benser-lista-de-reserva.html"]]);
+  const montagem503 = await baixarListasDaBenser({ buscar: async (url) => (url.endsWith("/montagem/") ? { ok: false, status: 503, erro: "HTTP 503" } : { ok: true, bytes: new Uint8Array([60]) }) });
+  conferir("fortek: Em Montagem com outra falha continua derrubando", montagem503.erro, "Em Montagem do portal Benser não baixou: HTTP 503");
+  const pronta404 = await baixarListasDaBenser({ buscar: async () => ({ ok: false, status: 404, erro: "HTTP 404" }) });
+  conferir("fortek: 404 na Pronta Entrega derruba", pronta404.erro, "Pronta Entrega do portal Benser não baixou: HTTP 404");
 }
 
 // Magazord (Proesi, 04/11/2026): fotos, descricao com paragrafos, caracteristicas e estoque vem do JSON da pagina.

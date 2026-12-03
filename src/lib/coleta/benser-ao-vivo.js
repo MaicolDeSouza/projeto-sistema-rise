@@ -45,11 +45,14 @@ export function aoVivoDaBenser(html, modalidade) {
 export const PAGINAS_DA_BENSER = [
   { caminho: "/", nome: "benser-pronta-entrega.html", lista: "Pronta Entrega" },
   { caminho: "/reserva/", nome: "benser-lista-de-reserva.html", lista: "Lista de Reserva" },
-  { caminho: "/montagem/", nome: "benser-em-montagem.html", lista: "Em Montagem" },
+  // Opcional desde 03/12/2026: o portal tirou a pagina (HTTP 404) e passou os itens dela para a Lista de Reserva
+  // (648 itens, 429 dos 490 que estavam Em Montagem). Com 404 a varredura segue com as outras duas; se a pagina
+  // voltar, entra de novo sozinha. Qualquer outra falha nela continua derrubando o conjunto.
+  { caminho: "/montagem/", nome: "benser-em-montagem.html", lista: "Em Montagem", opcional: true },
 ];
 
 /**
- * Baixa as tres paginas. Qualquer uma que falhe derruba o conjunto (`erro`): as listas so fazem sentido juntas — sem
+ * Baixa as tres paginas (a opcional que responde 404 fica de fora). Qualquer outra que falhe derruba o conjunto (`erro`): as listas so fazem sentido juntas — sem
  * a Pronta Entrega, tudo o que so existe nela viraria ausente, e a trava de queda recusaria de qualquer jeito.
  *
  * @param {object} [opcoes]
@@ -60,6 +63,7 @@ export async function baixarListasDaBenser({ buscar, sinal = null } = {}) {
   for (const pagina of PAGINAS_DA_BENSER) {
     sinal?.throwIfAborted?.();
     const resposta = await buscar(`${ORIGEM}${pagina.caminho}`, { sinal });
+    if (pagina.opcional && !resposta?.ok && resposta?.status === 404) continue;
     if (!resposta?.ok || !resposta.bytes?.length) {
       return { erro: `${pagina.lista} do portal Benser não baixou: ${resposta?.erro ?? "sem resposta"}` };
     }
@@ -79,8 +83,12 @@ function paresDaFuncao(html, nome) {
   if (inicio < 0) return new Map();
   const corpo = html.slice(inicio, html.indexOf("}", inicio) + 1);
   const pares = new Map();
-  for (const [, chave, texto] of corpo.matchAll(/k\s*===?\s*'((?:[^'\\]|\\.)*)'\s*\)\s*return\s*'((?:[^'\\]|\\.)*)'/g)) {
-    pares.set(textoDoJs(chave).toUpperCase(), textoDoJs(texto));
+  // A condicao pode trazer varias chaves (`if(k==='A-JANEIRO'||k==='JANEIRO')return '...'`, portal de 03/12/2026):
+  // o texto vale para todas. Lendo so a ultima, a carga aerea de janeiro ficava sem a previsao.
+  const umaChave = /k\s*===?\s*'((?:[^'\\]|\\.)*)'/g;
+  const condicao = /((?:k\s*===?\s*'(?:[^'\\]|\\.)*'\s*(?:\|\|\s*)?)+)\)\s*return\s*'((?:[^'\\]|\\.)*)'/g;
+  for (const [, chaves, texto] of corpo.matchAll(condicao)) {
+    for (const [, chave] of chaves.matchAll(umaChave)) pares.set(textoDoJs(chave).toUpperCase(), textoDoJs(texto));
   }
   return pares;
 }
