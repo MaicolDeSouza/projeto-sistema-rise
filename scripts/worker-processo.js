@@ -146,6 +146,7 @@ let estadoMLRelidoEm = 0;
 /// rotina separada da do ML (se uma falha, a outra segue). So LEITURA da LI. So o worker normal.
 const RELER_MONITOR_LI_MS = INTERVALO_DOS_CANAIS_MS;
 let monitorLIRelidoEm = 0;
+let monitorLIEmCurso = false;
 
 /// A rodada semanal (todo sabado 00:00, horario de Sao Paulo) e o relatorio dela: conferida a cada minuto, o que e barato
 /// (uma consulta). `RELATORIO_SEMANAL=false` desliga. So o worker normal, o da VPS.
@@ -717,11 +718,22 @@ async function laco() {
         else if (fatura?.conferidos) log(`faturamento dos anuncios do ML: ${fatura.conferidos} conferido(s), ${fatura.mudaram} mudaram, ${fatura.falhas} falha(s)`);
       }
       // A Loja Integrada x Rise x Bling (fora do `coletaPausada`). `relerMonitorLI` nunca lanca.
-      if (!FONTES && !SO_NO_PC && Date.now() - monitorLIRelidoEm >= RELER_MONITOR_LI_MS) {
+      if (!FONTES && !SO_NO_PC && !encerrando && !monitorLIEmCurso && Date.now() - monitorLIRelidoEm >= RELER_MONITOR_LI_MS) {
+        // SEM `await` (02/12/2026): a rodada le um produto por vez com espera entre eles, e com 134 anuncios passou a
+        // levar ~10 min a cada 15. Esperando por ela, o laco ficava parado 2/3 do tempo: os pedidos (5 min) so eram
+        // lidos a cada 15, a "Rodada semanal" parecia parada (aviso diario da Saude no Telegram) e a batida do
+        // healthchecks atrasava. Uma rodada por vez: a seguinte so comeca depois de a anterior terminar.
         monitorLIRelidoEm = Date.now();
-        const loja = await rodarRotina("monitorLI", RELER_MONITOR_LI_MS, () => relerMonitorLI());
-        if (loja.parou) logErro(`loja integrada: rodada parada (${loja.parou}); tenta de novo na proxima rodada`);
-        else if (loja.conferidos) log(`loja integrada: ${loja.conferidos} conferido(s), ${loja.mudaram} mudaram, ${loja.falhas} falha(s)`);
+        monitorLIEmCurso = true;
+        rodarRotina("monitorLI", RELER_MONITOR_LI_MS, () => relerMonitorLI())
+          .then((loja) => {
+            if (loja.parou) logErro(`loja integrada: rodada parada (${loja.parou}); tenta de novo na proxima rodada`);
+            else if (loja.conferidos) log(`loja integrada: ${loja.conferidos} conferido(s), ${loja.mudaram} mudaram, ${loja.falhas} falha(s)`);
+          })
+          .catch((erro) => logErro(`loja integrada: ${mensagem(erro)}`))
+          .finally(() => {
+            monitorLIEmCurso = false;
+          });
       }
       if (!FONTES && !SO_NO_PC && process.env.HEALTHCHECKS_WORKER_URL && Date.now() - healthchecksBatidoEm >= PING_HEALTHCHECKS_MS) {
         healthchecksBatidoEm = Date.now();

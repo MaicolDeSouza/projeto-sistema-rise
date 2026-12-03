@@ -15,8 +15,15 @@ AVISO="$(ler_env HEALTHCHECKS_SITE_URL)"
 URL="https://rise.4hobby.com.br"
 codigo() { curl -s -o /dev/null -m 20 -w '%{http_code}' "$@" || true; }
 
-APP="$(codigo "${URL}/api/arquivos/deploy-teste/imagens/00000000000000000000000000000000.jpg")"
-LOGIN="$(codigo "${URL}/produtos")"
+# Ate 3 leituras, com 40 s entre elas (02/12/2026): a troca dos conteineres num deploy deixa o app ~40 s respondendo
+# 502, e a conferencia que caia nessa janela mandava "fora do ar" ao dono (30/11 e 02/12/2026). Queda de verdade
+# continua avisando, 80 s depois.
+for TENTATIVA in 1 2 3; do
+  APP="$(codigo "${URL}/api/arquivos/deploy-teste/imagens/00000000000000000000000000000000.jpg")"
+  LOGIN="$(codigo "${URL}/produtos")"
+  if [ "${APP}" = 404 ] && [ "${LOGIN}" = 401 ]; then break; fi
+  [ "${TENTATIVA}" = 3 ] || sleep 40
+done
 
 if [ "${APP}" = 404 ] && [ "${LOGIN}" = 401 ]; then
   avisar ""

@@ -40,6 +40,21 @@ fi
 # worker parado e sem saber o que fazer. Cada etapa diz seu nome em PASSO; o backup so existe se houve migration.
 PASSO="preparando"
 DUMP_DO_DEPLOY=""
+# A hora de cada etapa (pedido do dono em 02/12/2026: um deploy ficou 40 min preso e nada dizia onde). Cada `etapa` diz
+# o nome na tela com a hora e os segundos da anterior, e grava o mesmo em ~/logs/deploy-etapas.log. NAO em deploy.log:
+# o numero do deploy e a contagem de linhas dele.
+INICIO_DO_DEPLOY="$(date +%s)"
+INICIO_DA_ETAPA="${INICIO_DO_DEPLOY}"
+ETAPAS_LOG="${HOME}/logs/deploy-etapas.log"
+mkdir -p "${HOME}/logs"
+echo "== Deploy iniciado em $(date '+%d/%m/%Y %H:%M:%S')" >> "${ETAPAS_LOG}"
+etapa() {
+  local agora
+  agora="$(date +%s)"
+  [ "${PASSO}" = "preparando" ] || echo "   [$(date '+%H:%M:%S')] ${PASSO}: $(( agora - INICIO_DA_ETAPA )) s" | tee -a "${ETAPAS_LOG}"
+  INICIO_DA_ETAPA="${agora}"
+  PASSO="$1"
+}
 falhou() {
   echo
   echo "== O DEPLOY PAROU no passo: ${PASSO} (linha $1). O que ja foi trocado continua trocado: confira 'docker compose ps'."
@@ -50,7 +65,7 @@ falhou() {
 trap 'falhou $LINENO' ERR
 
 REF="${1:-origin/main}"
-PASSO="baixando o codigo"
+etapa "baixando o codigo"
 git fetch --quiet --tags origin
 git checkout --quiet --detach "$REF"
 
@@ -64,7 +79,7 @@ fi
 
 # O Caddyfile NOVO e conferido antes de trocar qualquer coisa: um erro de sintaxe aqui para o deploy com o site
 # antigo no ar, em vez de derrubar o Caddy depois (e com ele o login e o site).
-PASSO="validando o Caddyfile"
+etapa "validando o Caddyfile"
 if ! SAIDA_CADDY="$(docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile 2>&1)"; then
   echo "${SAIDA_CADDY}"
   echo "O Caddyfile novo e invalido: nada foi trocado."
@@ -82,7 +97,7 @@ echo "== Deploy ${VERSAO} (commit ${COMMIT})"
 # A imagem de volta atras sai da `rise:bom` (a do ultimo deploy que PASSOU em tudo), e nao da `rise:latest`: se o
 # deploy anterior falhou e este e a tentativa seguinte, a latest e justamente a imagem quebrada, e copia-la para
 # `rise:anterior` apagaria a unica copia boa. Sem `rise:bom` ainda (primeiro deploy com este script), a latest.
-PASSO="guardando a imagem de volta atras"
+etapa "guardando a imagem de volta atras"
 if docker image inspect rise:bom >/dev/null 2>&1; then
   docker image tag rise:bom rise:anterior
 elif docker image inspect rise:latest >/dev/null 2>&1; then
@@ -90,7 +105,7 @@ elif docker image inspect rise:latest >/dev/null 2>&1; then
 fi
 
 # Constroi com o sistema no ar: o KVM 2 tem memoria para o build (~2 GB) sem parar o site.
-PASSO="construindo a imagem"
+etapa "construindo a imagem"
 docker compose build --build-arg RISE_VERSAO="${VERSAO}" --build-arg RISE_COMMIT="${COMMIT}" app
 
 # O conteiner do banco ganhou a rede `dados_ia` (chat da loja, 19/11/2026): na PRIMEIRA vez o `up` abaixo o RECRIA, e o
@@ -98,40 +113,40 @@ docker compose build --build-arg RISE_VERSAO="${VERSAO}" --build-arg RISE_COMMIT
 # as varreduras em curso perderiam a conexao e gastariam uma tentativa cada. Nas vezes seguintes a rede ja esta la e este
 # passo nao faz nada. O `docker compose up -d` do fim religa o worker.
 if ! docker inspect rise-postgres --format '{{json .NetworkSettings.Networks}}' 2>/dev/null | grep -q dados_ia; then
-  PASSO="parando o worker antes de recriar o conteiner do banco"
+  etapa "parando o worker antes de recriar o conteiner do banco"
   docker compose stop worker
 fi
 
 # --wait: o banco precisa estar SAUDAVEL (healthcheck do compose), e nao so ligado, antes da pergunta abaixo.
-PASSO="subindo o banco"
+etapa "subindo o banco"
 docker compose up -d --wait db
 
 # `migrate status` sai com codigo diferente de 0 quando ha migration pendente (ou quando o banco nao responde;
 # nesse caso o backup abaixo tambem falha e o deploy para aqui, com o sistema antigo no ar).
-PASSO="conferindo as migrations"
+etapa "conferindo as migrations"
 PENDENTE=0
 if ! docker compose run --rm --no-deps app npx prisma migrate status >/dev/null 2>&1; then
   PENDENTE=1
   echo "== Migration pendente: backup antes de aplicar"
-  PASSO="backup antes da migration"
+  etapa "backup antes da migration"
   docker compose run --rm --no-deps app npm run backup
   DUMP_DO_DEPLOY="$(ls -t dados/backup/*.dump 2>/dev/null | head -n 1 || true)"
 fi
 
 # SIGTERM: o supervisor devolve as varreduras a fila sem gastar tentativa, como o `npm run worker:parar`
 # (que sozinho nao serve aqui: o `restart: unless-stopped` religaria o worker na hora).
-PASSO="parando o worker"
+etapa "parando o worker"
 docker compose stop worker
 
 if [ "${PENDENTE}" = 1 ]; then
-  PASSO="aplicando as migrations"
+  etapa "aplicando as migrations"
   docker compose run --rm --no-deps app npx prisma migrate deploy
 fi
 
 # O arquivo de logins que o Rise grava (Configuracoes › Usuarios › Entrada no Rise): o Tinyauth CAI se ele nao existir
 # (medido em 20/10/2026), e o `up -d` abaixo o recria. Criado pela imagem do app (como o app o grava), e nao pelo host: o
 # host nao escreve onde o conteiner escreve (ver o crontab). Vazio vale: os logins do .env continuam entrando.
-PASSO="preparando o arquivo de logins"
+etapa "preparando o arquivo de logins"
 # `--user 0`: desde 22/10/2026 a imagem roda como `node` (uid 1000), e o `dados/` do host pode ter ficado de root (os
 # deploys de antes). Este passo roda como root de proposito, para criar o arquivo onde quer que esteja.
 docker run --rm --user 0 -v "${PWD}/dados:/app/dados" --entrypoint sh rise:latest -c \
@@ -141,24 +156,24 @@ docker run --rm --user 0 -v "${PWD}/dados:/app/dados" --entrypoint sh rise:lates
 # root dos conteineres antigos, passa para o uid 1000 (`node`), senao o app e o worker nao gravam foto, log nem backup.
 # So o que ainda nao e do uid 1000 muda (o primeiro deploy varre tudo; os seguintes, quase nada). Pela imagem, como root:
 # o host nao escreve onde o conteiner escreve.
-PASSO="passando dados/ para o usuario do conteiner"
+etapa "passando dados/ para o usuario do conteiner"
 docker run --rm --user 0 -v "${PWD}/dados:/app/dados" --entrypoint sh rise:latest -c \
   'find /app/dados ! -user 1000 -exec chown 1000:1000 {} +' </dev/null
 
-PASSO="trocando os conteineres"
+etapa "trocando os conteineres"
 docker compose up -d
 
 # O servico do chat da loja (perfil `ia`) so sobe onde o deploy/preparar-ia.sh ja rodou: e ele que poe a URL do usuario
 # de banco restrito no .env. O `up -d` de cima nao toca em servico de perfil; este o recria com a imagem nova.
 if grep -qE '^[[:space:]]*IA_DATABASE_URL=' .env; then
-  PASSO="subindo o servico do chat da loja"
+  etapa "subindo o servico do chat da loja"
   docker compose --profile ia up -d ia
 fi
 
 # O Caddy so le o Caddyfile na partida ou no reload, e o `up -d` nao recria um conteiner so porque o conteudo de um
 # arquivo montado mudou. Recarregar aqui e o que faz uma mudanca no Caddyfile valer. O conteiner pode ter acabado
 # de ser recriado: algumas tentativas.
-PASSO="recarregando o Caddy"
+etapa "recarregando o Caddy"
 RECARREGOU=0
 for _ in $(seq 1 10); do
   if docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile >/dev/null 2>&1; then
@@ -177,7 +192,7 @@ fi
 # de bloco da 404 a quem chega sem login (o deploy daquele dia parou aqui com o site no ar); o Painel (/) responde 200.
 # O banco ja foi conferido pelo `migrate status` acima.
 echo "== Conferindo o site"
-PASSO="conferindo o site por dentro"
+etapa "conferindo o site por dentro"
 PRONTO=0
 for _ in $(seq 1 45); do
   if docker compose exec -T app node -e "fetch('http://localhost:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"; then
@@ -200,7 +215,7 @@ fi
 #   - o mesmo caminho por POST: 401 (so GET e HEAD sao publicos);
 #   - um nome fora do formato do sistema: 401 (cai no ramo com login);
 #   - a pasta da reserva: 401 (so a tela, que tem login, a usa).
-PASSO="conferindo o login de fora"
+etapa "conferindo o login de fora"
 URL="https://rise.4hobby.com.br"
 FOTO="/api/arquivos/deploy-teste/imagens/00000000000000000000000000000000.jpg"
 codigo() { curl -s -o /dev/null -m 15 -w '%{http_code}' "$@" || true; }
@@ -217,7 +232,7 @@ if [ "${PUBLICO}" != 401 ] || [ "${FORJADO}" != 401 ] || [ "${FOTO_PUBLICA}" != 
 fi
 
 # Passou em tudo: esta imagem passa a ser a "boa" que o proximo deploy guarda como rise:anterior.
-PASSO="registrando o deploy"
+etapa "registrando o deploy"
 docker image tag rise:latest rise:bom
 git tag -f "vps-${VERSAO}" >/dev/null
 # Os logs do HOST (deploy.log, cron.log) moram em ~/logs, fora de dados/: o conteiner roda como root e escreve em
@@ -227,7 +242,7 @@ echo "${VERSAO} ${COMMIT}" >> "${HOME}/logs/deploy.log"
 
 # O crontab versionado e a fonte unica das rotinas (backup, copia externa, limpeza de logs); sem reinstala-lo aqui,
 # uma mudanca nele ficava no git e nunca chegava ao cron.
-PASSO="instalando o crontab"
+etapa "instalando o crontab"
 # O deploy ja esta no ar, conferido e registrado: falha aqui e AVISO. Como erro, a trap diria "o deploy parou" e
 # mandaria voltar a imagem de um deploy que esta bom.
 if ! crontab deploy/crontab; then
@@ -238,7 +253,7 @@ fi
 # deploy e encheram o disco (57 GB de cache e 36 GB de imagens; o deploy 27.10.2026.41 parou com "no space left").
 # Fica o cache dos ultimos 7 dias, para o proximo envio continuar rapido; rise:latest, rise:bom e rise:anterior tem
 # nome e nunca saem. Falha aqui e AVISO: o deploy ja esta no ar.
-PASSO="limpando o cache do Docker"
+etapa "limpando o cache do Docker"
 if ! docker builder prune -f --filter "until=168h" >/dev/null || ! docker image prune -f >/dev/null; then
   echo "AVISO: a limpeza do cache do Docker falhou. O deploy esta no ar; confira o disco com 'df -h /'."
 fi
@@ -254,4 +269,6 @@ if grep -qE '^[[:space:]]*IA_DATABASE_URL=' .env; then
 fi
 
 docker compose ps
+etapa "fim"
+echo "   Total do deploy ${VERSAO}: $(( $(date +%s) - INICIO_DO_DEPLOY )) s" | tee -a "${ETAPAS_LOG}"
 echo "== No ar: Versao ${VERSAO} (commit ${COMMIT})"
