@@ -8,6 +8,7 @@ import { metricasDeFaturamentoAcao } from "@/app/pedidos/acoes";
 import { canalPorId } from "@/lib/canais";
 import { diasDoPeriodo, periodoDoMes } from "@/lib/pedidos/periodoDasMetricas";
 
+import CartaoMercadoLider from "./CartaoMercadoLider";
 import { moeda, moedaComSinal } from "./formato";
 
 const vendasTexto = (n) => (n === 1 ? "1 venda" : `${n} vendas`);
@@ -210,6 +211,8 @@ export default function ResumoDosCanais({ hoje }) {
             <Caixa key={c.canal} resumo={c} dias={dias} />
           ))}
           <Caixa resumo={resumo.geral} dias={dias} geral servicos={resumo.servicos} />
+          {/* MercadoLider (03/12/2026): a janela e a da meta (3 meses), e nao o periodo escolhido acima. */}
+          <CartaoMercadoLider />
         </div>
       )}
     </div>

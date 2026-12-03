@@ -4520,6 +4520,18 @@ página calculava o resumo a cada carga; agora só quando o painel abre). Datas 
 (`periodoDoMes`, `diasDoPeriodo` com o futuro cortado em hoje, `conferirPeriodo` com teto de 1 ano), testadas no `teste:pedidos`.
 Visto no PC: abre em 01/11 a 25/11 e o Mês anterior mostra 01/10 a 31/10 (vazio: o PC só tem pedidos desde 01/11).
 
+**Cartão MercadoLíder (03/12/2026, pedido do dono, SEM deploy; migration `20261203_meta_mercado_lider`):** mais um cartão na
+grade das Métricas de faturamento, com a janela da META (3 meses) e não o período escolhido acima. Faturamento (sem frete e sem
+as canceladas) e vendas lidos no ML pelo `/orders/search` (o Rise só tem pedidos desde 01/11/2026, então não servem para 3
+meses), reputação (nível, MercadoLíder e as taxas de reclamações, cancelamentos e atrasos de 60 dias) pelo `/users/me`, e a
+previsão pelo ritmo dos últimos 30 dias (`preverMeta`: o 1º dia em que a janela fecha a meta, ou "não chega" com o R$ por mês
+que fecha). **A meta é digitada** (engrenagem, ação `acao.pedidos.metaMercadoLider`; `ConfigCanal.mercadoLider`): medido em
+03/12/2026, a API do ML não informa a meta nem o "quanto falta" (`/users/{id}/reputation`, `/mercadolider`, `/power_seller` e
+`/sites/MLB/power_seller_levels` dão 404). Padrão R$37.000 e 230 vendas em 3 meses, limites 1% / 0,5% / 6% (números de sites,
+não oficiais). Só lê o ML (GET), com a leitura guardada 10 min. Regras em `src/lib/pedidos/mercadoLider.js` (testadas no
+`teste:pedidos`), leitura em `mercadoLiderML.js`, tela em `CartaoMercadoLider.jsx`. Visto no PC em 03/12/2026: R$29.003,40 de
+R$37.000, 374 de 230 vendas, cancelamentos 0,63% em vermelho, "não chega neste ritmo · R$12.333,33 por mês".
+
 ### Escrita do dia a dia pelo MCP (26/11/2026, NO AR em 26.11.2026.152)
 
 **Deploy 26.11.2026.152 (commit `48e771a`), "1" do dono.** Primeiro uso, no mesmo dia, pelas mesmas funções rodadas por script na

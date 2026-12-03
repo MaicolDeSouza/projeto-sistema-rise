@@ -14,6 +14,7 @@ import {
   salvarCustoDoFreteManual,
   vincularCliente,
 } from "@/lib/pedidos/banco";
+import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
 import { conferirPeriodo } from "@/lib/pedidos/periodoDasMetricas";
 import { marcarNotaDeDevolucao } from "@/lib/pedidos/reclamacoesML";
 
@@ -141,4 +142,28 @@ export async function metricasDeFaturamentoAcao(desde, ate) {
     );
     return { ok: true, resumo };
   });
+}
+
+/**
+ * O cartao MercadoLider das Metricas de faturamento (03/12/2026): le no ML a reputacao e as vendas da janela da meta e
+ * calcula o quanto falta e a previsao. So le o ML. `podeEditar` diz se a engrenagem da meta aparece.
+ */
+export async function progressoMercadoLiderAcao(forcar = false) {
+  const negado = await negarSemAcesso("tela.pedidos", "ver");
+  if (negado) return negado;
+  const sessao = await sessaoDeAcessos();
+  try {
+    const progresso = await progressoMercadoLider({ forcar: forcar === true });
+    return { ok: true, progresso, podeEditar: Boolean(sessao?.pode("acao.pedidos.metaMercadoLider", "executar")) };
+  } catch (erro) {
+    console.error("[mercadoLider]", erro);
+    return { ok: false, erro: erro?.message?.startsWith("Mercado Livre") ? erro.message : "Não foi possível ler o Mercado Livre." };
+  }
+}
+
+/** Grava a meta do MercadoLider digitada pelo dono (o ML nao a publica na API). */
+export async function salvarMetaMercadoLiderAcao(entrada) {
+  const negado = await negarSemAcesso("acao.pedidos.metaMercadoLider", "executar");
+  if (negado) return negado;
+  return protegendo(() => salvarMetaMercadoLider(entrada));
 }

@@ -680,6 +680,11 @@ model ConfigCanal {
   /// dia de Sao Paulo; uma rodada que parou no 429 nao grava).
   mlConcorrentesRelidosEm DateTime?
 
+  /// Mercado Livre: a meta do cartao "MercadoLider" das Metricas de faturamento de Vendas (03/12/2026), digitada pelo
+  /// dono porque o ML nao a publica na API: { faturamento, vendas, meses, reclamacoes, cancelamentos, atrasos }.
+  /// Vazio = META_PADRAO de src/lib/pedidos/mercadoLider.js.
+  mercadoLider Json?
+
   atualizadoEm DateTime @updatedAt
 }
 

@@ -852,7 +852,7 @@ try {
     conferir(
       "recursos de pedidos",
       RECURSOS.filter((r) => r.id.startsWith("acao.pedidos.")).map((r) => r.id),
-      ["acao.pedidos.marcarSeparacao", "acao.pedidos.editarCustoDoFrete", "acao.pedidos.vincularCliente", "acao.pedidos.aceitarDivergencia", "acao.pedidos.emitirNF", "acao.pedidos.baixarNF", "acao.pedidos.marcarNotaDeDevolucao"],
+      ["acao.pedidos.marcarSeparacao", "acao.pedidos.editarCustoDoFrete", "acao.pedidos.vincularCliente", "acao.pedidos.aceitarDivergencia", "acao.pedidos.emitirNF", "acao.pedidos.baixarNF", "acao.pedidos.marcarNotaDeDevolucao", "acao.pedidos.metaMercadoLider"],
     );
     conferir("acoes de pedidos ficam sob a tela de Pedidos", RECURSOS.filter((r) => r.id.startsWith("acao.pedidos.")).every((r) => r.pai === "tela.pedidos"), true);
     conferir("tipos de pagamento da LI", TIPOS_DE_PAGAMENTO_LI, ["pix", "boleto", "cartao_credito", "cartao_debito", "outro"]);
@@ -1485,6 +1485,39 @@ try {
       "periodo: aceita o certo, recusa data invalida, invertida e mais de 1 ano",
       [conferirPeriodo({ desde: "2026-11-01", ate: "2026-11-25" }).ok, conferirPeriodo({ desde: "2026-13-01", ate: "2026-11-25" }).ok, conferirPeriodo({ desde: "2026-11-26", ate: "2026-11-25" }).ok, conferirPeriodo({ desde: "2024-01-01", ate: "2026-11-25" }).ok, conferirPeriodo({ desde: "x", ate: null }).ok],
       [true, false, false, false, false],
+    );
+  }
+
+  {
+    // Cartao MercadoLider (pedido do dono em 03/12/2026): janela da meta, soma, previsao e reputacao, regras puras.
+    console.log("\nMercadoLíder");
+    const ml = await import("../src/lib/pedidos/mercadoLider.js");
+    conferir("janela de 3 meses: o dia seguinte, 3 meses antes", [ml.inicioDaJanela("2026-12-03", 3), ml.inicioDaJanela("2026-05-31", 3), ml.inicioDaJanela("2026-03-01", 1)], ["2026-09-04", "2026-03-01", "2026-02-02"]);
+    conferir("dia de Sao Paulo de um instante do ML (-04:00)", [ml.diaEmSaoPaulo("2026-11-29T22:30:00.000-04:00"), ml.diaEmSaoPaulo("2026-11-29T14:12:00.000-04:00")], ["2026-11-29", "2026-11-29"]);
+    const meta = { ...ml.META_PADRAO, faturamento: 1000, vendas: 10, meses: 1 };
+    const vendas = [
+      { dia: "2026-11-02", valor: 100, cancelada: false }, // fora da janela (04/11 a 03/12)
+      { dia: "2026-11-10", valor: 300, cancelada: false },
+      { dia: "2026-11-20", valor: 999, cancelada: true }, // cancelada nao conta
+      { dia: "2026-12-01", valor: 300, cancelada: false },
+      { dia: "2026-12-04", valor: 500, cancelada: false }, // depois de hoje nao conta
+    ];
+    const resumo = ml.resumirVendas(vendas, "2026-12-03", meta);
+    conferir("soma: so a janela, sem cancelada e sem o futuro", [resumo.desde, resumo.faturamento, resumo.vendas, resumo.ritmo.faturamento30, resumo.ritmo.vendas30], ["2026-11-04", 600, 2, 600, 2]);
+    // Ritmo de R$20 e 1/15 venda por dia: a janela de 1 mes nunca fecha R$1.000 e 10 vendas (no maximo R$600 e 2 vendas).
+    const previsao = ml.preverMeta(resumo, meta);
+    conferir("previsao: nao chega no ritmo; quanto por mes", [previsao.jaAtingiu, previsao.data, previsao.porMes], [false, null, 1000]);
+    // Meta de R$660 e 2 vendas: 04/12 soma 600 + 20 = 620; o 1o dia com 600 + 20k >= 660 e k = 3, 06/12 (o 10/11 ainda conta).
+    const perto = ml.preverMeta(resumo, { ...meta, faturamento: 660, vendas: 2 });
+    conferir("previsao: o primeiro dia em que a janela fecha a meta", perto.data, "2026-12-06");
+    conferir("previsao: ja atingida", ml.preverMeta(resumo, { ...meta, faturamento: 500, vendas: 2 }).jaAtingiu, true);
+    const reputacao = { level_id: "5_green", power_seller_status: null, metrics: { claims: { rate: 0.0031, value: 1 }, cancellations: { rate: 0.0063, value: 2 }, delayed_handling_time: { rate: 0.0079, value: 2 } } };
+    conferir("reputacao: taxas contra os limites", ml.avaliarReputacao(reputacao, ml.META_PADRAO).map((l) => [l.id, l.ok]), [["reclamacoes", true], ["cancelamentos", false], ["atrasos", true]]);
+    conferir("nivel: cor e MercadoLider", [ml.nivelDaReputacao(reputacao), ml.nivelDaReputacao({ level_id: "5_green", power_seller_status: "gold" }).lider], [{ cor: "green", texto: "Verde", lider: null }, "MercadoLíder Gold"]);
+    conferir(
+      "meta: aceita texto com virgula, recusa fora da faixa, o estragado volta ao padrao",
+      [ml.conferirMeta({ faturamento: "37.000,50", vendas: "230", meses: "3" }).meta?.faturamento, ml.conferirMeta({ meses: 13 }).ok, ml.conferirMeta({ cancelamentos: 2 }).ok, ml.metaGravada({ faturamento: 50000, vendas: -1 })],
+      [37000.5, false, false, { ...ml.META_PADRAO, faturamento: 50000 }],
     );
   }
 
