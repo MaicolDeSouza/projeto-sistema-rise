@@ -201,6 +201,7 @@ async function limparEtiquetas() {
   await prisma.ordemDeProducao.deleteMany({ where: { produto: ZZ } });
   await prisma.pecaPropriaDoProduto.deleteMany({ where: { produto: ZZ } });
   await prisma.produtoFornecedor.deleteMany({ where: { produto: ZZ } });
+  await prisma.anuncio.deleteMany({ where: { produto: ZZ } });
   await prisma.produto.deleteMany({ where: ZZ });
   await prisma.fornecedor.deleteMany({ where: { nome: { startsWith: "ZZ Etq" } } });
 }
@@ -310,6 +311,78 @@ try {
     const doNovo = await lotes.lotesDoProduto(novo.id);
     conferir("com etiqueta sem os cancelados", doNovo.map((l) => [l.numero, l.comEtiqueta, Boolean(l.desfeitoEm)]), [[3, 2, false], [2, 0, true], [1, 0, false]]);
     conferir("numero da ordem no lote da producao", /^OP-\d{4,}$/.test((await lotes.lotesDoProduto(final.id))[0]?.numeroDaOrdem ?? ""), true);
+  }
+
+  {
+    console.log("\nSaquinhos");
+    const sq = await import("../src/lib/etiquetas/saquinhos.js");
+    const { criarLoteManual } = await import("../src/lib/etiquetas/lotes.js");
+    const { codigoDeBarras } = await import("../src/lib/etiquetas/codigo.js");
+
+    conferir("linha com 0 recusa", sq.validarLinhas([{ unidades: 0, quantos: 1 }]).ok, false);
+    conferir("lista vazia recusa", sq.validarLinhas([]).ok, false);
+    conferir("mais de 500 recusa", sq.validarLinhas([{ unidades: 1, quantos: 300 }, { unidades: 2, quantos: 201 }]).ok, false);
+    conferir(
+      "junta tamanhos repetidos",
+      sq.validarLinhas([{ unidades: "5", quantos: "2" }, { unidades: 5, quantos: 3 }, { unidades: 10, quantos: 1 }]),
+      { ok: true, linhas: [{ unidades: 5, quantos: 5 }, { unidades: 10, quantos: 1 }] },
+    );
+
+    const produto = await criarProdutoEtq("ZZ-ETQ-1", { estoque: 300, localizacao: "M2", unidade: "UN" });
+    const { lote } = await criarLoteManual(produto.id, { quantidade: 200 });
+    const criados = await sq.criarSaquinhos(lote.id, [{ unidades: 5, quantos: 20 }, { unidades: 10, quantos: 10 }], { criadoPor: "zz" });
+    conferir(
+      "30 saquinhos numerados na ordem das linhas",
+      [criados.ok, criados.saquinhos?.map((s) => `${s.numero}:${s.unidades}`).join(",")],
+      [true, [...Array.from({ length: 20 }, (_, i) => `${i + 1}:5`), ...Array.from({ length: 10 }, (_, i) => `${i + 21}:10`)].join(",")],
+    );
+    conferir("codigos", [criados.saquinhos[0].codigo, criados.saquinhos[29].codigo], ["ZZ-ETQ-1_5-1-1", "ZZ-ETQ-1_10-1-30"]);
+    const ultimo = criados.saquinhos[29];
+    conferir(
+      "codigo de barras gravado",
+      ultimo.codigoDeBarras,
+      codigoDeBarras({ sku: "ZZ-ETQ-1", unidades: 10, lote: 1, numero: 30, sequencial: ultimo.sequencial }).texto,
+    );
+
+    // Dois "Imprimir" ao mesmo tempo no mesmo lote (Foco da revisao 1)
+    const { lote: outro } = await criarLoteManual(produto.id, { quantidade: 50 });
+    const [a, b] = await Promise.all([
+      sq.criarSaquinhos(outro.id, [{ unidades: 1, quantos: 5 }]),
+      sq.criarSaquinhos(outro.id, [{ unidades: 1, quantos: 5 }]),
+    ]);
+    const numeros = [...(a.saquinhos ?? []), ...(b.saquinhos ?? [])].map((s) => s.numero).sort((x, y) => x - y);
+    conferir("dois ao mesmo tempo", [a.ok, b.ok, numeros.join(",")], [true, true, "1,2,3,4,5,6,7,8,9,10"]);
+
+    conferir("cancelar", (await sq.cancelarSaquinhos([criados.saquinhos[2].id])).cancelados, 1);
+    const depois = await sq.criarSaquinhos(lote.id, [{ unidades: 5, quantos: 1 }]);
+    conferir("depois do cancelado continua do maior", depois.saquinhos?.[0]?.numero, 31);
+    conferir("lista do lote", (await sq.saquinhosDoLote(lote.id)).map((s) => s.numero).slice(0, 3), [1, 2, 3]);
+
+    await sq.marcarReimpressao([criados.saquinhos[0].id]);
+    await sq.marcarReimpressao([criados.saquinhos[0].id]);
+    conferir("reimpressoes", (await prisma.saquinho.findUnique({ where: { id: criados.saquinhos[0].id } })).reimpressoes, 2);
+
+    await prisma.loteDeEstoque.update({ where: { id: outro.id }, data: { desfeitoEm: new Date() } });
+    conferir("lote desfeito recusa", (await sq.criarSaquinhos(outro.id, [{ unidades: 1, quantos: 1 }])).ok, false);
+
+    conferir("tamanhos sem anuncio", await sq.tamanhosSugeridos(produto.id), [1]);
+    const anuncio = (dados, idExterno) =>
+      prisma.anuncio.create({ data: { produtoId: produto.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", situacaoCanal: "ATIVA", idExterno, dados } });
+    await anuncio({ preco: 50, composicao: { itens: [{ produtoId: produto.id, quantidade: 10 }] } }, "MLB9900000001");
+    await anuncio({ preco: 30, composicao: { itens: [{ produtoId: produto.id, quantidade: 5 }] } }, "MLB9900000002");
+    await anuncio({ preco: 8 }, "MLB9900000003");
+    conferir("tamanhos pelos kits do ML", await sq.tamanhosSugeridos(produto.id), [1, 5, 10]);
+
+    const desenho = await sq.dadosParaDesenho([criados.saquinhos[21].id, criados.saquinhos[0].id]);
+    conferir(
+      "dados para o desenho na ordem dos numeros",
+      desenho.map((d) => [d.numero, d.sku, d.unidades, d.unidadeDoProduto, d.localizacao, d.lote, d.nome, d.codigoDeBarras]),
+      [
+        [1, "ZZ-ETQ-1", 5, "UN", "M2", 1, "PRODUTO ZZ-ETQ-1", criados.saquinhos[0].codigoDeBarras],
+        [22, "ZZ-ETQ-1", 10, "UN", "M2", 1, "PRODUTO ZZ-ETQ-1", criados.saquinhos[21].codigoDeBarras],
+      ],
+    );
+    conferir("link do qr so com o produto", desenho[0].linkQr.endsWith("/q/ZZ-ETQ-1"), true);
   }
 
   // (proximos blocos com banco)
