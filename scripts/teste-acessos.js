@@ -660,9 +660,11 @@ try {
     const tudo = () => true;
     const so = (...ids) => (id, nivel) => ids.some(([i, n]) => i === id && ["nenhum", "ver", "executar", "editar", "excluir"].indexOf(nivel) <= ["nenhum", "ver", "executar", "editar", "excluir"].indexOf(n));
     const admin = acessosDaListaDeProdutos(tudo);
-    conferir("administrador ve e edita tudo", admin, { editar: true, excluir: true, clonar: true, verLocalizacao: true, editarLocalizacao: true, estoqueExato: true, margem: true });
+    conferir("administrador ve e edita tudo", admin, { editar: true, excluir: true, clonar: true, verLocalizacao: true, editarLocalizacao: true, estoqueExato: true, margem: true, etiquetas: true, imprimirEtiquetas: true });
     const leitor = acessosDaListaDeProdutos(so(["tela.produtos", "ver"]));
-    conferir("so ver Produtos: nada de edicao nem dado sensivel", leitor, { editar: false, excluir: false, clonar: false, verLocalizacao: false, editarLocalizacao: false, estoqueExato: false, margem: false });
+    conferir("so ver Produtos: nada de edicao nem dado sensivel", leitor, { editar: false, excluir: false, clonar: false, verLocalizacao: false, editarLocalizacao: false, estoqueExato: false, margem: false, etiquetas: false, imprimirEtiquetas: false });
+    const soVeEtiquetas = acessosDaListaDeProdutos(so(["tela.produtos", "ver"], ["tela.estoque.etiquetas", "ver"]));
+    conferir("ver Etiquetas sem editar: abre a janela, nao imprime", [soVeEtiquetas.etiquetas, soVeEtiquetas.imprimirEtiquetas], [true, false]);
     const produto = { id: "p1", custo: 10, localizacao: "F9", estoque: 2, precoVenda: 30, pecasDoKit: [{ sku: "A", localizacao: "H2" }] };
     conferir("com tudo liberado a linha segue igual", projetarProdutoDaLista(produto, admin), produto);
     conferir(

@@ -1,6 +1,6 @@
 "use client";
 
-import { PackagePlus, RotateCcw } from "lucide-react";
+import { PackagePlus, RotateCcw, Tags } from "lucide-react";
 
 import { faltaLancar } from "@/lib/compras/regras";
 
@@ -11,7 +11,7 @@ const dataHora = (valor) =>
  * A celula "Chegada" de um item do pedido enviado: lancar o que chegou, quanto ja foi lancado e desfazer o ultimo. O
  * aviso do Bling que recusou fica aqui, na linha do item, com "Reenviar".
  */
-export default function CelulaDeLancamento({ item, status, podeLancar, aviso, aoLancar, aoDesfazer, aoReenviar, alterado }) {
+export default function CelulaDeLancamento({ item, status, podeLancar, aviso, aoLancar, aoDesfazer, aoReenviar, aoEtiquetas, alterado }) {
   if (!["ENVIADO", "PARCIAL", "FINALIZADO"].includes(status)) return null;
   const falta = faltaLancar(item);
   const ultimo = item.lancamentos?.at(-1);
@@ -63,6 +63,18 @@ export default function CelulaDeLancamento({ item, status, podeLancar, aviso, ao
             <RotateCcw size={13} /> Desfazer
           </button>
         </span>
+      )}
+      {/* Etiquetas do que chegou (02/12/2026): abre a janela no lote do ultimo lancamento vivo; so quem ve Etiquetas
+          recebe o `aoEtiquetas`. Nao depende de poder lancar nem de o pedido estar aberto. */}
+      {aoEtiquetas && ultimo && (
+        <button
+          type="button"
+          onClick={() => aoEtiquetas(item, ultimo)}
+          title={`Etiquetar os saquinhos do lote deste lançamento (${ultimo.quantidade} un.)`}
+          className="inline-flex items-center gap-1 rounded-md border border-borda px-2 py-1.5 text-texto transition-[background-color,transform] duration-150 hover:bg-fundo active:scale-[0.97]"
+        >
+          <Tags size={13} /> Etiquetas
+        </button>
       )}
       {aviso && (
         <p className="rounded bg-amber-50 px-2 py-1 text-amber-800" title={`O Bling recusou: ${aviso}`}>

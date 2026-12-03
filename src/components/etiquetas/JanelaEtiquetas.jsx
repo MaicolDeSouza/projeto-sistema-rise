@@ -48,9 +48,9 @@ function situacaoDoSaquinho(s) {
  * "Imprimir etiquetas" de um produto (spec 2026-12-02, "Telas e fluxo" 3). Linha-guia: o operador ve primeiro o lote e as
  * pecas que ainda faltam etiquetar; a acao principal e Imprimir N etiquetas. Os saquinhos ja impressos ficam na outra aba.
  *
- * @param {{ produtoId: string, loteId?: string|null, podeEditar: boolean, aoFechar: () => void }} props
+ * @param {{ produtoId: string, loteId?: string|null, lancamentoId?: string|null, podeEditar: boolean, aoFechar: () => void }} props
  */
-export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null, podeEditar, aoFechar }) {
+export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null, lancamentoId = null, podeEditar, aoFechar }) {
   const [dados, setDados] = useState(null);
   const [erro, setErro] = useState(null);
   const [aba, setAba] = useState("imprimir");
@@ -77,7 +77,7 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
 
   useEffect(() => {
     let vivo = true;
-    lerJanelaDeEtiquetasAcao(produtoId, loteInicial).then((resposta) => {
+    lerJanelaDeEtiquetasAcao(produtoId, loteInicial, lancamentoId).then((resposta) => {
       if (!vivo) return;
       if (!resposta?.ok) return setErro(resposta?.erro ?? "Não foi possível abrir as etiquetas.");
       setDados(resposta);
@@ -87,7 +87,7 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
       vivo = false;
       clearInterval(relogio.current);
     };
-  }, [produtoId, loteInicial]);
+  }, [produtoId, loteInicial, lancamentoId]);
 
   const lote = dados?.lotes.find((item) => item.id === dados.loteId) ?? null;
   const totalEtiquetas = linhas.reduce((soma, linha) => soma + inteiro(linha.quantos), 0);

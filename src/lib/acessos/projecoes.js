@@ -16,6 +16,9 @@ export function acessosDaListaDeProdutos(pode) {
     editarLocalizacao: pode("tela.produtos", "editar") && pode("dado.localizacao", "editar"),
     estoqueExato: pode("dado.estoqueExato", "ver"),
     margem: pode("dado.custo", "ver") && pode("dado.margem", "ver"),
+    // O "Etiquetas" do menu ⋮ abre a janela de Estoque > Etiquetas: quem nao ve a tela nao ve o item.
+    etiquetas: pode("tela.estoque.etiquetas", "ver"),
+    imprimirEtiquetas: pode("tela.estoque.etiquetas", "editar"),
   };
 }
 

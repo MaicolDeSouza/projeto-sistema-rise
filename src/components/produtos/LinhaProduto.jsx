@@ -4,11 +4,12 @@ import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Copy, EllipsisVertical, ImageOff, Trash2 } from "lucide-react";
+import { Copy, EllipsisVertical, ImageOff, Tags, Trash2 } from "lucide-react";
 
 import { CANAIS } from "@/lib/canais";
 import JanelaAnuncioML from "@/components/anuncios/ml/JanelaAnuncioML";
 import JanelaAnuncioLI from "@/components/anuncios/li/JanelaAnuncioLI";
+import JanelaEtiquetas from "@/components/etiquetas/JanelaEtiquetas";
 import { rotuloDoIconeML, temProblemaNoIconeML } from "@/lib/canaisDeVenda/ml/icone";
 import Copiar from "@/components/ui/Copiar";
 import FotoComLupa from "@/components/ui/FotoComLupa";
@@ -142,7 +143,7 @@ export default function LinhaProduto({
     }
     const caixa = evento.currentTarget.getBoundingClientRect();
     // Altura do menu: o padding, mais ~36 px por item (Clonar e/ou Excluir) e a margem do botao.
-    const itens = (acessos.clonar ? 1 : 0) + (acessos.excluir ? 1 : 0);
+    const itens = (acessos.clonar ? 1 : 0) + (acessos.excluir ? 1 : 0) + (acessos.etiquetas ? 1 : 0);
     const altura = 8 + itens * 36 + 8;
     const paraCima = window.innerHeight - caixa.bottom < altura + 8 && caixa.top > altura;
     setPosicaoDoMenu({
@@ -153,6 +154,7 @@ export default function LinhaProduto({
     setMenuAberto(true);
   }
   const [janelaML, setJanelaML] = useState(false);
+  const [janelaEtiquetas, setJanelaEtiquetas] = useState(false);
   // A lista se atualiza so quando o popup do ML fecha (pedido do dono em 09/11/2026: "a tela dos passos nao vai mais fechar
   // sozinha?"): as acoes do ML nao revalidam /produtos, senao a linha que perde o "!" sumia da lista filtrada no meio do envio.
   const router = useRouter();
@@ -371,7 +373,7 @@ export default function LinhaProduto({
             ),
           )}
 
-          {(acessos.clonar || acessos.excluir) && (
+          {(acessos.clonar || acessos.excluir || acessos.etiquetas) && (
           <button
             type="button"
             onClick={alternarMenu}
@@ -395,6 +397,16 @@ export default function LinhaProduto({
         {/* O pop-up de diferencas virou a aba Divergencias do editor (07/10/2026): o icone abre o editor. */}
         {janelaLI && <JanelaAnuncioLI produtoId={produto.id} naoAnunciar={acessos.editar ? naoLI : undefined} aoFechar={() => setJanelaLI(false)} />}
         {janelaShopee && <JanelaShopee produto={produto} marcado={naoShopee} aoFechar={() => setJanelaShopee(false)} />}
+        {janelaEtiquetas && (
+          <JanelaEtiquetas
+            produtoId={produto.id}
+            podeEditar={acessos.imprimirEtiquetas}
+            aoFechar={() => {
+              setJanelaEtiquetas(false);
+              router.refresh();
+            }}
+          />
+        )}
 
         {/* Acoes do produto (pedido do dono em 09/10/2026): so Clonar e Excluir. Os "Cadastrar no
             Bling/LI/ML/Shopee" desabilitados que moravam aqui sairam; cada canal tem o proprio icone. */}
@@ -418,6 +430,20 @@ export default function LinhaProduto({
                 <Copy size={15} className="shrink-0" />
                 Clonar
               </Link>
+              )}
+              {/* Etiquetas dos saquinhos (02/12/2026): a mesma janela de Estoque > Etiquetas, no lote mais novo. */}
+              {acessos.etiquetas && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuAberto(false);
+                  setJanelaEtiquetas(true);
+                }}
+                className="flex w-full items-center gap-2 px-3 py-2 text-sm hover:bg-fundo"
+              >
+                <Tags size={15} className="shrink-0" />
+                Etiquetas
+              </button>
               )}
               {acessos.excluir && (
               <button

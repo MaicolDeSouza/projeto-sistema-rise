@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { PackagePlus } from "lucide-react";
 
 import { desfazerLancamentoAcao, mudarStatusAcao, reenviarAoBlingAcao } from "@/app/compras/acoes";
+import JanelaEtiquetas from "@/components/etiquetas/JanelaEtiquetas";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { faltaLancar, todosLancados } from "@/lib/compras/regras";
 import ArquivoDaProposta from "./ArquivoDaProposta";
@@ -20,9 +21,18 @@ import PopupLancarTodos from "./PopupLancarTodos";
  * O editor com as pecas das tarefas seguintes ligadas: a coluna "Chegada" (lancar estoque e desfazer), o arquivo da
  * proposta e o PDF. Fica separado para o EditorPedido nao conhecer cada uma delas.
  */
-export default function EditorDoPedidoCompleto({ pedidoInicial, transportadoras, podeEditar, podeLancar, podeCasar = false }) {
+export default function EditorDoPedidoCompleto({
+  pedidoInicial,
+  transportadoras,
+  podeEditar,
+  podeLancar,
+  podeCasar = false,
+  podeEtiquetas = false,
+  podeImprimirEtiquetas = false,
+}) {
   const router = useRouter();
   const [lancando, setLancando] = useState(null);
+  const [etiquetando, setEtiquetando] = useState(null); // { produtoId, lancamentoId }
   const [lancandoTodos, setLancandoTodos] = useState(null);
   const [desfazendo, setDesfazendo] = useState(null);
   const [conclusao, setConclusao] = useState(null);
@@ -59,6 +69,7 @@ export default function EditorDoPedidoCompleto({ pedidoInicial, transportadoras,
         aviso={avisos[item.id]}
         aoLancar={(escolhido) => setLancando({ item: pedido.itens.find((original) => original.id === escolhido.id) ?? escolhido, aplicar })}
         aoDesfazer={(escolhido) => setDesfazendo({ item: pedido.itens.find((original) => original.id === escolhido.id) ?? escolhido, aplicar })}
+        aoEtiquetas={podeEtiquetas ? (escolhido, lancamento) => setEtiquetando({ produtoId: escolhido.produtoId, lancamentoId: lancamento.id }) : undefined}
         aoReenviar={(escolhido) =>
           iniciar(async () => {
             const bling = await reenviarAoBlingAcao(escolhido.produtoId);
@@ -134,6 +145,14 @@ export default function EditorDoPedidoCompleto({ pedidoInicial, transportadoras,
             Sai do estoque de {desfazendo.item.sku} a quantidade do último lançamento ({desfazendo.item.lancamentos?.at(-1)?.quantidade} un.), no Rise e no
             Bling.
           </Pergunta>
+        )}
+        {etiquetando && (
+          <JanelaEtiquetas
+            produtoId={etiquetando.produtoId}
+            lancamentoId={etiquetando.lancamentoId}
+            podeEditar={podeImprimirEtiquetas}
+            aoFechar={() => setEtiquetando(null)}
+          />
         )}
         {perguntarFinalizar && !conclusao && !lancandoTodos && (
           <FinalizarAgora pedido={pedido} aplicar={aplicar} aoFechar={() => setPerguntarFinalizar(false)} />

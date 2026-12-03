@@ -17,9 +17,17 @@ const RECURSO = "tela.estoque.etiquetas";
 const quem = (sessao) => (sessao?.login ? String(sessao.login) : "pc");
 const ids = (lista) => (Array.isArray(lista) ? lista.map(String).filter(Boolean).slice(0, 500) : []);
 
-/** Tudo o que a janela mostra: o produto, os lotes que valem (o mais recente primeiro), os tamanhos e os saquinhos do lote. */
-export async function lerJanelaDeEtiquetasAcao(produtoId, loteId = null) {
+/**
+ * Tudo o que a janela mostra: o produto, os lotes que valem (o mais recente primeiro), os tamanhos e os saquinhos do lote.
+ * `lancamentoId` (o botao Etiquetas do item do pedido de compra) abre no lote daquele lancamento; lancamento de antes das
+ * etiquetas nao tem lote e cai no mais recente.
+ */
+export async function lerJanelaDeEtiquetasAcao(produtoId, loteId = null, lancamentoId = null) {
   return executarComAcesso(RECURSO, "ver", async () => {
+    if (!loteId && lancamentoId) {
+      const doLancamento = await prisma.loteDeEstoque.findUnique({ where: { lancamentoId: String(lancamentoId) }, select: { id: true } });
+      loteId = doLancamento?.id ?? null;
+    }
     const produto = await prisma.produto.findUnique({
       where: { id: String(produtoId ?? "") },
       select: { id: true, sku: true, tituloBase: true, localizacao: true, estoque: true, unidade: true },
