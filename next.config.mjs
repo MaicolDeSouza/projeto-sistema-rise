@@ -49,7 +49,11 @@ const nextConfig = {
   // WASM gerado pelo wasm-pack que le o proprio `.wasm` do disco, relativo ao
   // arquivo. Empacotado, o caminho se perde. O `sharp` traz binario nativo
   // (libvips) e nao pode ser empacotado de jeito nenhum.
-  serverExternalPackages: ["pdf-parse", "pdfkit", "@visioncortex/vtracer", "sharp"],
+  //
+  // O `opentype.js` (texto das etiquetas de estoque, 03/12/2026) nao tem `exports`: o Node carrega o build CJS, que so tem
+  // `default`, e o Turbopack o build ESM, que so tem os nomes (`parse`). Nenhum import serve aos dois; fora do pacote, o
+  // servidor usa o mesmo require do Node que os testes.
+  serverExternalPackages: ["pdf-parse", "pdfkit", "@visioncortex/vtracer", "sharp", "opentype.js"],
 
   experimental: {
     serverActions: {

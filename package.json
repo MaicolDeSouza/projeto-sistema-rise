@@ -35,6 +35,7 @@
     "worker:parar": "node scripts/parar-worker.js",
     "worker:pc": "node scripts/worker-pc.js",
     "ia:pc": "node scripts/ia-pc.js",
+    "impressao:pc": "node scripts/impressao-pc.js",
     "ia": "node scripts/ia-processo.js",
     "medir:lmstudio": "node scripts/medir-lmstudio.js",
     "backup": "node scripts/backup-banco.js",
