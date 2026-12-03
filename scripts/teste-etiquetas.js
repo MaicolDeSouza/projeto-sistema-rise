@@ -532,6 +532,34 @@ try {
     );
   }
 
+  {
+    console.log("\nSaúde: impressora de etiquetas");
+    const { avaliarImpressora } = await import("../src/lib/saude/regras.js");
+    const agora = Date.parse("2026-12-03T12:00:00Z");
+    const ha = (min) => new Date(agora - min * 60_000);
+    conferir("nunca deu sinal = programa nao instalado", avaliarImpressora({ sinalEm: null, pendentes: 0 }, agora).estado, "info");
+    conferir("texto do nao instalado", avaliarImpressora({ sinalEm: null, pendentes: 3 }, agora).detalhe, "Programa não instalado.");
+    conferir("fila parada com o programa sem sinal", avaliarImpressora({ sinalEm: ha(6), pendentes: 2 }, agora).estado, "atencao");
+    conferir("texto da fila parada", avaliarImpressora({ sinalEm: ha(6), pendentes: 2 }, agora).detalhe.startsWith("2 trabalhos esperando"), true);
+    conferir("programa no ar", avaliarImpressora({ sinalEm: ha(0.1), pendentes: 1 }, agora).estado, "ok");
+    conferir("desligado sem nada na fila e ok", avaliarImpressora({ sinalEm: ha(120), pendentes: 0 }, agora).estado, "ok");
+    conferir("sem sinal ha 4 min ainda ok", avaliarImpressora({ sinalEm: ha(4), pendentes: 5 }, agora).estado, "ok");
+  }
+
+  {
+    console.log("\nAcessos das etiquetas");
+    const { RECURSOS } = await import("../src/lib/acessos/recursos.js");
+    const porId = new Map(RECURSOS.map((recurso) => [recurso.id, recurso]));
+    conferir("Estoque › Etiquetas", [porId.get("tela.estoque.etiquetas")?.rotulo, porId.get("tela.estoque.etiquetas")?.pai], ["Estoque › Etiquetas", "tela.estoque"]);
+    conferir(
+      "Configurações › Etiquetas",
+      [porId.get("tela.configuracoes.etiquetas")?.rotulo, porId.get("tela.configuracoes.etiquetas")?.pai],
+      ["Configurações › Etiquetas", "tela.configuracoes"],
+    );
+    const { CARTOES_DE_CONFIGURACOES } = await import("../src/lib/configuracoes/catalogo.js");
+    conferir("cartao em Configuracoes", CARTOES_DE_CONFIGURACOES.find((c) => c.href === "/configuracoes/etiquetas")?.recurso, "tela.configuracoes.etiquetas");
+  }
+
   // (proximos blocos com banco)
 } finally {
   await limparEtiquetas();

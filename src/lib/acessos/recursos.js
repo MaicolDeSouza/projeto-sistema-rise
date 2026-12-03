@@ -143,6 +143,8 @@ const LISTA = [
   acao("acao.producao.movimentar", "Dar baixa, concluir ou cancelar ordem de produção", "tela.estoque.producao", "Grava os movimentos no Rise e manda ao Bling."),
   // Mapa do estoque (spec 2026-11-12): ver = o desenho; editar = colunas, modelos de caixinha e a caixinha do produto.
   sub("tela.estoque.mapa", "Estoque › Mapa do estoque", "tela.estoque"),
+  // Etiquetas de estoque (spec 2026-12-02): ver = lotes e saquinhos; editar = criar lote e imprimir.
+  sub("tela.estoque.etiquetas", "Estoque › Etiquetas", "tela.estoque"),
   tela("tela.financeiro", "Financeiro", "/financeiro"),
   tela("tela.relatorios", "Relatórios", "/relatorios"),
 
@@ -161,6 +163,8 @@ const LISTA = [
   sub("tela.integracoes", "Configurações › Integrações", "tela.configuracoes"),
   // O acrescimo de embalagem e o peso extra da cotacao (modulo de frete); o texto do aviso ao cliente vem na fase 2.
   sub("tela.configuracoes.envios", "Configurações › Envios", "tela.configuracoes"),
+  // As medidas do rolo, a impressora, o destino do QR e a chave do programa de impressao (etiquetas de estoque).
+  sub("tela.configuracoes.etiquetas", "Configurações › Etiquetas", "tela.configuracoes"),
   acao("acao.vps.deploy", "Atualizar a VPS e o banco do PC", "tela.integracoes", "Só no Rise do PC."),
 
   dado("dado.custo", "Custo e fornecedores", "Cadastro, lista de Produtos, kit, indicadores, lupa de referências, custos do Mercado Livre e chat do Rise AI."),

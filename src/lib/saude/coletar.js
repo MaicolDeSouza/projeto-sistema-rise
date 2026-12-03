@@ -17,6 +17,7 @@ import {
   avaliarColeta,
   avaliarDisco,
   avaliarHealthchecks,
+  avaliarImpressora,
   avaliarIntegracao,
   avaliarMemoria,
   avaliarOrcamento,
@@ -204,6 +205,14 @@ async function itensDaOperacao({ agora, naVps, env }) {
     await seguro({ id: "certificado", rotulo: "Certificado digital", caminho: "/configuracoes/empresa" }, async () =>
       avaliarCertificado(await situacaoDoCertificado(new Date(agora)), agora),
     ),
+    // O programa de impressao de etiquetas do PC (02/12/2026): sem trabalho na fila, desligado nao preocupa.
+    await seguro({ id: "impressora", rotulo: "Impressora de etiquetas", caminho: "/configuracoes/etiquetas" }, async () => {
+      const [config, pendentes] = await Promise.all([
+        prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" }, select: { programaSinalEm: true } }),
+        prisma.trabalhoDeImpressao.count({ where: { situacao: "PENDENTE" } }),
+      ]);
+      return avaliarImpressora({ sinalEm: config?.programaSinalEm ?? null, pendentes }, agora);
+    }),
     // O servico do chat da loja (o Hobi) so existe na VPS; la, ligado e sem sinal de vida e vermelho.
     await seguro({ id: "assistente", rotulo: "Assistente da loja", caminho: "/rise-ai/configuracoes" }, async () => {
       if (!naVps) return { estado: "aguardando", detalhe: "O serviço do chat da loja só roda na VPS." };

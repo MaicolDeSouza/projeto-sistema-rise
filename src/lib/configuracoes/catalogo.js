@@ -1,4 +1,4 @@
-import { Building2, Cable, HeartPulse, PackageCheck, Sparkles, SpellCheck, UsersRound } from "lucide-react";
+import { Building2, Cable, HeartPulse, PackageCheck, Printer, Sparkles, SpellCheck, UsersRound } from "lucide-react";
 
 /**
  * Os cartoes da pagina Configuracoes (spec de Acessos, §5.2), no desenho de Ferramentas: o cartao inteiro e o link.
@@ -54,6 +54,14 @@ export const CARTOES_DE_CONFIGURACOES = [
     rotulo: "Envios",
     icone: PackageCheck,
     resumo: "O acréscimo de embalagem e a folga de peso usados na cotação do frete.",
+  },
+  {
+    // Etiquetas de estoque (02/12/2026): o rolo da termica, a chave do programa do PC e o destino do QR.
+    href: "/configuracoes/etiquetas",
+    recurso: "tela.configuracoes.etiquetas",
+    rotulo: "Etiquetas",
+    icone: Printer,
+    resumo: "Medidas do rolo, impressora, chave do programa do PC e o destino do QR.",
   },
   {
     // So o Administrador: mostra as travas e o estado das conexoes da conta inteira (recurso nao delegavel).

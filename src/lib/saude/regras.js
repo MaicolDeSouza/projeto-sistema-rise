@@ -94,6 +94,21 @@ export function avaliarAssistente({ ligado, sinalEm = null, emAndamento = 0, ver
   return { estado: "ok", detalhe: `No ar${versao ? `, versão ${versao}` : ""}, ${emAndamento} ${emAndamento === 1 ? "resposta" : "respostas"} agora.` };
 }
 
+/**
+ * O programa de impressao de etiquetas do PC (`npm run impressao:pc`), pelo sinal dele (a cada 2 s). Desligado nao e
+ * problema enquanto nada espera; com trabalho na fila e sem sinal ha mais de 5 min, as etiquetas pedidas nao saem.
+ */
+export function avaliarImpressora({ sinalEm = null, pendentes = 0 } = {}, agora) {
+  if (!sinalEm) return { estado: "info", detalhe: "Programa não instalado." };
+  const ms = agora - tempo(sinalEm);
+  if (pendentes > 0 && ms > 5 * MIN) {
+    return { estado: "atencao", detalhe: `${pendentes} ${pendentes === 1 ? "trabalho esperando" : "trabalhos esperando"}: o programa do PC está sem sinal ${quandoFoi(sinalEm, agora)}.` };
+  }
+  if (ms <= MIN) return { estado: "ok", detalhe: `Programa no ar${pendentes ? `, ${pendentes} na fila` : ""}.` };
+  if (!pendentes) return { estado: "ok", detalhe: `Programa desligado (último sinal ${quandoFoi(sinalEm, agora)}); nada na fila.` };
+  return { estado: "ok", detalhe: `Último sinal ${quandoFoi(sinalEm, agora)}; ${pendentes} na fila.` };
+}
+
 /** O disco onde mora `dados/`: abaixo de 15% livre pede olhar, abaixo de 10% e falha (backup e fotos param). */
 export function avaliarDisco(disco) {
   if (!disco?.totalBytes) return { estado: "aguardando", detalhe: "Não foi possível ler o disco." };
