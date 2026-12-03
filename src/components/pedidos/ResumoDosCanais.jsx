@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Image from "next/image";
-import { ChartColumn } from "lucide-react";
+import { Award, ChartColumn } from "lucide-react";
 
 import { metricasDeFaturamentoAcao } from "@/app/pedidos/acoes";
 import { canalPorId } from "@/lib/canais";
@@ -121,6 +121,7 @@ const nomeDoMes = (dia) => {
  */
 export default function ResumoDosCanais({ hoje }) {
   const [aberto, setAberto] = useState(false);
+  const [reputacaoAberta, setReputacaoAberta] = useState(false);
   const [periodo, setPeriodo] = useState(() => periodoDoMes(hoje, 0));
   const [resumo, setResumo] = useState(null);
   const [erro, setErro] = useState(null);
@@ -175,6 +176,17 @@ export default function ResumoDosCanais({ hoje }) {
         >
           <ChartColumn size={13} aria-hidden="true" /> Métricas de faturamento
         </button>
+        <button
+          type="button"
+          onClick={() => setReputacaoAberta((v) => !v)}
+          aria-expanded={reputacaoAberta}
+          title={reputacaoAberta ? "Esconder a reputação" : "Mostrar a reputação no Mercado Livre e o caminho para o MercadoLíder"}
+          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
+            reputacaoAberta ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:bg-fundo"
+          }`}
+        >
+          <Award size={13} aria-hidden="true" /> Reputação
+        </button>
         {aberto && (
           <>
             <span className="mx-1 h-5 w-px bg-borda" aria-hidden="true" />
@@ -211,7 +223,12 @@ export default function ResumoDosCanais({ hoje }) {
             <Caixa key={c.canal} resumo={c} dias={dias} />
           ))}
           <Caixa resumo={resumo.geral} dias={dias} geral servicos={resumo.servicos} />
-          {/* MercadoLider (03/12/2026): a janela e a da meta (3 meses), e nao o periodo escolhido acima. */}
+        </div>
+      )}
+      {/* Reputacao (03/12/2026): o cartao MercadoLider abre no proprio botao, com a janela da meta (3 meses) e nao o
+          periodo das metricas; os dois paineis abrem juntos ou separados. */}
+      {reputacaoAberta && (
+        <div className={`max-w-xl ${aberto && resumo ? "mt-2.5" : ""}`}>
           <CartaoMercadoLider />
         </div>
       )}

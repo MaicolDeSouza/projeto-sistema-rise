@@ -4520,8 +4520,8 @@ página calculava o resumo a cada carga; agora só quando o painel abre). Datas 
 (`periodoDoMes`, `diasDoPeriodo` com o futuro cortado em hoje, `conferirPeriodo` com teto de 1 ano), testadas no `teste:pedidos`.
 Visto no PC: abre em 01/11 a 25/11 e o Mês anterior mostra 01/10 a 31/10 (vazio: o PC só tem pedidos desde 01/11).
 
-**Cartão MercadoLíder (03/12/2026, pedido do dono, SEM deploy; migration `20261203_meta_mercado_lider`):** mais um cartão na
-grade das Métricas de faturamento, com a janela da META (3 meses) e não o período escolhido acima. Faturamento (sem frete e sem
+**Cartão MercadoLíder (03/12/2026, pedido do dono, SEM deploy; migration `20261203_meta_mercado_lider`):** abre no botão **"Reputação"**, ao lado de "Métricas de faturamento" (era um cartão na
+grade delas na 1ª versão do mesmo dia), com a janela da META (3 meses) e não o período das métricas. Faturamento (sem frete e sem
 as canceladas) e vendas lidos no ML pelo `/orders/search` (o Rise só tem pedidos desde 01/11/2026, então não servem para 3
 meses), reputação (nível, MercadoLíder e as taxas de reclamações, cancelamentos e atrasos de 60 dias) pelo `/users/me`, e a
 previsão pelo ritmo dos últimos 30 dias (`preverMeta`: o 1º dia em que a janela fecha a meta, ou "não chega" com o R$ por mês
