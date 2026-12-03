@@ -7061,7 +7061,9 @@ migration `20261202_etiquetas_de_estoque` (tabelas `LoteDeEstoque`, `Saquinho`, 
   (`SPEED`/`^PR`, 1 a 6 pol/s) só quando preenchidos (`impressaoDaConfig` em `config.js`, `bytesDaLinguagem` em
   `linguagem.js`). **Só o modelo decide** se falta uma linguagem: a escolhida tem de falar TSPL ou ZPL (Argox só com
   PPLA/PPLB exigiria acrescentar a dela) e ter largura útil acima de 100 mm para o rolo de 2 colunas. Nada foi medido numa
-  impressora de ribbon.
+  impressora de ribbon. **NO AR no deploy 03.12.2026.171** (commit `48da6c8`, "Sim, subir" do dono; 516 s, backup antes da
+  migration, a VPS ficou com RIBBON e contraste e velocidade vazios). A SSH do comando caiu no meio do build ("Connection
+  reset by peer") e o script seguiu sozinho na VPS até o fim; a tela não foi vista (pede login).
 
 ## Estudo de viabilidade de produto (12/11/2026, fase 1: Mercado Livre, NO AR na VPS desde 12.11.2026.112)
 
