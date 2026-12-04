@@ -9378,8 +9378,14 @@ Pedido do dono: achar os produtos parados há mais de 3 meses e usar promoções
   preço velho.
 - **Parado** = conferido, nem Serviço nem Insumo, estoque acima de 0 e `Produto.ultimaVendaEm` (e `ultimaVendaCanal`) há mais de 90
   dias ou nula. Gravada em `aplicarPedidoLido` a cada pedido com item casado (kit conta nas peças e no kit). **Dinheiro parado** =
-  estoque × custo (o mesmo custo do lucro: peças próprias, fornecedor padrão, rascunho do Bling, cadastro); kit conta 0 de dinheiro
-  (o estoque vem das peças), mas entra como parado. Carga única dos 12 meses anteriores: `scripts/ultima-venda-carga-inicial.js`.
+  estoque × custo (o mesmo custo do lucro: peças próprias, fornecedor padrão, rascunho do Bling, cadastro). Carga única dos 12 meses
+  anteriores: `scripts/ultima-venda-carga-inicial.js`.
+- **Kit de composição entra pela peça parada** (pedido do dono em 04/12/2026, Opção 1: "os kits de composição entram na promoção, pois é
+  uma forma de vender o item parado que compõe o kit"): o kit com estoque e com alguma peça parada é parado, com o R$ parado DESSAS
+  peças e a linha "Kit · peça parada: X" (a ordem o põe ao lado delas); o topo não o soma (nem no R$ nem na contagem) e mostra "N kits
+  com peça parada" à parte. A linha da peça tem "em N kits", que abre a lista só dos kits dela (`?kitsDe=<id>`, fora do filtro
+  Parados). A conta das peças corre no catálogo todo, antes da busca (`listarParaCentral`). O relatório de domingo não lista kits
+  (`kits: false`: repetiriam o R$ das peças nos 10 de maior R$).
 - **Piso = lucro zero, nunca prejuízo** (o piso de R$5 do preço do ML não vale na promoção). Produto sem custo é recusado ("sem custo
   para conferir o piso"). Loja e balcão: o piso é o maior entre o do Bling (balcão) e o da LI (meio de pagamento mais caro das Taxas).
   ML: `pisoML` lê `listing_prices` e o frete do vendedor em poucas amostras de preço e depois consulta em memória; o ML que banca parte
