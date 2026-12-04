@@ -353,7 +353,7 @@ try {
     const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
     const { estadoDoTelegram } = await import("../src/lib/telegram/estado.js");
     const padrao = configuracaoPadrao("pc");
-    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, clienteBloqueado: true } });
+    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, produtosParados: true, clienteBloqueado: true } });
     conferir("os tipos de aviso tem rotulo", TIPOS_DE_AVISO.every((tipo) => typeof ROTULO_DO_AVISO[tipo] === "string" && ROTULO_DO_AVISO[tipo].length > 5), true);
     conferir("zod recusa aviso que nao e booleano", validarConfiguracao({ ...padrao, telegram: { ligado: true, avisos: { ...padrao.telegram.avisos, orcamento: "sim" } } }).ok, false);
     conferir("zod aceita o padrao", validarConfiguracao(padrao).ok, true);
@@ -712,6 +712,95 @@ try {
     await gravarConfiguracao(soBloqueado(false), { usuario: "zz-tg-admin" });
     await a.rodarAvisosDoTelegram({ agora: agoraReal + 120000, cliente: clienteB, ...soTeste, ...semPausa });
     conferir("tipo desmarcado nao avisa", doBloqueado().length, 1);
+
+    // Relatorio de domingo dos produtos parados (Central de promocoes, 04/12/2026): domingo a partir das 20h, uma vez por domingo.
+    console.log("\nRelatorio de produtos parados");
+    // 2026-12-06 e domingo. Horarios em Sao Paulo (UTC-3).
+    const spP = (dia, hora, minuto = 0) => new Date(`${dia}T${String(hora + 3).padStart(2, "0")}:${String(minuto).padStart(2, "0")}:00.000Z`).getTime();
+    const devidoP = (agora, jaMandadoNoDomingo = false) => a.deveMandarParados({ agora, jaMandadoNoDomingo });
+    conferir("parados: domingo 19:59 nao, 20:00 sim", [devidoP(spP("2026-12-06", 19, 59)), devidoP(spP("2026-12-06", 20))], [false, true]);
+    conferir("parados: ja mandado neste domingo nao", devidoP(spP("2026-12-06", 21), true), false);
+    conferir("parados: segunda 08:00 sem ter mandado no domingo sim; mandado, nao", [devidoP(spP("2026-12-07", 8)), devidoP(spP("2026-12-07", 8), true)], [true, false]);
+    conferir("parados: terca e sabado nao", [devidoP(spP("2026-12-08", 21)), devidoP(spP("2026-12-05", 21))], [false, false]);
+    conferir("parados: a chave leva a data do domingo (segunda usa o de ontem)", [a.domingoDoRelatorio(spP("2026-12-06", 20)), a.domingoDoRelatorio(spP("2026-12-07", 8)), a.domingoDoRelatorio(spP("2026-12-08", 8))], ["2026-12-06", "2026-12-06", null]);
+    conferir("parados: tipo, rotulo e caminho", [TODOS.includes("produtosParados"), ROTULOS.produtosParados, a.caminhoDoAviso("produtos-parados:2026-12-06")], [true, "Produtos parados há mais de 90 dias (domingo 20h)", "/canais-de-venda/promocoes"]);
+
+    const dadosParados = {
+      dia: "06/12", total: 120, dinheiro: 18195.36, novos: 7,
+      principais: [{ sku: "100101", nome: "Placa Uno R3", dias: 140, valor: 1234.5, convite: true }, { sku: "130506", nome: "Módulo @Relé 5V", dias: null, valor: 99, convite: false }],
+      semVenda: [{ sku: "120608", nome: "Sensor" }], semVendaTotal: 3,
+    };
+    const textoParados = mensagemDoAvisoB("produtosParados", dadosParados);
+    conferir("parados: texto com total, novos, ✉, sem venda e valor sem espaco", textoParados.texto.split("\n"), [
+      "Produtos parados há mais de 90 dias · 06/12",
+      "120 produtos · R$18.195,36 parados",
+      "Novos nesta semana: 7",
+      "Maiores valores parados:",
+      "• 100101 Placa Uno R3 · 140 dias · R$1.234,50 ✉",
+      "• 130506 Módulo ＠Relé 5V · sem venda · R$99,00",
+      "Terminaram promoção sem venda:",
+      "• 120608 Sensor",
+      "e mais 2",
+    ]);
+    conferir("parados: o botao abre a Central", textoParados.caminho, "/canais-de-venda/promocoes");
+    conferir("parados: sem nada para listar so traz o resumo", mensagemDoAvisoB("produtosParados", { dia: "06/12", total: 1, dinheiro: 0, novos: 0 }).texto.split("\n"), ["Produtos parados há mais de 90 dias · 06/12", "1 produto · R$0,00 parados", "Novos nesta semana: 0"]);
+    conferir("parados: 10 produtos, 5 sem venda e o 'e mais' cabem no limite", mensagemDoAvisoB("produtosParados", { ...dadosParados, principais: Array.from({ length: 12 }, (_, i) => ({ sku: `P${i}`, nome: "N".repeat(80), dias: 100, valor: 1, convite: false })), semVenda: Array.from({ length: 5 }, (_, i) => ({ sku: `S${i}`, nome: "n" })), semVendaTotal: 9 }).texto.split("\n").length, 21);
+    conferir("parados: limite de linhas do tipo", (await import("../src/lib/telegram/texto.js")).limiteDeLinhasDoTipo("produtosParados") >= 21, true);
+
+    // Os dados: os MESMOS numeros da Central. Os produtos de teste valem R$ muito acima de qualquer produto real, para ficarem
+    // no topo dos 10 maiores; a base (antesP de criar) diz quanto ja havia.
+    const agoraP = spP("2026-12-06", 20, 30);
+    const diasAtras = (dias) => new Date(agoraP - dias * 86400000);
+    const antesP = await a.relatorioDeParados({ agora: agoraP });
+    const paradoP = (sku, extra) => prisma.produto.create({ data: { sku, tituloBase: `ZZ TG ${sku}`, conferido: true, estoque: 1000, custo: 100000, ...extra } });
+    const pA = await paradoP("ZZ-TG-PAR-A", { ultimaVendaEm: diasAtras(95), custo: 200000 });
+    const pB = await paradoP("ZZ-TG-PAR-B", { ultimaVendaEm: null, custo: 150000 });
+    await paradoP("ZZ-TG-PAR-C", { ultimaVendaEm: diasAtras(120), custo: 1 });
+    await paradoP("ZZ-TG-PAR-D", { ultimaVendaEm: diasAtras(60), custo: 300000 });
+    await prisma.anuncio.create({ data: { produtoId: pA.id, canal: "MERCADO_LIVRE", dados: { promocoes: { convites: [{ id: "c1", nome: "Convite", tipo: "SMART" }] } } } });
+    // Promocoes que terminaram: E sem venda desde o inicio (entra), F com venda depois do inicio (nao), G terminou ha 10 dias (nao).
+    const pE = await paradoP("ZZ-TG-PAR-E", { ultimaVendaEm: diasAtras(200), custo: 1 });
+    const pF = await paradoP("ZZ-TG-PAR-F", { ultimaVendaEm: diasAtras(2), custo: 1 });
+    const pG = await paradoP("ZZ-TG-PAR-G", { ultimaVendaEm: null, custo: 1 });
+    const promoP = (produtoId, inicioHa, fimHa, situacao = "ENCERRADA") => prisma.promocao.create({ data: { produtoId, grupo: "LOJA_BALCAO", precoPromocional: 10, precoAntes: {}, inicio: diasAtras(inicioHa), fim: diasAtras(fimHa), situacao, origem: "RISE" } });
+    await promoP(pE.id, 9, 2);
+    await promoP(pF.id, 9, 2);
+    await promoP(pG.id, 24, 10);
+    const relP = await a.relatorioDeParados({ agora: agoraP });
+    conferir("parados: o total e o R$ parado sobem com os parados de teste (A, B, C, E, G; D e F venderam ha menos de 90 dias)", [relP.dados.total - antesP.dados.total, Math.round((relP.dados.dinheiro - antesP.dados.dinheiro) * 100) / 100], [5, 200000 * 1000 + 150000 * 1000 + 3 * 1000]);
+    conferir("parados: so A passou dos 90 dias nesta semana", relP.dados.novos - antesP.dados.novos, 1);
+    conferir("parados: os maiores sao A e B, o A com convite", relP.dados.principais.slice(0, 2).map((p) => [p.sku, p.dias, p.valor, p.convite]), [["ZZ-TG-PAR-A", 95, 200000000, true], ["ZZ-TG-PAR-B", null, 150000000, false]]);
+    conferir("parados: sao no maximo 10", relP.dados.principais.length <= 10, true);
+    conferir("parados: terminou sem venda so o E", relP.dados.semVendaTotal - antesP.dados.semVendaTotal, 1);
+    conferir("parados: o E esta na lista e nem F nem G", [relP.dados.semVenda.some((p) => p.sku === "ZZ-TG-PAR-E"), relP.dados.semVenda.some((p) => p.sku === "ZZ-TG-PAR-F" || p.sku === "ZZ-TG-PAR-G")], [true, false]);
+    conferir("parados: texto e botao do relatorio", [relP.texto.includes("R$200.000.000,00") && relP.texto.includes("ZZ-TG-PAR-A"), relP.botao], [true, "/canais-de-venda/promocoes"]);
+
+    // A rotina: domingo 20:30 manda uma vez, na segunda nao repete, e o tipo desmarcado nao manda.
+    await prisma.avisoTelegram.updateMany({ where: { chatId: { startsWith: "zz-tg-" }, enviadoEm: null }, data: { enviadoEm: new Date() } });
+    const soParados = (ligado) => ({ telegram: { ligado: true, avisos: Object.fromEntries(TODOS.map((tipo) => [tipo, ligado && tipo === "produtosParados"])) } });
+    await gravarConfiguracao(soParados(true), { usuario: "zz-tg-admin" });
+    const falsoP = criarTelegramFalso();
+    const clienteP = criarClienteTelegram({ token: TOKEN, requisitar: falsoP.requisitar, urlPublica: "https://rise.4hobby.com.br" });
+    const dosParados = () => falsoP.mensagens.filter((m) => m.text.startsWith("Produtos parados há mais de 90 dias"));
+    await a.rodarAvisosDoTelegram({ agora: spP("2026-12-06", 19, 59), cliente: clienteP, ...soTeste, ...semPausa });
+    conferir("parados: 19:59 de domingo nao manda", dosParados().length, 0);
+    await a.rodarAvisosDoTelegram({ agora: agoraP, cliente: clienteP, ...soTeste, ...semPausa });
+    await a.rodarAvisosDoTelegram({ agora: agoraP + 60000, cliente: clienteP, ...soTeste, ...semPausa });
+    await a.rodarAvisosDoTelegram({ agora: spP("2026-12-07", 8), cliente: clienteP, ...soTeste, ...semPausa });
+    conferir("parados: domingo 20:30 manda uma vez, e a segunda nao repete", dosParados().length, 1);
+    conferir("parados: so ao destinatario de teste, com o botao da Central", [dosParados()[0]?.chat_id, dosParados()[0]?.reply_markup?.inline_keyboard[0][0].url], ["zz-tg-chat-dono", "https://rise.4hobby.com.br/canais-de-venda/promocoes"]);
+    conferir("parados: a chave leva a data do domingo", (await prisma.avisoTelegram.count({ where: { chave: "produtos-parados:2026-12-06:zz-tg-chat-dono" } })), 1);
+    // O worker parado no domingo: a segunda 08:00 manda o do domingo, so uma vez (a chave e a mesma).
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: "produtos-parados:" } } });
+    const falsoP2 = criarTelegramFalso();
+    const clienteP2 = criarClienteTelegram({ token: TOKEN, requisitar: falsoP2.requisitar, urlPublica: "https://rise.4hobby.com.br" });
+    await a.rodarAvisosDoTelegram({ agora: spP("2026-12-07", 8), cliente: clienteP2, ...soTeste, ...semPausa });
+    await a.rodarAvisosDoTelegram({ agora: spP("2026-12-07", 9), cliente: clienteP2, ...soTeste, ...semPausa });
+    conferir("parados: segunda 08:00 sem ter saido no domingo manda uma vez, com a chave do domingo", [falsoP2.mensagens.filter((m) => m.text.startsWith("Produtos parados")).length, await prisma.avisoTelegram.count({ where: { chave: "produtos-parados:2026-12-06:zz-tg-chat-dono" } })], [1, 1]);
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: "produtos-parados:" } } });
+    await gravarConfiguracao(soParados(false), { usuario: "zz-tg-admin" });
+    await a.rodarAvisosDoTelegram({ agora: agoraP, cliente: clienteP2, ...soTeste, ...semPausa });
+    conferir("parados: tipo desmarcado nao manda", falsoP2.mensagens.filter((m) => m.text.startsWith("Produtos parados")).length, 1);
   }
 
   {

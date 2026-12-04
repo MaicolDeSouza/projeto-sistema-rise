@@ -16,6 +16,8 @@ import { situacaoDoSaldo } from "@/lib/frete/saldo";
 import { aCaminhoDosProdutos } from "@/lib/compras/banco";
 import { entraNaListaDeMinimo } from "@/lib/compras/regras";
 import { dadosDoAvisoDeFalha } from "@/lib/promocoes/falha";
+import { listarParaCentral } from "@/lib/promocoes/lista";
+import { DIAS_PARADO } from "@/lib/promocoes/regras";
 
 import { ROTULO_DO_BOTAO, TIPOS_DE_AVISO } from "./avisosTipos";
 import { textoDoMotivo } from "@/lib/pedidos/reclamacoesTextos";
@@ -50,6 +52,29 @@ const diaEMes = (dia) => `${dia.slice(8, 10)}/${dia.slice(5, 7)}`;
 /** O resumo sai a partir das 20h de Sao Paulo, uma vez por dia; religado no dia seguinte, o de ontem nao sai. Pura. */
 export function deveMandarResumo({ agora, jaMandadoHoje }) {
   return !jaMandadoHoje && horaEmSaoPaulo(agora) >= HORA_DO_RESUMO;
+}
+
+/// O relatorio dos produtos parados (Central de promocoes, 04/12/2026): domingo a partir das 20h de Sao Paulo, uma vez por
+/// domingo. Se o worker estava parado as 20h, sai na primeira volta depois, ainda no domingo ou na segunda; na terca o
+/// domingo ja passou e nao sai atrasado.
+const HORA_DO_RELATORIO = 20;
+const diaDaSemana = (dia) => new Date(`${dia}T12:00:00Z`).getUTCDay();
+
+/** O domingo (AAAA-MM-DD, Sao Paulo) a que o relatorio de `agora` pertence: hoje, se domingo; ontem, se segunda; senao nenhum. Pura. */
+export function domingoDoRelatorio(agora) {
+  const hoje = hojeEmSaoPaulo(new Date(agora));
+  const semana = diaDaSemana(hoje);
+  if (semana === 0) return hoje;
+  if (semana === 1) return new Date(new Date(`${hoje}T12:00:00Z`).getTime() - UM_DIA_MS).toISOString().slice(0, 10);
+  return null;
+}
+
+/** O relatorio de parados sai no domingo a partir das 20h (ou na segunda, se o domingo passou sem sair), uma vez. Pura. */
+export function deveMandarParados({ agora, jaMandadoNoDomingo }) {
+  if (jaMandadoNoDomingo) return false;
+  const semana = diaDaSemana(hojeEmSaoPaulo(new Date(agora)));
+  if (semana === 1) return true;
+  return semana === 0 && horaEmSaoPaulo(agora) >= HORA_DO_RELATORIO;
 }
 
 /**
@@ -505,7 +530,66 @@ async function vendasDeClienteBloqueado({ agora }) {
   return pedidos.map((p) => ({ chave: `cliente-bloqueado:${p.id}`, dados: { pedidoId: p.id, numero: p.numero, cliente: p.nomeDoComprador } }));
 }
 
+const MAXIMO_SEM_VENDA = 5;
+
+/**
+ * O relatorio de domingo: os MESMOS numeros da Central (`listarParaCentral`: o "parado" e o R$ parado pela mesma conta da
+ * lista), os 10 de maior R$ parado, os que passaram dos 90 dias nesta semana e as promocoes que terminaram sem venda.
+ *
+ * @returns {Promise<{ dados: object, texto: string, botao: string }>} `texto` e o aviso pronto e `botao` o caminho do botao.
+ */
+export async function relatorioDeParados({ agora = Date.now() } = {}) {
+  const instante = new Date(agora);
+  const domingo = domingoDoRelatorio(agora) ?? hojeEmSaoPaulo(instante);
+  const lista = await listarParaCentral({ parados: true, por: 10, agora: instante });
+  // Parado agora = ultima venda ha 91 dias ou mais; nao parado ha 7 dias = ultima venda depois de agora - 98 dias. Quem
+  // nunca vendeu nao tem data e ja era parado.
+  const corte = (DIAS_PARADO + 1) * UM_DIA_MS;
+  const novos = await prisma.produto.count({
+    where: { conferido: true, servico: false, insumo: false, estoque: { gt: 0 }, ultimaVendaEm: { gt: new Date(agora - SETE_DIAS_MS - corte), lte: new Date(agora - corte) } },
+  });
+  // Terminou nos ultimos 7 dias (pelo fim previsto ou, se o dono tirou antes, pela hora em que saiu) e o produto nao vendeu
+  // desde que a promocao comecou.
+  const encerradas = await prisma.promocao.findMany({
+    where: {
+      situacao: "ENCERRADA",
+      OR: [{ fim: { gte: new Date(agora - SETE_DIAS_MS), lte: instante } }, { fim: { gt: instante }, atualizadoEm: { gte: new Date(agora - SETE_DIAS_MS) } }],
+    },
+    orderBy: { fim: "desc" },
+    select: { inicio: true, produto: { select: { id: true, sku: true, tituloBase: true, ultimaVendaEm: true } } },
+  });
+  const semVenda = [];
+  const vistos = new Set();
+  for (const { inicio, produto } of encerradas) {
+    if (vistos.has(produto.id)) continue;
+    vistos.add(produto.id);
+    if (!produto.ultimaVendaEm || produto.ultimaVendaEm < inicio) semVenda.push({ sku: produto.sku, nome: produto.tituloBase });
+  }
+  const dados = {
+    dia: diaEMes(domingo),
+    total: lista.resumo.parados,
+    dinheiro: lista.resumo.dinheiroParado,
+    novos,
+    principais: lista.linhas.map((linha) => ({ sku: linha.sku, nome: linha.nome, dias: linha.diasParado, valor: linha.dinheiroParado, convite: linha.ml.convites.length > 0 })),
+    semVenda: semVenda.slice(0, MAXIMO_SEM_VENDA),
+    semVendaTotal: semVenda.length,
+  };
+  const { texto, caminho } = mensagemDoAviso("produtosParados", dados);
+  return { dados, texto, botao: caminho };
+}
+
+/** Uma vez por domingo: a chave leva a data do domingo, entao a segunda (worker parado no domingo) usa a mesma e nao repete. */
+async function relatoriosDeParadosDevidos({ agora }) {
+  const domingo = domingoDoRelatorio(agora);
+  if (!domingo) return [];
+  const jaMandadoNoDomingo = (await prisma.avisoTelegram.count({ where: { chave: { startsWith: `produtos-parados:${domingo}:` } } })) > 0;
+  if (!deveMandarParados({ agora, jaMandadoNoDomingo })) return [];
+  const { dados } = await relatorioDeParados({ agora });
+  return [{ chave: `produtos-parados:${domingo}`, dados }];
+}
+
 const CALCULO = {
+  produtosParados: relatoriosDeParadosDevidos,
   novaVenda: novasVendas,
   clienteBloqueado: vendasDeClienteBloqueado,
   reclamacaoML: reclamacoesAbertas,
@@ -543,7 +627,7 @@ export function caminhoDoAviso(chave) {
   if (fato === "saude") return "/configuracoes/saude";
   if (fato === "saldo-frete") return "/envios/saldo";
   if (fato === "insumo-minimo") return "/compras/estoque-minimo";
-  if (fato === "promocao-falhou") return "/canais-de-venda/promocoes";
+  if (fato === "promocao-falhou" || fato === "produtos-parados") return "/canais-de-venda/promocoes";
   if (fato === "catalogo-ml") return `/canais-de-venda/mercado-livre/${id}`;
   return null;
 }

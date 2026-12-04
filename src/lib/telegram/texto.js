@@ -1,4 +1,5 @@
 import { TEXTO_DO_GRUPO, textoDaReputacao } from "@/lib/pedidos/reclamacoesTextos";
+import { emDinheiro } from "@/lib/dinheiro";
 import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
 
 /**
@@ -21,7 +22,9 @@ export const LIMITE_DE_LINHAS_DA_VENDA = MAXIMO_DE_ITENS_DA_VENDA + 5;
 export const MAXIMO_DE_CANAIS_DO_RESUMO = 4;
 export const MAXIMO_DE_ZERADOS_DO_RESUMO = 15;
 export const LIMITE_DE_LINHAS_DO_RESUMO = MAXIMO_DE_CANAIS_DO_RESUMO + 5 + MAXIMO_DE_ZERADOS_DO_RESUMO + 2;
-const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO };
+/// O relatorio de parados (04/12/2026): titulo, total, novos, cabecalho + 10 produtos, cabecalho + 5 sem venda + "e mais N".
+export const LIMITE_DE_LINHAS_DOS_PARADOS = 22;
+const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO, produtosParados: LIMITE_DE_LINHAS_DOS_PARADOS };
 
 /** Quantas linhas o aviso de um tipo pode ter: 4, menos a nova venda (lista os itens) e o resumo do dia (as vendas). */
 export function limiteDeLinhasDoTipo(tipo) {
@@ -137,6 +140,21 @@ const TIPOS = {
       trechoSeguro(nome, 60),
       ficou ? `Preço da promoção que ficou: ${trechoSeguro(ficou, 100)}` : "",
       trechoSeguro(erro),
+    ],
+    caminho: "/canais-de-venda/promocoes",
+  }),
+  // Relatorio de domingo dos produtos parados (04/12/2026): o total e o R$ parado da Central, os que passaram dos 90 dias na
+  // semana, os 10 de maior R$ parado ("✉" = convite aberto do ML) e as promocoes que terminaram sem venda. O botao abre a Central.
+  produtosParados: ({ dia, total = 0, dinheiro = 0, novos = 0, principais = [], semVenda = [], semVendaTotal = 0 }) => ({
+    linhas: [
+      `Produtos parados há mais de 90 dias · ${trechoSeguro(dia, 10)}`,
+      `${total} ${total === 1 ? "produto" : "produtos"} · ${emDinheiro(Number(dinheiro) || 0)} parados`,
+      `Novos nesta semana: ${novos}`,
+      principais.length > 0 ? "Maiores valores parados:" : "",
+      ...principais.slice(0, 10).map((p) => `• ${trechoSeguro(p.sku, 20)} ${trechoSeguro(p.nome, 40)} · ${p.dias === null || p.dias === undefined ? "sem venda" : `${p.dias} dias`} · ${emDinheiro(Number(p.valor) || 0)}${p.convite ? " ✉" : ""}`),
+      semVenda.length > 0 ? "Terminaram promoção sem venda:" : "",
+      ...semVenda.slice(0, 5).map((p) => `• ${trechoSeguro(p.sku, 20)} ${trechoSeguro(p.nome, 40)}`),
+      semVendaTotal > semVenda.length ? `e mais ${semVendaTotal - semVenda.length}` : "",
     ],
     caminho: "/canais-de-venda/promocoes",
   }),
