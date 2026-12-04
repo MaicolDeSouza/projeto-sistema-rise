@@ -76,6 +76,7 @@
     "teste:rastreio-jt": "node scripts/teste-rastreio-jt.js",
     "teste:estoque3d": "node scripts/teste-estoque3d.js",
     "teste:etiquetas": "node scripts/teste-etiquetas.js",
+    "teste:insumos": "node scripts/teste-insumos.js",
     "teste:estudos": "node scripts/teste-estudos.js",
     "teste:extensao-aliexpress": "node scripts/teste-extensao-aliexpress.js",
     "teste:licencas": "node scripts/teste-licencas.js",

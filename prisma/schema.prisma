@@ -34,6 +34,16 @@ enum TipoProduto {
   COMPOSICAO
 }
 
+/// O que o insumo e (spec 2026-12-03-insumos-design.md): decide os campos do cadastro e qual baixa automatica o gasta.
+enum TipoDeInsumo {
+  SAQUINHO_ZIP
+  ETIQUETA_DE_ESTOQUE
+  RIBBON
+  ETIQUETA_DE_ENVIO
+  CAIXA_DE_ENVIO
+  OUTRO
+}
+
 enum Servico {
   BLING
   MERCADO_LIVRE
@@ -260,6 +270,28 @@ model Produto {
   /// Servico, e nao mercadoria (pedido do dono em 25/11/2026, o 999906 de configuracao do LightBurn): nao entra no
   /// "Aguardando pecas" do pedido de venda e vira a caixinha "Servicos" das Metricas de faturamento.
   servico Boolean @default(false)
+
+  // --- Insumos (spec 2026-12-03-insumos-design.md) ---
+  /// Material da operacao (saquinho zip, etiqueta, ribbon, caixa de envio), e nao mercadoria: estoque SO no Rise, fora de
+  /// anuncio, Bling, etiquetas e relatorios. O Rise desconta sozinho o que sabe que foi gasto (`lib/insumos/consumo.js`).
+  insumo          Boolean       @default(false)
+  insumoTipo      TipoDeInsumo?
+  /// Medida do saquinho zip, largura x altura em cm (so no tipo SAQUINHO_ZIP).
+  insumoLarguraCm Decimal?      @db.Decimal(10, 2)
+  insumoAlturaCm  Decimal?      @db.Decimal(10, 2)
+  /// Quantas etiquetas um rolo de ribbon imprime (so no tipo RIBBON).
+  insumoRendimento Int?
+  /// Etiquetas ja impressas com o rolo de ribbon que esta na impressora; chega no rendimento, vira um rolo do estoque.
+  insumoUsado     Int           @default(0)
+  /// Desde quando o tipo vale: venda anterior a esta data nunca desconta etiqueta de envio (o Bling e o ML releem pedido antigo).
+  insumoDesde     DateTime?
+  /// O saquinho zip em que este produto costuma ir (um insumo SAQUINHO_ZIP): a janela de etiquetas abre nele.
+  saquinhoId      String?
+  saquinho        Produto?      @relation("SaquinhoPadrao", fields: [saquinhoId], references: [id], onDelete: SetNull)
+  embaladosNele   Produto[]     @relation("SaquinhoPadrao")
+  caixaDeEnvio    CaixaDeEnvio?
+  saquinhosFeitos Saquinho[]
+  consumos        ConsumoDeInsumo[]
 
   /// Marca "produto totalmente conferido" (pedido do dono em 22/09/2026): antes
   /// vivia so no navegador (ConferidoProduto.jsx) e sumia ao recarregar. Agora
@@ -3493,6 +3525,9 @@ model CaixaDeEnvio {
   alturaInternaCm      Decimal? @db.Decimal(10, 2)
   pesoVazioKg          Decimal  @db.Decimal(10, 3)
   ativo                Boolean  @default(true)
+  /// O insumo desta caixa (Produto com `insumoTipo` CAIXA_DE_ENVIO): comprar a etiqueta com a caixa desconta 1 dele.
+  insumoId             String?  @unique
+  insumo               Produto? @relation(fields: [insumoId], references: [id], onDelete: SetNull)
   envios               Envio[]
   criadoEm             DateTime @default(now())
   atualizadoEm         DateTime @updatedAt
@@ -3876,8 +3911,33 @@ model Saquinho {
   impressoEm     DateTime?
   reimpressoes   Int           @default(0)
   canceladoEm    DateTime?
+  /// O saquinho zip (insumo) escolhido na janela; vazio = "Sem saquinho". A 1a impressao desconta 1 dele.
+  insumoId       String?
+  insumo         Produto?      @relation(fields: [insumoId], references: [id], onDelete: SetNull)
 
   @@unique([loteId, numero])
+}
+
+/// Cada baixa automatica de insumo (spec 2026-12-03-insumos-design.md). A `chave` e o FATO que gastou ("trabalho:<id>:etiqueta",
+/// "saquinho:<id>", "envio:<id>:caixa", "pack:<id>:etiqueta"): unica, para o mesmo fato nunca descontar duas vezes.
+model ConsumoDeInsumo {
+  id          String    @id @default(cuid())
+  chave       String    @unique
+  /// Nulo quando o insumo foi apagado: o historico fica, com o `sku` copiado.
+  produtoId   String?
+  produto     Produto?  @relation(fields: [produtoId], references: [id], onDelete: SetNull)
+  sku         String
+  origem      String
+  /// Quanto o fato pedia e quanto saiu de verdade (o estoque nunca fica negativo); a devolucao devolve o `baixado`.
+  pedido      Int
+  baixado     Int
+  /// O contador do ribbon antes do "Troquei o ribbon", para o Desfazer.
+  usadoAntes  Int?
+  movimentoId String?
+  criadoEm    DateTime  @default(now())
+  devolvidoEm DateTime?
+
+  @@index([produtoId, criadoEm])
 }
 
 /// A fila do programa de impressao do PC: o Rise grava os bytes prontos, o programa pega, imprime e devolve o resultado.
