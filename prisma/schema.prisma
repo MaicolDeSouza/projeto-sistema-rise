@@ -2994,6 +2994,8 @@ model PedidoDeVenda {
   /// `notaDeDevolucao`) ou "EMITIDA"; nulo sem devolucao postada. A rotina `reclamacoesML` e o botao da tela mantem.
   notaDeDevolucao    String?
   reclamacoes        ReclamacaoML[]
+  /// Reclamacao aberta a mao pela loja nos pedidos do Bling e da Loja Integrada (pos-venda, 04/12/2026).
+  reclamacoesLoja    ReclamacaoLoja[]
   /// SO no Bling: o operador digita o que pagou de etiqueta (LI vem do Enviali, ML do envio).
   custoDoFreteManual Decimal?       @db.Decimal(12, 2)
 
@@ -3753,6 +3755,58 @@ model ReclamacaoML {
   @@index([status])
   @@index([abertaEm])
   @@index([devolucaoPostadaEm])
+}
+
+/// Reclamacao da Loja 4hobby (pos-venda, 04/12/2026, spec 5.4): o dono abre a mao, num pedido do Bling ou da Loja
+/// Integrada, para acompanhar a historia do caso (o ML tem a dele, a `ReclamacaoML`). Conta no total do cliente.
+model ReclamacaoLoja {
+  id     String @id @default(cuid())
+  /// O numero que a pessoa ve e digita na busca; sequencial.
+  numero Int    @unique @default(autoincrement())
+
+  /// Restrict: a historia da reclamacao nao some quando alguem apaga o pedido por engano.
+  pedidoId String
+  pedido   PedidoDeVenda @relation(fields: [pedidoId], references: [id], onDelete: Restrict)
+
+  /// O mesmo grupo da ReclamacaoML: ARREPENDIMENTO | PRODUTO | ENTREGA | VENDEDOR | OUTRO.
+  motivo    String
+  descricao String
+  status    StatusReclamacaoLoja @default(ABERTA)
+  resolucao String?
+
+  abertaEm     DateTime @default(now())
+  abertaPor    String
+  encerradaEm  DateTime?
+  encerradaPor String?
+
+  notas ReclamacaoLojaNota[]
+
+  @@index([pedidoId])
+  @@index([status, abertaEm])
+}
+
+/// Uma linha da linha do tempo da reclamacao da loja: o que o cliente disse ou o que a loja respondeu.
+model ReclamacaoLojaNota {
+  id            String         @id @default(cuid())
+  reclamacaoId  String
+  reclamacao    ReclamacaoLoja @relation(fields: [reclamacaoId], references: [id], onDelete: Cascade)
+  texto         String
+  de            AutorDaNota
+  /// Login de quem escreveu.
+  autor         String
+  em            DateTime       @default(now())
+
+  @@index([reclamacaoId, em])
+}
+
+enum StatusReclamacaoLoja {
+  ABERTA
+  ENCERRADA
+}
+
+enum AutorDaNota {
+  CLIENTE
+  LOJA
 }
 
 // ---------------------------------------------------------------------------

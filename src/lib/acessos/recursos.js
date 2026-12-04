@@ -130,6 +130,8 @@ const LISTA = [
   sub("tela.atendimento", "Canais de Venda › Pós-venda", "tela.canaisDeVenda"),
   acao("acao.atendimentoML.responder", "Responder perguntas do Mercado Livre (tela e Telegram)", "tela.atendimento", "Publica a resposta no Mercado Livre. Não dá para editar depois de enviada."),
   acao("acao.atendimentoML.mcp", "Atendimento do Mercado Livre pelo Claude ou ChatGPT (MCP)", "tela.atendimento", "Ler as perguntas e responder pelo assistente, com confirmação em dois passos."),
+  // Pos-venda, Loja 4hobby (04/12/2026, spec 5.4): abrir, anotar, encerrar e reabrir a reclamacao de uma venda do Bling ou da LI.
+  acao("acao.posVenda.reclamacaoLoja", "Abrir e acompanhar reclamações da Loja 4hobby", "tela.atendimento", "Abrir a reclamação no pedido, anotar o que o cliente disse e o que respondemos, encerrar e reabrir."),
   // Modulo de frete (18/11/2026): cotar no pedido grava o rascunho do envio (sem gastar saldo; comprar e a fase 2).
   acao("acao.envios.cotarNoPedido", "Cotar frete e escolher o serviço no pedido", "tela.pedidos"),
   // Modulo de frete, fase 2 (19/11/2026): a lista de Envios, comprar e cancelar etiqueta (gasta saldo; o dono pediu "so

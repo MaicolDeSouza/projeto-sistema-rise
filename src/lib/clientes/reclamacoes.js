@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
-import { textoDoMotivo } from "@/lib/pedidos/reclamacoesTextos";
+import { textoDoMotivo, TEXTO_DO_GRUPO } from "@/lib/pedidos/reclamacoesTextos";
 import { LIMITE_DE_RECLAMACOES, podeBloquear } from "@/lib/clientes/reclamacoes-regras";
 
 /**
@@ -18,16 +18,17 @@ export { LIMITE_DE_RECLAMACOES, podeBloquear };
 const TRAVA = "mlBlacklist";
 
 /**
- * Todas as reclamacoes do cliente, da mais nova para a mais antiga. Hoje so o ML (pelo pedido do cliente); a da Loja
- * Integrada entra aqui com o canal "LOJA" quando a `ReclamacaoLoja` existir (Task 7). Reclamacao sem pedido ligado ao
- * cliente nao conta: sem o pedido nao ha como saber de quem e.
+ * Todas as reclamacoes do cliente, da mais nova para a mais antiga: as do ML (pelo pedido do cliente) e as da Loja 4hobby
+ * (`ReclamacaoLoja`, canal "LOJA", Task 7). Reclamacao sem pedido ligado ao cliente nao conta: sem o pedido nao ha como
+ * saber de quem e.
  */
 export async function reclamacoesDoCliente(clienteId) {
-  const linhas = await prisma.reclamacaoML.findMany({
-    where: { pedido: { clienteId: String(clienteId) } },
-    orderBy: { abertaEm: "desc" },
-  });
-  return linhas.map((r) => ({
+  const pedido = { clienteId: String(clienteId) };
+  const [ml, loja] = await Promise.all([
+    prisma.reclamacaoML.findMany({ where: { pedido }, orderBy: { abertaEm: "desc" } }),
+    prisma.reclamacaoLoja.findMany({ where: { pedido }, include: { pedido: { select: { numero: true } } }, orderBy: { abertaEm: "desc" } }),
+  ]);
+  const doML = ml.map((r) => ({
     id: r.id,
     canal: "ML",
     pedidoId: r.pedidoId,
@@ -39,6 +40,21 @@ export async function reclamacoesDoCliente(clienteId) {
     status: r.status,
     link: r.pedidoId ? `/pedidos/${r.pedidoId}` : null,
   }));
+  const daLoja = loja.map((r) => ({
+    id: r.id,
+    canal: "LOJA",
+    pedidoId: r.pedidoId,
+    pedidoNumero: r.pedido.numero,
+    abertaEm: r.abertaEm,
+    // So o grupo em texto: o "motivo mais comum" do relatorio conta motivos iguais, e a frase livre nunca se repete.
+    // A descricao fica na janela da reclamacao (o link).
+    motivo: TEXTO_DO_GRUPO[r.motivo] ?? r.motivo,
+    grupo: r.motivo,
+    status: r.status,
+    // A tela do Pos-venda (Task 8) abre a janela da reclamacao por este parametro.
+    link: `/atendimento?canal=loja&abrir=${r.id}`,
+  }));
+  return [...doML, ...daLoja].sort((a, b) => b.abertaEm - a.abertaEm);
 }
 
 /** Motivo mais frequente; empate vence o da reclamacao mais recente. `lista` ja vem da mais nova para a mais antiga. */
@@ -63,7 +79,7 @@ function motivoMaisComumDe(lista) {
 /** Clientes com 2+ reclamacoes e ainda nao bloqueados: a lista do relatorio de domingo. */
 export async function clientesParaBloquear() {
   const clientes = await prisma.cliente.findMany({
-    where: { bloqueadoEm: null, pedidosDeVenda: { some: { reclamacoes: { some: {} } } } },
+    where: { bloqueadoEm: null, pedidosDeVenda: { some: { OR: [{ reclamacoes: { some: {} } }, { reclamacoesLoja: { some: {} } }] } } },
     select: { id: true, nome: true },
   });
   const resultado = [];

@@ -86,6 +86,8 @@ const DOCUMENTOS_DE_TESTE = ["123.456.789-09", "11.222.333/0001-81", "000.000.00
 async function limpar() {
   const ZZ = { sku: { startsWith: "ZZ-PED-" } };
   if (prisma.reclamacaoML) await prisma.reclamacaoML.deleteMany({ where: { OR: [{ id: { startsWith: "ZZ-PED-RC-" } }, { id: { startsWith: "ZZ-PED-DV-" } }] } });
+  // A reclamacao da loja segura o pedido (Restrict) e leva as notas junto (Cascade): sai antes dele.
+  if (prisma.reclamacaoLoja) await prisma.reclamacaoLoja.deleteMany({ where: { pedido: { numero: { startsWith: "ZZ-PED-" } } } });
   await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ numero: { startsWith: "ZZ-PED-" } }, { nomeDoComprador: { contains: "ZZ Ped" } }] } });
   if (prisma.notificacaoDePedido) await prisma.notificacaoDePedido.deleteMany({ where: { recurso: { contains: "ZZ-PED" } } });
   await prisma.ordemDeProducao.deleteMany({ where: { produto: ZZ } });
@@ -1641,6 +1643,86 @@ try {
     // Sem flag o script mostra o uso e sai com 1, antes de abrir banco ou ML.
     const semFlag = spawnSync(process.execPath, ["scripts/clientes-comprador-ml.js"], { encoding: "utf8" });
     conferir("script sem flag: uso e codigo 1", [semFlag.status, /--simular \| --confirmo/.test(semFlag.stderr)], [1, true]);
+  }
+
+  // -------------------------------------------------------------------------
+  // Pos-venda (04/12/2026, etapa 4): reclamacao da Loja 4hobby (vendas do Bling e da Loja Integrada)
+  // -------------------------------------------------------------------------
+  console.log("\nPós-venda: reclamação da Loja 4hobby");
+  {
+    const rl = await import("../src/lib/posVenda/reclamacoesLoja.js");
+    const { reclamacoesDoCliente } = await import("../src/lib/clientes/reclamacoes.js");
+    const { RECURSOS } = await import("../src/lib/acessos/recursos.js");
+
+    const pedidoLoja = (numero, canal, clienteId) =>
+      prisma.pedidoDeVenda.create({
+        data: {
+          canal, origem: canal, idExterno: numero, numero, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(),
+          clienteId, nomeDoComprador: "ZZ Ped Cliente Loja", enderecoDeEntrega: {}, status: "ENVIADO", statusDaOrigem: "paid",
+          pagamento: {}, envio: {}, totalProdutos: 10, desconto: 0, freteCobrado: 0, total: 10, historico: [],
+        },
+      });
+    const cliLoja = await prisma.cliente.create({ data: { nome: "ZZ Ped Cliente Loja", tipoPessoa: "FISICA" } });
+    const pBling = await pedidoLoja("ZZ-PED-RL-B1", "BLING", cliLoja.id);
+    const pLi = await pedidoLoja("ZZ-PED-RL-L1", "LOJA_INTEGRADA", cliLoja.id);
+    const pMl = await pedidoLoja("ZZ-PED-RL-M1", "MERCADO_LIVRE", cliLoja.id);
+
+    conferir("acesso: a ação da reclamação da loja existe no catálogo", RECURSOS.some((r) => r.id === "acao.posVenda.reclamacaoLoja" && r.pai === "tela.atendimento"), true);
+
+    // Abrir
+    const recusaML = await rl.abrirReclamacaoLoja({ pedidoId: pMl.id, grupo: "PRODUTO", descricao: "x", por: "zz" });
+    conferir("pedido do ML recusa, com o texto do ML", [recusaML.ok, recusaML.erro], [false, "A reclamação do Mercado Livre nasce no Mercado Livre."]);
+    conferir("grupo inválido recusa", (await rl.abrirReclamacaoLoja({ pedidoId: pBling.id, grupo: "XYZ", descricao: "x", por: "zz" })).ok, false);
+    conferir("pedido que não existe recusa", (await rl.abrirReclamacaoLoja({ pedidoId: "nao-existe", grupo: "PRODUTO", descricao: "x", por: "zz" })).ok, false);
+    conferir("sem a descrição recusa", (await rl.abrirReclamacaoLoja({ pedidoId: pBling.id, grupo: "PRODUTO", descricao: "  ", por: "zz" })).ok, false);
+
+    const a1 = await rl.abrirReclamacaoLoja({ pedidoId: pBling.id, grupo: "PRODUTO", descricao: "  Chegou com defeito  ", por: "zz-maicol" });
+    conferir("abrir: ABERTA, com número, grupo, descrição aparada e quem abriu", [a1.ok, a1.reclamacao.status, Number.isInteger(a1.reclamacao.numero), a1.reclamacao.motivo, a1.reclamacao.descricao, a1.reclamacao.abertaPor], [true, "ABERTA", true, "PRODUTO", "Chegou com defeito", "zz-maicol"]);
+    const a2 = await rl.abrirReclamacaoLoja({ pedidoId: pLi.id, grupo: "ARREPENDIMENTO", descricao: "Não quer mais", por: "zz" });
+    conferir("o número é sequencial", a2.reclamacao.numero > a1.reclamacao.numero, true);
+
+    // Nota e excluir nota (desfazer)
+    const n1 = await rl.adicionarNota({ reclamacaoId: a1.reclamacao.id, texto: " O cliente mandou foto ", de: "CLIENTE", por: "zz-maicol" });
+    const n2 = await rl.adicionarNota({ reclamacaoId: a1.reclamacao.id, texto: "Pedimos o envio de volta", de: "LOJA", por: "zz-andrea" });
+    conferir("nota: texto aparado, de quem, autor", [n1.ok, n1.nota.texto, n1.nota.de, n1.nota.autor, n2.nota.de, n2.nota.autor], [true, "O cliente mandou foto", "CLIENTE", "zz-maicol", "LOJA", "zz-andrea"]);
+    conferir("nota vazia recusa", (await rl.adicionarNota({ reclamacaoId: a1.reclamacao.id, texto: " ", de: "LOJA", por: "zz" })).ok, false);
+    conferir("nota com autor inválido recusa", (await rl.adicionarNota({ reclamacaoId: a1.reclamacao.id, texto: "x", de: "OUTRO", por: "zz" })).ok, false);
+    conferir("nota em reclamação que não existe recusa", (await rl.adicionarNota({ reclamacaoId: "nao-existe", texto: "x", de: "LOJA", por: "zz" })).ok, false);
+    const lida = await rl.lerReclamacaoLoja(a1.reclamacao.id);
+    conferir("ler: as notas vêm na ordem em que foram escritas, com o pedido", [lida.notas.map((n) => n.texto), lida.pedido.numero, lida.pedido.canal], [["O cliente mandou foto", "Pedimos o envio de volta"], "ZZ-PED-RL-B1", "BLING"]);
+    conferir("excluir nota: some da linha do tempo", [(await rl.excluirNota({ notaId: n1.nota.id, por: "zz-andrea" })).ok, (await rl.lerReclamacaoLoja(a1.reclamacao.id)).notas.map((n) => n.texto)], [true, ["Pedimos o envio de volta"]]);
+    conferir("excluir nota que já saiu recusa", (await rl.excluirNota({ notaId: n1.nota.id, por: "zz" })).ok, false);
+
+    // Encerrar e reabrir (desfazer)
+    conferir("encerrar sem a resolução recusa", (await rl.encerrarReclamacaoLoja({ id: a1.reclamacao.id, resolucao: " ", por: "zz" })).ok, false);
+    const enc = await rl.encerrarReclamacaoLoja({ id: a1.reclamacao.id, resolucao: "Trocamos o produto", por: "zz-maicol" });
+    conferir("encerrar: ENCERRADA, com resolução, data e quem", [enc.ok, enc.reclamacao.status, enc.reclamacao.resolucao, enc.reclamacao.encerradaEm instanceof Date, enc.reclamacao.encerradaPor], [true, "ENCERRADA", "Trocamos o produto", true, "zz-maicol"]);
+    conferir("encerrar de novo recusa", (await rl.encerrarReclamacaoLoja({ id: a1.reclamacao.id, resolucao: "x", por: "zz" })).ok, false);
+    conferir("reclamação encerrada não aceita nota nova", (await rl.adicionarNota({ reclamacaoId: a1.reclamacao.id, texto: "x", de: "LOJA", por: "zz" })).ok, false);
+    const reab = await rl.reabrirReclamacaoLoja({ id: a1.reclamacao.id, por: "zz-maicol" });
+    conferir("reabrir: ABERTA de novo, sem resolução nem data de encerramento, e as notas ficam", [reab.ok, reab.reclamacao.status, reab.reclamacao.resolucao, reab.reclamacao.encerradaEm, reab.reclamacao.encerradaPor, (await rl.lerReclamacaoLoja(a1.reclamacao.id)).notas.length], [true, "ABERTA", null, null, null, 1]);
+    conferir("reabrir a que já está aberta recusa", (await rl.reabrirReclamacaoLoja({ id: a1.reclamacao.id, por: "zz" })).ok, false);
+    const engano = await rl.encerrarReclamacaoLoja({ id: a2.reclamacao.id, resolucao: rl.RESOLUCAO_ABERTA_POR_ENGANO, por: "zz" });
+    conferir("a resolução fixa 'Aberta por engano' vale", [rl.RESOLUCAO_ABERTA_POR_ENGANO, engano.ok, engano.reclamacao.resolucao], ["Aberta por engano", true, "Aberta por engano"]);
+
+    // Lista
+    const todas = await rl.listarReclamacoesLoja({ busca: "ZZ-PED-RL" });
+    conferir("lista: pedido, e as abertas vêm primeiro", [todas.total, todas.itens.map((i) => i.id), todas.itens[0].pedido.numero], [2, [a1.reclamacao.id, a2.reclamacao.id], "ZZ-PED-RL-B1"]);
+    conferir("lista por status", [(await rl.listarReclamacoesLoja({ status: "ENCERRADA", busca: "ZZ-PED-RL" })).itens.map((i) => i.id), (await rl.listarReclamacoesLoja({ status: "ABERTA", busca: "ZZ-PED-RL" })).total], [[a2.reclamacao.id], 1]);
+    conferir("busca pelo nome do cliente", (await rl.listarReclamacoesLoja({ busca: "zz ped cliente loja" })).total >= 2, true);
+    conferir("busca pelo número da reclamação", (await rl.listarReclamacoesLoja({ busca: String(a1.reclamacao.numero) })).itens.some((i) => i.id === a1.reclamacao.id), true);
+    conferir("busca que não acha nada", (await rl.listarReclamacoesLoja({ busca: "zzzz-nada-assim" })).total, 0);
+    const pag = await rl.listarReclamacoesLoja({ busca: "ZZ-PED-RL", porPagina: 1, pagina: 2 });
+    conferir("paginação: 1 por página, 2ª página", [pag.itens.map((i) => i.id), pag.total, pag.paginas, pag.pagina], [[a2.reclamacao.id], 2, 2, 2]);
+    conferir("porPagina padrão é 25", (await rl.listarReclamacoesLoja({})).porPagina, 25);
+
+    // Soma no cliente (a de 2 reclamacoes da loja + 0 do ML)
+    const doCliente = await reclamacoesDoCliente(cliLoja.id);
+    conferir("o cliente conta as da loja (abertas e encerradas), com canal LOJA e o link da tela", [doCliente.length, doCliente.every((r) => r.canal === "LOJA"), doCliente.map((r) => r.link).sort()], [2, true, [`/atendimento?canal=loja&abrir=${a1.reclamacao.id}`, `/atendimento?canal=loja&abrir=${a2.reclamacao.id}`].sort()]);
+    const dela = doCliente.find((r) => r.pedidoId === pBling.id);
+    conferir("o item da loja traz pedido, grupo, status e o motivo em texto do grupo", [dela.pedidoNumero, dela.grupo, dela.status, dela.motivo], ["ZZ-PED-RL-B1", "PRODUTO", "ABERTA", "Problema no produto"]);
+    const { clientesParaBloquear } = await import("../src/lib/clientes/reclamacoes.js");
+    conferir("2 reclamações só da loja põem o cliente na lista para bloquear", (await clientesParaBloquear()).some((i) => i.id === cliLoja.id && i.total === 2), true);
   }
 
   // Marcador: os blocos seguintes entram acima desta linha.
