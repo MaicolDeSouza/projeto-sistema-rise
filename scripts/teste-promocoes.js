@@ -428,6 +428,44 @@ try {
     const d = await devolverLojaBalcao(promocao({ produto: { ...promocao().produto, blingId: null }, precoAntes: ap.precoAntes, passos: ap.passos }), { ...m, agora });
     conferir("devolve o promocional anterior e fecha com o Bling pulado", [Number((await precoLI(m.li)).promocional), d.situacao], [95, "ENCERRADA"]);
   }
+
+  // ---- Rodada de correcao 1 da revisao ----
+  // 1) Lugar ja aplicado nao e relido nem reescrito: sem trava, sem escrita, e uma leitura que falha nao derruba o ATIVA.
+  {
+    const m = montar();
+    const ap = await aplicarLojaBalcao(promocao(), { ...m, agora });
+    await m.bling.patch("/produtos/111", { preco: 70 }); // o dono mexeu no balcao depois de aplicado
+    const blingAntes = escritas(m.bling).length;
+    const liAntes = escritas(m.li).length;
+    const quebrado = { ...m.bling, get: async () => { throw new Error("rede caiu"); } };
+    const r = await aplicarLojaBalcao(promocao({ precoAntes: ap.precoAntes, passos: ap.passos }), { bling: quebrado, li: m.li, agora });
+    conferir("ja aplicado: nao reescreve, leitura que falha nao derruba o ATIVA", [r.situacao, escritas(m.bling).length, escritas(m.li).length - liAntes, r.erro], ["ATIVA", blingAntes, 0, null]);
+    conferir("ja aplicado: nem pede a trava de novo", m.bling.chamadas.filter((c) => c.metodo === "exigirEscrita").length, 1);
+  }
+
+  // 2) Lugar que virou "pulado" depois de aplicado: o passo antigo fica, e devolver/conferir acusam em vez de fechar.
+  {
+    const m = montar();
+    const ap = await aplicarLojaBalcao(promocao(), { ...m, agora });
+    const semLI = { ...promocao().produto, anuncios: [] };
+    const reap = await aplicarLojaBalcao(promocao({ produto: semLI, precoAntes: ap.precoAntes, passos: ap.passos }), { ...m, agora });
+    conferir("pulado depois de aplicado: aplicar mantem o aplicadoEm", [reap.passos.li.aplicadoEm, reap.passos.li.pulado], [agora.toISOString(), "sem anuncio na Loja Integrada"]);
+    const d = await devolverLojaBalcao(promocao({ produto: semLI, precoAntes: ap.precoAntes, passos: reap.passos }), { ...m, agora });
+    conferir("pulado depois de aplicado: devolver nao encerra, pede conferir a mao", [d.situacao, /conferir à mão/.test(d.passos.li.erro), d.passos.li.devolvidoEm ?? null, d.passos.bling.devolvidoEm ? true : false, await precoBling(m.bling)], ["DEVOLVENDO", true, null, true, 100]);
+    const c = await conferirDevolvida(promocao({ produto: semLI, precoAntes: ap.precoAntes }), m);
+    conferir("pulado depois de aplicado: conferirDevolvida acusa", [c.ok, c.diferencas.length, /Loja Integrada/.test(c.diferencas[0] ?? "")], [false, 1, true]);
+  }
+
+  // 3) Nada se escreve sem saber como voltar: leitura sem preco utilizavel vira erro, sem escrita.
+  {
+    const m = montar();
+    const semPreco = { ...m.bling, get: async () => ({ ok: true, status: 200, dados: { data: {} } }) };
+    const r = await aplicarLojaBalcao(promocao({ produto: { ...promocao().produto, anuncios: [] } }), { bling: semPreco, li: m.li, agora });
+    conferir("Bling sem preco na leitura: nao escreve, APLICANDO, sem precoAntes", [r.situacao, escritas(m.bling).length, "bling" in r.precoAntes, Boolean(r.passos.bling.erro)], ["APLICANDO", 0, false, true]);
+    const m2 = montar({ liExtra: { preco_cheio: null } });
+    const r2 = await aplicarLojaBalcao(promocao({ produto: { ...promocao().produto, blingId: null } }), { ...m2, agora });
+    conferir("LI sem cheio na leitura: nao escreve, APLICANDO", [r2.situacao, escritas(m2.li).length, "li" in r2.precoAntes, Boolean(r2.passos.li.erro)], ["APLICANDO", 0, false, true]);
+  }
 }
 } finally {
   await limpar();

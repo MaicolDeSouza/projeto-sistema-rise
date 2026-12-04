@@ -51,7 +51,7 @@ async function chamar(fazer) {
 
 function lugarBling(promocao, bling) {
   const idBling = promocao.produto?.blingId;
-  if (!idBling) return { chave: "bling", pulado: SEM_BLING };
+  if (!idBling) return { chave: "bling", motivoNome: "Bling", nome: "Bling", pulado: SEM_BLING };
   const sku = promocao.produto?.sku;
   return {
     chave: "bling",
@@ -60,7 +60,9 @@ function lugarBling(promocao, bling) {
     exigirEscrita: () => bling.exigirEscrita(sku),
     async ler() {
       const resposta = await chamar(() => bling.get(`/produtos/${idBling}`));
-      return { valor: numeroOuNulo(resposta.dados?.data?.preco), bruto: resposta.dados?.data };
+      const valor = numeroOuNulo(resposta.dados?.data?.preco);
+      // Sem preco utilizavel nao ha como voltar: quem escreve confere `legivel` antes.
+      return { valor, legivel: valor !== null, bruto: resposta.dados?.data };
     },
     async escrever(preco) {
       await chamar(() => bling.patch(`/produtos/${idBling}`, { preco }));
@@ -70,7 +72,7 @@ function lugarBling(promocao, bling) {
 
 function lugarLI(promocao, li) {
   const anuncio = (promocao.produto?.anuncios ?? []).find((a) => a.canal === "LOJA_INTEGRADA" && a.idExterno);
-  if (!anuncio) return { chave: "li", pulado: SEM_LI };
+  if (!anuncio) return { chave: "li", motivoNome: "Loja Integrada", nome: "Loja Integrada", pulado: SEM_LI };
   const sku = promocao.produto?.sku;
   return {
     chave: "li",
@@ -80,7 +82,8 @@ function lugarLI(promocao, li) {
     async ler() {
       const resposta = await chamar(() => li.get(`/produto_preco/${anuncio.idExterno}`));
       // Aqui o "preco" e o promocional; o cheio, o custo e o "sob consulta" ficam em `bruto` para a escrita devolve-los.
-      return { valor: numeroOuNulo(resposta.dados?.promocional), bruto: resposta.dados ?? {} };
+      // Promocional nulo e o normal; o que precisa existir e o cheio (sem ele a LI nao leu o produto de verdade).
+      return { valor: numeroOuNulo(resposta.dados?.promocional), legivel: numeroOuNulo(resposta.dados?.cheio) !== null, bruto: resposta.dados ?? {} };
     },
     async escrever(promocional, atual) {
       await escreverPromocionalLI(li, anuncio.idExterno, promocional, atual.bruto);
@@ -132,7 +135,8 @@ export async function aplicarLojaBalcao(promocao, { bling, li, agora = new Date(
   const promocional = centavos(promocao.precoPromocional);
   const todos = lugares(promocao, { bling, li });
 
-  for (const lugar of todos) if (lugar.pulado) passos[lugar.chave] = { pulado: lugar.pulado };
+  // Um lugar que virou "pulado" depois de aplicado guarda o passo antigo (aplicadoEm): e a prova de que o preco ficou la.
+  for (const lugar of todos) if (lugar.pulado) passos[lugar.chave] = { ...passos[lugar.chave], pulado: lugar.pulado };
   const ativos = todos.filter((lugar) => !lugar.pulado);
   if (!ativos.length) {
     return { situacao: "FALHOU", passos, precoAntes, erro: "Nem a Loja Integrada nem o Bling têm este produto: não há onde aplicar a promoção." };
@@ -147,11 +151,13 @@ export async function aplicarLojaBalcao(promocao, { bling, li, agora = new Date(
   }
 
   const erros = [];
-  for (const lugar of ativos) {
+  // So os que faltam: lugar ja aplicado nao e relido (uma releitura poderia reescrever sem trava ou derrubar o ATIVA).
+  for (const lugar of faltam) {
     const passo = { ...(passos[lugar.chave] ?? {}) };
     try {
       // Le antes de escrever: repetir (queda no meio, 2a volta) continua de onde parou.
       const atual = await lugar.ler();
+      if (!atual.legivel) throw new Error("A leitura não trouxe o preço atual: não escrevi, porque não teria como voltar.");
       if (!igual(atual.valor, promocional)) {
         // Grava o "antes" so na primeira vez; guarda ANTES da escrita para o valor sobreviver a uma escrita que falha.
         if (!tem(precoAntes, lugar.chave)) precoAntes[lugar.chave] = atual.valor;
@@ -184,16 +190,28 @@ export async function devolverLojaBalcao(promocao, { bling, li, agora = new Date
   const precoAntes = promocao.precoAntes ?? {};
   const todos = lugares(promocao, { bling, li });
 
-  for (const lugar of todos) if (lugar.pulado) passos[lugar.chave] = { pulado: lugar.pulado };
+  // Lugar pulado que ja teve a promocao aplicada nao esta "devolvido": o preco da promocao ficou la (o anuncio sumiu, o
+  // vinculo mudou...). Nunca fecha em silencio: fica o erro e a promocao em DEVOLVENDO.
+  const erros = [];
+  for (const lugar of todos) {
+    if (!lugar.pulado) continue;
+    const passo = { ...(passos[lugar.chave] ?? {}), pulado: lugar.pulado };
+    if (passo.aplicadoEm || tem(precoAntes, lugar.chave)) {
+      if (!passo.devolvidoEm) {
+        passo.erro = `${lugar.motivoNome}: a promoção foi aplicada, mas agora o produto está "${lugar.pulado}". Por favor, conferir à mão o preço.`;
+        erros.push(passo.erro);
+      }
+    }
+    passos[lugar.chave] = passo;
+  }
   const ativos = todos.filter((lugar) => !lugar.pulado);
   const faltam = ativos.filter((lugar) => !passos[lugar.chave]?.devolvidoEm);
   const recusadas = conferirTravas(faltam);
   if (Object.keys(recusadas).length) {
     for (const lugar of faltam) passos[lugar.chave] = { ...passos[lugar.chave], erro: recusadas[lugar.chave] ?? "Não escrevi: a trava de escrita do outro lugar está fechada." };
-    return { situacao: "DEVOLVENDO", passos, erro: Object.values(recusadas).join(" ") };
+    return { situacao: "DEVOLVENDO", passos, erro: [...erros, ...Object.values(recusadas)].join(" ") };
   }
 
-  const erros = [];
   for (const lugar of faltam) {
     const passo = { ...(passos[lugar.chave] ?? {}) };
     try {
@@ -226,7 +244,14 @@ export async function conferirDevolvida(promocao, { bling, li }) {
   const precoAntes = promocao.precoAntes ?? {};
   const diferencas = [];
   for (const lugar of lugares(promocao, { bling, li })) {
-    if (lugar.pulado || !tem(precoAntes, lugar.chave)) continue;
+    if (lugar.pulado) {
+      // Aplicado antes e sem como ler agora: nao da para provar que voltou.
+      if (tem(precoAntes, lugar.chave) || promocao.passos?.[lugar.chave]?.aplicadoEm) {
+        diferencas.push(`${lugar.nome}: a promoção foi aplicada, mas agora o produto está "${lugar.pulado}"; conferir à mão o preço.`);
+      }
+      continue;
+    }
+    if (!tem(precoAntes, lugar.chave)) continue;
     const esperado = numeroOuNulo(precoAntes[lugar.chave]);
     try {
       const { valor } = await lugar.ler();
