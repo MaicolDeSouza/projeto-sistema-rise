@@ -5,6 +5,8 @@ import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { normalizarPedidoML } from "@/lib/pedidos/ml";
+import { mercadoPagoDoCarrinho, mesclarCarrinhoML, situacaoNoCarrinho } from "@/lib/pedidos/carrinhoML";
+import { resumoDoMercadoPago } from "@/lib/pedidos/mercadoPago";
 import { normalizarPedidoLI } from "@/lib/pedidos/li";
 import { classificarLojaDoBling, normalizarPedidoBling } from "@/lib/pedidos/bling";
 import { adiarConferenciaDoMercadoPago, aplicarPedidoLido, espelharNoBling, marcarFalhaDoMercadoPago, pedidosParaConferirNoMercadoPago, pedidosParaReconferir, reabrirLucroDoPedido } from "@/lib/pedidos/banco";
@@ -80,8 +82,52 @@ async function opcional(promessa, rota, { codigos = [404] } = {}) {
 
 // ---- Um pedido por origem ----
 
+/**
+ * Um pedido do ML como o Rise grava. Pedido de um carrinho com 2+ pedidos (o mesmo `pack_id`, um envio) vira UMA venda com
+ * todos (04/12/2026, `carrinhoML.js`): `GET /packs/{id}` diz quais sao (medido em 04/12/2026) e cada um e lido inteiro. O
+ * `idExterno` pode ser o numero do carrinho (releitura de uma venda ja gravada): `GET /orders/{pack}` da 404, entao a
+ * leitura parte do 1o pedido guardado dela.
+ */
 async function lerPedidoML(ml, idExterno) {
-  const id = String(idExterno);
+  const id = await pedidoParaLerML(String(idExterno));
+  const partes = await lerPartesDoPedidoML(ml, id);
+  if (!partes) return null;
+  const packId = partes.order?.pack_id ? String(partes.order.pack_id) : null;
+  const doPack = packId ? await idsDoPack(ml, packId) : [];
+  if (doPack.length < 2) return normalizarPedidoML(partes);
+
+  const todas = [partes];
+  for (const outro of doPack) if (outro !== id) todas.push(await lerPartesDoPedidoML(ml, outro));
+  const lidas = todas.filter(Boolean);
+  // Cada pedido sem o Mercado Pago: o do carrinho e calculado uma vez, com os pagamentos dos ativos e o frete uma vez.
+  const normalizados = lidas.map((p) => normalizarPedidoML({ ...p, mercadoPago: null }));
+  const ativos = lidas.filter((_, i) => situacaoNoCarrinho(normalizados[i]) === "ATIVO");
+  const bruto = mercadoPagoDoCarrinho((ativos.length ? ativos : lidas).map((p) => p.mercadoPago));
+  return mesclarCarrinhoML({
+    packId,
+    pedidos: normalizados,
+    mercadoPago: bruto ? resumoDoMercadoPago(bruto) : null,
+    mercadoPagoErro: bruto?.erro ?? null,
+  });
+}
+
+/** Os ids dos pedidos de um carrinho (`GET /packs/{id}`); falha ou pack de um pedido so = [] (o pedido e lido sozinho). */
+async function idsDoPack(ml, packId) {
+  try {
+    const pack = await opcional(ml.get(`/packs/${packId}`), `GET /packs/${packId}`);
+    return [...new Set((Array.isArray(pack?.orders) ? pack.orders : []).map((o) => o?.id).filter((v) => v !== undefined && v !== null).map(String))];
+  } catch {
+    return [];
+  }
+}
+
+/** O numero do carrinho nao e pedido no ML: a venda guardada diz por qual pedido dele a releitura comeca. */
+async function pedidoParaLerML(id) {
+  const venda = await prisma.pedidoDeVenda.findUnique({ where: { origem_idExterno: { origem: "MERCADO_LIVRE", idExterno: id } }, select: { pedidosDoCarrinho: true } }).catch(() => null);
+  return venda?.pedidosDoCarrinho?.[0] ?? id;
+}
+
+async function lerPartesDoPedidoML(ml, id) {
   const order = await exigir(ml.get(`/orders/${id}`), `GET /orders/${id}`);
   // A conta da loja tambem COMPRA no ML (11/11/2026): o aviso de uma compra dela nao e venda. Devolve null e quem chama
   // ignora; a compra entra pelo Compras (lerComprasDoML).
@@ -107,7 +153,7 @@ async function lerPedidoML(ml, idExterno) {
   const aPostar = ["pending", "handling", "ready_to_ship"].includes(String(shipment?.status ?? ""));
   const sla = aPostar && idDaIda ? await opcional(ml.get(`/shipments/${idDaIda}/sla`), `GET /shipments/${idDaIda}/sla`).catch(() => null) : null;
   const mercadoPago = await lerMercadoPago(ml, order, idDaIda);
-  return normalizarPedidoML({ order, billing, shipments: lista, shipment, retorno, invoice, custos, custosDoRetorno, sla, mercadoPago });
+  return { order, billing, shipments: lista, shipment, retorno, invoice, custos, custosDoRetorno, sla, mercadoPago };
 }
 
 /**
@@ -256,7 +302,13 @@ export async function lerPedidosDaOrigem(origem, { ml = null, li = null, bling =
 
   if (origem === "MERCADO_LIVRE") {
     const cliente = ml ?? clienteML();
-    for (const id of await listarIdsML(cliente, { cursor, desde, agora })) await tentar(id, () => lerPedidoML(cliente, id));
+    // Os pedidos de um carrinho vem todos na busca: o primeiro ja leu o carrinho inteiro, os outros nao o leem de novo.
+    const jaLidos = new Set();
+    for (const id of await listarIdsML(cliente, { cursor, desde, agora })) {
+      if (jaLidos.has(id)) continue;
+      await tentar(id, () => lerPedidoML(cliente, id));
+      for (const outro of resultado.normalizados.at(-1)?.pedidosDoCarrinho ?? []) jaLidos.add(String(outro));
+    }
     return resultado;
   }
   if (origem === "LOJA_INTEGRADA") {

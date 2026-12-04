@@ -1735,6 +1735,89 @@ try {
     conferir("2 reclamações só da loja põem o cliente na lista para bloquear", (await clientesParaBloquear()).some((i) => i.id === cliLoja.id && i.total === 2), true);
   }
 
+  // -------------------------------------------------------------------------
+  // Carrinho do ML = uma venda (04/12/2026, spec 2026-12-04-carrinho-ml-uma-venda-design.md)
+  // -------------------------------------------------------------------------
+  console.log("\nCarrinho do ML");
+  {
+    const { mesclarCarrinhoML, situacaoNoCarrinho, ondeEstaOPedidoML } = await import("../src/lib/pedidos/carrinhoML.js");
+    const PACK = 2000000100;
+    // Dois pedidos do mesmo carrinho (o do fixture com outro id e outro item), o mesmo envio 40000000001.
+    const pedidoDoPack = (id, sku, preco, comissao) => {
+      const o = fx("ml-order");
+      o.id = id;
+      o.pack_id = PACK;
+      o.total_amount = preco;
+      o.order_items[0].item.id = `MLB40000${id}`;
+      o.order_items[0].item.seller_sku = sku;
+      o.order_items[0].item.seller_custom_field = sku;
+      o.order_items[0].item.title = `ZZ Ped item ${sku}`;
+      o.order_items[0].quantity = 1;
+      o.order_items[0].unit_price = preco;
+      o.order_items[0].full_unit_price = preco;
+      o.order_items[0].sale_fee = comissao;
+      o.payments[0].id = id + 1;
+      o.payments[0].order_id = id;
+      o.payments[0].transaction_amount = preco;
+      o.payments[0].shipping_cost = 0;
+      return o;
+    };
+    const A = pedidoDoPack(2000000101, "ZZ-PED-C1", 20.9, 2.72);
+    const B = pedidoDoPack(2000000102, "ZZ-PED-C2", 30.6, 3.98);
+    const normalizar = (order, extra = {}) => normalizarPedidoML({ order, shipment: fx("ml-shipment"), custos: fx("ml-shipment-costs"), ...extra });
+
+    // Puro
+    const junto = mesclarCarrinhoML({ packId: PACK, pedidos: [normalizar(B), normalizar(A)] });
+    conferir("carrinho: a venda tem o número do carrinho e os pedidos em ordem", [junto.idExterno, junto.numero, junto.packId, junto.pedidosDoCarrinho], [String(PACK), String(PACK), String(PACK), ["2000000101", "2000000102"]]);
+    conferir("carrinho: os itens dos dois, com a comissão de cada um", junto.itens.map((i) => [i.codigoNaOrigem, i.total, i.comissao, i.ordem]), [["ZZ-PED-C1", 20.9, 2.72, 1], ["ZZ-PED-C2", 30.6, 3.98, 2]]);
+    conferir("carrinho: produtos somados, frete do envio UMA vez", [junto.totais.totalProdutos, junto.envio.custoDoVendedor, junto.pagamento.length], [51.5, 18.12, 2]);
+    const real = parcelasDoReal({ origem: "MERCADO_LIVRE", itens: junto.itens.map((i) => ({ ...i, custoUnitarioCongelado: 1 })), totais: junto.totais, envio: junto.envio, pagamento: junto.pagamento });
+    conferir("carrinho: o real desconta o frete uma vez (51,50 - 6,70 - 18,12 - imposto - custo)", [real.comissao, real.frete], [6.7, 18.12]);
+
+    const Bcancelado = structuredClone(B);
+    Bcancelado.status = "cancelled";
+    const comCancelado = mesclarCarrinhoML({ packId: PACK, pedidos: [normalizar(A), normalizar(Bcancelado)] });
+    conferir("carrinho: pedido cancelado sai da conta e fica marcado", [comCancelado.itens.length, comCancelado.totais.totalProdutos, comCancelado.statusDaOrigem, comCancelado.carrinho.map((c) => c.situacao)], [1, 20.9, "paid", ["ATIVO", "CANCELADO"]]);
+    const Acancelado = structuredClone(A);
+    Acancelado.status = "cancelled";
+    const todosCancelados = mesclarCarrinhoML({ packId: PACK, pedidos: [normalizar(Acancelado), normalizar(Bcancelado)] });
+    conferir("carrinho: todos cancelados = venda cancelada com todos os itens", [todosCancelados.statusDaOrigem, todosCancelados.itens.length], ["cancelled", 2]);
+    const Bdevolvido = { ...normalizar(B), devolucao: { entregueEm: new Date("2026-11-20T12:00:00Z"), custoDoRetorno: 9 } };
+    const comDevolvido = mesclarCarrinhoML({ packId: PACK, pedidos: [normalizar(A), Bdevolvido] });
+    conferir("carrinho: pedido devolvido sai e o retorno entra no frete", [situacaoNoCarrinho(Bdevolvido), comDevolvido.itens.length, comDevolvido.envio.custoDoVendedor, comDevolvido.devolucao], ["DEVOLVIDO", 1, 27.12, null]);
+    const tudoDevolvido = mesclarCarrinhoML({ packId: PACK, pedidos: [{ ...normalizar(A), devolucao: { entregueEm: null, custoDoRetorno: 5 } }, Bdevolvido] });
+    conferir("carrinho: todos devolvidos = venda devolvida com o retorno somado", tudoDevolvido.devolucao?.custoDoRetorno, 14);
+
+    // Leitura: GET /packs junta os dois; o carrinho de um pedido so continua um pedido.
+    const ml = criarMLFalso({ pedidos: [A, B], envios: [fx("ml-shipment")], custosDosEnvios: { 40000000001: fx("ml-shipment-costs") } });
+    const lido = await lerPedidoDaOrigemRC("MERCADO_LIVRE", "2000000102", { ml });
+    conferir("leitura: o pedido do carrinho vem como a venda do carrinho", [lido.idExterno, lido.pedidosDoCarrinho, lido.itens.length], [String(PACK), ["2000000101", "2000000102"], 2]);
+    const sozinho = structuredClone(A);
+    sozinho.id = 2000000103;
+    sozinho.pack_id = 2000000199;
+    const lidoSozinho = await lerPedidoDaOrigemRC("MERCADO_LIVRE", "2000000103", { ml: criarMLFalso({ pedidos: [sozinho], envios: [fx("ml-shipment")], custosDosEnvios: { 40000000001: fx("ml-shipment-costs") } }) });
+    conferir("leitura: pack de um pedido só não vira carrinho", [lidoSozinho.idExterno, lidoSozinho.pedidosDoCarrinho ?? []], ["2000000103", []]);
+
+    // Gravacao: as duas linhas de antes (um pedido por linha) viram uma, na mais antiga.
+    const antigaA = await aplicarPedidoLido(normalizar(A), {});
+    const antigaB = await aplicarPedidoLido(normalizar(B), {});
+    conferir("antes: duas vendas do mesmo carrinho", (await prisma.pedidoDeVenda.count({ where: { origem: "MERCADO_LIVRE", packId: String(PACK) } })), 2);
+    await prisma.pedidoDeVenda.update({ where: { id: antigaB.id }, data: { blingPedidoId: "ZZ-PED-BL-9", blingNumero: "18449", emSeparacao: true } });
+    const gravado = await aplicarPedidoLido(lido, { cliente: ml });
+    const linhas = await prisma.pedidoDeVenda.findMany({ where: { origem: "MERCADO_LIVRE", packId: String(PACK) }, include: { itens: true } });
+    conferir("depois: uma venda só, a mais antiga, com o número do carrinho", [linhas.length, gravado.id, linhas[0]?.idExterno, linhas[0]?.numero, gravado.criado], [1, antigaA.id, String(PACK), String(PACK), false]);
+    conferir("depois: os dois itens, o Bling e o em separação da linha absorvida", [linhas[0].itens.length, linhas[0].blingNumero, linhas[0].emSeparacao], [2, "18449", true]);
+    conferir("depois: o frete do envio entra uma vez no real", [Number(linhas[0].real?.frete), Number(linhas[0].real?.comissao)], [18.12, 6.7]);
+    conferir("depois: a linha absorvida saiu", await prisma.pedidoDeVenda.count({ where: { id: antigaB.id } }), 0);
+    conferir("a venda é achada pelo número de qualquer pedido do carrinho", (await prisma.pedidoDeVenda.findFirst({ where: ondeEstaOPedidoML("2000000102"), select: { id: true } }))?.id, antigaA.id);
+    const lista = await listarPedidosDeVenda({ busca: "2000000102", desde: new Date("2026-11-01T03:00:00Z") });
+    conferir("a busca de Vendas acha pelo pedido do carrinho e conta os pedidos", [lista.linhas.map((l) => l.id), lista.linhas[0]?.pedidosNoCarrinho], [[antigaA.id], 2]);
+    const relido = await lerPedidoDaOrigemRC("MERCADO_LIVRE", String(PACK), { ml });
+    conferir("a releitura pelo número do carrinho parte do 1º pedido dele", relido.idExterno, String(PACK));
+    await aplicarPedidoLido(relido, { cliente: ml });
+    conferir("reler o carrinho não duplica", await prisma.pedidoDeVenda.count({ where: { origem: "MERCADO_LIVRE", packId: String(PACK) } }), 1);
+  }
+
   // Marcador: os blocos seguintes entram acima desta linha.
 } finally {
   if (!manter) await limpar();

@@ -663,6 +663,13 @@ export function criarMLFalso(opcoes = {}) {
       const pedido = pedidos.get(Number(partes[1]));
       return pedido ? resposta(200, structuredClone(pedido)) : naoAchou(`Order ${partes[1]} not found`);
     }
+    // GET /packs/{id} (medido em 04/12/2026): os pedidos do carrinho e o envio dele, montados dos pedidos com o pack_id.
+    partes = rota.match(/^\/packs\/(\d+)$/);
+    if (partes) {
+      const doPack = [...pedidos.values()].filter((p) => String(p.pack_id ?? "") === partes[1]);
+      if (doPack.length === 0) return naoAchou(`Pack ${partes[1]} not found`);
+      return resposta(200, { id: Number(partes[1]), status: "released", shipment: { id: doPack[0].shipping?.id ?? null }, orders: doPack.map((p) => ({ id: p.id, static_tags: [] })) });
+    }
     partes = rota.match(/^\/orders\/(\d+)\/billing_info$/);
     if (partes) {
       const cobranca = cobrancas[partes[1]];

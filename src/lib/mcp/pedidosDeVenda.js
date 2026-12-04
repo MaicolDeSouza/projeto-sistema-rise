@@ -171,7 +171,7 @@ export async function acharPedido(referencia) {
   const texto = String(referencia ?? "").trim();
   if (!texto) throw new ErroDeFerramenta("Informe o número do pedido.");
   const igual = { equals: texto, mode: "insensitive" };
-  const achados = await prisma.pedidoDeVenda.findMany({ where: { OR: [{ numero: igual }, { idExterno: igual }, { blingNumero: igual }] }, select: { id: true, numero: true }, take: 3 });
+  const achados = await prisma.pedidoDeVenda.findMany({ where: { OR: [{ numero: igual }, { idExterno: igual }, { blingNumero: igual }, { pedidosDoCarrinho: { has: texto } }] }, select: { id: true, numero: true }, take: 3 });
   if (achados.length === 0) throw new ErroDeFerramenta(`Pedido ${texto} não encontrado.`);
   // O mesmo numero como venda e como espelho do Bling de outra: o numero da venda vence.
   return (achados.find((a) => a.numero.toLowerCase() === texto.toLowerCase()) ?? achados[0]).id;

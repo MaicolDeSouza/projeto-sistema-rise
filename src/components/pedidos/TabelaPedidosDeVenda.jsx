@@ -315,6 +315,12 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   ) : (
                     <span title={linha.numero}>{abreviarPedido(linha.numero)}</span>
                   )}
+                  {/* Carrinho do ML (04/12/2026): uma venda com N pedidos do ML, um envio e uma etiqueta. */}
+                  {linha.pedidosNoCarrinho > 1 && (
+                    <span className="block font-sans text-[11px] font-medium text-acento" title={`Carrinho do Mercado Livre: ${linha.pedidosNoCarrinho} pedidos, um envio`}>
+                      Carrinho ({linha.pedidosNoCarrinho})
+                    </span>
+                  )}
                   {noBling && (
                     <a href={noBling} target="_blank" rel="noreferrer" onClick={parar} title="Abrir no Bling" className={`block font-sans text-[11px] font-normal text-suave ${linkExterno}`}>
                       Bling {linha.blingNumero}

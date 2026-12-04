@@ -2932,6 +2932,11 @@ model PedidoDeVenda {
   blingNumero   String?
   /// ML: carrinho; pedidos do mesmo pack aparecem ligados.
   packId        String?
+  /// ML, carrinho com 2+ pedidos (04/12/2026): a venda e o carrinho inteiro (idExterno = numero = packId) e aqui ficam os
+  /// ids dos pedidos do ML dele, para achar a venda pelo numero de qualquer um. Vazio fora do carrinho.
+  pedidosDoCarrinho String[] @default([])
+  /// [{ pedido, statusDaOrigem, situacao: "ATIVO" | "CANCELADO" | "DEVOLVIDO", itens: [{ titulo, quantidade, total }] }]
+  carrinho          Json?
 
   dataDaVenda          DateTime
   atualizadoNaOrigemEm DateTime

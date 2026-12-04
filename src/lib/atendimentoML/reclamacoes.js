@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { registrarAuditoria } from "@/lib/acessos/banco";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { ondeEstaOPedidoML } from "@/lib/pedidos/carrinhoML";
 
 import { filtrarResposta, textoDoBarrado } from "./filtro";
 
@@ -235,7 +236,7 @@ async function ligacoesDaReclamacao(base, pedidoNoML) {
   const pedido = base?.pedidoId
     ? { id: base.pedidoId }
     : pedidoNoML?.numero
-      ? await prisma.pedidoDeVenda.findFirst({ where: { origem: "MERCADO_LIVRE", idExterno: pedidoNoML.numero }, select: { id: true } })
+      ? await prisma.pedidoDeVenda.findFirst({ where: ondeEstaOPedidoML(pedidoNoML.numero), select: { id: true } })
       : null;
   const item = pedido ? await prisma.itemDoPedidoDeVenda.findFirst({ where: { pedidoId: pedido.id }, orderBy: { ordem: "asc" }, select: { anuncioId: true, produtoId: true, idNaOrigem: true } }) : null;
   const itemId = item?.idNaOrigem ?? pedidoNoML?.itens?.[0]?.itemId ?? null;

@@ -48,6 +48,8 @@ function cabecalhoDe(n) {
     canal: n.canal ?? n.origem,
     numero: n.numero ?? n.idExterno,
     packId: n.packId ?? null,
+    pedidosDoCarrinho: Array.isArray(n.pedidosDoCarrinho) ? n.pedidosDoCarrinho.map(String) : [],
+    carrinho: jsonOuNulo(n.carrinho ?? null),
     dataDaVenda: new Date(n.dataDaVenda),
     atualizadoNaOrigemEm: dataOuNula(n.atualizadoNaOrigemEm),
     nomeDoComprador: comprador.nome ?? null,
@@ -113,7 +115,12 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
   // LI e Bling: o "Lucro na loja", congelado na primeira leitura (a de kit antiga e refeita: `estimativaValida`).
   let estimativa;
   if (origem === "MERCADO_LIVRE") {
-    estimativa = pedido.estimativa?.origem === "contaDoEditor" ? pedido.estimativa : await estimativaPelaContaDoEditor(tx, itens, pedido.dataDaVenda, agora);
+    // A venda de carrinho (04/12/2026) congela a estimativa junto com os itens que ela contou: um pedido do carrinho
+    // cancelado ou devolvido tira itens da venda, e a estimativa e refeita sem eles.
+    const chaveDosItens = (n.pedidosDoCarrinho?.length ?? 0) > 1 ? itens.map((item) => `${item.idNaOrigem ?? ""}|${item.quantidade}`).sort().join(",") : null;
+    const congelada = pedido.estimativa?.origem === "contaDoEditor" && (chaveDosItens === null || pedido.estimativa.chaveDosItens === chaveDosItens);
+    estimativa = congelada ? pedido.estimativa : await estimativaPelaContaDoEditor(tx, itens, pedido.dataDaVenda, agora);
+    if (estimativa && chaveDosItens) estimativa = { ...estimativa, chaveDosItens };
   } else {
     const freteDaProposta = origem === "BLING" ? await freteDaPropostaDoPedido(tx, pedido.idExterno) : null;
     estimativa = estimativaValida(pedido.estimativa, itens, { freteDaProposta }) ? pedido.estimativa : null;
@@ -221,6 +228,58 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
 
 
 /**
+ * A venda de um carrinho do ML (04/12/2026, spec 2026-12-04-carrinho-ml-uma-venda): antes dela os pedidos do carrinho eram
+ * gravados um por um. Aqui as linhas antigas viram a venda do carrinho: a MAIS ANTIGA fica (o id, o `criadoEm` e o aviso
+ * de nova venda ja enviado com ele) e passa a ter o numero do carrinho; as outras entregam itens (com o custo congelado),
+ * envios do Rise, licencas, reclamacoes e conversas do atendimento a ela e saem. O lucro e refeito do zero, porque a
+ * estimativa, o real e o aceite de divergencia eram de um pedido so.
+ */
+async function juntarCarrinhoNoBanco(tx, n) {
+  const packId = String(n.idExterno);
+  const linhas = await tx.pedidoDeVenda.findMany({
+    where: { origem: "MERCADO_LIVRE", idExterno: { in: [packId, ...n.pedidosDoCarrinho.map(String)] } },
+    orderBy: { criadoEm: "asc" },
+    select: { id: true, idExterno: true, clienteId: true, blingPedidoId: true, blingNumero: true, emSeparacao: true, emMediacao: true, notaDeDevolucao: true },
+  });
+  if (linhas.length === 0) return;
+  const destino = linhas.find((l) => l.idExterno === packId) ?? linhas[0];
+  const outras = linhas.filter((l) => l.id !== destino.id);
+  if (outras.length === 0 && destino.idExterno === packId) return;
+  const ids = outras.map((o) => o.id);
+  if (ids.length > 0) {
+    const para = { in: ids };
+    await tx.itemDoPedidoDeVenda.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
+    await tx.envio.updateMany({ where: { pedidoDeVendaId: para }, data: { pedidoDeVendaId: destino.id } });
+    await tx.linhaDeLicenca.updateMany({ where: { pedidoDeVendaId: para }, data: { pedidoDeVendaId: destino.id } });
+    await tx.reclamacaoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
+    await tx.reclamacaoLoja.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
+    await tx.atendimentoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
+    await tx.pedidoDeVenda.deleteMany({ where: { id: para } });
+  }
+  const algum = (campo) => linhas.find((l) => l[campo])?.[campo] ?? null;
+  const nota = linhas.some((l) => l.notaDeDevolucao === "FALTA") ? "FALTA" : algum("notaDeDevolucao");
+  const bling = linhas.find((l) => l.blingPedidoId) ?? null;
+  await tx.pedidoDeVenda.update({
+    where: { id: destino.id },
+    data: {
+      idExterno: packId,
+      clienteId: destino.clienteId ?? algum("clienteId"),
+      blingPedidoId: bling?.blingPedidoId ?? null,
+      blingNumero: bling?.blingNumero ?? null,
+      emSeparacao: linhas.some((l) => l.emSeparacao),
+      emMediacao: linhas.some((l) => l.emMediacao),
+      notaDeDevolucao: nota,
+      estimativa: Prisma.DbNull,
+      real: Prisma.DbNull,
+      lucroEstimado: null,
+      lucroReal: null,
+      lucroFechado: false,
+      divergenciaAceita: Prisma.DbNull,
+    },
+  });
+}
+
+/**
  * Grava (ou atualiza) um pedido normalizado. Devolve `{ id, criado, status, avisos }`, ou `{ ignorado: true }` para
  * pedido vendido antes do corte (`config.pedidos.desde`). `cliente` e o cliente do ML (a estimativa le as taxas do
  * anuncio); `taxas` sao as Taxas do canal (lidas de ConfigCanal quando nao vierem).
@@ -241,6 +300,7 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
 
 
   const { doEnvio, vendidoEm, ...aplicado } = await transacao(async (tx) => {
+    if (n.origem === "MERCADO_LIVRE" && (n.pedidosDoCarrinho?.length ?? 0) > 1) await juntarCarrinhoNoBanco(tx, n);
     const chave = { origem_idExterno: { origem: n.origem, idExterno: String(n.idExterno) } };
     const existente = await tx.pedidoDeVenda.findUnique({ where: chave, select: { id: true, clienteId: true, dataDaVenda: true } });
     const cabecalho = cabecalhoDe(n);
@@ -390,6 +450,8 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
     };
     const ou = [
       { numero: contem },
+      // O numero de um pedido do ML dentro de um carrinho (04/12/2026): a venda tem o numero do carrinho.
+      { pedidosDoCarrinho: { has: texto } },
       { nomeDoComprador: contem },
       { itens: { some: { OR: [{ codigoNaOrigem: contem }, { titulo: contem }, { produto: peloProduto }] } } },
     ];
@@ -442,6 +504,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       idExterno: p.idExterno,
       blingNumero: p.blingNumero,
       blingPedidoId: p.blingPedidoId,
+      pedidosNoCarrinho: Array.isArray(p.pedidosDoCarrinho) ? p.pedidosDoCarrinho.length : 0,
       dataDaVenda: p.dataDaVenda,
       cliente: p.cliente ? { id: p.cliente.id, nome: p.cliente.nome, nivel: p.cliente.nivel } : null,
       nomeDoComprador: p.nomeDoComprador,

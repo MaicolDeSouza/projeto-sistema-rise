@@ -137,6 +137,42 @@ export default function AbaItens({ pedido }) {
           </tr>
         </tfoot>
       </table>
+      <PedidosDoCarrinho carrinho={pedido.carrinho} />
+    </div>
+  );
+}
+
+const SITUACAO_NO_CARRINHO = {
+  ATIVO: null,
+  CANCELADO: { texto: "Cancelado", classe: "bg-zinc-100 text-zinc-600" },
+  DEVOLVIDO: { texto: "Devolvido", classe: "bg-amber-50 text-amber-800" },
+};
+
+/**
+ * Os pedidos do ML dentro do carrinho (04/12/2026): a venda e o carrinho inteiro, e cada pedido do ML aparece com o que
+ * comprou. O cancelado ou devolvido sai da conta (itens, total e lucro) e fica aqui, riscado, para o operador saber por que
+ * a venda tem menos itens que o carrinho.
+ */
+function PedidosDoCarrinho({ carrinho }) {
+  const pedidos = Array.isArray(carrinho) ? carrinho : [];
+  if (pedidos.length < 2) return null;
+  return (
+    <div className="border-t border-borda px-5 py-3 text-sm">
+      <p className="mb-1.5 text-xs font-medium tracking-wide text-suave uppercase">Carrinho do Mercado Livre · {pedidos.length} pedidos, um envio</p>
+      <ul className="space-y-1">
+        {pedidos.map((p) => {
+          const situacao = SITUACAO_NO_CARRINHO[p.situacao] ?? null;
+          return (
+            <li key={p.pedido} className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 select-text font-mono text-xs text-suave">{p.pedido}</span>
+              <span className={`min-w-0 truncate ${situacao ? "text-suave line-through" : ""}`}>
+                {(p.itens ?? []).map((item) => item.titulo).join(" · ") || "—"}
+              </span>
+              {situacao && <span className={`shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium ${situacao.classe}`}>{situacao.texto}</span>}
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

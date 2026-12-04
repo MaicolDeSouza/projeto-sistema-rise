@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { ondeEstaOPedidoML } from "./carrinhoML";
 
 import { GRUPOS, TEXTO_DA_CHEGADA, TEXTO_DA_NOTA, grupoDoMotivo, situacaoDaChegada, situacaoDaNota, textoDoMotivo } from "./reclamacoesTextos";
 
@@ -90,7 +91,7 @@ export async function lerReclamacoesML({ ml = clienteML(), agora = new Date(), p
         const envio = await ml.get(`/shipments/${encodeURIComponent(c.resource_id)}`);
         pedidoNumero = envio?.ok ? texto(envio.dados?.order_id) : null;
       }
-      const pedido = pedidoNumero ? await prisma.pedidoDeVenda.findFirst({ where: { origem: "MERCADO_LIVRE", idExterno: pedidoNumero }, select: { id: true } }) : null;
+      const pedido = pedidoNumero ? await prisma.pedidoDeVenda.findFirst({ where: ondeEstaOPedidoML(pedidoNumero), select: { id: true } }) : null;
       const dados = {
         recurso: String(c.resource ?? ""),
         recursoId: String(c.resource_id ?? ""),
@@ -118,7 +119,7 @@ export async function lerReclamacoesML({ ml = clienteML(), agora = new Date(), p
     // A venda que entrou no Rise depois da reclamacao (ou a reclamacao lida antes do pedido): liga agora.
     const soltas = await prisma.reclamacaoML.findMany({ where: { pedidoId: null, pedidoNumero: { not: null }, abertaEm: { gte: new Date(agora.getTime() - SESSENTA_DIAS_MS) } }, select: { id: true, pedidoNumero: true } });
     for (const solta of soltas) {
-      const pedido = await prisma.pedidoDeVenda.findFirst({ where: { origem: "MERCADO_LIVRE", idExterno: solta.pedidoNumero }, select: { id: true } });
+      const pedido = await prisma.pedidoDeVenda.findFirst({ where: ondeEstaOPedidoML(solta.pedidoNumero), select: { id: true } });
       if (pedido) await prisma.reclamacaoML.update({ where: { id: solta.id }, data: { pedidoId: pedido.id } });
     }
 
