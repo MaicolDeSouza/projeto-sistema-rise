@@ -44,14 +44,30 @@ function conferir(nome, obtido, esperado) {
 
   // Piso do ML: o preco cujo lucro da 0,00, conferido pelo custosDoAnuncio.
   const ml = { custo: 10, percentual: 0.13, tarifaFixa: 6.25, frete: 0, imposto: 0.04 };
-  const piso = R.pisoML(ml);
+  const fixas = { custo: 10, taxas: () => ({ percentual: 0.13, tarifaFixa: 6.25 }), frete: () => 0, imposto: 0.04 };
+  const piso = R.pisoML(fixas);
   conferir("pisoML nao da prejuizo", custosDoAnuncio({ preco: piso, ...ml }).lucro >= 0, true);
   conferir("um centavo abaixo dava prejuizo", custosDoAnuncio({ preco: Math.round((piso - 0.01) * 100) / 100, ...ml }).lucro < 0, true);
   conferir("pisoML 10 + 6,25 sobre 83%: o lucro dá 0,00", [piso, custosDoAnuncio({ preco: piso, ...ml }).lucro], [19.57, 0]);
-  const pisoBanca = R.pisoML({ ...ml, mlBancaPercentual: 10 });
+  const pisoBanca = R.pisoML({ ...fixas, mlBancaPercentual: 10 });
   conferir("com o ML bancando 10% o piso cai", pisoBanca < piso, true);
   conferir("lucro no piso com banca nao e negativo", custosDoAnuncio({ preco: pisoBanca, ...ml }).lucro + Math.round(pisoBanca * 10) / 100 >= 0, true);
-  conferir("pisoML sem custo e nulo", R.pisoML({ ...ml, custo: 0 }), null);
+  conferir("pisoML sem custo e nulo", R.pisoML({ ...fixas, custo: 0 }), null);
+
+  // Faixas que pulam (tarifa 6,25 abaixo de R$79 e 0 de R$79 em diante; frete 0 abaixo e 20 de R$79 em diante): o lucro
+  // nao e monotono, e o piso tem de dar lucro >= 0 sob a faixa do PROPRIO preco.
+  const faixas = {
+    custo: 60,
+    taxas: (p) => ({ percentual: 0.13, tarifaFixa: p < 79 ? 6.25 : 0 }),
+    frete: (p) => (p < 79 ? 0 : 20),
+    imposto: 0.04,
+  };
+  const lucroNaFaixa = (p) => custosDoAnuncio({ preco: p, custo: faixas.custo, ...faixas.taxas(p), frete: faixas.frete(p), imposto: faixas.imposto }).lucro;
+  const pisoFaixa = R.pisoML(faixas);
+  conferir("faixas: o piso cruza os R$79 e o lucro nele nao e negativo", [pisoFaixa >= 79, lucroNaFaixa(pisoFaixa) >= 0], [true, true]);
+  conferir("faixas: um centavo abaixo perde dinheiro", lucroNaFaixa(Math.round((pisoFaixa - 0.01) * 100) / 100) < 0, true);
+  conferir("faixas: sem preco que chegue ao limite e nulo", R.pisoML({ ...faixas, limite: 70 }), null);
+  conferir("faixas: abaixo dos R$79 acha a faixa barata", R.pisoML({ ...faixas, custo: 40 }) < 79, true);
 
   // Piso da LI (o pior meio de pagamento) e do balcao.
   const taxasLI = { pagamento: [{ tipo: "pix", percentual: 0.01, fixa: 0 }, { tipo: "cartao_credito", percentual: 0.05, fixa: 0.5 }], padrao: { percentual: 0, fixa: 0, frete: 0 } };
@@ -68,8 +84,14 @@ function conferir(nome, obtido, esperado) {
   conferir("abaixo do piso recusa com o valor", R.validarPromocao({ ...ok, precoPromocional: 18.8, lucroNoPreco: -1.2 }), { ok: false, motivo: "prejuízo de R$1,20 no ML" });
   conferir("abaixo do piso sem lucro conhecido", R.validarPromocao({ ...ok, precoPromocional: 18.8 }).ok, false);
   conferir("loja nao tem a regra dos 5%", R.validarPromocao({ ...ok, grupo: "LOJA_BALCAO", precoPromocional: 39 }), { ok: true });
-  conferir("mais de 14 dias recusa", R.validarPromocao({ ...ok, fim: new Date("2026-12-20T03:00:00Z") }), { ok: false, motivo: "dura mais de 14 dias" });
-  conferir("14 dias exatos passam", R.validarPromocao({ ...ok, fim: new Date("2026-12-19T03:00:00Z") }), { ok: true });
+  conferir("mais de 14 dias recusa (1 minuto depois do fim de calendario)", R.validarPromocao({ ...ok, fim: new Date("2026-12-20T03:01:00Z") }), { ok: false, motivo: "dura mais de 14 dias" });
+  conferir("o fim de calendario (00:00 SP do 15o dia) passa", R.validarPromocao({ ...ok, fim: new Date("2026-12-20T03:00:00Z") }), { ok: true });
+  conferir("14 dias passam", R.validarPromocao({ ...ok, fim: new Date("2026-12-19T03:00:00Z") }), { ok: true });
+  // A promocao padrao nao comeca a 00:00 de SP: inicio as 15h, fim = fimDaPromocao.
+  const inicioAgora = new Date("2026-12-04T15:00:00-03:00");
+  conferir("inicio as 15h SP com o fim padrao passa", R.validarPromocao({ ...ok, inicio: inicioAgora, agora: inicioAgora, fim: R.fimDaPromocao(inicioAgora) }), { ok: true });
+  conferir("um minuto depois do fim padrao recusa", R.validarPromocao({ ...ok, inicio: inicioAgora, agora: inicioAgora, fim: new Date(R.fimDaPromocao(inicioAgora).getTime() + 60000) }), { ok: false, motivo: "dura mais de 14 dias" });
+  conferir("piso nulo (sem custo) recusa", R.validarPromocao({ ...ok, piso: null }), { ok: false, motivo: "sem custo para conferir o piso" });
   conferir("fim antes do inicio recusa", R.validarPromocao({ ...ok, fim: new Date("2026-12-04T03:00:00Z") }).ok, false);
 
   // Foco 5: a virada do fuso.
@@ -297,6 +319,116 @@ try {
     conferir("repetir a carga e inofensivo", outra.gravados, 0);
     conferir("a carga so leu o Bling", simulado.chamadas.every((c) => c.metodo === "GET"), true);
   }
+
+// ---- Loja e balcao (Tarefa 5): Bling e LI falsos, sem rede ----
+{
+  const { aplicarLojaBalcao, devolverLojaBalcao, conferirDevolvida } = await import("../src/lib/promocoes/lojaBalcao.js");
+  const { criarBlingFalso } = await import("./lib/blingFalso.js");
+  const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+  const agora = new Date("2026-12-10T03:00:00Z");
+
+  const montar = ({ falhasBling = [], liExtra = {} } = {}) => {
+    const bling = criarBlingFalso({ produtos: [{ id: 111, codigo: "ZZ-PROMO-LB", nome: "Motor", preco: 100 }], falhas: falhasBling });
+    const li = criarLojaIntegradaFalsa({ produtos: [{ id: 401, sku: "ZZ-PROMO-LB", nome: "Motor", preco_cheio: "100.00", preco_custo: "40.00", preco_promocional: null, ...liExtra }] });
+    return { bling, li };
+  };
+  const promocao = (extra = {}) => ({
+    precoPromocional: 80,
+    precoAntes: {},
+    passos: {},
+    produto: { sku: "ZZ-PROMO-LB", blingId: "111", precoVenda: 100, anuncios: [{ canal: "LOJA_INTEGRADA", idExterno: "401" }, { canal: "MERCADO_LIVRE", idExterno: "MLB1" }] },
+    ...extra,
+  });
+  const escritas = (falso) => falso.chamadas.filter((c) => ["PATCH", "PUT", "POST"].includes(c.metodo));
+  const precoBling = async (bling) => (await bling.get("/produtos/111")).dados.data.preco;
+  const precoLI = async (li) => (await li.get("/produto_preco/401")).dados;
+
+  const { bling, li } = montar();
+  const a1 = await aplicarLojaBalcao(promocao(), { bling, li, agora });
+  conferir("aplicar: situacao ATIVA", a1.situacao, "ATIVA");
+  conferir("aplicar: Bling no preco da promocao", await precoBling(bling), 80);
+  const lipreco = await precoLI(li);
+  conferir("aplicar: LI com promocional, cheio e custo intactos", [Number(lipreco.promocional), lipreco.cheio, lipreco.custo], [80, "100.00", "40.00"]);
+  conferir("aplicar: precoAntes", a1.precoAntes, { bling: 100, li: null });
+  conferir("aplicar: passos.bling.aplicadoEm", a1.passos.bling.aplicadoEm, agora.toISOString());
+  conferir("aplicar: passos.li.aplicadoEm", a1.passos.li.aplicadoEm, agora.toISOString());
+  conferir("aplicar: as travas vieram antes da 1a escrita", bling.chamadas.findIndex((c) => c.metodo === "exigirEscrita") < bling.chamadas.findIndex((c) => c.metodo === "PATCH"), true);
+
+  const antesDe2 = [escritas(bling).length, escritas(li).length];
+  const a2 = await aplicarLojaBalcao(promocao({ precoAntes: a1.precoAntes, passos: a1.passos }), { bling, li, agora });
+  conferir("aplicar de novo: sem 2a escrita", [escritas(bling).length, escritas(li).length], antesDe2);
+  conferir("aplicar de novo: segue ATIVA e precoAntes igual", [a2.situacao, a2.precoAntes], ["ATIVA", { bling: 100, li: null }]);
+
+  // Retry depois de o 1o aplicar ter escrito mas nao ter gravado nada: o preco lido ja e o da promocao,
+  // e o "antes" nao pode virar 80.
+  const retry = await aplicarLojaBalcao(promocao({ precoAntes: { bling: 100, li: null }, passos: {} }), { bling, li, agora });
+  conferir("retry: precoAntes nunca vira o da promocao", retry.precoAntes, { bling: 100, li: null });
+  conferir("retry: so anota, sem escrever", escritas(bling).length, antesDe2[0]);
+
+  // Falha no meio da aplicacao: Bling 500, LI aplicada; a volta seguinte so refaz o Bling.
+  {
+    const m = montar({ falhasBling: [{ metodo: "PATCH", caminho: "/produtos/111", status: 500, mensagem: "falhou", vezes: 1 }] });
+    const p1 = await aplicarLojaBalcao(promocao(), { ...m, agora });
+    conferir("aplicar com Bling 500: APLICANDO, erro no passo do Bling, LI aplicada", [p1.situacao, Boolean(p1.passos.bling.erro), Boolean(p1.passos.li.aplicadoEm), p1.precoAntes], ["APLICANDO", true, true, { bling: 100, li: null }]);
+    const liAntes = escritas(m.li).length;
+    const p2 = await aplicarLojaBalcao(promocao({ precoAntes: p1.precoAntes, passos: p1.passos }), { ...m, agora });
+    conferir("2a volta: ATIVA, LI sem nova escrita, Bling no preco da promocao", [p2.situacao, escritas(m.li).length, await precoBling(m.bling), p2.passos.bling.erro], ["ATIVA", liAntes, 80, null]);
+  }
+
+  // Sem anuncio na LI / sem cadastro no Bling: pula, e os dois pulados e falha.
+  {
+    const m = montar();
+    const semLI = await aplicarLojaBalcao(promocao({ produto: { ...promocao().produto, anuncios: [] } }), { ...m, agora });
+    conferir("sem anuncio na LI: pulado e o Bling aplica", [semLI.situacao, semLI.passos.li, await precoBling(m.bling)], ["ATIVA", { pulado: "sem anuncio na Loja Integrada" }, 80]);
+    const m2 = montar();
+    const semBling = await aplicarLojaBalcao(promocao({ produto: { ...promocao().produto, blingId: null } }), { ...m2, agora });
+    conferir("sem cadastro no Bling: pulado e a LI aplica", [semBling.situacao, semBling.passos.bling, Number((await precoLI(m2.li)).promocional)], ["ATIVA", { pulado: "sem cadastro no Bling" }, 80]);
+    const m3 = montar();
+    const nenhum = await aplicarLojaBalcao(promocao({ produto: { sku: "ZZ-PROMO-LB", blingId: null, precoVenda: 100, anuncios: [] } }), { ...m3, agora });
+    conferir("os dois pulados: falha, nao ATIVA, sem escrever", [nenhum.situacao, escritas(m3.bling).length + escritas(m3.li).length], ["FALHOU", 0]);
+  }
+
+  // Trava recusando: nada escrito em lugar nenhum.
+  {
+    const m = montar();
+    const recusa = { ...m.li, exigirEscrita() { throw new Error("Escrita bloqueada: LI_ESCRITA"); } };
+    const r = await aplicarLojaBalcao(promocao(), { bling: m.bling, li: recusa, agora });
+    conferir("trava da LI recusa: APLICANDO, nada escrito nem no Bling", [r.situacao, escritas(m.bling).length, escritas(m.li).length, /LI_ESCRITA/.test(r.passos.li.erro)], ["APLICANDO", 0, 0, true]);
+  }
+
+  // ---- Devolver ----
+  const emVigor = { precoAntes: a1.precoAntes, passos: a1.passos };
+  const conf0 = await conferirDevolvida(promocao(emVigor), { bling, li });
+  conferir("conferirDevolvida acusa os dois precos que ficaram", [conf0.ok, conf0.diferencas.length], [false, 2]);
+
+  // Foco 1: Bling 500 na devolucao, LI devolve; a 2a volta so faz o PATCH do Bling.
+  {
+    const m = montar({ falhasBling: [{ metodo: "PATCH", caminho: "/produtos/111", status: 500, mensagem: "falhou", depois: 1, vezes: 1 }] });
+    const ap = await aplicarLojaBalcao(promocao(), { ...m, agora }); // o 1o PATCH (aplicar) passa
+    const d1 = await devolverLojaBalcao(promocao({ precoAntes: ap.precoAntes, passos: ap.passos }), { ...m, agora });
+    conferir("devolver com Bling 500: DEVOLVENDO, nunca ENCERRADA", d1.situacao, "DEVOLVENDO");
+    conferir("devolver com Bling 500: LI devolvida, Bling no preco da promocao, erro anotado", [(await precoLI(m.li)).promocional, await precoBling(m.bling), Boolean(d1.passos.li.devolvidoEm), Boolean(d1.passos.bling.erro), d1.passos.bling.devolvidoEm ?? null], [null, 80, true, true, null]);
+    const conf = await conferirDevolvida(promocao({ precoAntes: ap.precoAntes }), m);
+    conferir("conferirDevolvida acusa o preco que ficou no Bling", [conf.ok, conf.diferencas.length, /Bling/.test(conf.diferencas[0] ?? ""), /R\$80,00/.test(conf.diferencas[0] ?? "")], [false, 1, true, true]);
+    const liAntes = escritas(m.li).length;
+    const blingAntes = escritas(m.bling).length;
+    const d2 = await devolverLojaBalcao(promocao({ precoAntes: ap.precoAntes, passos: d1.passos }), { ...m, agora });
+    conferir("2a chamada: ENCERRADA, so o PATCH do Bling, LI nao mexida", [d2.situacao, escritas(m.bling).length - blingAntes, escritas(m.li).length - liAntes, await precoBling(m.bling)], ["ENCERRADA", 1, 0, 100]);
+    const conf2 = await conferirDevolvida(promocao({ precoAntes: ap.precoAntes }), m);
+    conferir("conferirDevolvida: tudo de volta", [conf2.ok, conf2.diferencas], [true, []]);
+    const d3 = await devolverLojaBalcao(promocao({ precoAntes: ap.precoAntes, passos: d2.passos }), { ...m, agora });
+    conferir("devolver de novo: nenhuma escrita", [d3.situacao, escritas(m.bling).length - blingAntes, escritas(m.li).length - liAntes], ["ENCERRADA", 1, 0]);
+  }
+
+  // LI com promocional anterior (nao nulo) volta a ele; passo pulado nao bloqueia o ENCERRADA.
+  {
+    const m = montar({ liExtra: { preco_promocional: "95.00" } });
+    const ap = await aplicarLojaBalcao(promocao({ produto: { ...promocao().produto, blingId: null } }), { ...m, agora });
+    conferir("LI: precoAntes guarda o promocional anterior", ap.precoAntes.li, 95);
+    const d = await devolverLojaBalcao(promocao({ produto: { ...promocao().produto, blingId: null }, precoAntes: ap.precoAntes, passos: ap.passos }), { ...m, agora });
+    conferir("devolve o promocional anterior e fecha com o Bling pulado", [Number((await precoLI(m.li)).promocional), d.situacao], [95, "ENCERRADA"]);
+  }
+}
 } finally {
   await limpar();
   await prisma.$disconnect();
