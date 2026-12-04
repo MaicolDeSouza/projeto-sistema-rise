@@ -1467,6 +1467,16 @@ model Cliente {
 
   pedidosDeVenda PedidoDeVenda[]
 
+  /// Pos-venda (04/12/2026): o `order.buyer.id` do Mercado Livre, gravado pela leitura de pedidos so quando vazio. O
+  /// Bloquear comprador precisa dele para chamar `POST /users/{vendedor}/order_blacklist`. Unico: um comprador do ML e
+  /// um cliente so (dois clientes com o mesmo id ficam sem, e o script de preenchimento lista o conflito).
+  mlCompradorId String?   @unique
+  /// Quando e por quem (login) o cliente foi bloqueado no Rise; nulo = nao bloqueado.
+  bloqueadoEm   DateTime?
+  bloqueadoPor  String?
+  /// Resultado do bloqueio no ML: "ok", "sem-id" (sem compra do ML ligada, vale so no Rise) ou a mensagem de erro do ML.
+  bloqueioMl    String?
+
   /// Id do contato no Bling. Gravado quando o cliente nasce pela proposta (copiado do Bling ou criado la), para o
   /// pedido de venda gerado pela proposta apontar para o contato certo sem buscar pelo documento de novo.
   blingContatoId String?               @unique

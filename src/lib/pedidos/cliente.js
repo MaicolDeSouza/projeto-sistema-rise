@@ -38,11 +38,17 @@ export async function clienteDoPedido(tx, normalizado, { semDocumento = false } 
   const telefone = comprador.telefone ? telefoneParaGravar(String(comprador.telefone)) : null;
   const email = String(comprador.email ?? "").trim() || null;
 
-  const existente = documento ? await tx.cliente.findUnique({ where: { documento }, select: { id: true, telefone: true, email: true } }) : null;
+  // O id do comprador no ML so entra quando nenhum cliente o tem: a coluna e unica, e um conflito dentro da transacao do
+  // pedido derrubaria a gravacao inteira por causa de um dado acessorio.
+  const idDoMl = String(normalizado?.compradorMlId ?? "").trim() || null;
+  const idLivre = idDoMl ? !(await tx.cliente.findUnique({ where: { mlCompradorId: idDoMl }, select: { id: true } })) : false;
+
+  const existente = documento ? await tx.cliente.findUnique({ where: { documento }, select: { id: true, telefone: true, email: true, mlCompradorId: true } }) : null;
   if (existente) {
     const preencher = {};
     if (!existente.telefone && telefone) preencher.telefone = telefone;
     if (!existente.email && email) preencher.email = email;
+    if (!existente.mlCompradorId && idLivre) preencher.mlCompradorId = idDoMl;
     if (Object.keys(preencher).length > 0) await tx.cliente.update({ where: { id: existente.id }, data: preencher });
     return { clienteId: existente.id, avisos };
   }
@@ -57,6 +63,7 @@ export async function clienteDoPedido(tx, normalizado, { semDocumento = false } 
       documento,
       telefone,
       email,
+      mlCompradorId: idLivre ? idDoMl : null,
       observacoes: avisos.includes("documentoInvalido") ? `${nota} — documento inválido` : nota,
       enderecos: temEndereco
         ? {

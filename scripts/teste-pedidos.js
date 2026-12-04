@@ -424,7 +424,10 @@ try {
 
   console.log("\nCliente automatico");
   {
-    const base = { canal: "MERCADO_LIVRE", numero: "ZZ-PED-10", comprador: { nome: "ZZ Ped Comprador", documento: "12345678909", email: "a@b.c", telefone: "54988990008" }, enderecoDeEntrega: { endereco: "Rua A", numero: "10", bairro: "Centro", cidade: "Caxias do Sul", uf: "RS", cep: "95090970" } };
+    // O id do comprador no ML (Pos-venda, 04/12/2026): o normalizado do ML o leva, o da LI nao.
+    conferir("ML: o normalizado leva o id do comprador como texto", [normalizarPedidoML({ order: fx("ml-order") }).compradorMlId, normalizarPedidoLI({ pedido: fx("li-pedido"), historico: [], etiquetas: [] }).compradorMlId ?? null], ["987654321", null]);
+    conferir("ML: pedido sem buyer.id fica sem id", normalizarPedidoML({ order: { ...fx("ml-order"), buyer: { nickname: "X" } } }).compradorMlId, null);
+    const base = { canal: "MERCADO_LIVRE", numero: "ZZ-PED-10", compradorMlId: "9000000001", comprador: { nome: "ZZ Ped Comprador", documento: "12345678909", email: "a@b.c", telefone: "54988990008" }, enderecoDeEntrega: { endereco: "Rua A", numero: "10", bairro: "Centro", cidade: "Caxias do Sul", uf: "RS", cep: "95090970" } };
     const novo = await clienteDoPedido(prisma, base);
     const criado = await prisma.cliente.findUnique({ where: { id: novo.clienteId }, include: { enderecos: true } });
     conferir("cria o cliente formatado", [novo.avisos, criado.documento, criado.tipoPessoa, criado.telefone, criado.enderecos[0].tipo, criado.enderecos[0].cep, criado.observacoes], [[], "123.456.789-09", "FISICA", "54988990008", "GERAL", "95090-970", "Criado pelo pedido MERCADO_LIVRE ZZ-PED-10"]);
@@ -432,6 +435,18 @@ try {
     const deNovo = await clienteDoPedido(prisma, { ...base, comprador: { ...base.comprador, nome: "Outro nome", documento: "123.456.789-09" } });
     const relido = await prisma.cliente.findUnique({ where: { id: novo.clienteId } });
     conferir("casa pelo documento com mascara e nao sobrescreve o nome, preenche o email vazio", [deNovo.clienteId === novo.clienteId, relido.nome, relido.email], [true, "Nome editado pelo dono", "a@b.c"]);
+    // O id do ML entra no cliente novo e so preenche o vazio: o que ja existe nunca e sobrescrito.
+    conferir("cliente novo grava o id do comprador do ML", criado.mlCompradorId, "9000000001");
+    await clienteDoPedido(prisma, { ...base, compradorMlId: "9000000002" });
+    conferir("cliente com id nao e sobrescrito", (await prisma.cliente.findUnique({ where: { id: novo.clienteId } })).mlCompradorId, "9000000001");
+    const semId = await clienteDoPedido(prisma, { ...base, compradorMlId: null, comprador: { ...base.comprador, documento: "00000000000" } });
+    conferir("pedido sem id (LI/Bling) cria o cliente sem id", (await prisma.cliente.findUnique({ where: { id: semId.clienteId } })).mlCompradorId, null);
+    await clienteDoPedido(prisma, { ...base, compradorMlId: "9000000005", comprador: { ...base.comprador, documento: "00000000000" } });
+    conferir("cliente existente sem id ganha o do ML", (await prisma.cliente.findUnique({ where: { id: semId.clienteId } })).mlCompradorId, "9000000005");
+    await clienteDoPedido(prisma, { ...base, compradorMlId: null });
+    conferir("pedido sem id nao apaga o do cliente", (await prisma.cliente.findUnique({ where: { id: novo.clienteId } })).mlCompradorId, "9000000001");
+    const colide = await clienteDoPedido(prisma, { ...base, compradorMlId: "9000000005", comprador: { ...base.comprador, documento: "11222333000181" } });
+    conferir("id que ja e de outro cliente nao derruba o pedido nem e copiado", (await prisma.cliente.findUnique({ where: { id: colide.clienteId } })).mlCompradorId, null);
     conferir("sem documento", await clienteDoPedido(prisma, { ...base, comprador: { ...base.comprador, documento: null } }), { clienteId: null, avisos: ["clienteSemDocumento"] });
     const invalido = await clienteDoPedido(prisma, { ...base, comprador: { ...base.comprador, documento: "00000000000" } });
     conferir("documento invalido cria com aviso", [invalido.avisos, (await prisma.cliente.findUnique({ where: { id: invalido.clienteId } })).observacoes.includes("documento inválido")], [["documentoInvalido"], true]);
@@ -1553,6 +1568,59 @@ try {
     conferir("insumo: venda do Full nao gasta etiqueta", await saldo(), 19);
     const movimento = await prisma.movimentoEstoque.findFirst({ where: { produtoId: etiqueta.id }, orderBy: { criadoEm: "desc" }, select: { quantidade: true, enviadoAoBlingEm: true } });
     conferir("insumo: a baixa nunca vai ao Bling", [movimento?.quantidade, movimento?.enviadoAoBlingEm !== null], [1, true]);
+  }
+
+  console.log("\nId do comprador do ML nos clientes que ja existem (script clientes-comprador-ml)");
+  {
+    const { preencherCompradoresML } = await import("../src/lib/pedidos/compradorML.js");
+    const { spawnSync } = await import("node:child_process");
+    const ml = criarMLFalso({ pedidos: [] });
+    const pedidoDoMl = (id, comprador) => ml.pedidos.set(id, { ...fx("ml-order"), id, buyer: comprador === undefined ? { id: 1 } : comprador });
+    const cliente = (nome, documento) => prisma.cliente.create({ data: { nome: `ZZ Ped ${nome}`, documento, tipoPessoa: "FISICA" }, select: { id: true } });
+    const venda = (clienteId, idExterno, origem = "MERCADO_LIVRE") =>
+      prisma.pedidoDeVenda.create({
+        data: { origem, canal: origem, idExterno, numero: `ZZ-PED-BF-${idExterno}`, clienteId, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), statusDaOrigem: "paid", status: "PAGO", enderecoDeEntrega: {}, pagamento: [], envio: {}, historico: [], totalProdutos: 1, desconto: 0, freteCobrado: 0, total: 1 },
+      });
+    const a = await cliente("BF A", null);
+    const b = await cliente("BF B", null);
+    const c = await cliente("BF C", null);
+    const d = await cliente("BF D (ja tem)", null);
+    const e = await cliente("BF E (so LI)", null);
+    const f = await cliente("BF F (pedido sumiu)", null);
+    await venda(a.id, "7770001");
+    await venda(b.id, "7770002");
+    await venda(c.id, "7770003");
+    await venda(d.id, "7770004");
+    await venda(e.id, "7770005", "LOJA_INTEGRADA");
+    await venda(f.id, "7770006");
+    await prisma.cliente.update({ where: { id: d.id }, data: { mlCompradorId: "9100000004" } });
+    pedidoDoMl(7770001, { id: 9100000001 });
+    pedidoDoMl(7770002, { id: 9100000002 });
+    // A e C sao o mesmo comprador do ML em dois cadastros: o id e unico, os dois ficam de fora.
+    pedidoDoMl(7770003, { id: 9100000001 });
+    pedidoDoMl(7770004, { id: 9100000004 });
+    const idDe = async (cl) => (await prisma.cliente.findUnique({ where: { id: cl.id } })).mlCompradorId;
+    // So os clientes do teste: o banco do PC tem clientes de verdade com pedido do ML e sem id.
+    const clienteIds = [a.id, b.id, c.id, d.id, e.id, f.id];
+    const gets = [];
+    const mlLido = { get: (rota, params) => (gets.push(rota), ml.get(rota, params)) };
+
+    const simulado = await preencherCompradoresML({ ml: mlLido, simular: true, esperaMs: 0, clienteIds });
+    conferir("simular: nao grava nada", [await idDe(a), await idDe(b), await idDe(c)], [null, null, null]);
+    conferir("simular: so le pedidos do ML, de clientes sem id", [...new Set(gets)].sort(), ["/orders/7770001", "/orders/7770002", "/orders/7770003", "/orders/7770006"]);
+    conferir("simular: B seria preenchido, A e C em conflito, F sem id", [simulado.preenchidos.map((x) => x.mlCompradorId), simulado.conflitos.map((x) => [x.mlCompradorId, x.clientes.length]), simulado.semId.map((x) => x.clienteId)], [["9100000002"], [["9100000001", 2]], [f.id]]);
+
+    const gravado = await preencherCompradoresML({ ml: mlLido, simular: false, esperaMs: 0, clienteIds });
+    conferir("confirmo: grava so o que nao conflita", [await idDe(a), await idDe(b), await idDe(c), await idDe(d), await idDe(e), await idDe(f)], [null, "9100000002", null, "9100000004", null, null]);
+    conferir("confirmo: mesmo resultado da simulacao", gravado.preenchidos.map((x) => x.clienteId), [b.id]);
+    pedidoDoMl(7770001, { id: 9100000002 });
+    const repetida = await preencherCompradoresML({ ml: mlLido, simular: false, esperaMs: 0, clienteIds });
+    conferir("id que ja e de outro cliente fica de fora e nada e sobrescrito", [repetida.conflitos.map((x) => x.motivo), await idDe(a), await idDe(b)], [["o id já é de outro cliente"], null, "9100000002"]);
+    conferir("o cliente com pedido so da LI nunca entra", simulado.candidatos, 4);
+
+    // Sem flag o script mostra o uso e sai com 1, antes de abrir banco ou ML.
+    const semFlag = spawnSync(process.execPath, ["scripts/clientes-comprador-ml.js"], { encoding: "utf8" });
+    conferir("script sem flag: uso e codigo 1", [semFlag.status, /--simular \| --confirmo/.test(semFlag.stderr)], [1, true]);
   }
 
   // Marcador: os blocos seguintes entram acima desta linha.

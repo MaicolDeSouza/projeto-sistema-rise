@@ -54,6 +54,8 @@ export function normalizarPedidoML({ order, billing = null, shipments = [], ship
     email: texto(order.buyer?.email),
     telefone: telefone(endereco?.receiver_phone ?? order.buyer?.phone?.number),
   };
+  // Texto, nao numero: o id do ML passa de 2^31 e a coluna do Cliente e String.
+  p.compradorMlId = order.buyer?.id === undefined || order.buyer?.id === null ? null : String(order.buyer.id);
   if (endereco) {
     p.enderecoDeEntrega = {
       nome: texto(endereco.receiver_name),
