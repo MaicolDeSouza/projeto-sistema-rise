@@ -17,6 +17,13 @@ export const MOTIVOS = {
   BALANCO: ["Contagem de inventário"],
 };
 
+/// Motivos que so o SISTEMA grava (a baixa automatica de insumo, `lib/insumos/consumo.js`): ficam fora do popup de
+/// Ajustar estoque, e `ajustarEstoqueNaTransacao` so os aceita com `doSistema: true`.
+export const MOTIVOS_DO_SISTEMA = {
+  ENTRADA: ["Devolução de consumo"],
+  SAIDA: ["Consumo"],
+};
+
 /// Teto folgado dentro do INTEGER do Postgres (2,1 bilhoes): um zero a mais
 /// digitado sem querer nao pode estourar a coluna.
 export const MAXIMO_ESTOQUE = 9_999_999;

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { ehKit, propagarLocalizacaoDaPeca, recalcularKitsDaPeca } from "@/lib/composicaoBanco";
-import { MAXIMO_ESTOQUE, MOTIVOS, novoSaldo, tipoValido } from "@/lib/estoque";
+import { MAXIMO_ESTOQUE, MOTIVOS, MOTIVOS_DO_SISTEMA, novoSaldo, tipoValido } from "@/lib/estoque";
 
 /**
  * A logica de banco da edicao rapida da lista de Produtos (pedido do dono em
@@ -113,7 +113,9 @@ export async function ajustarEstoqueNaTransacao(tx, id, dados = {}) {
   }
 
   const motivoLimpo = String(motivo ?? "").trim();
-  if (motivoLimpo && !MOTIVOS[tipo].includes(motivoLimpo)) {
+  // A baixa automatica de insumo usa motivos proprios ("Consumo"), que o popup nao oferece e a mao ninguem grava.
+  const motivosAceitos = dados.doSistema === true ? (MOTIVOS_DO_SISTEMA[tipo] ?? []) : MOTIVOS[tipo];
+  if (motivoLimpo && !motivosAceitos.includes(motivoLimpo)) {
     return { ok: false, erro: "Motivo inválido para esta operação." };
   }
   const observacaoLimpa = String(observacao ?? "").trim();
@@ -121,7 +123,7 @@ export async function ajustarEstoqueNaTransacao(tx, id, dados = {}) {
     return { ok: false, erro: `A observação aceita até ${MAXIMO_OBSERVACAO} caracteres.` };
   }
 
-  const linhas = await tx.$queryRaw`SELECT "estoque", "tipo"::text AS "tipo", "pecasProprias" FROM "Produto" WHERE "id" = ${id} FOR UPDATE`;
+  const linhas = await tx.$queryRaw`SELECT "estoque", "tipo"::text AS "tipo", "pecasProprias", "insumo" FROM "Produto" WHERE "id" = ${id} FOR UPDATE`;
   if (linhas.length === 0) {
     return { ok: false, erro: "Produto não encontrado. Ele pode ter sido excluído." };
   }
@@ -156,6 +158,8 @@ export async function ajustarEstoqueNaTransacao(tx, id, dados = {}) {
       saldoNovo: novo,
       motivo: motivoLimpo || null,
       observacao: observacaoLimpa || null,
+      // Insumo so existe no Rise: o movimento ja nasce "tratado", para o envio de ajustes ao Bling nunca o pegar.
+      ...(linhas[0].insumo ? { enviadoAoBlingEm: new Date() } : {}),
     },
     select: { id: true },
   });

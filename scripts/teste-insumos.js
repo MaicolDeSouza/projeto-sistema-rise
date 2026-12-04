@@ -104,5 +104,86 @@ function conferir(nome, obtido, esperado) {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Com banco
+// ---------------------------------------------------------------------------
+const { prisma } = await import("../src/lib/db.js");
+
+const ler = (id) => prisma.produto.findUnique({ where: { id } });
+const criar = (sku, nome, dados = {}) => prisma.produto.create({ data: { sku, tituloBase: nome, ...dados } });
+const linha = async (chave, campos) => {
+  const achada = await prisma.consumoDeInsumo.findUnique({ where: { chave } });
+  return achada ? Object.fromEntries(campos.map((campo) => [campo, achada[campo]])) : null;
+};
+const ultimoMovimento = (produtoId) => prisma.movimentoEstoque.findFirst({ where: { produtoId }, orderBy: { criadoEm: "desc" } });
+const movimentoDa = async (chave) => {
+  const consumo = await prisma.consumoDeInsumo.findUnique({ where: { chave } });
+  return prisma.movimentoEstoque.findUnique({ where: { id: consumo.movimentoId } });
+};
+
+async function limpar() {
+  await prisma.consumoDeInsumo.deleteMany({ where: { OR: [{ chave: { startsWith: "zz:" } }, { sku: { startsWith: "ZZ-INS" } }] } });
+  await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-INS" } } });
+}
+
+// Os tipos unicos (etiqueta, ribbon, etiqueta de envio) tem UM insumo ativo so. Com os insumos de verdade ja cadastrados
+// no banco do PC, os de teste nao poderiam existir: os de verdade ficam inativos durante o teste e voltam no fim.
+const pausados = (
+  await prisma.produto.findMany({
+    where: { insumo: true, ativo: true, insumoTipo: { in: ["ETIQUETA_DE_ESTOQUE", "RIBBON", "ETIQUETA_DE_ENVIO"] }, NOT: { sku: { startsWith: "ZZ-INS" } } },
+    select: { id: true },
+  })
+).map((produto) => produto.id);
+
+try {
+  await limpar();
+  if (pausados.length) await prisma.produto.updateMany({ where: { id: { in: pausados } }, data: { ativo: false } });
+
+  // -------------------------------------------------------------------------
+  // A baixa unica (consumirInsumo) e a devolucao
+  // -------------------------------------------------------------------------
+  {
+    const { consumirInsumo, devolverConsumo, insumoDoTipo } = await import("../src/lib/insumos/consumo.js");
+    const { MOTIVOS, MOTIVOS_DO_SISTEMA } = await import("../src/lib/estoque.js");
+    const { gravarAjusteDeEstoque } = await import("../src/lib/ajusteRapido.js");
+
+    const etq = await criar("ZZ-INS-ETQ", "ZZ-INS Etiqueta", { insumo: true, insumoTipo: "ETIQUETA_DE_ESTOQUE", insumoDesde: new Date(), estoque: 10 });
+    const comum = await criar("ZZ-INS-COMUM", "ZZ-INS Comum", { estoque: 10 });
+
+    conferir("baixa", await consumirInsumo({ chave: "zz:1", produtoId: etq.id, quantidade: 4, origem: "teste" }), { ok: true, baixado: 4 });
+    conferir("saldo 6", (await ler(etq.id)).estoque, 6);
+    conferir("mesma chave nao repete", await consumirInsumo({ chave: "zz:1", produtoId: etq.id, quantidade: 4, origem: "teste" }), { ok: true, baixado: 0, repetido: true });
+    const [a, b] = await Promise.all([1, 2].map(() => consumirInsumo({ chave: "zz:2", produtoId: etq.id, quantidade: 1, origem: "teste" })));
+    conferir("em paralelo desconta uma vez", [a.baixado + b.baixado, (await ler(etq.id)).estoque], [1, 5]);
+    conferir("sem saldo vai a zero", await consumirInsumo({ chave: "zz:3", produtoId: etq.id, quantidade: 40, origem: "teste" }), { ok: true, baixado: 5 });
+    conferir("linha guarda pedido e baixado", await linha("zz:3", ["pedido", "baixado", "sku", "origem"]), { pedido: 40, baixado: 5, sku: "ZZ-INS-ETQ", origem: "teste" });
+    conferir("estoque zerado ainda grava a linha", [await consumirInsumo({ chave: "zz:3b", produtoId: etq.id, quantidade: 2, origem: "teste" }), await linha("zz:3b", ["pedido", "baixado"])], [{ ok: true, baixado: 0 }, { pedido: 2, baixado: 0 }]);
+    conferir("devolve o baixado", await devolverConsumo("zz:3"), { ok: true, devolvido: 5 });
+    conferir("saldo volta a 5", (await ler(etq.id)).estoque, 5);
+    conferir("devolver duas vezes", await devolverConsumo("zz:3"), { ok: true, devolvido: 0 });
+    conferir("devolver o que nao existe", await devolverConsumo("zz:nao-existe"), { ok: true, devolvido: 0 });
+    conferir("movimento nasce tratado", (await ultimoMovimento(etq.id)).enviadoAoBlingEm !== null, true);
+    conferir("motivo", [(await movimentoDa("zz:1")).motivo, (await movimentoDa("zz:1")).observacao], ["Consumo", "zz:1"]);
+    conferir("motivo da devolucao", (await ultimoMovimento(etq.id)).motivo, "Devolução de consumo");
+    conferir("produto comum nao consome", [await consumirInsumo({ chave: "zz:4", produtoId: comum.id, quantidade: 1, origem: "teste" }), await linha("zz:4", ["pedido"])], [{ ok: true, baixado: 0 }, null]);
+    conferir("id que nao existe nao lanca", (await consumirInsumo({ chave: "zz:5", produtoId: "nao-existe", quantidade: 1, origem: "teste" })).baixado, 0);
+    conferir("sem produto nao lanca", await consumirInsumo({ chave: "zz:6", produtoId: null, quantidade: 1, origem: "teste" }), { ok: true, baixado: 0 });
+    conferir("quantidade zero nao grava", [await consumirInsumo({ chave: "zz:7", produtoId: etq.id, quantidade: 0, origem: "teste" }), await linha("zz:7", ["pedido"])], [{ ok: true, baixado: 0 }, null]);
+    conferir("motivo do sistema fora do popup", [MOTIVOS.SAIDA.includes("Consumo"), MOTIVOS_DO_SISTEMA.SAIDA, MOTIVOS_DO_SISTEMA.ENTRADA], [false, ["Consumo"], ["Devolução de consumo"]]);
+    conferir("ajuste manual com motivo do sistema e recusado", (await gravarAjusteDeEstoque(etq.id, { tipo: "SAIDA", quantidade: 1, motivo: "Consumo" })).ok, false);
+    conferir("ajuste manual do insumo nasce tratado", [(await gravarAjusteDeEstoque(etq.id, { tipo: "ENTRADA", quantidade: 5, motivo: "Compra de fornecedor" })).ok, (await ultimoMovimento(etq.id)).enviadoAoBlingEm !== null], [true, true]);
+    await gravarAjusteDeEstoque(comum.id, { tipo: "ENTRADA", quantidade: 1, motivo: "Outro" });
+    conferir("movimento de produto comum continua pendente", (await ultimoMovimento(comum.id)).enviadoAoBlingEm, null);
+    conferir("insumo do tipo", (await insumoDoTipo("ETIQUETA_DE_ESTOQUE"))?.sku, "ZZ-INS-ETQ");
+    conferir("tipo sem insumo", await insumoDoTipo("RIBBON"), null);
+    await prisma.produto.update({ where: { id: etq.id }, data: { ativo: false } });
+    conferir("insumo inativo nao vale", await insumoDoTipo("ETIQUETA_DE_ESTOQUE"), null);
+  }
+} finally {
+  await limpar();
+  if (pausados.length) await prisma.produto.updateMany({ where: { id: { in: pausados } }, data: { ativo: true } });
+  await prisma.$disconnect();
+}
+
 console.log(falhas === 0 ? "\nTodas as asserções passaram." : `\n${falhas} asserção(ões) falharam.`);
 process.exit(falhas === 0 ? 0 : 1);
