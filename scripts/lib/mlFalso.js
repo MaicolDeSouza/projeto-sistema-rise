@@ -22,6 +22,10 @@
  * aceita antes LANCA, como no Bling falso. Opcoes: `codigosLiberados`, `falhas` (uma vez cada:
  * `{ metodo, caminho (prefixo), status, dados?, lancar? }`), `ignorarPausado` e `validacao`.
  *
+ * Promocao do vendedor (Central de promocoes, 04/12/2026): GET/POST/DELETE /seller-promotions/items/{MLB}. A recusa de
+ * menos de 5% abaixo do preco e o 400 que o ML da (regra da spec); o formato das datas (-03:00) ainda NAO foi medido ao vivo.
+ * A promocao nunca muda o `price` do item: o ML mostra o riscado sozinho.
+ *
  * Caminho que ele nao conhece LANCA um erro: e erro do teste ou do falso, e esconder isso
  * atras de um 404 faria o teste passar sem provar nada.
  */
@@ -344,6 +348,9 @@ export function criarMLFalso(opcoes = {}) {
   }
 
   // ---- Dados fiscais (05/11/2026): o SKU com os dados e o vinculo SKU -> anuncio, nos formatos medidos na conta ----
+  // As promocoes do vendedor por MLB: [{ id, type, status, price, start_date, finish_date }] (`opcoes.promocoes` semeia).
+  const promocoes = new Map(Object.entries(structuredClone(opcoes.promocoes ?? {})));
+  let contadorDePromocao = 1;
   const fiscais = new Map(Object.entries(structuredClone(opcoes.fiscais ?? {})));
   const ligacoes = new Map(Object.entries(opcoes.ligacoesFiscais ?? {}));
   const todosMeus = () => [...Object.values(estado.meusItens).flat(), ...Object.values(estado.porCustomField).flat()];
@@ -442,6 +449,26 @@ export function criarMLFalso(opcoes = {}) {
       return resposta(201, { sku: corpo.sku, item_id: corpo.item_id, variation_id: corpo.variation_id ?? "", status: "active" });
     }
 
+    const dePromocao = rota.match(/^\/seller-promotions\/items\/([^/]+)$/);
+    if (dePromocao) {
+      const mlb = decodeURIComponent(dePromocao[1]);
+      const item = acharItem(mlb);
+      if (!item) return naoAchou(`Item ${mlb} not found`);
+      const recusa = (mensagem) => resposta(400, { message: mensagem, error: "bad_request", status: 400, cause: [] });
+      const preco = Number(corpo?.deal_price);
+      if (!(preco > 0)) return recusa("deal_price is required");
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-03:00$/.test(String(corpo?.start_date ?? "")) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-03:00$/.test(String(corpo?.finish_date ?? ""))) {
+        return recusa("invalid date format");
+      }
+      // A regra da spec: pelo menos 5% abaixo do preco do anuncio.
+      if (preco > Math.round(Number(item.price) * 95) / 100) return recusa(`deal_price must be at least 5% below the item price (${item.price})`);
+      const lista = promocoes.get(mlb) ?? [];
+      if (lista.some((p) => p.type === corpo.promotion_type && ["started", "pending"].includes(p.status))) return recusa("item already has an active promotion of this type");
+      lista.push({ id: `P-${contadorDePromocao++}`, type: corpo.promotion_type, status: "started", price: preco, original_price: item.price, start_date: corpo.start_date, finish_date: corpo.finish_date });
+      promocoes.set(mlb, lista);
+      return resposta(200, structuredClone(lista.at(-1)));
+    }
+
     if (rota === "/items/validate") {
       return opcoes.validacao ? resposta(opcoes.validacao.status, structuredClone(opcoes.validacao.dados)) : resposta(204, null);
     }
@@ -522,6 +549,21 @@ export function criarMLFalso(opcoes = {}) {
       atributo.value_name = String(exigido);
     }
     return resposta(200, { ...structuredClone(item), ...(avisos.length ? { warnings: avisos } : {}) });
+  }
+
+  /// DELETE /seller-promotions/items/{MLB}?promotion_type=: tira a promocao ativa do tipo. Sem ela, 404 (como o ML).
+  async function apagar(caminho, params) {
+    const pedido = separar(caminho, params);
+    const falhou = antesDeEscrever("DELETE", pedido.rota, pedido.params);
+    if (falhou) return falhou;
+    const partes = pedido.rota.match(/^\/seller-promotions\/items\/([^/]+)$/);
+    if (!partes) throw new Error(`ML falso: DELETE ${pedido.rota} nao suportado`);
+    const mlb = decodeURIComponent(partes[1]);
+    const lista = promocoes.get(mlb) ?? [];
+    const alvo = lista.find((p) => p.type === pedido.params.promotion_type && ["started", "pending"].includes(p.status));
+    if (!alvo) return naoAchou(`Promotion not found for item ${mlb}`);
+    promocoes.set(mlb, lista.filter((p) => p !== alvo));
+    return resposta(200, { message: "deleted" });
   }
 
   async function upload(caminho, { bytes, nome, tipo } = {}) {
@@ -679,6 +721,13 @@ export function criarMLFalso(opcoes = {}) {
     const fiscal = rotasFiscaisGet(rota);
     if (fiscal) return fiscal;
 
+    const dePromocao = rota.match(/^\/seller-promotions\/items\/([^/]+)$/);
+    if (dePromocao) {
+      const mlb = decodeURIComponent(dePromocao[1]);
+      if (!acharItem(mlb)) return naoAchou(`Item ${mlb} not found`);
+      return resposta(200, structuredClone(promocoes.get(mlb) ?? []));
+    }
+
     // Precos do item (08/11/2026): a versao vai no header `x-version` (nunca no corpo, como no ML real) e as faixas de
     // atacado so vem com `show-all-prices: true`.
     const precos = rota.match(/^\/items\/([^/]+)\/prices$/);
@@ -794,8 +843,10 @@ export function criarMLFalso(opcoes = {}) {
     usuarioId: async () => estado.usuarioId,
     post,
     put,
+    delete: apagar,
     upload,
     exigirEscrita,
+    promocoes,
     chamadas,
     escritas,
     itens,

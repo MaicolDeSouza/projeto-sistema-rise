@@ -13,6 +13,8 @@ export const PREFIXO_DO_ERRO = { aplicar: "Ao aplicar", devolver: "Ao devolver",
 const LUGARES = [
   ["bling", "Bling"],
   ["li", "Loja Integrada"],
+  // O grupo ML grava o mesmo formato em `passos.ml` (o preco do ML e o da promocao enquanto ela esta no anuncio).
+  ["ml", "Mercado Livre"],
 ];
 
 export const comPrefixo = (momento, texto) => `${PREFIXO_DO_ERRO[momento]}: ${texto}`;

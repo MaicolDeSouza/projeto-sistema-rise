@@ -720,17 +720,190 @@ try {
     conferir("escopo: dentro do prefixo ela e conferida", [conf2.conferidas, Boolean((await recarregar(enc.id)).conferidaEm)], [1, true]);
   }
 
-  // ---- O grupo ML fica parado ate a Tarefa 7 ----
+  // ---- Mercado Livre (Tarefa 7): ML falso, sem rede; a promocao e por anuncio e nunca muda o price do item ----
   {
-    await zerar();
-    const m = await novo();
-    const anuncioML = await prisma.anuncio.create({ data: { produtoId: m.p.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", idExterno: "MLB999" } });
-    const pm = await prisma.promocao.create({
-      data: { produtoId: m.p.id, grupo: "ML", anuncioId: anuncioML.id, mlb: "MLB999", precoPromocional: 80, precoAntes: {}, inicio, fim, situacao: "AGENDADA", origem: "RISE" },
-    });
-    const f = falsos([m]);
-    await rodar({ ...f, agora });
-    conferir("ML: a rotina da Tarefa 6 nao pega o grupo ML", [(await recarregar(pm.id)).situacao, f.bling.chamadas.length], ["AGENDADA", 0]);
+    const { corpoDaPromocaoML } = await import("../src/lib/promocoes/ml.js");
+    const { criarMLFalso } = await import("./lib/mlFalso.js");
+    // Bling e LI sem produto nenhum: o grupo ML nao deve chamar nenhum dos dois.
+    const falsosVazios = () => ({ bling: criarBlingFalso({ produtos: [] }), li: criarLojaIntegradaFalsa({ produtos: [] }) });
+
+    // O corpo: datas em texto com -03:00 (formato ainda NAO medido ao vivo: a Tarefa 1 nunca rodou).
+    const base = { mlb: "MLB1", precoPromocional: 90, inicio: new Date("2026-12-10T18:00:00Z"), fim: fimDaPromocao(new Date("2026-12-10T18:00:00Z")), tipoML: null, campanhaId: null };
+    conferir("corpo PRICE_DISCOUNT com datas em -03:00", corpoDaPromocaoML(base), { promotion_type: "PRICE_DISCOUNT", deal_price: 90, start_date: "2026-12-10T15:00:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" });
+    conferir("corpo do convite leva o tipo e o promotion_id", corpoDaPromocaoML({ ...base, tipoML: "SELLER_CAMPAIGN", campanhaId: "C-9" }), { promotion_type: "SELLER_CAMPAIGN", promotion_id: "C-9", deal_price: 90, start_date: "2026-12-10T15:00:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" });
+    conferir("inicio ja passado comeca 1 minuto depois do agora", corpoDaPromocaoML(base, { agora: new Date("2026-12-10T19:00:00Z") }).start_date, "2026-12-10T16:01:00-03:00");
+
+    let seqML = 0;
+    const novoML = async ({ preco = 100, extra = {}, publicado = true } = {}) => {
+      seqML += 1;
+      const sku = `ZZ-PROMO-M${seqML}`;
+      const mlb = `MLB77000${seqML}`;
+      const p = await prisma.produto.create({ data: { sku, tituloBase: `ZZ ML ${seqML}`, precoVenda: preco, custo: 40, conferido: true, pesoKg: 0.1, alturaCm: 5, larguraCm: 10, comprimentoCm: 10, ...extra } });
+      const anuncio = await prisma.anuncio.create({
+        data: {
+          produtoId: p.id, canal: "MERCADO_LIVRE", status: publicado ? "PUBLICADO" : "RASCUNHO", idExterno: publicado ? mlb : null, categoriaExternaId: "MLB99779",
+          dados: { preco, tipoAnuncio: "gold_special", envio: { pesoKg: 0.1, alturaCm: 5, larguraCm: 10, comprimentoCm: 10, logistica: "xd_drop_off", modo: "me2", freteGratis: false } },
+        },
+      });
+      return { p, sku, mlb, anuncio, preco };
+    };
+    const falsoML = (itens, opcoesDoFalso = {}) => {
+      const ml = criarMLFalso(opcoesDoFalso);
+      for (const i of itens) ml.itens.set(i.mlb, { id: i.mlb, status: "active", price: i.preco, family_name: i.sku });
+      return ml;
+    };
+    const dadosML = (i, extra = {}) => ({ produtoId: i.p.id, grupo: "ML", anuncioId: i.anuncio.id, precoPromocional: 90, inicio, fim, ...extra });
+    const ativasNoML = (ml, mlb) => (ml.promocoes.get(mlb) ?? []).filter((x) => ["started", "pending"].includes(x.status));
+    const escritasML = (ml) => ml.escritas.filter((e) => e.caminho.startsWith("/seller-promotions/"));
+
+    // ---- criarPromocao no grupo ML: o piso vem das taxas e do frete lidos do ML (uma leitura por faixa, depois so conta) ----
+    {
+      await zerar();
+      const m1 = await novoML();
+      const ml = falsoML([m1]);
+      // Classico 13% + imposto 6% + frete 6,85 abaixo de R$79 + custo 40: o piso fica perto de R$58.
+      const criadaML = await criarPromocao(dadosML(m1, { precoPromocional: 90 }), { ...opcoes, ml });
+      conferir("ML criar: aceita acima do piso e 5% abaixo do preco, com anuncio e MLB", [criadaML.situacao, criadaML.grupo, criadaML.anuncioId === m1.anuncio.id, criadaML.mlb, Number(criadaML.precoPromocional)], ["AGENDADA", "ML", true, m1.mlb, 90]);
+      conferir("ML criar: o piso so le o ML (nenhuma escrita)", ml.escritas.length, 0);
+
+      const m2 = await novoML();
+      const ml2 = falsoML([m2]);
+      const abaixoDoPiso = await recusou(() => criarPromocao(dadosML(m2, { precoPromocional: 50 }), { ...opcoes, ml: ml2 }));
+      conferir("ML criar: abaixo do piso recusa com o piso", /abaixo do piso de R\$5\d,\d\d no ML/.test(abaixoDoPiso ?? ""), true);
+      conferir("ML criar: com menos de 5% de desconto recusa", /5% abaixo de R\$100,00/.test((await recusou(() => criarPromocao(dadosML(m2, { precoPromocional: 97 }), { ...opcoes, ml: ml2 }))) ?? ""), true);
+      conferir("ML criar: exatamente 5% abaixo passa", (await criarPromocao(dadosML(m2, { precoPromocional: 95 }), { ...opcoes, ml: ml2 })).situacao, "AGENDADA");
+      const m3 = await novoML({ publicado: false });
+      conferir("ML criar: anuncio nao publicado recusa", /publicado/.test((await recusou(() => criarPromocao(dadosML(m3), { ...opcoes, ml: falsoML([m3]) }))) ?? ""), true);
+      const m4 = await novoML();
+      conferir("ML criar: o ML fora do ar recusa com o motivo (sem inventar piso)", /taxas do Mercado Livre/.test((await recusou(() => criarPromocao(dadosML(m4), { ...opcoes, ml: falsoML([m4], { falhas: [{ metodo: "GET", caminho: "/sites/MLB/listing_prices", status: 500 }] }) }))) ?? ""), true);
+    }
+
+    // ---- aplicar: POST no ML, o price do item nao muda, e repetir nao escreve de novo ----
+    {
+      await zerar();
+      const m = await novoML();
+      const p = await criarPromocao(dadosML(m), { ...opcoes, ml: falsoML([m]) });
+      const ml = falsoML([m]);
+      const r = await rodar({ ml, ...falsosVazios(), agora });
+      const ativa = await recarregar(p.id);
+      conferir("ML aplicar: AGENDADA vira ATIVA e o ML tem a promocao do vendedor", [r.aplicadas, ativa.situacao, ativasNoML(ml, m.mlb).map((x) => [x.type, x.price])], [1, "ATIVA", [["PRICE_DISCOUNT", 90]]]);
+      conferir("ML aplicar: o corpo saiu com as datas em -03:00 e passou pelo exigirEscrita (o falso lanca sem ele)", [escritasML(ml).length, escritasML(ml)[0].corpo.start_date, escritasML(ml)[0].corpo.finish_date], [1, "2026-12-10T09:01:00-03:00", "2026-12-25T00:00:00-03:00"]);
+      conferir("ML aplicar: o price do item nao mudou, nem o preco do Rise", [ml.itens.get(m.mlb).price, Number((await prisma.produto.findUnique({ where: { id: m.p.id } })).precoVenda), (await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } })).dados.preco], [100, 100, 100]);
+      conferir("ML aplicar: o passo ml e o preco do item ficam gravados", [Boolean(ativa.passos.ml.aplicadoEm), ativa.passos.ml.devolvidoEm ?? null, ativa.precoAntes.ml], [true, null, 100]);
+      await rodar({ ml, ...falsosVazios(), agora: mais(agora, 60) });
+      conferir("ML aplicar: outra volta antes do fim nao escreve de novo", escritasML(ml).length, 1);
+
+      // Foco 3 no ML: duas voltas ao mesmo tempo, uma so aplica.
+      await zerar();
+      const mc = await novoML();
+      const pc = await criarPromocao(dadosML(mc), { ...opcoes, ml: falsoML([mc]) });
+      const mlc = falsoML([mc]);
+      await Promise.all([rodar({ ml: mlc, ...falsosVazios(), agora }), rodar({ ml: mlc, ...falsosVazios(), agora })]);
+      conferir("ML foco 3: duas voltas ao mesmo tempo, um POST so", [escritasML(mlc).filter((e) => e.metodo === "POST").length, (await recarregar(pc.id)).situacao], [1, "ATIVA"]);
+
+      // A promocao ja la (queda depois do POST, antes de gravar): so anota, sem POST.
+      await zerar();
+      const mj = await novoML();
+      const pj = await criarPromocao(dadosML(mj), { ...opcoes, ml: falsoML([mj]) });
+      const mlj = falsoML([mj], { promocoes: { [mj.mlb]: [{ id: "P-X", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "x", finish_date: "y" }] } });
+      await rodar({ ml: mlj, ...falsosVazios(), agora });
+      conferir("ML aplicar: ja com esta ativa so anota, sem POST", [(await recarregar(pj.id)).situacao, escritasML(mlj).length], ["ATIVA", 0]);
+    }
+
+    // ---- devolver: DELETE, o price continua, e o ML que ja encerrou nao precisa de DELETE ----
+    {
+      await zerar();
+      const m = await novoML();
+      const p = await criarPromocao(dadosML(m), { ...opcoes, ml: falsoML([m]) });
+      const ml = falsoML([m]);
+      await rodar({ ml, ...falsosVazios(), agora });
+      const antesDoFim = await rodar({ ml, ...falsosVazios(), agora: mais(fim, -1) });
+      conferir("ML devolver: antes do fim nada acontece", [antesDoFim.devolvidas, ativasNoML(ml, m.mlb).length], [0, 1]);
+      const d = await rodar({ ml, ...falsosVazios(), agora: mais(fim, 1) });
+      const enc = await recarregar(p.id);
+      conferir("ML devolver: ATIVA com fim passado faz o DELETE e vira ENCERRADA", [d.devolvidas, enc.situacao, ativasNoML(ml, m.mlb).length, escritasML(ml).map((e) => e.metodo)], [1, "ENCERRADA", 0, ["POST", "DELETE"]]);
+      conferir("ML devolver: o price do item continua o mesmo e o passo fecha", [ml.itens.get(m.mlb).price, Boolean(enc.passos.ml.devolvidoEm), escritasML(ml).at(-1).corpo.promotion_type], [100, true, "PRICE_DISCOUNT"]);
+
+      // O ML ja encerrou sozinho no finish_date: nada de DELETE.
+      await zerar();
+      const mb = await novoML();
+      const pb = await criarPromocao(dadosML(mb), { ...opcoes, ml: falsoML([mb]) });
+      const mlb = falsoML([mb]);
+      await rodar({ ml: mlb, ...falsosVazios(), agora });
+      mlb.promocoes.get(mb.mlb)[0].status = "finished";
+      const db = await rodar({ ml: mlb, ...falsosVazios(), agora: mais(fim, 1) });
+      conferir("ML devolver: o ML que ja encerrou so marca ENCERRADA, sem DELETE", [db.devolvidas, (await recarregar(pb.id)).situacao, escritasML(mlb).map((e) => e.metodo)], [1, "ENCERRADA", ["POST"]]);
+
+      // Sair numa ATIVA do ML: DEVOLVENDO, e a rotina devolve na volta seguinte.
+      await zerar();
+      const ms = await novoML();
+      const ps = await criarPromocao(dadosML(ms), { ...opcoes, ml: falsoML([ms]) });
+      const mls = falsoML([ms]);
+      await rodar({ ml: mls, ...falsosVazios(), agora });
+      const saindo = await sairDaPromocao(ps.id, { login: "maicol", agora: mais(agora, 30) });
+      conferir("ML Sair: ATIVA vai a DEVOLVENDO com fim = agora", [saindo.situacao, saindo.fim.toISOString()], ["DEVOLVENDO", mais(agora, 30).toISOString()]);
+      const dv = await rodar({ ml: mls, ...falsosVazios(), agora: mais(agora, 31) });
+      conferir("ML Sair: a rotina devolve, ENCERRADA e sem promocao no ML", [dv.devolvidas, (await recarregar(ps.id)).situacao, ativasNoML(mls, ms.mlb).length], [1, "ENCERRADA", 0]);
+    }
+
+    // ---- erros: 400 e falha na hora, o resto tem 3 tentativas; a trava fechada nao escreve ----
+    {
+      await zerar();
+      const m = await novoML();
+      const p = await criarPromocao(dadosML(m), { ...opcoes, ml: falsoML([m]) });
+      const ml = falsoML([m], { falhas: [{ metodo: "POST", caminho: "/seller-promotions/", status: 400, dados: { message: "Item nao elegivel para promocao", error: "bad_request", status: 400 } }] });
+      const r = await rodar({ ml, ...falsosVazios(), agora });
+      const t = await recarregar(p.id);
+      conferir("ML 400: FALHOU na 1a tentativa, com a mensagem do ML e sem aguardar", [r.falhas, t.situacao, t.tentativas, t.proximaTentativaEm, /^Ao aplicar:.*Item nao elegivel para promocao/.test(t.erro)], [1, "FALHOU", 1, null, true]);
+      conferir("ML 400: nada ficou aplicado, entao da para criar outra", (await criarPromocao(dadosML(m), { ...opcoes, ml: falsoML([m]), agora: mais(agora, 5) })).situacao, "AGENDADA");
+
+      await zerar();
+      const m5 = await novoML();
+      const p5 = await criarPromocao(dadosML(m5), { ...opcoes, ml: falsoML([m5]) });
+      const ml5 = falsoML([m5], { falhas: [{ metodo: "POST", caminho: "/seller-promotions/", status: 503 }] });
+      const r1 = await rodar({ ml: ml5, ...falsosVazios(), agora });
+      const t1 = await recarregar(p5.id);
+      conferir("ML 503: segue APLICANDO e espera 10 min (3 tentativas)", [r1.falhas, t1.situacao, t1.tentativas, t1.proximaTentativaEm.toISOString()], [1, "APLICANDO", 1, mais(agora, 10).toISOString()]);
+      await rodar({ ml: ml5, ...falsosVazios(), agora: mais(agora, 11) });
+      conferir("ML 503: na volta seguinte aplica", [(await recarregar(p5.id)).situacao, ativasNoML(ml5, m5.mlb).length], ["ATIVA", 1]);
+
+      await zerar();
+      const m6 = await novoML();
+      const p6 = await criarPromocao(dadosML(m6), { ...opcoes, ml: falsoML([m6]) });
+      const ml6 = falsoML([m6], { codigosLiberados: ["outro-codigo"] });
+      await rodar({ ml: ml6, ...falsosVazios(), agora });
+      const t6 = await recarregar(p6.id);
+      conferir("ML trava: sem o codigo liberado nada e escrito e a promocao espera", [escritasML(ml6).length, t6.situacao, /bloqueada/.test(t6.erro)], [0, "APLICANDO", true]);
+    }
+
+    // ---- conferencia diaria das ENCERRADA do ML ----
+    {
+      await zerar();
+      const m = await novoML();
+      const ml = falsoML([m], { promocoes: { [m.mlb]: [{ id: "P-Z", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "x", finish_date: "y" }] } });
+      const enc = await prisma.promocao.create({
+        data: {
+          produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "ENCERRADA", origem: "RISE",
+          precoAntes: { ml: 100 }, passos: { ml: { aplicadoEm: inicio.toISOString(), devolvidoEm: fim.toISOString() } },
+        },
+      });
+      const hoje = mais(fim, 60);
+      const c = await rodar({ ml, ...falsosVazios(), agora: hoje });
+      const t = await recarregar(enc.id);
+      conferir("ML conferencia: a promocao que continua la vira FALHOU, com o que ficou", [c.conferidas, t.situacao, /^Conferência:/.test(t.erro), /Mercado Livre/.test(t.erro), t.passos.ml.devolvidoEm ?? null, Boolean(t.passos.ml.aplicadoEm)], [1, "FALHOU", true, true, null, true]);
+      conferir("ML conferencia: o aviso promocaoFalhou sai", (await avisosDevidos("promocaoFalhou", { agora: hoje.getTime() + 1000 })).some((x) => x.chave === `promocao-falhou:${enc.id}`), true);
+      const volta = await sairDaPromocao(enc.id, { login: "maicol", agora: mais(hoje, 5) });
+      conferir("ML conferencia: Sair devolve", volta.situacao, "DEVOLVENDO");
+      await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 6) });
+      conferir("ML conferencia: o DELETE tira a promocao e fecha ENCERRADA", [(await recarregar(enc.id)).situacao, ativasNoML(ml, m.mlb).length], ["ENCERRADA", 0]);
+
+      // Sem a promocao no ML a conferencia aprova.
+      const ok = await prisma.promocao.create({
+        data: { produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "ENCERRADA", origem: "RISE", precoAntes: { ml: 100 }, passos: { ml: { aplicadoEm: inicio.toISOString(), devolvidoEm: fim.toISOString() } } },
+      });
+      const c2 = await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 25 * 60) });
+      conferir("ML conferencia: sem promocao no ML fica ENCERRADA com conferidaEm", [c2.conferidas >= 1, (await recarregar(ok.id)).situacao, Boolean((await recarregar(ok.id)).conferidaEm)], [true, "ENCERRADA", true]);
+    }
   }
 }
 } finally {

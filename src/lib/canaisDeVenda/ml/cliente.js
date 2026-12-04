@@ -1,6 +1,6 @@
 import { exigirCodigoLiberado } from "@/lib/blingSync/cliente";
 import { config, exigirTravaLiberada } from "@/lib/integracoes/config";
-import { mlGet, mlPost, mlPut, mlUpload, mpGet, obterUsuarioId } from "@/lib/integracoes/mercadolivre";
+import { mlDelete, mlGet, mlPost, mlPut, mlUpload, mpGet, obterUsuarioId } from "@/lib/integracoes/mercadolivre";
 
 /**
  * O contrato com o Mercado Livre que as leituras e a publicacao do canal ML recebem por parametro
@@ -13,7 +13,7 @@ import { mlGet, mlPost, mlPut, mlUpload, mpGet, obterUsuarioId } from "@/lib/int
  *
  * @returns {{
  *   get: typeof mlGet, usuarioId: typeof obterUsuarioId,
- *   post: typeof mlPost, put: typeof mlPut, upload: typeof mlUpload,
+ *   post: typeof mlPost, put: typeof mlPut, delete: typeof mlDelete, upload: typeof mlUpload,
  *   exigirEscrita: (codigo: string) => void,
  * }}
  */
@@ -25,6 +25,7 @@ export function clienteML() {
     usuarioId: obterUsuarioId,
     post: mlPost,
     put: mlPut,
+    delete: mlDelete,
     upload: mlUpload,
     exigirEscrita(codigo) {
       exigirTravaLiberada("MERCADO_LIVRE");

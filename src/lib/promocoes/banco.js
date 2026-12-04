@@ -3,6 +3,9 @@ import { custoDoProduto } from "@/lib/canaisDeVenda/custo";
 import { IMPOSTO_PADRAO } from "@/lib/margem";
 import { emDinheiro } from "@/lib/dinheiro";
 import { lerTaxas } from "@/lib/pedidos/taxas";
+import { carregarAnuncioML } from "@/lib/canaisDeVenda/ml/banco";
+import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { custoDoAnuncioML, lerFaixasDoAnuncioML } from "@/lib/promocoes/ml";
 import { lugaresComPrecoDaPromocao } from "@/lib/promocoes/falha";
 import { fimDaPromocao, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
 
@@ -23,40 +26,6 @@ export const ESPERA_ENTRE_TENTATIVAS_MS = 10 * 60 * 1000;
 
 const centavos = (valor) => Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
-
-// ---------------------------------------------------------------------------
-// O piso do ML pelo que o Rise ja guardou (sem rede)
-// ---------------------------------------------------------------------------
-
-/// A partir deste preco o ML nao cobra tarifa fixa e o frete gratis e obrigatorio (`LIMITE_DO_FRETE_GRATIS`).
-const LIMITE_DA_TARIFA_FIXA = 79;
-/// A maior tarifa fixa do ML abaixo de R$79 (R$6,75 na faixa de R$50 a R$79). Usada so quando o anuncio foi lido ACIMA de
-/// R$79 (sem tarifa) e a promocao cai abaixo: o piso nunca pode ficar menor que o real, entao vale a maior.
-const TARIFA_FIXA_MAXIMA_ABAIXO_DE_79 = 6.75;
-
-/**
- * As taxas e o frete do anuncio do ML em funcao do preco, como funcoes puras para o `pisoML` (que as chama uma vez por
- * centavo, sem rede). Saem da ULTIMA conta do editor gravada no anuncio (`ContaDoEditorML`: o `lerCustosDoAnuncio` do
- * Publicar ou do envio de preco). A comissao e o frete ficam os lidos; so a tarifa fixa muda de lado dos R$79.
- *
- * ATENCAO (Tarefa 7): e uma aproximacao CONSERVADORA para o piso nao dar prejuizo. A Tarefa 7, que fala com o ML, pode
- * trocar isto por uma leitura de `listing_prices` por faixa. Sem conta gravada devolve null (piso desconhecido).
- */
-export function faixasDoAnuncioML(conta) {
-  if (!conta) return null;
-  const precoLido = Number(conta.preco);
-  const percentual = Number(conta.percentual);
-  const tarifaLida = Number(conta.tarifaFixa);
-  const frete = Number(conta.frete);
-  if (![precoLido, percentual, tarifaLida, frete].every(Number.isFinite)) return null;
-  return {
-    taxas: (preco) => ({
-      percentual,
-      tarifaFixa: preco >= LIMITE_DA_TARIFA_FIXA ? 0 : precoLido < LIMITE_DA_TARIFA_FIXA ? tarifaLida : TARIFA_FIXA_MAXIMA_ABAIXO_DE_79,
-    }),
-    frete: () => frete,
-  };
-}
 
 // ---------------------------------------------------------------------------
 // Criar
@@ -83,10 +52,10 @@ function conferirProduto(produto) {
  *
  * @param {{ produtoId: string, grupo: "LOJA_BALCAO"|"ML", anuncioId?: string, precoPromocional: number|string,
  *   inicio?: Date|string, fim?: Date|string, tipoML?: string, campanhaId?: string, mlBancaPercentual?: number }} dados
- * @param {{ login?: string, agora?: Date, taxasLI?: object|null }} [opcoes] `taxasLI` e a injecao do teste (padrao: as Taxas
- *   gravadas do canal Loja Integrada).
+ * @param {{ login?: string, agora?: Date, taxasLI?: object|null, ml?: object }} [opcoes] `taxasLI` e `ml` sao injecoes do teste
+ *   (padrao: as Taxas gravadas do canal Loja Integrada e o `clienteML()`, que aqui so LE: taxas e frete do anuncio).
  */
-export async function criarPromocao(dados, { login = null, agora = new Date(), taxasLI } = {}) {
+export async function criarPromocao(dados, { login = null, agora = new Date(), taxasLI, ml = null } = {}) {
   const grupo = dados?.grupo;
   if (grupo !== "LOJA_BALCAO" && grupo !== "ML") recusar("Grupo de promoção desconhecido.");
 
@@ -146,11 +115,17 @@ export async function criarPromocao(dados, { login = null, agora = new Date(), t
     if (!(precoAtual > 0)) recusar("Não sei o preço atual do anúncio.");
     mlBancaPercentual = dados.mlBancaPercentual === null || dados.mlBancaPercentual === undefined ? null : Number(dados.mlBancaPercentual);
 
-    // A conta do editor guarda a comissao, a tarifa e o frete do anuncio; o custo do kit vendido vem junto dela.
-    const conta = await prisma.contaDoEditorML.findFirst({ where: { anuncioId: anuncio.id }, orderBy: { criadoEm: "desc" } });
-    const faixas = faixasDoAnuncioML(conta);
-    if (!faixas) recusar("Ainda não li as taxas deste anúncio no Mercado Livre. Abra o anúncio no editor do ML antes.");
-    const custo = numero(conta.custoDoKit) ?? (custoDaLoja(produto) !== null ? custoDaLoja(produto) * Number(conta.unidadesDoKit || 1) : null);
+    // O que o ML cobra neste anuncio (comissao, tarifa fixa e frete por faixa de preco) e o custo do que ele vende (o do
+    // produto ou a soma das pecas do kit, como o editor). A leitura do ML e uma so por chamada; o piso e conta em memoria.
+    const carregado = await carregarAnuncioML(anuncio.id);
+    if (!carregado?.ok) recusar("Não consegui abrir este anúncio.");
+    const custo = custoDoAnuncioML(carregado);
+    let faixas;
+    try {
+      faixas = await lerFaixasDoAnuncioML(ml ?? clienteML(), carregado.rascunho, precoAtual);
+    } catch (erro) {
+      recusar(`Não consegui ler as taxas do Mercado Livre deste anúncio: ${erro?.message ?? erro}`);
+    }
     // O limite da varredura e o preco do anuncio: a promocao nunca passa dele (e o ML exige 5% abaixo).
     piso = pisoML({ custo, taxas: faixas.taxas, frete: faixas.frete, imposto: IMPOSTO_PADRAO, mlBancaPercentual: mlBancaPercentual ?? 0, limite: precoAtual });
   }
@@ -221,7 +196,7 @@ export async function sairDaPromocao(id, { login = null, agora = new Date() } = 
     if (devolvendo.count === 1) return prisma.promocao.findUnique({ where: { id } });
   }
 
-  const lida = await prisma.promocao.findUnique({ where: { id }, select: { situacao: true, passos: true, precoPromocional: true } });
+  const lida = await prisma.promocao.findUnique({ where: { id }, select: { situacao: true, grupo: true, passos: true, precoPromocional: true } });
   if (!lida) recusar("Não encontrei esta promoção.");
   // FALHOU com o preco da promocao ainda num lugar tem desfazer: volta a DEVOLVENDO (3 tentativas novas) e o erro fica de historico.
   if (lida.situacao === "FALHOU" && lugaresComPrecoDaPromocao(lida).length) {
@@ -236,7 +211,7 @@ export async function sairDaPromocao(id, { login = null, agora = new Date() } = 
     DEVOLVENDO: "Esta promoção já está sendo devolvida.",
     ENCERRADA: "Esta promoção já terminou.",
     CANCELADA: "Esta promoção já foi cancelada.",
-    FALHOU: "Esta promoção falhou: confira os preços à mão no Bling e na Loja Integrada.",
+    FALHOU: lida.grupo === "ML" ? "Esta promoção falhou: confira o anúncio no painel do Mercado Livre." : "Esta promoção falhou: confira os preços à mão no Bling e na Loja Integrada.",
   }[lida.situacao];
   return recusar(motivo ?? "Não foi possível sair desta promoção.");
 }
@@ -265,8 +240,7 @@ function comNumeros(promocao) {
  * e poe `proximaTentativaEm` = agora + 10 min, que serve de LOCACAO: se a volta cair no meio, a promocao so volta a ser
  * pegavel depois da espera (e ja gastou uma das 3 tentativas), e uma segunda volta nao a toca enquanto a primeira trabalha.
  *
- * O grupo ML fica de fora ate a Tarefa 7 ligar o ML (decisao do gerente): sem isso a rotina tentaria aplicar com o
- * Bling e a LI um anuncio do ML.
+ * Os dois grupos entram (Loja e balcao e ML); a rotina despacha pelo `grupo` da promocao pega.
  */
 async function pegar(agora, para, filtro = {}) {
   const quando = new Date(agora).toISOString();
@@ -283,7 +257,7 @@ async function pegar(agora, para, filtro = {}) {
        "atualizadoEm" = $1::timestamp
      WHERE "id" = (
        SELECT p."id" FROM "Promocao" p
-        WHERE p."grupo" = 'LOJA_BALCAO'
+        WHERE p."grupo" IN ('LOJA_BALCAO', 'ML')
           ${escopo}
           AND (
             (${filtroInicial})
@@ -303,12 +277,12 @@ async function pegar(agora, para, filtro = {}) {
   return comNumeros(await prisma.promocao.findUnique({ where: { id: linhas[0].id }, include: COM_O_PRODUTO }));
 }
 
-/** AGENDADA com inicio chegado (ou APLICANDO que ja pode tentar de novo) -> APLICANDO, so o grupo Loja e balcao. */
+/** AGENDADA com inicio chegado (ou APLICANDO que ja pode tentar de novo) -> APLICANDO, de qualquer grupo. */
 export function pegarParaAplicar(agora = new Date(), filtro = {}) {
   return pegar(agora, "APLICANDO", filtro);
 }
 
-/** ATIVA com fim passado (ou DEVOLVENDO que ja pode tentar de novo, como o "Sair") -> DEVOLVENDO, so Loja e balcao. */
+/** ATIVA com fim passado (ou DEVOLVENDO que ja pode tentar de novo, como o "Sair") -> DEVOLVENDO, de qualquer grupo. */
 export function pegarParaDevolver(agora = new Date(), filtro = {}) {
   return pegar(agora, "DEVOLVENDO", filtro);
 }

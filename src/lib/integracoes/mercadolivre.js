@@ -155,6 +155,9 @@ export const mpGet = (caminho, params) => chamar("GET", caminho, { params, base:
 // `headers`: o atacado manda `X-Version` (08/11/2026).
 export const mlPost = (caminho, corpo, opcoes) => chamar("POST", caminho, { corpo, tentativas: 1, headers: opcoes?.headers });
 export const mlPut = (caminho, corpo) => chamar("PUT", caminho, { corpo, tentativas: 1 });
+// Tirar a promocao do vendedor (`DELETE /seller-promotions/items/{MLB}`, Central de promocoes): sem corpo, os filtros vao
+// em `params`. Uma tentativa so, como toda escrita; passa pela trava ML_PUBLICACAO em `chamar`.
+export const mlDelete = (caminho, params) => chamar("DELETE", caminho, { params, tentativas: 1 });
 
 /**
  * Envio binario de foto (`POST /pictures/items/upload`): multipart com o campo `file`, como a
