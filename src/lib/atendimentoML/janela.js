@@ -2,6 +2,7 @@ import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 
 import { lerAtendimento } from "./banco";
 import { montarContextoDePosVenda, montarContextoDeReclamacao } from "./contexto";
+import { lerLinhaDoTempo } from "./linhaDoTempo";
 import { aplicarConversaLida, lerConversaDoML, mensagemDePosVendaLiberada, TEXTO_DA_TRAVA_DE_MENSAGENS, textoDoBloqueio } from "./posVenda";
 import { acoesEmTexto, aplicarReclamacaoLida, destinatarioEmTexto, etapaEmTexto, lerReclamacaoDoML, LIMITE_DA_RECLAMACAO, mensagemDeReclamacaoLiberada, TEXTO_DA_TRAVA_DE_RECLAMACOES, textoDoBloqueioDaReclamacao } from "./reclamacoes";
 import { atualizarAvisoFechado } from "./telegram";
@@ -34,9 +35,17 @@ export async function detalhesDaReclamacao(id, { ml = null, env = process.env } 
   // O pedido do Rise ou, fora dele, o lido do ML pela propria reclamacao (`conversa.pedidoNoML`).
   const pedidoNoML = atendimento.pedido?.idExterno ?? retrato.pedidoNoML?.numero ?? null;
   const anuncio = atendimento.anuncio;
+  // O historico do pedido (reclamacoes anteriores e conversa da venda). Falha aqui nunca derruba a janela.
+  let linhaDoTempo = [];
+  try {
+    linhaDoTempo = await lerLinhaDoTempo(atendimento, { ml });
+  } catch (erro) {
+    console.error("[atendimento] linha do tempo:", erro?.message ?? erro);
+  }
   return {
     ok: true,
     tipo: "RECLAMACAO",
+    linhaDoTempo,
     rascunho: atendimento.rascunho ?? "",
     rascunhoOrigem: atendimento.rascunhoOrigem,
     status: atendimento.status,

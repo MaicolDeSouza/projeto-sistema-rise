@@ -152,7 +152,8 @@ export function resumirReclamacao(reclamacao, mensagensDoML, vendedorId, detalhe
   };
 }
 
-async function lerMensagens(ml, id) {
+// Exportada para a linha do tempo do pedido (04/12/2026), que le as mensagens das reclamacoes anteriores.
+export async function lerMensagens(ml, id) {
   const resposta = await ml.get(`/post-purchase/v1/claims/${encodeURIComponent(id)}/messages`);
   if (resposta?.status === 404) return [];
   if (!resposta?.ok) throw new Error(`o Mercado Livre respondeu ${resposta?.status ?? "erro"} em GET /post-purchase/v1/claims/${id}/messages`);

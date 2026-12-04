@@ -1620,6 +1620,73 @@ try {
     }
   }
 
+  // ---------------------------------------------------------------------------------------------------------------
+  console.log("\n# Pos-venda, tarefa 1: a linha do tempo do pedido na reclamacao");
+  {
+    const { montarLinhaDoTempo } = await import("../src/lib/atendimentoML/linhaDoTempo.js");
+    const { detalhesDaReclamacao } = await import("../src/lib/atendimentoML/janela.js");
+    const { criarMlPerguntasFalso } = await import("./lib/mlPerguntasFalso.js");
+    const D = (texto) => new Date(texto);
+    const chave = (i) => `${i.tipo}:${i.evento ?? ""}:${i.grupo}`;
+    const antiga = { id: "A1", abertaEm: D("2026-11-18T12:00:00Z"), atualizadaEm: D("2026-12-02T15:00:00Z"), status: "closed", afetaReputacao: false, motivoNome: "Arrependimento", resolucao: "Você resolveu ao oferecer a devolução" };
+    const atual = { id: "A2", abertaEm: D("2026-12-04T12:00:00Z"), atualizadaEm: D("2026-12-04T12:30:00Z"), status: "opened", afetaReputacao: null, motivoNome: "Produto com defeito", resolucao: null };
+    const m = (id, de, texto, em) => ({ id, de, texto, em, anexos: 0, retida: false });
+
+    const puro = montarLinhaDoTempo({
+      atualId: "A2",
+      reclamacoes: [atual, antiga],
+      mensagensPorReclamacao: { A1: [m("m2", "V", "Posso devolver?", "2026-11-18T13:00:00.000Z"), m("m1", "C", "Quero devolver", "2026-11-18T12:30:00.000Z")], A2: [m("x", "C", "nao deve entrar", "2026-12-04T12:10:00.000Z")] },
+      falhas: new Set(),
+      conversaDaVenda: [m("v1", "C", "Chegou?", "2026-11-20T09:00:00.000Z")],
+    });
+    conferir("linha do tempo pura: em ordem de data, marco antes da mensagem, a atual so com o marco", puro.map(chave), ["marco:aberta:A1", "mensagem::A1", "mensagem::A1", "mensagem::venda", "marco:encerrada:A1", "marco:aberta:A2"]);
+    conferir("as mensagens da antiga em ordem de data e a de venda no grupo venda", [puro[1].texto, puro[2].texto, puro[3].texto, puro[3].grupo], ["Quero devolver", "Posso devolver?", "Chegou?", "venda"]);
+    conferir("atual: so os itens da reclamacao atual", puro.filter((i) => i.atual).map(chave), ["marco:aberta:A2"]);
+    conferir("os marcos da antiga: encerrada na data da ultima mudanca, motivo, reputacao e resolucao", [puro[4].em, puro[4].motivo, puro[4].afetaReputacao, puro[4].resolucao, puro[4].reclamacaoId, puro[0].em], ["2026-12-02T15:00:00.000Z", "Arrependimento", false, "Você resolveu ao oferecer a devolução", "A1", "2026-11-18T12:00:00.000Z"]);
+    conferir("a atual aberta nao ganha marco encerrada, mesmo com atualizadaEm", puro.some((i) => i.evento === "encerrada" && i.grupo === "A2"), false);
+    conferir("so a reclamacao atual e sem conversa de venda: vazio (sem historico a mostrar)", montarLinhaDoTempo({ atualId: "A2", reclamacoes: [atual], mensagensPorReclamacao: {}, falhas: new Set(), conversaDaVenda: [] }), []);
+    const comFalha = montarLinhaDoTempo({ atualId: "A2", reclamacoes: [antiga, atual], mensagensPorReclamacao: {}, falhas: new Set(["A1"]), conversaDaVenda: [] });
+    conferir("antiga que nao leu: um item de falha entre os marcos dela", [comFalha.map(chave), comFalha.find((i) => i.tipo === "falha")?.reclamacaoId], [["marco:aberta:A1", "falha::A1", "marco:encerrada:A1", "marco:aberta:A2"], "A1"]);
+
+    // Banco + ML falso: o pedido ZZ-ATD-O-HIST com uma reclamacao antiga encerrada, a atual e uma mensagem da venda.
+    const ml = criarMlPerguntasFalso();
+    try {
+      const pedido = await criarPedidoDeTeste({ idExterno: "ZZ-ATD-O-HIST", packId: "ZZ-ATD-P-HIST", status: "ENTREGUE", statusDoEnvio: "ENTREGUE" });
+      await prisma.reclamacaoML.create({ data: { id: "ZZ-ATD-RECL-ANT", recurso: "order", recursoId: "ZZ-ATD-O-HIST", pedidoNumero: "ZZ-ATD-O-HIST", pedidoId: pedido.id, tipo: "mediations", etapa: "claim", status: "closed", motivoNome: "Arrependimento", grupo: "ARREPENDIMENTO", afetaReputacao: false, resolucao: "payment_refunded", abertaEm: D("2026-11-18T12:00:00Z"), atualizadaEm: D("2026-12-02T15:00:00Z") } });
+      await prisma.reclamacaoML.create({ data: { id: "ZZ-ATD-RECL-ATU", recurso: "order", recursoId: "ZZ-ATD-O-HIST", pedidoNumero: "ZZ-ATD-O-HIST", pedidoId: pedido.id, tipo: "mediations", etapa: "claim", status: "opened", motivoNome: "Produto com defeito", grupo: "PRODUTO", afetaReputacao: null, abertaEm: D("2026-12-04T12:00:00Z") } });
+      ml.porReclamacao("ZZ-ATD-RECL-ANT", { status: "closed", criadaEm: "2026-11-18T12:00:00.000Z", recursoId: "ZZ-ATD-O-HIST", mensagens: [{ de: "C", texto: "Quero devolver o produto", em: "2026-11-18T12:30:00.000Z" }, { de: "V", texto: "Pode devolver sim", em: "2026-11-18T13:00:00.000Z" }] });
+      ml.porReclamacao("ZZ-ATD-RECL-ATU", { criadaEm: "2026-12-04T12:00:00.000Z", recursoId: "ZZ-ATD-O-HIST", mensagens: [{ de: "C", texto: "De novo com defeito", em: "2026-12-04T12:10:00.000Z" }] });
+      ml.porPedido("ZZ-ATD-O-HIST", [{ titulo: "ZZ ATD Sensor", itemId: "MLB9900000088", quantidade: 1 }]);
+      await prisma.atendimentoML.create({ data: { tipo: "POS_VENDA", idExterno: "ZZ-ATD-P-HIST", pedidoId: pedido.id, textoDoCliente: "Chegou?", situacaoNoML: "active", recebidaEm: D("2026-11-20T09:00:00Z"), conversa: { mensagens: [m("zzv1", "C", "Chegou bem, obrigado", "2026-11-20T09:00:00.000Z")], compradorId: "987654321", emReclamacao: false, longa: false } } });
+      const atendimentoAtual = await prisma.atendimentoML.create({ data: { tipo: "RECLAMACAO", idExterno: "ZZ-ATD-RECL-ATU", reclamacaoId: "ZZ-ATD-RECL-ATU", pedidoId: pedido.id, etapa: "claim", destinatario: "complainant", textoDoCliente: "De novo com defeito", situacaoNoML: "opened", recebidaEm: D("2026-12-04T12:10:00Z"), conversa: { mensagens: [m("zzr1", "C", "De novo com defeito", "2026-12-04T12:10:00.000Z")], longa: false, outrasAcoes: [] } } });
+
+      let janela = await detalhesDaReclamacao(atendimentoAtual.id, { ml, env: {} });
+      conferir("a janela devolve a linha do tempo do pedido, com o que o ML falso leu", [janela.ok, janela.linhaDoTempo.map(chave), janela.linhaDoTempo.filter((i) => i.tipo === "mensagem").map((i) => i.texto)], [true, ["marco:aberta:ZZ-ATD-RECL-ANT", "mensagem::ZZ-ATD-RECL-ANT", "mensagem::ZZ-ATD-RECL-ANT", "mensagem::venda", "marco:encerrada:ZZ-ATD-RECL-ANT", "marco:aberta:ZZ-ATD-RECL-ATU"], ["Quero devolver o produto", "Pode devolver sim", "Chegou bem, obrigado"]]);
+      conferir("as antigas com atual falso, a atual so no marco e a conversa da janela continua so com a atual", [janela.linhaDoTempo.filter((i) => i.atual).map(chave), janela.linhaDoTempo.filter((i) => !i.atual).length, janela.conversa.map((x) => x.texto)], [["marco:aberta:ZZ-ATD-RECL-ATU"], 5, ["De novo com defeito"]]);
+
+      ml.reclamacaoForaDoAr("ZZ-ATD-RECL-ANT");
+      janela = await detalhesDaReclamacao(atendimentoAtual.id, { ml, env: {} });
+      conferir("a antiga que o ML nao devolve vira item de falha e a janela abre igual", [janela.ok, janela.linhaDoTempo.map(chave)], [true, ["marco:aberta:ZZ-ATD-RECL-ANT", "falha::ZZ-ATD-RECL-ANT", "mensagem::venda", "marco:encerrada:ZZ-ATD-RECL-ANT", "marco:aberta:ZZ-ATD-RECL-ATU"]]);
+      ml.reclamacaoForaDoAr("ZZ-ATD-RECL-ANT", false);
+
+      // A antiga que ja tem linha no Atendimento usa a conversa guardada, sem ler o ML.
+      await prisma.atendimentoML.create({ data: { tipo: "RECLAMACAO", idExterno: "ZZ-ATD-RECL-ANT", reclamacaoId: "ZZ-ATD-RECL-ANT", pedidoId: pedido.id, etapa: "claim", textoDoCliente: "Quero devolver", situacaoNoML: "closed", status: "FECHADA_FORA", recebidaEm: D("2026-11-18T12:30:00Z"), conversa: { mensagens: [m("zzg1", "C", "Texto guardado da antiga", "2026-11-18T12:30:00.000Z")], longa: false } } });
+      ml.reclamacaoForaDoAr("ZZ-ATD-RECL-ANT");
+      janela = await detalhesDaReclamacao(atendimentoAtual.id, { ml, env: {} });
+      conferir("antiga com conversa guardada no Atendimento: usa a guardada, mesmo com o ML fora", [janela.linhaDoTempo.some((i) => i.tipo === "falha"), janela.linhaDoTempo.filter((i) => i.grupo === "ZZ-ATD-RECL-ANT" && i.tipo === "mensagem").map((i) => i.texto)], [false, ["Texto guardado da antiga"]]);
+      ml.reclamacaoForaDoAr("ZZ-ATD-RECL-ANT", false);
+
+      // Reclamacao atual sem numero de pedido: nada a juntar.
+      await prisma.reclamacaoML.update({ where: { id: "ZZ-ATD-RECL-ATU" }, data: { pedidoNumero: null } });
+      janela = await detalhesDaReclamacao(atendimentoAtual.id, { ml, env: {} });
+      conferir("reclamacao atual sem pedido do ML: linha do tempo vazia", [janela.ok, janela.linhaDoTempo], [true, []]);
+    } finally {
+      await prisma.reclamacaoML.deleteMany({ where: { id: { startsWith: "ZZ-ATD-" } } });
+      await limparOResto();
+      await limpar();
+    }
+  }
+
   // MARCADOR: blocos novos entram acima desta linha.
 } finally {
   await limpar();
