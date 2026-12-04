@@ -12,6 +12,7 @@ import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
+import { aoLerPedido } from "@/lib/insumos/gatilhos";
 
 /**
  * O pedido de venda no banco (spec 5.8): aplicar uma leitura (ML, LI ou Bling) sem duplicar, a lista, a leitura de um
@@ -211,7 +212,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     historico: unirHistorico(pedido.historico, n.historico),
   };
   await tx.pedidoDeVenda.update({ where: { id: pedido.id }, data: dados });
-  return { status, avisos: dados.avisos };
+  return { status, avisos: dados.avisos, statusDoEnvio: envio };
 }
 
 
@@ -219,8 +220,12 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
  * Grava (ou atualiza) um pedido normalizado. Devolve `{ id, criado, status, avisos }`, ou `{ ignorado: true }` para
  * pedido vendido antes do corte (`config.pedidos.desde`). `cliente` e o cliente do ML (a estimativa le as taxas do
  * anuncio); `taxas` sao as Taxas do canal (lidas de ConfigCanal quando nao vierem).
+ *
+ * Depois de gravar, e fora da transacao, avisa os insumos (`aoLer`, 04/12/2026): a venda postada pela loja gasta uma
+ * etiqueta 10x15. A baixa que falha nunca derruba a leitura, e o que a funcao devolve nao muda. `aoLer` so e trocado
+ * no teste.
  */
-export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = null, agora = new Date() } = {}) {
+export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = null, agora = new Date(), aoLer = aoLerPedido } = {}) {
   const n = normalizado;
   if (!n?.origem || !n?.idExterno) throw new Error("Pedido sem origem ou sem idExterno.");
   const dataDaVenda = new Date(n.dataDaVenda);
@@ -228,7 +233,7 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
   if (dataDaVenda < config.pedidos.desde) return { ignorado: true };
 
 
-  return transacao(async (tx) => {
+  const { doEnvio, vendidoEm, ...aplicado } = await transacao(async (tx) => {
     const chave = { origem_idExterno: { origem: n.origem, idExterno: String(n.idExterno) } };
     const existente = await tx.pedidoDeVenda.findUnique({ where: chave, select: { id: true, clienteId: true, dataDaVenda: true } });
     const cabecalho = cabecalhoDe(n);
@@ -289,8 +294,16 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
       avisosDosItens: avisos,
       criado: !existente,
     });
-    return { id: gravado.id, criado: !existente, ...resultado };
+    const { statusDoEnvio: doEnvio, ...calculado } = resultado;
+    return { id: gravado.id, criado: !existente, ...calculado, doEnvio, vendidoEm: cabecalho.dataDaVenda };
   });
+
+  try {
+    await aoLer({ id: aplicado.id, origem: n.origem, packId: n.packId ?? null, dataDaVenda: vendidoEm, statusDoEnvio: doEnvio, tipoDoEnvio: n.envio?.tipo ?? null });
+  } catch (erro) {
+    console.error("[pedidos] baixa dos insumos:", erro?.message ?? erro);
+  }
+  return aplicado;
 }
 
 // ---- Leitura ----

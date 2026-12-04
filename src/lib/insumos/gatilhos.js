@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/db";
 import { lerConfigDeEtiquetas } from "@/lib/etiquetas/config";
 import { consumirInsumo, consumirRibbon, devolverConsumo, insumoDoTipo } from "@/lib/insumos/consumo";
-import { etiquetasFisicas } from "@/lib/insumos/regras";
+import { chaveDaEtiquetaDoPedido, descontaEtiquetaDeEnvio, etiquetasFisicas } from "@/lib/insumos/regras";
 
 /**
  * Os gatilhos da baixa automatica (spec 2026-12-03-insumos-design.md, secao 7): o que cada fato do Rise gasta de insumo.
@@ -98,5 +98,36 @@ export async function aoCancelarEtiqueta(envio) {
     await devolverConsumo(`envio:${envio.id}:caixa`);
   } catch (erro) {
     avisar("devolucao da caixa", erro);
+  }
+}
+
+// O envio do Rise que chegou a ter etiqueta: a 10x15 dele saiu (ou nao, na folha A4) na compra. Rascunho, cancelado e
+// expirado nao contam, porque o pacote pode ter sido postado por fora.
+const ENVIO_DO_RISE_COM_ETIQUETA = ["A_POSTAR", "POSTADO", "ENTREGUE", "NAO_ENTREGUE", "COM_PROBLEMA"];
+
+/**
+ * A leitura gravou um pedido de venda (`aplicarPedidoLido`, depois da transacao): a venda postada pela loja gasta uma
+ * etiqueta 10x15. A chave e a da venda (do carrinho, no ML), entao ler o mesmo pedido de 5 em 5 minutos desconta uma vez.
+ *
+ * A ordem das perguntas e a do custo: primeiro o que se responde sem banco (a maioria das leituras e de venda ainda nao
+ * postada), depois o insumo, depois se a venda ja foi contada, e so entao o envio do Rise.
+ *
+ * @param {{ id: string, origem: string, packId: string|null, dataDaVenda: Date, statusDoEnvio: string, tipoDoEnvio: string|null }} pedido
+ */
+export async function aoLerPedido(pedido, { consumir = consumirInsumo } = {}) {
+  if (!pedido?.id) return;
+  try {
+    const { id, origem, packId, dataDaVenda, statusDoEnvio, tipoDoEnvio } = pedido;
+    const desconta = (insumoDesde, temEnvioDoRise) => descontaEtiquetaDeEnvio({ statusDoEnvio, tipoDoEnvio, dataDaVenda, insumoDesde, temEnvioDoRise });
+    if (!desconta(new Date(0), false)) return;
+    const etiqueta = await insumoDoTipo("ETIQUETA_DE_ENVIO");
+    if (!etiqueta || !desconta(etiqueta.insumoDesde, false)) return;
+    const chave = chaveDaEtiquetaDoPedido({ origem, packId, id });
+    if (await prisma.consumoDeInsumo.findUnique({ where: { chave }, select: { id: true } })) return;
+    const temEnvioDoRise = (await prisma.envio.count({ where: { pedidoDeVendaId: id, status: { in: ENVIO_DO_RISE_COM_ETIQUETA } } })) > 0;
+    if (!desconta(etiqueta.insumoDesde, temEnvioDoRise)) return;
+    await consumir({ chave, produtoId: etiqueta.id, quantidade: 1, origem: "venda" });
+  } catch (erro) {
+    avisar("etiqueta da venda", erro);
   }
 }

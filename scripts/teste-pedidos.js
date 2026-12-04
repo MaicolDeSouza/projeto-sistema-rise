@@ -96,11 +96,17 @@ async function limpar() {
   await prisma.produtoComponente.deleteMany({ where: { kit: ZZ } });
   // As contas do editor dos produtos de teste (sem chave estrangeira: saem antes, pelo id).
   await prisma.contaDoEditorML.deleteMany({ where: { produtoId: { in: (await prisma.produto.findMany({ where: ZZ, select: { id: true } })).map((p) => p.id) } } });
+  await prisma.consumoDeInsumo.deleteMany({ where: ZZ });
   await prisma.produto.deleteMany({ where: ZZ });
   await prisma.cliente.deleteMany({
     where: { OR: [{ documento: { in: DOCUMENTOS_DE_TESTE } }, { nome: { startsWith: "ZZ Ped " } }] },
   });
 }
+
+// Os insumos do dono (04/12/2026): toda venda postada que a leitura grava desconta uma etiqueta 10x15. A 10x15 de verdade
+// fica pausada durante o teste e volta no fim, para os pedidos ZZ-PED nunca mexerem no estoque dela.
+const etiquetasDoDono = (await prisma.produto.findMany({ where: { insumo: true, ativo: true, insumoTipo: "ETIQUETA_DE_ENVIO", NOT: { sku: { startsWith: "ZZ-PED-" } } }, select: { id: true } })).map((p) => p.id);
+if (etiquetasDoDono.length) await prisma.produto.updateMany({ where: { id: { in: etiquetasDoDono } }, data: { ativo: false } });
 
 try {
   await limpar();
@@ -1521,9 +1527,38 @@ try {
     );
   }
 
+  // -------------------------------------------------------------------------
+  // Insumos (04/12/2026): a venda postada pela loja gasta uma etiqueta 10x15
+  // -------------------------------------------------------------------------
+  {
+    console.log("\nInsumos: a etiqueta 10x15 da venda postada");
+    const { ml: mlFalso } = falsos();
+    const agora = new Date();
+    const etiqueta = await prisma.produto.create({ data: { sku: "ZZ-PED-E10", tituloBase: "ZZ Ped Etiqueta 10x15", insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date("2026-11-01T00:00:00Z"), estoque: 20 } });
+    const saldo = async () => (await prisma.produto.findUnique({ where: { id: etiqueta.id }, select: { estoque: true } })).estoque;
+    const lido = (id, envio) => {
+      const n = normalizarPedidoML({ order: fx("ml-order"), billing: fx("ml-billing"), shipment: { ...fx("ml-shipment"), ...envio }, custos: fx("ml-shipment-costs"), invoice: fx("ml-invoice") });
+      n.idExterno = n.numero = id;
+      return n;
+    };
+    const aPostar = await aplicarPedidoLido(lido("ZZ-PED-INS-1", { status: "ready_to_ship", substatus: "ready_to_print" }), { cliente: mlFalso, agora });
+    conferir("insumo: venda a postar nao gasta etiqueta", await saldo(), 20);
+    const postado = await aplicarPedidoLido(lido("ZZ-PED-INS-1", { status: "shipped" }), { cliente: mlFalso, agora });
+    const consumo = await prisma.consumoDeInsumo.findUnique({ where: { chave: `pedido:${aPostar.id}:etiqueta` }, select: { sku: true, baixado: true, origem: true } });
+    conferir("insumo: venda postada gasta 1 etiqueta, pela chave do pedido", [await saldo(), consumo], [19, { sku: "ZZ-PED-E10", baixado: 1, origem: "venda" }]);
+    await aplicarPedidoLido(lido("ZZ-PED-INS-1", { status: "delivered" }), { cliente: mlFalso, agora });
+    conferir("insumo: a mesma venda relida nao gasta outra", await saldo(), 19);
+    conferir("insumo: o que a leitura devolve nao mudou", [Object.keys(aPostar).sort(), Object.keys(postado).sort()], [["avisos", "criado", "id", "status"], ["avisos", "criado", "id", "status"]]);
+    await aplicarPedidoLido(lido("ZZ-PED-INS-2", { status: "shipped", logistic_type: "fulfillment" }), { cliente: mlFalso, agora });
+    conferir("insumo: venda do Full nao gasta etiqueta", await saldo(), 19);
+    const movimento = await prisma.movimentoEstoque.findFirst({ where: { produtoId: etiqueta.id }, orderBy: { criadoEm: "desc" }, select: { quantidade: true, enviadoAoBlingEm: true } });
+    conferir("insumo: a baixa nunca vai ao Bling", [movimento?.quantidade, movimento?.enviadoAoBlingEm !== null], [1, true]);
+  }
+
   // Marcador: os blocos seguintes entram acima desta linha.
 } finally {
   if (!manter) await limpar();
+  if (etiquetasDoDono.length) await prisma.produto.updateMany({ where: { id: { in: etiquetasDoDono } }, data: { ativo: true } });
   await prisma.$disconnect();
 }
 

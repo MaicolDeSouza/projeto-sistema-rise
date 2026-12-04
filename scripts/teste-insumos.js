@@ -124,6 +124,7 @@ const movimentoDa = async (chave) => {
 async function limpar() {
   await prisma.consumoDeInsumo.deleteMany({ where: { OR: [{ chave: { startsWith: "zz:" } }, { sku: { startsWith: "ZZ-INS" } }] } });
   await prisma.envio.deleteMany({ where: { servicoNome: { startsWith: "ZZ-INS" } } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-INS" } } });
   await prisma.caixaDeEnvio.deleteMany({ where: { nome: { startsWith: "CX ZZ-INS" } } });
   // As pecas antes dos produtos: a peca de um kit nao se apaga enquanto o kit a usa.
   await prisma.produtoComponente.deleteMany({ where: { kit: { sku: { startsWith: "ZZ-INS" } } } });
@@ -608,6 +609,94 @@ try {
       provedores.splice(0, provedores.length, ...deVerdade);
       config.travas.freteCompra = travaDeAntes;
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 7: o gatilho da venda lida (a etiqueta 10x15 do ML, da LI e do Bling)
+  // -------------------------------------------------------------------------
+  {
+    await limpar();
+    const { aplicarPedidoLido } = await import("../src/lib/pedidos/banco.js");
+    const { aoComprarEtiqueta, aoLerPedido } = await import("../src/lib/insumos/gatilhos.js");
+    const { vazio } = await import("../src/lib/pedidos/normalizado.js");
+
+    const e10 = await criar("ZZ-INS-E10", "ZZ-INS Etiqueta 10x15", { insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date("2026-12-05T12:00:00Z"), estoque: 50 });
+    await prisma.configDeFrete.upsert({ where: { id: "frete" }, update: { formatoDeImpressao: "TERMICA" }, create: { id: "frete", formatoDeImpressao: "TERMICA" } });
+
+    // Pedidos normalizados feitos a mao sobre a forma comum: so o que a leitura precisa para gravar e dizer onde esta o pacote.
+    const normalizado = (origem, id, envio, extra = {}) => ({
+      ...vazio(),
+      origem,
+      canal: origem,
+      idExterno: `ZZ-INS-${id}`,
+      numero: `ZZ-INS-${id}`,
+      dataDaVenda: new Date("2026-12-10T12:00:00Z"),
+      atualizadoNaOrigemEm: new Date("2026-12-10T12:00:00Z"),
+      statusDaOrigem: origem === "LOJA_INTEGRADA" ? "pedido_pago" : "paid",
+      totais: { totalProdutos: 10, desconto: 0, freteCobrado: 0, total: 10 },
+      envio: { ...vazio().envio, ...envio },
+      ...extra,
+    });
+    const pedidoML = ({ id, envio, pack = null, logistica = "drop_off", data = "2026-12-10" }) =>
+      normalizado("MERCADO_LIVRE", id, { tipo: logistica, statusDaOrigem: envio }, { packId: pack, dataDaVenda: new Date(`${data}T12:00:00Z`) });
+    const pedidoLI = ({ id, situacao, envio = "correios" }) => normalizado("LOJA_INTEGRADA", id, { tipo: envio, situacaoDoPedido: `pedido_${situacao}` });
+    const pedidoBling = ({ id, rastreio = null }) => normalizado("BLING", id, { tipo: "Correios", rastreio });
+    const estoque = async () => (await ler(e10.id)).estoque;
+    const estoqueDepoisDe = async (...pedidos) => {
+      for (const pedido of pedidos) await aplicarPedidoLido(pedido);
+      return estoque();
+    };
+    // O envio do Rise de um pedido do Bling: comprado (desconta na compra) ou cancelado.
+    const envioDoRise = (pedidoDeVendaId, status) =>
+      prisma.envio.create({
+        data: { numero: 99_700_000 + Math.floor(Math.random() * 99_999), pedidoDeVendaId, status, remetente: {}, destinatario: {}, comprimentoCm: 16, larguraCm: 11, alturaCm: 3, pesoKg: 0.2, valorDeclarado: 10, servicoNome: "ZZ-INS SEDEX" },
+      });
+
+    conferir("a postar nao desconta", await estoqueDepoisDe(pedidoML({ id: "A", envio: "ready_to_ship" })), 50);
+    conferir("postado desconta 1", await estoqueDepoisDe(pedidoML({ id: "A", envio: "shipped" })), 49);
+    const pedidoA = await prisma.pedidoDeVenda.findFirst({ where: { numero: "ZZ-INS-A" }, select: { id: true } });
+    conferir("a linha da venda", await linha(`pedido:${pedidoA.id}:etiqueta`, ["sku", "baixado", "origem"]), { sku: "ZZ-INS-E10", baixado: 1, origem: "venda" });
+    conferir("a mesma venda lida de novo nao repete", await estoqueDepoisDe(pedidoML({ id: "A", envio: "delivered" })), 49);
+    conferir("carrinho do ML: 2 pedidos, 1 etiqueta", await estoqueDepoisDe(pedidoML({ id: "B", pack: "900", envio: "shipped" }), pedidoML({ id: "C", pack: "900", envio: "shipped" })), 48);
+    conferir("a chave do carrinho", await linha("pack:900:etiqueta", ["baixado"]), { baixado: 1 });
+    conferir("lido pela 1a vez ja entregue desconta", await estoqueDepoisDe(pedidoLI({ id: "L1", situacao: "entregue" })), 47);
+    conferir("retirada na loja nao desconta", await estoqueDepoisDe(pedidoLI({ id: "L2", envio: "retirada", situacao: "entregue" })), 47);
+    conferir("cancelado sem postar nao desconta", await estoqueDepoisDe(pedidoML({ id: "D", envio: "cancelled" })), 47);
+    conferir("Full nao desconta", await estoqueDepoisDe(pedidoML({ id: "E", envio: "shipped", logistica: "fulfillment" })), 47);
+    conferir("venda anterior ao insumoDesde nao desconta", await estoqueDepoisDe(pedidoML({ id: "F", envio: "shipped", data: "2026-12-01" })), 47);
+
+    // Pedido do Bling com a etiqueta comprada no Rise: a 10x15 sai na compra, e a leitura do postado nao desconta outra.
+    const lidoBling = await aplicarPedidoLido(pedidoBling({ id: "BL1" }));
+    const envioComprado = await envioDoRise(lidoBling.id, "A_POSTAR");
+    await aoComprarEtiqueta(envioComprado);
+    conferir("pedido do Bling com envio do Rise desconta so na compra", [await estoque(), await estoqueDepoisDe(pedidoBling({ id: "BL1", rastreio: "ZZ1BR" }))], [46, 46]);
+    const lidoBling2 = await aplicarPedidoLido(pedidoBling({ id: "BL2" }));
+    await envioDoRise(lidoBling2.id, "CANCELADO");
+    conferir("envio do Rise cancelado e postado por fora desconta", await estoqueDepoisDe(pedidoBling({ id: "BL2", rastreio: "ZZ2BR" })), 45);
+    conferir("pedido do Bling sem envio do Rise, postado, desconta", await estoqueDepoisDe(pedidoBling({ id: "BL3", rastreio: "ZZ3BR" })), 44);
+
+    const lidoG = await aplicarPedidoLido(pedidoML({ id: "G", envio: "shipped" }), { aoLer: async () => { throw new Error("zz"); } });
+    conferir("baixa que lanca nao derruba a leitura", [lidoG.criado, Object.keys(lidoG).sort()], [true, ["avisos", "criado", "id", "status"]]);
+    const recebidos = [];
+    await aplicarPedidoLido(pedidoML({ id: "G", envio: "shipped", pack: "901" }), { aoLer: async (dados) => recebidos.push(dados) });
+    conferir(
+      "a leitura entrega o pedido gravado ao gatilho",
+      recebidos.map((d) => [d.id === lidoG.id, d.origem, d.packId, new Date(d.dataDaVenda).toISOString(), d.statusDoEnvio, d.tipoDoEnvio]),
+      [[true, "MERCADO_LIVRE", "901", "2026-12-10T12:00:00.000Z", "EM_TRANSITO", "drop_off"]],
+    );
+
+    // O gatilho sozinho: nada lanca para fora, e a venda ja contada nem chega a tentar de novo.
+    const chamadas = [];
+    const consumir = async (dados) => { chamadas.push(dados.chave); throw new Error("zz"); };
+    const base = { origem: "LOJA_INTEGRADA", packId: null, dataDaVenda: new Date("2026-12-10T12:00:00Z"), statusDoEnvio: "POSTADO", tipoDoEnvio: "correios" };
+    await aoLerPedido({ ...base, id: "zz-venda" }, { consumir });
+    await aoLerPedido({ ...base, id: pedidoA.id }, { consumir });
+    await aoLerPedido({ ...base, id: "zz-venda-2", statusDoEnvio: "A_POSTAR" }, { consumir });
+    conferir("consumo que lanca nao lanca para fora; venda ja contada e a nao postada nem tentam", chamadas, ["pedido:zz-venda:etiqueta"]);
+    conferir("gatilho sem pedido nao lanca", await aoLerPedido(null), undefined);
+
+    await prisma.produto.update({ where: { id: e10.id }, data: { ativo: false } });
+    conferir("sem insumo 10x15 a leitura segue igual", [(await aplicarPedidoLido(pedidoML({ id: "H", envio: "shipped" }))).criado, await linha("pedido:zz-nao:etiqueta", ["baixado"])], [true, null]);
   }
 } finally {
   await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-ins" } });
