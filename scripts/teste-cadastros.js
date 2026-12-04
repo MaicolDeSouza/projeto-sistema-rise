@@ -651,6 +651,16 @@ try {
     conferir("?aba=reclamacoes sem reclamação, ou outro valor, cai na primeira aba", [abaInicialDoCliente({ aba: "reclamacoes", total: 0 }), abaInicialDoCliente({ aba: "endereco", total: 3 }), abaInicialDoCliente({ aba: undefined, total: 3 }), abaInicialDoCliente({ aba: ["reclamacoes", "x"], total: 3 })], [null, null, null, null]);
     conferir("contador vermelho só com 2+", [marcadorDeReclamacoes(1), marcadorDeReclamacoes(2), marcadorDeReclamacoes(7)], [null, 2, 7]);
     const { readFileSync } = await import("node:fs");
+    // Motivo legivel (fix 1): codigo conhecido vira portugues, desconhecido cai no detalhe e so depois no codigo cru; o motivo
+    // mais comum do relatorio sai no mesmo texto.
+    const cliMotivo = await prisma.cliente.create({ data: { nome: "ZZ Cliente Reclamacao Motivo", tipoPessoa: "FISICA" } });
+    const pm = await pedidoZZ("ZZ-REC-PM", cliMotivo.id);
+    await reclamacaoZZ("ZZ-REC-M1", pm, "repentant_buyer", "2026-11-01T12:00:00Z");
+    await reclamacaoZZ("ZZ-REC-M2", pm, "codigo_que_nao_existe", "2026-11-02T12:00:00Z", { motivoDetalhe: "Detalhe do ML" });
+    await reclamacaoZZ("ZZ-REC-M3", pm, "outro_codigo_cru", "2026-11-03T12:00:00Z");
+    conferir("motivo em português, com o detalhe e o código cru por último", (await reclamacoesDoCliente(cliMotivo.id)).map((r) => r.motivo), ["outro_codigo_cru", "Detalhe do ML", "Chegou em boas condições, mas não quer mais"]);
+    await prisma.reclamacaoML.updateMany({ where: { id: { in: ["ZZ-REC-M2", "ZZ-REC-M3"] } }, data: { motivoNome: "repentant_buyer", motivoDetalhe: null } });
+    conferir("motivo mais comum do relatório sai legível", (await clientesParaBloquear()).find((i) => i.id === cliMotivo.id)?.motivoMaisComum, "Chegou em boas condições, mas não quer mais");
     const paginaDoCliente = readFileSync(new URL("../src/app/cadastros/[tipo]/[id]/page.jsx", import.meta.url), "utf8");
     conferir("a página lê ?aba= e as reclamações do cliente", [/searchParams/.test(paginaDoCliente), /abaInicialDoCliente/.test(paginaDoCliente), /reclamacoesDoCliente/.test(paginaDoCliente)], [true, true, true]);
   }

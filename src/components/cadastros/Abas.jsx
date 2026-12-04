@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /**
  * Abas de um formulario de Cadastros — o padrao de "Padroes do projeto" no
@@ -29,9 +29,19 @@ export function Painel({ id, aba, somenteLeitura = false, children }) {
  * preto padrao do navegador ficava pesado em volta do titulo.
  */
 export function BarraDeAbas({ abas, aba, aoMudar, comErro, compacta = false, children }) {
+  const lista = useRef(null);
+  // A aba ativa precisa ficar a vista: com 7+ abas a barra rola em 1366 px e `?aba=reclamacoes` abria cortada. Mexe so no
+  // `scrollLeft` da barra (o `scrollIntoView` tambem moveria a pagina na vertical).
+  useEffect(() => {
+    const barra = lista.current;
+    const ativa = barra?.querySelector('[aria-selected="true"]');
+    if (!barra || !ativa) return;
+    if (ativa.offsetLeft < barra.scrollLeft) barra.scrollLeft = ativa.offsetLeft;
+    else if (ativa.offsetLeft + ativa.offsetWidth > barra.scrollLeft + barra.clientWidth) barra.scrollLeft = ativa.offsetLeft + ativa.offsetWidth - barra.clientWidth;
+  }, [aba]);
   return (
     <div className={`flex items-center justify-between ${compacta ? "gap-2" : "gap-3"} border-b border-borda pr-3`}>
-      <div role="tablist" className="flex overflow-x-auto">
+      <div ref={lista} role="tablist" className="relative flex overflow-x-auto">
         {abas.map((item) => (
           <button
             key={item.id}

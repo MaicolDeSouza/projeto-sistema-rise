@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { textoDoMotivo } from "@/lib/pedidos/reclamacoesTextos";
 import { LIMITE_DE_RECLAMACOES, podeBloquear } from "@/lib/clientes/reclamacoes-regras";
 
 /**
@@ -32,7 +33,8 @@ export async function reclamacoesDoCliente(clienteId) {
     pedidoId: r.pedidoId,
     pedidoNumero: r.pedidoNumero,
     abertaEm: r.abertaEm,
-    motivo: r.motivoNome ?? r.motivoDetalhe ?? "",
+    // O ML guarda o codigo em ingles ("repentant_buyer"): a tela e o relatorio mostram o texto em portugues.
+    motivo: textoDoMotivo({ nome: r.motivoNome, detalhe: r.motivoDetalhe }) ?? r.motivoNome ?? "",
     grupo: r.grupo,
     status: r.status,
     link: r.pedidoId ? `/pedidos/${r.pedidoId}` : null,
