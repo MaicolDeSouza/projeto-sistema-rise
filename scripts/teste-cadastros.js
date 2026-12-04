@@ -551,8 +551,103 @@ try {
     [preservado.portalUsuario, preservado.portalUrl, preservado.portalObservacao, preservado.emailsRastreio, preservado.notaFiscalObservacao],
     ["u", "https://p", "o", ["a@zz.test"], "n"],
   );
+
+  // -------------------------------------------------------------------------
+  // Pos-venda (04/12/2026): contagem de reclamacoes, Bloquear e Desbloquear
+  // -------------------------------------------------------------------------
+  console.log("\nPós-venda: reclamações do cliente, Bloquear e Desbloquear");
+  {
+    const { LIMITE_DE_RECLAMACOES, podeBloquear, reclamacoesDoCliente, bloquearCliente, desbloquearCliente, clientesParaBloquear } =
+      await import("../src/lib/clientes/reclamacoes.js");
+    const { criarMlPerguntasFalso } = await import("./lib/mlPerguntasFalso.js");
+
+    const pedidoZZ = (idExterno, clienteId) =>
+      prisma.pedidoDeVenda.create({
+        data: {
+          canal: "MERCADO_LIVRE", origem: "MERCADO_LIVRE", idExterno, numero: idExterno, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(),
+          clienteId, enderecoDeEntrega: {}, status: "ENVIADO", statusDaOrigem: "paid", pagamento: {}, envio: {},
+          totalProdutos: 10, desconto: 0, freteCobrado: 0, total: 10, historico: [],
+        },
+      });
+    const reclamacaoZZ = (id, pedido, motivo, abertaEm, extra = {}) =>
+      prisma.reclamacaoML.create({
+        data: { id, recurso: "order", recursoId: id, pedidoNumero: pedido?.numero ?? null, pedidoId: pedido?.id ?? null, tipo: "mediations", status: "opened", motivoNome: motivo, grupo: "PRODUTO", abertaEm: new Date(abertaEm), ...extra },
+      });
+
+    conferir("limite de reclamações = 2", LIMITE_DE_RECLAMACOES, 2);
+    conferir("podeBloquear(1) = false", podeBloquear(1), false);
+    conferir("podeBloquear(2) = true", podeBloquear(2), true);
+
+    const cli = await prisma.cliente.create({ data: { nome: "ZZ Cliente Reclamacao", tipoPessoa: "FISICA", mlCompradorId: "987654321" } });
+    const outro = await prisma.cliente.create({ data: { nome: "ZZ Cliente Reclamacao Sem Id", tipoPessoa: "FISICA" } });
+    const p1 = await pedidoZZ("ZZ-REC-P1", cli.id);
+    const p2 = await pedidoZZ("ZZ-REC-P2", cli.id);
+    await reclamacaoZZ("ZZ-REC-R1", p1, "Produto com defeito", "2026-11-01T12:00:00Z", { status: "closed" });
+    await reclamacaoZZ("ZZ-REC-R2", p2, "Produto com defeito", "2026-11-10T12:00:00Z");
+    await reclamacaoZZ("ZZ-REC-R3", null, "Sem pedido", "2026-11-11T12:00:00Z");
+
+    const lista = await reclamacoesDoCliente(cli.id);
+    conferir("conta 2 reclamações de pedidos diferentes (aberta e fechada); a sem pedido não conta", lista.length, 2);
+    conferir("a mais nova vem primeiro", lista.map((r) => r.id), ["ZZ-REC-R2", "ZZ-REC-R1"]);
+    conferir("o item traz canal, pedido, motivo, status e link", [lista[0].canal, lista[0].pedidoNumero, lista[0].motivo, lista[0].grupo, lista[0].status, lista[0].link], ["ML", "ZZ-REC-P2", "Produto com defeito", "PRODUTO", "opened", `/pedidos/${p2.id}`]);
+
+    const itens = await clientesParaBloquear();
+    const meu = itens.find((i) => i.id === cli.id);
+    conferir("clientesParaBloquear traz o cliente com 2, o motivo mais comum", [meu?.total, meu?.motivoMaisComum], [2, "Produto com defeito"]);
+
+    // Empate de motivo: vence o da reclamacao mais recente.
+    await prisma.reclamacaoML.update({ where: { id: "ZZ-REC-R1" }, data: { motivoNome: "Não chegou" } });
+    conferir("empate de motivo: o da reclamação mais recente", (await clientesParaBloquear()).find((i) => i.id === cli.id)?.motivoMaisComum, "Produto com defeito");
+
+    // Com 1 so reclamacao nao entra.
+    const p3 = await pedidoZZ("ZZ-REC-P3", outro.id);
+    await reclamacaoZZ("ZZ-REC-R4", p3, "Atraso", "2026-11-12T12:00:00Z");
+    conferir("com 1 reclamação o cliente não entra na lista", (await clientesParaBloquear()).some((i) => i.id === outro.id), false);
+
+    // Bloquear com id: chama o ML e grava "ok".
+    const ml = criarMlPerguntasFalso({ vendedorId: "212386247" });
+    const bloqueio = await bloquearCliente(cli.id, { por: "zz-teste", ml });
+    const gravado = await prisma.cliente.findUnique({ where: { id: cli.id } });
+    conferir("bloquear com id devolve ok e grava o resultado do ML", [bloqueio.ok, bloqueio.bloqueioMl, gravado.bloqueioMl, gravado.bloqueadoPor, gravado.bloqueadoEm instanceof Date], [true, "ok", "ok", "zz-teste", true]);
+    conferir("o ML recebeu o POST do comprador certo", ml.chamadas.filter((c) => c.metodo === "POST").map((c) => [c.caminho, c.corpo.user_id]), [["/users/212386247/order_blacklist", 987654321]]);
+    conferir("o bloqueado sai da lista para bloquear", (await clientesParaBloquear()).some((i) => i.id === cli.id), false);
+
+    // Desbloquear: DELETE so com bloqueioMl "ok".
+    const desbloqueio = await desbloquearCliente(cli.id, { por: "zz-teste", ml });
+    const livre = await prisma.cliente.findUnique({ where: { id: cli.id } });
+    conferir("desbloquear limpa o Rise", [desbloqueio.ok, livre.bloqueadoEm, livre.bloqueadoPor, livre.bloqueioMl], [true, null, null, null]);
+    conferir("desbloquear chamou o DELETE no ML", ml.chamadas.filter((c) => c.metodo === "DELETE").map((c) => c.caminho), ["/users/212386247/order_blacklist/987654321"]);
+
+    // Sem id: so no Rise, o ML nao e chamado.
+    const mlSemId = criarMlPerguntasFalso();
+    const semId = await bloquearCliente(outro.id, { por: "zz-teste", ml: mlSemId });
+    conferir("sem mlCompradorId grava sem-id e não chama o ML", [semId.ok, semId.bloqueioMl, (await prisma.cliente.findUnique({ where: { id: outro.id } })).bloqueioMl, mlSemId.chamadas.length], [true, "sem-id", "sem-id", 0]);
+    const desSemId = await desbloquearCliente(outro.id, { por: "zz-teste", ml: mlSemId });
+    conferir("desbloquear um sem-id não chama o DELETE", [desSemId.ok, mlSemId.chamadas.length, (await prisma.cliente.findUnique({ where: { id: outro.id } })).bloqueadoEm], [true, 0, null]);
+
+    // ML que recusa o POST: nada gravado, devolve o erro.
+    const mlRecusa = criarMlPerguntasFalso();
+    mlRecusa.falharNoProximoPost(500);
+    const recusado = await bloquearCliente(cli.id, { por: "zz-teste", ml: mlRecusa });
+    conferir("ML recusa: não grava bloqueadoEm e devolve o erro", [recusado.ok, typeof recusado.erro, (await prisma.cliente.findUnique({ where: { id: cli.id } })).bloqueadoEm], [false, "string", null]);
+
+    // Trava de escrita fechada recusa antes de qualquer chamada.
+    const mlTrava = criarMlPerguntasFalso();
+    mlTrava.fecharEscrita();
+    const barrado = await bloquearCliente(cli.id, { por: "zz-teste", ml: mlTrava });
+    conferir("trava de escrita fechada recusa e não chama o ML", [barrado.ok, /bloqueada/i.test(barrado.erro ?? ""), mlTrava.chamadas.length, (await prisma.cliente.findUnique({ where: { id: cli.id } })).bloqueadoEm], [false, true, 0, null]);
+
+    // Desbloquear com trava fechada: segue bloqueado.
+    await bloquearCliente(cli.id, { por: "zz-teste", ml });
+    mlTrava.fecharEscrita();
+    const naoDesbloqueia = await desbloquearCliente(cli.id, { por: "zz-teste", ml: mlTrava });
+    conferir("desbloquear com a trava fechada mantém o bloqueio", [naoDesbloqueia.ok, (await prisma.cliente.findUnique({ where: { id: cli.id } })).bloqueioMl], [false, "ok"]);
+  }
 } finally {
   await prisma.auditoriaDeAcesso.deleteMany({ where: { quem: "zz-teste" } });
+  await prisma.reclamacaoML.deleteMany({ where: { id: { startsWith: "ZZ-REC-" } } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { idExterno: { startsWith: "ZZ-REC-" } } });
+  await prisma.cliente.deleteMany({ where: { nome: { startsWith: "ZZ Cliente Reclamacao" } } });
   await prisma.cliente.deleteMany({ where: { nome: { startsWith: "ZZ Cliente Portal" } } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-CAD-PADRAO-" } } });
   await prisma.concorrente.deleteMany({ where: { nome: { startsWith: PREFIXO } } });

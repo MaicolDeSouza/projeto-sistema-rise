@@ -1,0 +1,142 @@
+import { prisma } from "@/lib/db";
+import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+
+/**
+ * Pos-venda (04/12/2026, etapa 3): a contagem de reclamacoes de um cliente (historico inteiro, abertas e fechadas) e o
+ * Bloquear/Desbloquear comprador.
+ *
+ * Bloquear grava no Rise e, quando o cliente tem o `mlCompradorId`, manda o ML parar de aceitar compras dele
+ * (`POST /users/{vendedor}/order_blacklist`). O Desbloquear e o "desfazer" do Bloquear (spec 6): limpa o Rise e tira
+ * do ML so quando o bloqueio la tinha dado certo.
+ */
+
+/** Dois ou mais registros de reclamacao e o ponto em que o Rise sugere bloquear (o dono decide). */
+export const LIMITE_DE_RECLAMACOES = 2;
+
+export function podeBloquear(total) {
+  return Number(total) >= LIMITE_DE_RECLAMACOES;
+}
+
+const TRAVA = "mlBlacklist";
+
+/**
+ * Todas as reclamacoes do cliente, da mais nova para a mais antiga. Hoje so o ML (pelo pedido do cliente); a da Loja
+ * Integrada entra aqui com o canal "LOJA" quando a `ReclamacaoLoja` existir (Task 7). Reclamacao sem pedido ligado ao
+ * cliente nao conta: sem o pedido nao ha como saber de quem e.
+ */
+export async function reclamacoesDoCliente(clienteId) {
+  const linhas = await prisma.reclamacaoML.findMany({
+    where: { pedido: { clienteId: String(clienteId) } },
+    orderBy: { abertaEm: "desc" },
+  });
+  return linhas.map((r) => ({
+    id: r.id,
+    canal: "ML",
+    pedidoId: r.pedidoId,
+    pedidoNumero: r.pedidoNumero,
+    abertaEm: r.abertaEm,
+    motivo: r.motivoNome ?? r.motivoDetalhe ?? "",
+    grupo: r.grupo,
+    status: r.status,
+    link: r.pedidoId ? `/pedidos/${r.pedidoId}` : null,
+  }));
+}
+
+/** Motivo mais frequente; empate vence o da reclamacao mais recente. `lista` ja vem da mais nova para a mais antiga. */
+function motivoMaisComumDe(lista) {
+  const contagem = new Map();
+  for (const r of lista) {
+    if (!r.motivo) continue;
+    contagem.set(r.motivo, (contagem.get(r.motivo) ?? 0) + 1);
+  }
+  let melhor = null;
+  let maior = 0;
+  // A ordem de insercao do Map segue a da lista (mais nova primeiro): `>` estrito mantem o mais recente no empate.
+  for (const [motivo, n] of contagem) {
+    if (n > maior) {
+      melhor = motivo;
+      maior = n;
+    }
+  }
+  return melhor;
+}
+
+/** Clientes com 2+ reclamacoes e ainda nao bloqueados: a lista do relatorio de domingo. */
+export async function clientesParaBloquear() {
+  const clientes = await prisma.cliente.findMany({
+    where: { bloqueadoEm: null, pedidosDeVenda: { some: { reclamacoes: { some: {} } } } },
+    select: { id: true, nome: true },
+  });
+  const resultado = [];
+  for (const c of clientes) {
+    const lista = await reclamacoesDoCliente(c.id);
+    if (!podeBloquear(lista.length)) continue;
+    resultado.push({ id: c.id, nome: c.nome, total: lista.length, motivoMaisComum: motivoMaisComumDe(lista) });
+  }
+  return resultado.sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+}
+
+function textoDoErro(resposta) {
+  const detalhe = resposta?.dados?.message ?? resposta?.dados?.error ?? "";
+  return `O Mercado Livre respondeu ${resposta?.status ?? "erro"}${detalhe ? `: ${detalhe}` : ""}.`;
+}
+
+/**
+ * Bloqueia o cliente. Sem `mlCompradorId` grava so no Rise ("sem-id", e o ML nao e chamado). Com id, o ML vem primeiro:
+ * se ele recusar, nada e gravado (o dono ve o erro e decide) e a trava de escrita fechada tambem recusa.
+ * @returns {Promise<{ ok: boolean, bloqueioMl?: string, erro?: string }>}
+ */
+export async function bloquearCliente(clienteId, { por, ml = clienteML() } = {}) {
+  const cliente = await prisma.cliente.findUnique({ where: { id: String(clienteId) } });
+  if (!cliente) return { ok: false, erro: "Cliente não encontrado." };
+  if (cliente.bloqueadoEm) return { ok: true, bloqueioMl: cliente.bloqueioMl ?? "sem-id" };
+
+  let bloqueioMl = "sem-id";
+  if (cliente.mlCompradorId) {
+    try {
+      ml.exigirEscrita(TRAVA);
+      const vendedor = await ml.usuarioId();
+      const resposta = await ml.post(`/users/${vendedor}/order_blacklist`, { user_id: Number(cliente.mlCompradorId) });
+      if (!resposta?.ok) return { ok: false, erro: textoDoErro(resposta) };
+      bloqueioMl = "ok";
+    } catch (erro) {
+      return { ok: false, erro: erro?.message ?? "Não foi possível bloquear no Mercado Livre." };
+    }
+  }
+
+  await prisma.cliente.update({
+    where: { id: cliente.id },
+    data: { bloqueadoEm: new Date(), bloqueadoPor: por ?? null, bloqueioMl },
+  });
+  return { ok: true, bloqueioMl };
+}
+
+/**
+ * Desfaz o bloqueio. O DELETE no ML so sai quando o bloqueio la tinha dado certo (`bloqueioMl === "ok"`); se o ML
+ * recusar, o cliente continua bloqueado no Rise para os dois lados nao divergirem.
+ * @returns {Promise<{ ok: boolean, erro?: string }>}
+ */
+export async function desbloquearCliente(clienteId, { por, ml = clienteML() } = {}) {
+  void por;
+  const cliente = await prisma.cliente.findUnique({ where: { id: String(clienteId) } });
+  if (!cliente) return { ok: false, erro: "Cliente não encontrado." };
+  if (!cliente.bloqueadoEm) return { ok: true };
+
+  if (cliente.bloqueioMl === "ok" && cliente.mlCompradorId) {
+    try {
+      ml.exigirEscrita(TRAVA);
+      const vendedor = await ml.usuarioId();
+      const resposta = await ml.delete(`/users/${vendedor}/order_blacklist/${cliente.mlCompradorId}`);
+      // 404: o comprador ja nao estava na lista do ML (tirado la fora); o resultado e o mesmo que se queria.
+      if (!resposta?.ok && resposta?.status !== 404) return { ok: false, erro: textoDoErro(resposta) };
+    } catch (erro) {
+      return { ok: false, erro: erro?.message ?? "Não foi possível desbloquear no Mercado Livre." };
+    }
+  }
+
+  await prisma.cliente.update({
+    where: { id: cliente.id },
+    data: { bloqueadoEm: null, bloqueadoPor: null, bloqueioMl: null },
+  });
+  return { ok: true };
+}

@@ -315,6 +315,30 @@ export async function senhaDoPortalAcao(clienteId) {
   return senhaDoPortalDoCliente(String(clienteId ?? ""), { quem: sessao.login || "pc" });
 }
 
+/**
+ * Bloquear e Desbloquear o comprador (pos-venda, 04/12/2026). O Desbloquear e o "desfazer" do Bloquear. As regras e a
+ * chamada ao ML moram em `lib/clientes/reclamacoes.js`; aqui so o acesso, o login de quem clicou e a tela.
+ */
+export async function bloquearClienteAcao(id) {
+  const negado = await negarSemAcesso("acao.clientes.bloquear", "executar");
+  if (negado) return negado;
+  const sessao = await sessaoDeAcessos();
+  const { bloquearCliente } = await import("@/lib/clientes/reclamacoes");
+  const resultado = await bloquearCliente(String(id ?? ""), { por: sessao.login || "pc" });
+  revalidatePath("/cadastros", "layout");
+  return resultado;
+}
+
+export async function desbloquearClienteAcao(id) {
+  const negado = await negarSemAcesso("acao.clientes.bloquear", "executar");
+  if (negado) return negado;
+  const sessao = await sessaoDeAcessos();
+  const { desbloquearCliente } = await import("@/lib/clientes/reclamacoes");
+  const resultado = await desbloquearCliente(String(id ?? ""), { por: sessao.login || "pc" });
+  revalidatePath("/cadastros", "layout");
+  return resultado;
+}
+
 /** Exclui o cliente; enderecos, contatos e arquivos vao junto (`Cascade`; a pasta dos arquivos e apagada). */
 export async function excluirCliente(id) {
   const negado = await negarSemAcesso("tela.cadastros.clientes", "excluir");

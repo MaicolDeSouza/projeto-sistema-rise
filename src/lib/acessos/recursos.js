@@ -55,6 +55,7 @@ const LISTA = [
 
   tela("tela.cadastros", "Cadastros", "/cadastros"),
   sub("tela.cadastros.clientes", "Cadastros › Clientes", "tela.cadastros"),
+  acao("acao.clientes.bloquear", "Bloquear e desbloquear cliente", "tela.cadastros.clientes", "Bloquear comprador do Mercado Livre (lista de bloqueio do vendedor) e desfazer."),
   sub("tela.cadastros.fornecedores", "Cadastros › Fornecedores", "tela.cadastros"),
   sub("tela.cadastros.concorrentes", "Cadastros › Concorrentes", "tela.cadastros"),
   sub("tela.cadastros.transportadoras", "Cadastros › Transportadoras", "tela.cadastros"),

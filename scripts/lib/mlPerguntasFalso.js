@@ -32,6 +32,8 @@ export function criarMlPerguntasFalso({ vendedorId = "212386247" } = {}) {
   let foraDoAr = false;
   let sequencia = 0;
   let falhaDoPost = null;
+  const listaNegra = new Set();
+  let escritaFechada = false;
 
   const resposta = (status, dados) => ({ ok: status >= 200 && status < 300, status, dados });
 
@@ -218,6 +220,18 @@ export function criarMlPerguntasFalso({ vendedorId = "212386247" } = {}) {
       reclamacao.mensagens.push({ hash: `zzhashv${++sequencia}`, de: "V", para: corpo.receiver_role === "mediator" ? "M" : "C", texto: corpo.message, em: new Date().toISOString(), etapa: reclamacao.etapa });
       return resposta(201, {});
     }
+    // Bloquear comprador (pos-venda, 04/12/2026): o corpo e `{ user_id }`; repetir o mesmo comprador devolve 200 como o ML.
+    const daLista = /^\/users\/([^/]+)\/order_blacklist$/.exec(caminho);
+    if (daLista) {
+      if (falhaDoPost) {
+        const status = falhaDoPost;
+        falhaDoPost = null;
+        return resposta(status, { message: "Internal error", status });
+      }
+      if (daLista[1] !== String(vendedorId) || !corpo?.user_id) return resposta(400, { message: "invalid user", error: "bad_request", status: 400 });
+      listaNegra.add(String(corpo.user_id));
+      return resposta(201, { user_id: corpo.user_id });
+    }
     if (caminho !== "/answers") throw new Error(`ML falso (perguntas): POST desconhecido ${caminho}`);
     if (falhaDoPost) {
       const status = falhaDoPost;
@@ -233,9 +247,28 @@ export function criarMlPerguntasFalso({ vendedorId = "212386247" } = {}) {
     return resposta(200, pergunta);
   }
 
+  async function apagar(caminhoComQuery) {
+    const [caminho] = String(caminhoComQuery).split("?");
+    chamadas.push({ metodo: "DELETE", caminho });
+    const daLista = /^\/users\/([^/]+)\/order_blacklist\/([^/]+)$/.exec(caminho);
+    if (!daLista) throw new Error(`ML falso (perguntas): DELETE desconhecido ${caminho}`);
+    if (!listaNegra.delete(daLista[2])) return resposta(404, { message: "user not in blacklist", status: 404 });
+    return resposta(200, {});
+  }
+
   return {
     get,
     post,
+    delete: apagar,
+    /** Os compradores na lista de bloqueio (`order_blacklist`), como texto. */
+    listaNegra,
+    /** Trava de escrita do cliente real: fechada, `exigirEscrita` lanca como o `clienteML()` com ML_PUBLICACAO=false. */
+    fecharEscrita(valor = true) {
+      escritaFechada = valor;
+    },
+    exigirEscrita() {
+      if (escritaFechada) throw new Error("Escrita bloqueada: ML_PUBLICACAO está false no .env. Nenhum dado foi enviado.");
+    },
     usuarioId: async () => String(vendedorId),
     perguntas,
     itens,
