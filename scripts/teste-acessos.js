@@ -409,13 +409,25 @@ try {
 
   // --- Pos-venda: cartao em Canais de Venda, fora do menu ---
   {
-    const { CANAIS_DE_VENDA, canaisVisiveis } = await import("../src/lib/canaisDeVenda/catalogo.js");
+    const { CANAIS_DE_VENDA, canaisVisiveis, detalheDoPosVenda } =await import("../src/lib/canaisDeVenda/catalogo.js");
     const { blocos } = await import("../src/lib/blocos.js");
     const posVenda = CANAIS_DE_VENDA.find((canal) => canal.href === "/atendimento");
     conferir("o cartao Pos-venda aponta para /atendimento e pede tela.atendimento", [posVenda?.rotulo, posVenda?.recurso], ["Pós-venda", "tela.atendimento"]);
     conferir("o Pos-venda nao e mais um bloco do menu", blocos.some((bloco) => bloco.href === "/atendimento"), false);
     const rotulos = (pode) => canaisVisiveis(pode).map((canal) => canal.rotulo);
     conferir("com tela.atendimento o cartao aparece", rotulos((id) => id === "tela.atendimento").includes("Pós-venda"), true);
+    conferir(
+      "detalhe do cartao: so as contagens maiores que 0, singular e plural, e vazio sem detalhe",
+      [
+        detalheDoPosVenda({ perguntas: 2, mensagens: 1, reclamacoes: 1 }),
+        detalheDoPosVenda({ perguntas: 0, mensagens: 0, reclamacoes: 1 }),
+        detalheDoPosVenda({ perguntas: 3, mensagens: 0, reclamacoes: 0 }),
+        detalheDoPosVenda({ perguntas: 0, mensagens: 2, reclamacoes: 1 }),
+        detalheDoPosVenda({ perguntas: 0, mensagens: 0, reclamacoes: 0 }),
+        detalheDoPosVenda({}),
+      ],
+      ["2 perguntas · 1 mensagem · 1 reclamação abertas", "1 reclamação aberta", "3 perguntas abertas", "2 mensagens · 1 reclamação abertas", undefined, undefined],
+    );
     conferir("sem tela.atendimento o cartao some (e o Shopee, sem recurso, fica)", [rotulos((id) => id !== "tela.atendimento").includes("Pós-venda"), rotulos(() => false)], [false, ["Shopee"]]);
   }
 

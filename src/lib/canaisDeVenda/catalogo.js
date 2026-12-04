@@ -61,6 +61,23 @@ export const CANAIS_DE_VENDA = [
   },
 ];
 
+/**
+ * A linha pequena do cartao Pos-venda: so as contagens maiores que 0 ("2 perguntas · 1 mensagem · 1 reclamação abertas");
+ * nenhuma, sem detalhe (undefined, e o cartao fica sem a linha).
+ */
+export function detalheDoPosVenda({ perguntas = 0, mensagens = 0, reclamacoes = 0 }) {
+  const partes = [
+    [perguntas, "pergunta", "perguntas"],
+    [mensagens, "mensagem", "mensagens"],
+    [reclamacoes, "reclamação", "reclamações"],
+  ]
+    .filter(([quantas]) => quantas > 0)
+    .map(([quantas, uma, varias]) => `${quantas} ${quantas === 1 ? uma : varias}`);
+  if (partes.length === 0) return undefined;
+  const so1 = partes.length === 1 && partes[0].startsWith("1 ");
+  return `${partes.join(" · ")} ${so1 ? "aberta" : "abertas"}`;
+}
+
 /** Os cartoes que a pessoa ve: o que nao tem `recurso` (o "em breve") fica; o resto pede `ver` no recurso. */
 export function canaisVisiveis(pode) {
   return CANAIS_DE_VENDA.filter((canal) => !canal.recurso || pode(canal.recurso, "ver"));

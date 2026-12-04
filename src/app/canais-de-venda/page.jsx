@@ -3,7 +3,7 @@ import GradeDeCartoes from "@/components/ui/GradeDeCartoes";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { contarAbertas } from "@/lib/atendimentoML/banco";
-import { canaisVisiveis } from "@/lib/canaisDeVenda/catalogo";
+import { canaisVisiveis, detalheDoPosVenda } from "@/lib/canaisDeVenda/catalogo";
 
 export const metadata = { title: "Canais de Venda | Sistema Rise" };
 
@@ -16,10 +16,12 @@ export default async function CanaisDeVendaPage() {
   // Acessos: o bloco em ver, e so os cartoes dos canais que a pessoa ve (o "em breve" nao tem tela e fica).
   const { pode } = await exigirAcessoNaPagina("tela.canaisDeVenda", "ver");
   const canais = canaisVisiveis(pode);
-  // Pos-venda: as reclamacoes abertas (ML; a Loja 4hobby soma quando a lista dela existir). Falha do banco nao derruba a grade.
-  const reclamacoesAbertas = canais.some((canal) => canal.recurso === "tela.atendimento") ? await contarAbertas("RECLAMACAO").catch(() => 0) : 0;
-  const detalheDe = (canal) =>
-    canal.recurso === "tela.atendimento" && reclamacoesAbertas > 0 ? `${reclamacoesAbertas} ${reclamacoesAbertas === 1 ? "reclamação aberta" : "reclamações abertas"}` : canal.detalhe;
+  // Pos-venda: o que espera resposta (a Loja 4hobby soma quando a lista dela existir). Falha do banco nao derruba a grade.
+  const contar = (tipo) => contarAbertas(tipo).catch(() => 0);
+  const [perguntas, mensagens, reclamacoes] = canais.some((canal) => canal.recurso === "tela.atendimento")
+    ? await Promise.all([contar("PERGUNTA"), contar("POS_VENDA"), contar("RECLAMACAO")])
+    : [0, 0, 0];
+  const detalheDe = (canal) => (canal.recurso === "tela.atendimento" ? detalheDoPosVenda({ perguntas, mensagens, reclamacoes }) : canal.detalhe);
 
   return (
     <>

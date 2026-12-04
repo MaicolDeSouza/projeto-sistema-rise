@@ -5,8 +5,9 @@ import Sidebar from "@/components/Sidebar";
 import TextoCortadoAoClicar from "@/components/ui/TextoCortadoAoClicar";
 import TravaDaRolagem from "@/components/ui/TravaDaRolagem";
 import { blocos } from "@/lib/blocos";
-import { blocosOcultos } from "@/lib/acessos/resolucao";
+import { blocosOcultos, podeNo } from "@/lib/acessos/resolucao";
 import { sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { contarAbertas } from "@/lib/atendimentoML/banco";
 import { chaveDaSessao, lerOrdemDosCartoes } from "@/lib/ordemDosCartoes/banco";
 import { sessaoDoRise } from "@/lib/sessao";
 import "./globals.css";
@@ -33,6 +34,11 @@ export default async function RootLayout({ children }) {
   const hrefsOcultos = blocosOcultos(acesso.permissoes, blocos.map((bloco) => bloco.href).filter((href) => href !== "/"));
   // A ordem dos botoes do menu que a pessoa arrumou (09/11/2026, por usuario; sem ordem salva, a do Rise).
   const ordemDoMenu = await lerOrdemDosCartoes(chaveDaSessao(acesso), "menu");
+  // O numero ao lado de "Canais de Venda": tudo o que espera resposta no Pos-venda (o tempo de resposta conta no ML, o
+  // dono usa o numero do menu para responder rapido). So para quem tem a tela, e uma falha do banco nunca derruba o menu.
+  const contadores = !hrefsOcultos.includes("/canais-de-venda") && podeNo(acesso.permissoes, "tela.atendimento", "ver")
+    ? { "/canais-de-venda": await contarAbertas().catch(() => 0) }
+    : {};
 
   return (
     <html
@@ -41,7 +47,7 @@ export default async function RootLayout({ children }) {
     >
       <body className="min-h-full">
         <div className="flex min-h-screen flex-col lg:flex-row">
-          <Sidebar sessao={sessao} hrefsOcultos={hrefsOcultos} ordemSalva={ordemDoMenu} />
+          <Sidebar sessao={sessao} hrefsOcultos={hrefsOcultos} ordemSalva={ordemDoMenu} contadores={contadores} />
           <main className="min-w-0 flex-1 px-4 py-6 lg:px-8 lg:py-8">
             {children}
           </main>

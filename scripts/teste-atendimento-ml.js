@@ -428,7 +428,7 @@ try {
     conferir("a tela e a entrada do bloco e as acoes dependem dela", [recursoPorId("tela.atendimento")?.grupo, recursoPorId("acao.atendimentoML.responder")?.pai, recursoPorId("acao.atendimentoML.mcp")?.pai], ["/canais-de-venda", "tela.atendimento", "tela.atendimento"]);
     conferir("o pai vem antes dos filhos", RECURSOS.findIndex((r) => r.id === "tela.atendimento") < RECURSOS.findIndex((r) => r.id === "acao.atendimentoML.responder"), true);
     conferir("a funcao Atendimento (a da Andrea) nasce sem nenhum deles", PERMISSOES_DA_ATENDIMENTO.filter((p) => NOVOS.includes(p.recurso)), []);
-    conferir("Pos-venda saiu do menu (vive em Canais de Venda) e o rotulo do recurso e Pos-venda", [blocos.some((b) => b.href === "/atendimento"), recursoPorId("tela.atendimento")?.rotulo], [false, "Pós-venda"]);
+    conferir("Pos-venda saiu do menu (vive em Canais de Venda) e o rotulo do recurso e Pos-venda", [blocos.some((b) => b.href === "/atendimento"), recursoPorId("tela.atendimento")?.rotulo], [false, "Canais de Venda › Pós-venda"]);
     conferir("a tela e filha de Canais de Venda: sem ele, nao ha caminho ate o cartao", recursoPorId("tela.atendimento")?.pai, "tela.canaisDeVenda");
   }
 
