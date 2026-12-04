@@ -123,6 +123,7 @@ const movimentoDa = async (chave) => {
 
 async function limpar() {
   await prisma.consumoDeInsumo.deleteMany({ where: { OR: [{ chave: { startsWith: "zz:" } }, { sku: { startsWith: "ZZ-INS" } }] } });
+  await prisma.envio.deleteMany({ where: { servicoNome: { startsWith: "ZZ-INS" } } });
   await prisma.caixaDeEnvio.deleteMany({ where: { nome: { startsWith: "CX ZZ-INS" } } });
   // As pecas antes dos produtos: a peca de um kit nao se apaga enquanto o kit a usa.
   await prisma.produtoComponente.deleteMany({ where: { kit: { sku: { startsWith: "ZZ-INS" } } } });
@@ -142,6 +143,9 @@ const pausados = (
 
 // A impressao le as colunas e o modo (ribbon ou direta) daqui: o teste troca e devolve no fim.
 const configDeEtiquetasDeAntes = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" }, select: { colunas: true, modoDeImpressao: true } });
+
+// A compra do frete le o formato da etiqueta (termica ou A4) e regrava o saldo: a linha do dono volta no fim.
+const configDeFreteDeAntes = await prisma.configDeFrete.findUnique({ where: { id: "frete" } });
 
 try {
   await limpar();
@@ -494,8 +498,123 @@ try {
     await prisma.produto.update({ where: { id: ribCurto.id }, data: { insumoRendimento: null } });
     conferir("ribbon sem rendimento nao conta", [await consumirRibbon({ chave: "zz:rib-sem-rend", etiquetas: 2 }), await linha("zz:rib-sem-rend", ["pedido"])], [{ ok: true, rolos: 0 }, null]);
   }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 6: os gatilhos do envio do Rise (a caixa e a etiqueta 10x15 na compra do frete)
+  // -------------------------------------------------------------------------
+  {
+    await limpar();
+    const { provedores } = await import("../src/lib/frete/provedores/registro.js");
+    const { comprarEtiqueta, cancelarEtiqueta, lerEnvio } = await import("../src/lib/frete/envios.js");
+    const { listarCaixas } = await import("../src/lib/frete/caixas.js");
+    const { config } = await import("../src/lib/integracoes/config.js");
+    const { aoComprarEtiqueta, aoCancelarEtiqueta } = await import("../src/lib/insumos/gatilhos.js");
+
+    const cx = await criar("ZZ-INS-CX", "ZZ-INS Caixa 16x11x13", { insumo: true, insumoTipo: "CAIXA_DE_ENVIO", insumoDesde: new Date(), estoque: 10 });
+    const e10 = await criar("ZZ-INS-E10", "ZZ-INS Etiqueta 10x15", { insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date(), estoque: 100 });
+    const medidas = { comprimentoCm: 16, larguraCm: 11, alturaCm: 13, pesoVazioKg: 0.07 };
+    const caixa = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 16x11x13", ...medidas, insumoId: cx.id } });
+    const caixaSemInsumo = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 17x11x13", ...medidas, comprimentoCm: 17 } });
+    const saldos = async () => [(await ler(cx.id)).estoque, (await ler(e10.id)).estoque];
+
+    // Envio pronto para comprar (medido, com declaracao), sem pedido: so o que a compra confere.
+    let numero = 99_600_000;
+    const envioDeTeste = (caixaDeEnvioId = null) =>
+      prisma.envio.create({
+        data: {
+          numero: ++numero,
+          remetente: {},
+          destinatario: {},
+          caixaDeEnvioId,
+          comprimentoCm: 16,
+          larguraCm: 11,
+          alturaCm: 13,
+          pesoKg: 0.2,
+          valorDeclarado: 10,
+          medidaConferida: true,
+          tipoDeDocumento: "DECLARACAO",
+          itensDaDeclaracao: [{ descricao: "ZZ-INS", quantidade: 1, valorUnitario: 10 }],
+          servicoId: "2",
+          servicoNome: "ZZ-INS SEDEX",
+          transportadoraNome: "Correios",
+          precoCotado: 10,
+        },
+      });
+
+    // O Melhor Envio do teste: um provedor falso no lugar do de verdade no registro (SEM rede), com a falha sob comando.
+    const falso = {
+      id: "MELHOR_ENVIO",
+      falhar: false,
+      saldo: async () => ({ saldo: 1000 }),
+      async comprar(envio, { aoCriarNoCarrinho } = {}) {
+        if (falso.falhar) throw new Error("zz fora do ar");
+        await aoCriarNoCarrinho?.(`zz-ins-${envio.id}`, "ORD-ZZ-INS");
+        return { idNoProvedor: `zz-ins-${envio.id}`, protocolo: "ORD-ZZ-INS", custo: 10, rastreio: "ZZ0000BR", validoAte: null, eventos: [] };
+      },
+      cancelar: async () => ({}),
+    };
+    const deVerdade = provedores.splice(0, provedores.length, falso);
+    const travaDeAntes = config.travas.freteCompra;
+    config.travas.freteCompra = true;
+    const formato = (valor) => prisma.configDeFrete.upsert({ where: { id: "frete" }, update: { formatoDeImpressao: valor }, create: { id: "frete", formatoDeImpressao: valor } });
+    const comFormato = async (valor, acao) => {
+      await formato(valor);
+      try {
+        return await acao();
+      } finally {
+        await formato("TERMICA");
+      }
+    };
+    const comprar = (envio, opcoes) => comprarEtiqueta(envio.id, "zz", opcoes);
+
+    try {
+      await formato("TERMICA");
+      const [envio1, envio2, envio3, envio4, envio5, envio6, envio7] = [await envioDeTeste(caixa.id), await envioDeTeste(), await envioDeTeste(caixa.id), await envioDeTeste(caixa.id), await envioDeTeste(caixa.id), await envioDeTeste(caixaSemInsumo.id), await envioDeTeste()];
+
+      conferir("a compra de teste da certo", [(await comprar(envio1)).ok, (await lerEnvio(envio1.id)).status], [true, "A_POSTAR"]);
+      conferir("compra desconta a caixa e a 10x15", await saldos(), [9, 99]);
+      conferir("as linhas da compra", [await linha(`envio:${envio1.id}:caixa`, ["sku", "baixado", "origem"]), await linha(`envio:${envio1.id}:etiqueta`, ["sku", "baixado", "origem"])], [{ sku: "ZZ-INS-CX", baixado: 1, origem: "envio" }, { sku: "ZZ-INS-E10", baixado: 1, origem: "envio" }]);
+      conferir("comprado nao desconta de novo", [(await comprar(envio1)).ok, await saldos()], [false, [9, 99]]);
+      conferir("cancelar da certo", (await cancelarEtiqueta(envio1.id, "teste", "zz")).envio?.status, "CANCELADO");
+      conferir("cancelar devolve a caixa e nao a etiqueta", await saldos(), [10, 99]);
+      await comprar(envio2);
+      conferir("Outra medida nao desconta caixa", await saldos(), [10, 98]);
+      await comFormato("A4", () => comprar(envio3));
+      conferir("formato A4 nao desconta a 10x15", await saldos(), [9, 98]);
+      falso.falhar = true;
+      const falhou = await comprar(envio4);
+      falso.falhar = false;
+      conferir("compra que falha no provedor nao desconta", [falhou.ok, await saldos()], [false, [9, 98]]);
+      conferir(
+        "baixa que lanca nao derruba a compra",
+        [(await comprar(envio5, { aoConsumir: async () => { throw new Error("zz"); } })).ok, (await lerEnvio(envio5.id)).status],
+        [true, "A_POSTAR"],
+      );
+      conferir("a baixa que lancou nao descontou", await saldos(), [9, 98]);
+      await comprar(envio6);
+      conferir("caixa sem insumo so desconta a 10x15", await saldos(), [9, 97]);
+      await comFormato(null, () => comprar(envio7));
+      conferir("sem formato escolhido nao desconta a 10x15", await saldos(), [9, 97]);
+      conferir("caixa traz o insumo", (await listarCaixas()).find((c) => c.id === caixa.id).insumo.sku, "ZZ-INS-CX");
+      conferir("caixa sem insumo traz nulo", (await listarCaixas()).find((c) => c.id === caixaSemInsumo.id).insumo, null);
+
+      // O gatilho sozinho: cada baixa no seu try/catch, e nada lanca para fora.
+      const chamadas = [];
+      await aoComprarEtiqueta({ id: "zz-envio", caixaDeEnvioId: caixa.id }, { consumir: async (dados) => { chamadas.push([dados.chave, dados.quantidade]); throw new Error("zz"); } });
+      conferir("consumo que lanca nao lanca para fora, e tenta os dois", chamadas, [["envio:zz-envio:caixa", 1], ["envio:zz-envio:etiqueta", 1]]);
+      conferir("cancelar o que nunca descontou nao lanca", await aoCancelarEtiqueta({ id: "zz-nunca" }), undefined);
+      conferir("gatilho sem envio nao lanca", [await aoComprarEtiqueta(null), await aoCancelarEtiqueta(null)], [undefined, undefined]);
+    } finally {
+      provedores.splice(0, provedores.length, ...deVerdade);
+      config.travas.freteCompra = travaDeAntes;
+    }
+  }
 } finally {
   await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-ins" } });
+  if (configDeFreteDeAntes) {
+    const { id: _id, atualizadoEm: _atualizadoEm, ...linhaDoFrete } = configDeFreteDeAntes;
+    await prisma.configDeFrete.update({ where: { id: "frete" }, data: linhaDoFrete });
+  } else await prisma.configDeFrete.deleteMany({ where: { id: "frete" } });
   if (configDeEtiquetasDeAntes) await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { colunas: configDeEtiquetasDeAntes.colunas, modoDeImpressao: configDeEtiquetasDeAntes.modoDeImpressao } });
   else await prisma.configDeEtiquetas.deleteMany({ where: { id: "etiquetas" } });
   await limpar();

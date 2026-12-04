@@ -25,6 +25,7 @@ export default function FormularioDeEnvios({ inicial, podeEditar }) {
     limiteDeSaldo: paraTexto(Number(inicial.limiteDeSaldo ?? 50).toFixed(2)),
     senhaNova: "",
     documentoRastreioJT: inicial.documentoRastreioJT ?? "",
+    formatoDeImpressao: inicial.formatoDeImpressao ?? "",
   });
   const [erros, setErros] = useState({});
   const [salvo, setSalvo] = useState(false);
@@ -75,6 +76,25 @@ export default function FormularioDeEnvios({ inicial, podeEditar }) {
             value={campos.percentualDePesoExtra}
             onChange={(e) => mudar("percentualDePesoExtra", e.target.value)}
           />
+          <Campo
+            nome="formatoDeImpressao"
+            rotulo="Etiqueta de envio impressa em"
+            ajuda="Na térmica, cada etiqueta de frete comprada no Rise desconta uma etiqueta 10×15 dos insumos. Em A4 nada é descontado."
+            erro={erros.formatoDeImpressao}
+          >
+            <select
+              id="formatoDeImpressao"
+              name="formatoDeImpressao"
+              disabled={!podeEditar}
+              value={campos.formatoDeImpressao}
+              onChange={(e) => mudarTexto("formatoDeImpressao", e.target.value)}
+              className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.formatoDeImpressao)} bg-superficie`}
+            >
+              <option value="">Não informado</option>
+              <option value="TERMICA">Térmica 10×15</option>
+              <option value="A4">Folha A4</option>
+            </select>
+          </Campo>
         </div>
         <h2 className="mt-6 border-t border-borda pt-4 text-sm font-semibold">Saldo do Melhor Envio</h2>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">

@@ -11,6 +11,7 @@ import { lerDecimal } from "./regras";
 
 const ID = "frete";
 const PADRAO = { acrescimoDeEmbalagem: 1, percentualDePesoExtra: 10, momentoDoAviso: "POSTADO" };
+const FORMATOS_DE_IMPRESSAO = ["TERMICA", "A4"];
 
 export async function lerConfigDeFrete() {
   const linha = await prisma.configDeFrete.upsert({ where: { id: ID }, update: {}, create: { id: ID, ...PADRAO } });
@@ -44,9 +45,17 @@ export async function salvarConfigDeFrete(entrada) {
     if (cpf && !validarCpf(cpf)) erros.documentoRastreioJT = "CPF inválido.";
     else documento.documentoRastreioJT = cpf ? formatarCpf(cpf) : null;
   }
+  // O formato da etiqueta de envio (03/12/2026): na termica (10x15) cada etiqueta comprada desconta uma do insumo; A4 ou
+  // vazio nao desconta. So muda quando o campo vem, como o CPF acima.
+  const formato = {};
+  if (entrada && Object.hasOwn(entrada, "formatoDeImpressao")) {
+    const valor = String(entrada.formatoDeImpressao ?? "").trim();
+    if (valor && !FORMATOS_DE_IMPRESSAO.includes(valor)) erros.formatoDeImpressao = "Escolha térmica 10×15 ou A4.";
+    else formato.formatoDeImpressao = valor || null;
+  }
   if (Object.keys(erros).length) return { ok: false, erros };
 
-  const dados = { acrescimoDeEmbalagem: acrescimo, percentualDePesoExtra: percentual, ...textos, ...documento };
+  const dados = { acrescimoDeEmbalagem: acrescimo, percentualDePesoExtra: percentual, ...textos, ...documento, ...formato };
   await prisma.configDeFrete.upsert({ where: { id: ID }, update: dados, create: { id: ID, ...PADRAO, ...dados } });
   return { ok: true };
 }

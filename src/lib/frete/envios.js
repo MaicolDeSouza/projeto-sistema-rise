@@ -1,5 +1,6 @@
 import { lerDadosDaEmpresa } from "@/lib/compras/empresa";
 import { prisma } from "@/lib/db";
+import { aoCancelarEtiqueta, aoComprarEtiqueta } from "@/lib/insumos/gatilhos";
 import { config } from "@/lib/integracoes/config";
 
 import { cotarFrete } from "./cotacao";
@@ -269,7 +270,7 @@ const mensagemDe = (erro) => (erro?.name === "ErroDoProvedor" ? erro.message : "
  * falha no meio volta a RASCUNHO com ele, e a proxima tentativa continua de onde parou, sem outro carrinho.
  * @returns {Promise<{ ok: true, envio } | { ok: false, erro }>}
  */
-export async function comprarEtiqueta(envioId, login, { aoComprar } = {}) {
+export async function comprarEtiqueta(envioId, login, { aoComprar, aoConsumir = aoComprarEtiqueta } = {}) {
   const agora = Date.now();
   const envio = await prisma.envio.findUnique({
     where: { id: String(envioId ?? "") },
@@ -324,6 +325,13 @@ export async function comprarEtiqueta(envioId, login, { aoComprar } = {}) {
     return { ok: false, erro: mensagem };
   }
   console.info(`[frete] etiqueta do envio ${envio.numero} comprada por ${login ?? "?"}`);
+  // Os insumos da embalagem (a caixa e a etiqueta 10x15), depois de a compra estar gravada e fora dela: a baixa que
+  // falha nunca derruba a etiqueta que ja foi paga. `aoConsumir` so muda no teste.
+  try {
+    await aoConsumir(envio);
+  } catch (erro) {
+    console.error("[frete] baixa dos insumos:", erro?.message ?? erro);
+  }
   if (envio.pedidoDeVendaId && aoComprar) await aoComprar(envio.pedidoDeVendaId).catch((erro) => console.error("[frete] lucro do pedido:", erro?.message ?? erro));
   // O saldo depois da compra (pedido do dono em 23/11/2026): a etiqueta que derruba o saldo abaixo do limite avisa no
   // Telegram na proxima volta da rotina, sem esperar a leitura de hora em hora. Nunca lanca.
@@ -358,6 +366,8 @@ export async function cancelarEtiqueta(envioId, motivo, login, { aoMudarCusto } 
   }
   await prisma.envio.update({ where: { id: envio.id }, data: { status: "CANCELADO", canceladoEm: new Date(), ultimoErro: null } });
   console.info(`[frete] etiqueta do envio ${envio.numero} cancelada por ${login ?? "?"}`);
+  // A caixa volta ao estoque dos insumos (a 10x15 nao: ja foi impressa). Nunca lanca.
+  await aoCancelarEtiqueta(envio);
   if (envio.pedidoDeVendaId && aoMudarCusto) await aoMudarCusto(envio.pedidoDeVendaId).catch((erro) => console.error("[frete] lucro do pedido:", erro?.message ?? erro));
   return { ok: true, envio: await lerEnvio(envio.id) };
 }

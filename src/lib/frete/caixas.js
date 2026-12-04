@@ -21,6 +21,8 @@ function paraTela(caixa) {
     alturaInternaCm: numero(caixa.alturaInternaCm),
     pesoVazioKg: numero(caixa.pesoVazioKg),
     ativo: caixa.ativo,
+    // O insumo que a compra da etiqueta desconta (ligado no cadastro do produto); nulo = a caixa nao e controlada.
+    insumo: caixa.insumo ? { id: caixa.insumo.id, sku: caixa.insumo.sku, nome: caixa.insumo.tituloBase, estoque: caixa.insumo.estoque } : null,
   };
 }
 
@@ -28,7 +30,10 @@ const volume = (caixa) => caixa.comprimentoCm * caixa.larguraCm * caixa.alturaCm
 
 /** Da menor para a maior: e a ordem em que o operador procura a caixa na lista. */
 export async function listarCaixas({ soAtivas = false } = {}) {
-  const linhas = await prisma.caixaDeEnvio.findMany({ where: soAtivas ? { ativo: true } : {} });
+  const linhas = await prisma.caixaDeEnvio.findMany({
+    where: soAtivas ? { ativo: true } : {},
+    include: { insumo: { select: { id: true, sku: true, tituloBase: true, estoque: true } } },
+  });
   return linhas.map(paraTela).sort((a, b) => volume(a) - volume(b) || a.nome.localeCompare(b.nome));
 }
 

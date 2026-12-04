@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { lerConfigDeEtiquetas } from "@/lib/etiquetas/config";
-import { consumirInsumo, consumirRibbon, insumoDoTipo } from "@/lib/insumos/consumo";
+import { consumirInsumo, consumirRibbon, devolverConsumo, insumoDoTipo } from "@/lib/insumos/consumo";
 import { etiquetasFisicas } from "@/lib/insumos/regras";
 
 /**
@@ -56,5 +56,47 @@ export async function aoImprimir(trabalho, { consumir = consumirInsumo } = {}) {
     } catch (erro) {
       avisar("saquinho", erro);
     }
+  }
+}
+
+/**
+ * A etiqueta do frete foi comprada (`comprarEtiqueta`, depois de gravar A_POSTAR).
+ *
+ * - caixa: 1 do insumo ligado a caixa do envio (`CaixaDeEnvio.insumoId`); "Outra medida" e caixa sem insumo nao gastam;
+ * - etiqueta 10x15: 1 por pacote, so quando a etiqueta sai na termica (`ConfigDeFrete.formatoDeImpressao` "TERMICA";
+ *   A4 ou vazio e folha comum, que nao e insumo controlado).
+ *
+ * @param {{ id: string, caixaDeEnvioId?: string | null }} envio
+ */
+export async function aoComprarEtiqueta(envio, { consumir = consumirInsumo } = {}) {
+  if (!envio?.id) return;
+
+  try {
+    const caixa = envio.caixaDeEnvioId ? await prisma.caixaDeEnvio.findUnique({ where: { id: envio.caixaDeEnvioId }, select: { insumoId: true } }) : null;
+    if (caixa?.insumoId) await consumir({ chave: `envio:${envio.id}:caixa`, produtoId: caixa.insumoId, quantidade: 1, origem: "envio" });
+  } catch (erro) {
+    avisar("caixa do envio", erro);
+  }
+
+  try {
+    const frete = await prisma.configDeFrete.findUnique({ where: { id: "frete" }, select: { formatoDeImpressao: true } });
+    const etiqueta = frete?.formatoDeImpressao === "TERMICA" ? await insumoDoTipo("ETIQUETA_DE_ENVIO") : null;
+    if (etiqueta) await consumir({ chave: `envio:${envio.id}:etiqueta`, produtoId: etiqueta.id, quantidade: 1, origem: "envio" });
+  } catch (erro) {
+    avisar("etiqueta do envio", erro);
+  }
+}
+
+/**
+ * A etiqueta foi cancelada antes de postar (`cancelarEtiqueta`): a caixa volta ao estoque. A 10x15 nao volta, porque ja
+ * foi impressa.
+ * @param {{ id: string }} envio
+ */
+export async function aoCancelarEtiqueta(envio) {
+  if (!envio?.id) return;
+  try {
+    await devolverConsumo(`envio:${envio.id}:caixa`);
+  } catch (erro) {
+    avisar("devolucao da caixa", erro);
   }
 }

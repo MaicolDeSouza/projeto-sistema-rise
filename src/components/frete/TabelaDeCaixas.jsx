@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 
@@ -22,6 +23,8 @@ const ORDENS = {
   internas: (caixa) => volume(medidasInternas(caixa)),
   peso: (caixa) => caixa.pesoVazioKg,
   situacao: (caixa) => (caixa.ativo ? 0 : 1),
+  // Pelo saldo do insumo, com a caixa sem insumo no fim: e a coluna que diz qual caixa esta acabando.
+  insumo: (caixa) => (caixa.insumo ? caixa.insumo.estoque : Number.MAX_SAFE_INTEGER),
 };
 
 /**
@@ -63,6 +66,9 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
     });
   }
 
+  // A coluna Insumo so existe quando alguma caixa esta ligada a um (o vinculo e feito no cadastro do produto insumo).
+  const temInsumo = caixas.some((caixa) => caixa.insumo);
+
   const cabecalho = (campo, rotulo, className) => (
     <CabecalhoOrdenavel campo={campo} rotulo={rotulo} ordenar={ordem.ordenar} direcao={ordem.direcao} aoClicar={ordenarPor} className={className} />
   );
@@ -92,6 +98,7 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
               {cabecalho("internas", "Medidas internas")}
               {cabecalho("peso", "Peso vazio", "text-right")}
               {cabecalho("situacao", "Situação")}
+              {temInsumo && cabecalho("insumo", "Insumo")}
               <th className="w-20 px-3 py-2.5" aria-label="Ações" />
             </tr>
           </thead>
@@ -112,6 +119,15 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
                       {caixa.ativo ? "Ativa" : "Inativa"}
                     </span>
                   </td>
+                  {temInsumo && (
+                    <td className="px-3 py-2.5 tabular-nums">
+                      {caixa.insumo && (
+                        <Link href={`/produtos/${caixa.insumo.id}`} title={caixa.insumo.nome} className="text-acento hover:underline">
+                          {caixa.insumo.sku} · {caixa.insumo.estoque} un.
+                        </Link>
+                      )}
+                    </td>
+                  )}
                   <td className="px-3 py-2.5">
                     <div className="flex justify-end gap-1">
                       <button

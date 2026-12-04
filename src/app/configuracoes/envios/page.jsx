@@ -31,6 +31,7 @@ export default async function EnviosPage() {
           limiteDeSaldo: Number(config.limiteDeSaldo),
           senhaInicial: !config.senhaDaRecarga,
           documentoRastreioJT: config.documentoRastreioJT ?? "",
+          formatoDeImpressao: config.formatoDeImpressao ?? "",
         }}
         podeEditar={podeEditar}
       />

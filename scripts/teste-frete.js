@@ -321,6 +321,23 @@ const { lerConfigDeFrete, salvarConfigDeFrete } = await import("../src/lib/frete
 const configDoDono = await prisma.configDeFrete.findUnique({ where: { id: "frete" } });
 const limparCaixas = () => prisma.caixaDeEnvio.deleteMany({ where: { OR: [{ nome: { startsWith: "CX 9" } }, { nome: { startsWith: "CX ZZ" } }] } });
 
+// Insumos (03/12/2026): toda compra de teste descontaria os insumos de verdade (a caixa ligada a "CX 16x11x3" e a etiqueta
+// 10x15 do dono). Durante o teste as caixas do dono ficam sem insumo e a etiqueta de envio dele fica inativa; o `finally`
+// do fim do arquivo devolve tudo, mesmo se um bloco lancar. O corpo deste `try` nao esta recuado de proposito: sao todos
+// os blocos do arquivo, e recuar mil linhas esconderia a mudanca.
+const limparInsumos = async () => {
+  await prisma.consumoDeInsumo.deleteMany({ where: { sku: { startsWith: "ZZ-FRETE-INS" } } });
+  await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-FRETE-INS" } } });
+};
+await limparInsumos();
+const insumosDoDono = {
+  caixas: await prisma.caixaDeEnvio.findMany({ where: { insumoId: { not: null } }, select: { id: true, insumoId: true } }),
+  etiquetas: (await prisma.produto.findMany({ where: { insumo: true, ativo: true, insumoTipo: "ETIQUETA_DE_ENVIO" }, select: { id: true } })).map((p) => p.id),
+};
+await prisma.caixaDeEnvio.updateMany({ where: { insumoId: { not: null } }, data: { insumoId: null } });
+if (insumosDoDono.etiquetas.length) await prisma.produto.updateMany({ where: { id: { in: insumosDoDono.etiquetas } }, data: { ativo: false } });
+try {
+
 try {
   await limparCaixas();
   console.log("\nBanco: caixas e configuração");
@@ -357,6 +374,13 @@ try {
   await salvarConfigDeFrete({ acrescimoDeEmbalagem: "1", percentualDePesoExtra: "10", assuntoDoEmail: "  Postado: {pedido} ", textoDoEmail: "", textoDoWhatsapp: "Oi {cliente}" });
   const comTextos = await lerConfigDeFrete();
   conferir("textos do aviso", [comTextos.assuntoDoEmail, comTextos.textoDoEmail, comTextos.textoDoWhatsapp], ["Postado: {pedido}", null, "Oi {cliente}"]);
+  // O formato da etiqueta (03/12/2026): na termica cada etiqueta comprada desconta uma 10x15 dos insumos.
+  const base = { acrescimoDeEmbalagem: "1", percentualDePesoExtra: "10" };
+  conferir("formato da etiqueta grava", [(await salvarConfigDeFrete({ ...base, formatoDeImpressao: "TERMICA" })).ok, (await lerConfigDeFrete()).formatoDeImpressao], [true, "TERMICA"]);
+  conferir("formato: quem não manda não apaga", [(await salvarConfigDeFrete(base)).ok, (await lerConfigDeFrete()).formatoDeImpressao], [true, "TERMICA"]);
+  conferir("formato A4", [(await salvarConfigDeFrete({ ...base, formatoDeImpressao: "A4" })).ok, (await lerConfigDeFrete()).formatoDeImpressao], [true, "A4"]);
+  conferir("formato vazio vira nulo", [(await salvarConfigDeFrete({ ...base, formatoDeImpressao: "" })).ok, (await lerConfigDeFrete()).formatoDeImpressao], [true, null]);
+  conferir("formato desconhecido recusado", "formatoDeImpressao" in ((await salvarConfigDeFrete({ ...base, formatoDeImpressao: "LASER" })).erros ?? {}), true);
   conferir("assunto longo recusado", "assuntoDoEmail" in ((await salvarConfigDeFrete({ acrescimoDeEmbalagem: "1", percentualDePesoExtra: "10", assuntoDoEmail: "x".repeat(200) })).erros ?? {}), true);
 } finally {
   await limparCaixas();
@@ -773,6 +797,13 @@ try {
   };
   const medido = { caixaId: cx3.id, pesoKg: "0,2", tipoDeDocumento: "NFE", chaveNfe: "4".repeat(44) };
 
+  // Insumos (03/12/2026): a caixa do envio ligada a um insumo de teste e a 10x15, com a etiqueta saindo na termica.
+  const insumoCx = await prisma.produto.create({ data: { sku: "ZZ-FRETE-INS-CX", tituloBase: "ZZ Caixa de envio", insumo: true, insumoTipo: "CAIXA_DE_ENVIO", insumoDesde: new Date(), estoque: 10 } });
+  const insumoE10 = await prisma.produto.create({ data: { sku: "ZZ-FRETE-INS-E10", tituloBase: "ZZ Etiqueta 10x15", insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date(), estoque: 100 } });
+  await prisma.caixaDeEnvio.update({ where: { id: cx3.id }, data: { insumoId: insumoCx.id } });
+  await prisma.configDeFrete.update({ where: { id: "frete" }, data: { formatoDeImpressao: "TERMICA" } });
+  const insumos = async () => [(await prisma.produto.findUnique({ where: { id: insumoCx.id } })).estoque, (await prisma.produto.findUnique({ where: { id: insumoE10.id } })).estoque];
+
   const envio = await comItens("ZZ-FRETE-COMPRA-1");
   conferir("rascunho leva os itens como declaração", envio.itensDaDeclaracao, [{ descricao: "ZZ Display LCD", quantidade: 2, valorUnitario: 24.85 }]);
   conferir("remetente com a inscrição estadual", "inscricaoEstadual" in (await prisma.envio.findUnique({ where: { id: envio.id } })).remetente, true);
@@ -790,6 +821,7 @@ try {
   conferir("serviço que sumiu", (await conferirPacote(envio.id, medido, "zz")).erro, "O serviço escolhido não atende o pacote medido: cote de novo.");
   await prisma.envio.update({ where: { id: envio.id }, data: { servicoId: "2" } });
   conferir("trava fechada recusa", (await comprarEtiqueta(envio.id, "zz")).erro, "A compra de etiquetas está travada (FRETE_COMPRA).");
+  conferir("insumos: compra recusada não desconta", await insumos(), [10, 100]);
 
   liberarTrava();
   const carrinhosAntes = falso.pedidosDeCarrinho;
@@ -803,6 +835,7 @@ try {
     [comprado.status, comprado.compradoPor, comprado.custo, Boolean(comprado.rastreio), comprado.linkDoRastreio?.startsWith("https://melhorrastreio.com.br/rastreio/"), Boolean(comprado.validoAte)],
     ["A_POSTAR", "zz", 25.84, true, true, true],
   );
+  conferir("insumos: clique duplo desconta uma caixa e uma 10x15", await insumos(), [9, 99]);
   conferir("o carrinho levou a tag do pedido", falso.ultimoCarrinho.options.tags[0].tag, "Pedido ZZ-FRETE-COMPRA-1");
   conferir("comprado não compra de novo", (await comprarEtiqueta(envio.id, "zz")).erro, "Esta etiqueta já foi comprada.");
   conferir("comprado não reconfere", (await conferirPacote(envio.id, medido, "zz")).erro, "Esta etiqueta já foi comprada.");
@@ -814,12 +847,14 @@ try {
   falso.falharEm = null;
   const depoisDaQueda = await lerEnvio(envio2.id);
   conferir("queda: volta a rascunho com o id", [caiu.ok, depoisDaQueda.status, Boolean(depoisDaQueda.idNoProvedor), Boolean(depoisDaQueda.ultimoErro)], [false, "RASCUNHO", true, true]);
+  conferir("insumos: queda no pagamento não desconta", await insumos(), [9, 99]);
   const PELA_METADE = "Há uma compra pela metade neste envio: use Comprar etiqueta para continuar.";
   conferir("compra pela metade não deixa cotar de novo", (await salvarRascunhoDoPedido(envio2.pedidoDeVendaId, { pacote, servico: sedex, cotadoEm: new Date().toISOString() }, "zz")).erro, PELA_METADE);
   conferir("compra pela metade não deixa reconferir", (await conferirPacote(envio2.id, medido, "zz")).erro, PELA_METADE);
   const antesDaRetomada = falso.pedidosDeCarrinho;
   const retomou = await comprarEtiqueta(envio2.id, "zz");
   conferir("retomada não cria carrinho", [retomou.ok, falso.pedidosDeCarrinho - antesDaRetomada, retomou.envio?.status], [true, 0, "A_POSTAR"]);
+  conferir("insumos: a retomada desconta uma vez", await insumos(), [8, 98]);
 
   const envio5 = await comItens("ZZ-FRETE-COMPRA-5");
   await conferirPacote(envio5.id, medido, "zz");
@@ -918,9 +953,11 @@ try {
   const link = await linkDaEtiqueta(envio.id);
   conferir("imprimir devolve o link", [link.ok, link.url?.includes((await lerEnvio(envio.id)).idNoProvedor)], [true, true]);
   conferir("cancelar rascunho recusa", (await cancelarEtiqueta(envio4.id, "teste", "zz")).erro, "Só a etiqueta a postar pode ser cancelada.");
+  const insumosAntesDeCancelar = await insumos();
   falso.recusarCancelamento = true;
   const recusado = await cancelarEtiqueta(envio.id, "teste", "zz");
   falso.recusarCancelamento = false;
+  conferir("insumos: cancelamento recusado não devolve", await insumos(), insumosAntesDeCancelar);
   conferir("cancelamento recusado fica a postar", [recusado.erro, (await lerEnvio(envio.id)).status], ["O Melhor Envio recusou: Envio já postado não pode ser cancelado.", "A_POSTAR"]);
   const mudados = [];
   const cancelado = await cancelarEtiqueta(envio.id, "teste", "zz", { aoMudarCusto: async (pedidoId) => mudados.push(pedidoId) });
@@ -929,12 +966,16 @@ try {
     [cancelado.ok, cancelado.envio?.status, Boolean(cancelado.envio?.canceladoEm), mudados.length],
     [true, "CANCELADO", true, 1],
   );
+  conferir("insumos: cancelar devolve a caixa e não a 10x15", await insumos(), [insumosAntesDeCancelar[0] + 1, insumosAntesDeCancelar[1]]);
   conferir("cancelado pode cotar de novo", (await salvarRascunhoDoPedido(envio.pedidoDeVendaId, { pacote, servico: sedex, cotadoEm: new Date().toISOString() }, "zz")).ok, true);
 } finally {
   liberarTrava(false);
   falso.falharEm = null;
   falso.saldo = 123.45;
   await limparEnvios();
+  // O insumo apagado solta a caixa (SetNull); o formato da etiqueta volta ao do dono.
+  await limparInsumos();
+  await prisma.configDeFrete.updateMany({ where: { id: "frete" }, data: { formatoDeImpressao: configDoDono?.formatoDeImpressao ?? null } });
   await devolverConexaoDoDono();
 }
 
@@ -1404,6 +1445,12 @@ try {
 }
 
 // ---------------------------------------------------------------------------
+
+} finally {
+  await limparInsumos();
+  for (const caixa of insumosDoDono.caixas) await prisma.caixaDeEnvio.updateMany({ where: { id: caixa.id }, data: { insumoId: caixa.insumoId } });
+  if (insumosDoDono.etiquetas.length) await prisma.produto.updateMany({ where: { id: { in: insumosDoDono.etiquetas } }, data: { ativo: true } });
+}
 
 servidor.close();
 // O saldo do Melhor Envio do dono (23/11/2026): toda compra de teste rele o saldo do falso; os campos do comeco voltam aqui.
