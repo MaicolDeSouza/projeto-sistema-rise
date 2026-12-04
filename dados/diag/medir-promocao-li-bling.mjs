@@ -83,8 +83,7 @@ async function devolverDeVerdade() {
 }
 for (const sinal of ["SIGINT", "SIGTERM"]) {
   process.on(sinal, async () => {
-    console.log(`
-${sinal}: devolvendo os valores originais antes de sair`);
+    console.log(`${sinal}: devolvendo os valores originais antes de sair`);
     await devolver();
     process.exit(130);
   });

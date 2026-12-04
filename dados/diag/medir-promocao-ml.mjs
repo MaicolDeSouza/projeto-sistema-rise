@@ -85,8 +85,7 @@ async function removerDeVerdade() {
 }
 for (const sinal of ["SIGINT", "SIGTERM"]) {
   process.on(sinal, async () => {
-    console.log(`
-${sinal}: removendo a promocao antes de sair`);
+    console.log(`${sinal}: removendo a promocao antes de sair`);
     await remover();
     process.exit(130);
   });
