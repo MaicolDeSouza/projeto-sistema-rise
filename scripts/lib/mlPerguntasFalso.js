@@ -26,6 +26,8 @@ export function criarMlPerguntasFalso({ vendedorId = "212386247" } = {}) {
   const mensagensEnviadas = [];
   // Reclamacoes: id -> { status, tipo, etapa, acoes, mensagens: [da mais antiga para a mais nova] }.
   const reclamacoes = new Map();
+  // Os pedidos que o `/orders/{id}` devolve (04/12/2026: a reclamacao fora do Rise le o produto por ele). Fora daqui, 404.
+  const pedidos = new Map();
   const mensagensDeReclamacaoEnviadas = [];
   let foraDoAr = false;
   let sequencia = 0;
@@ -114,6 +116,12 @@ export function criarMlPerguntasFalso({ vendedorId = "212386247" } = {}) {
     const [caminho, consulta = ""] = String(caminhoComQuery).split("?");
     const params = { ...Object.fromEntries(new URLSearchParams(consulta)), ...parametros };
     chamadas.push({ metodo: "GET", caminho, params });
+    const doPedido = caminho.startsWith("/orders/") ? [caminho, caminho.slice("/orders/".length)] : null;
+    if (doPedido) {
+      const pedido = pedidos.get(decodeURIComponent(doPedido[1]));
+      if (!pedido) return resposta(404, { message: "Order not found", status: 404 });
+      return resposta(200, { id: pedido.numero, pack_id: pedido.packId, order_items: pedido.itens.map((i) => ({ item: { id: i.itemId, title: i.titulo }, quantity: i.quantidade })) });
+    }
     if (caminho.startsWith("/messages")) {
       if (foraDoAr) return resposta(503, { message: "Service unavailable", status: 503 });
       if (caminho === "/messages/unread") {
@@ -293,6 +301,10 @@ export function criarMlPerguntasFalso({ vendedorId = "212386247" } = {}) {
     },
     fecharReclamacao(id) {
       reclamacoes.get(String(id)).status = "closed";
+    },
+    /** Um pedido que o `/orders/{numero}` devolve: `itens` = `[{ titulo, itemId, quantidade }]`. */
+    porPedido(numero, itens, packId = null) {
+      pedidos.set(String(numero), { numero: String(numero), packId, itens });
     },
     reclamacaoForaDoAr(id, valor = true) {
       reclamacoes.get(String(id)).foraDoAr = valor;

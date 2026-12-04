@@ -197,10 +197,15 @@ export async function listarReclamacoes({ pagina = 1, porPagina = 25, ordenar = 
     prisma.reclamacaoML.count({ where }),
     prisma.reclamacaoML.findMany({ where, orderBy, skip: (Math.max(1, pagina) - 1) * porPagina, take: porPagina, include: { pedido: { select: { id: true, numero: true, nomeDoComprador: true, total: true } } } }),
   ]);
+  // As que tem conversa no Atendimento do ML (04/12/2026): a linha ganha o link para ela.
+  const comConversa = new Set(
+    (await prisma.atendimentoML.findMany({ where: { tipo: "RECLAMACAO", idExterno: { in: linhas.map((r) => r.id) } }, select: { idExterno: true } })).map((a) => a.idExterno),
+  );
   return {
     total,
     linhas: linhas.map((r) => ({
       id: r.id,
+      conversa: comConversa.has(r.id),
       abertaEm: r.abertaEm,
       tipo: r.tipo,
       status: r.status,

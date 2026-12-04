@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { Plus, ShieldAlert } from "lucide-react";
 
 import TabelaAnunciosML from "@/components/anuncios/ml/TabelaAnunciosML";
 import Paginacao from "@/components/mercados/Paginacao";
@@ -8,6 +8,7 @@ import CampoBusca from "@/components/ui/CampoBusca";
 import LinkDeVolta from "@/components/ui/LinkDeVolta";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { contarAbertas } from "@/lib/atendimentoML/banco";
 import { listarAnunciosML } from "@/lib/canaisDeVenda/ml/banco";
 import { ultimaVerificacaoML } from "@/lib/canaisDeVenda/ml/anunciosAntigos";
 import BotaoVerificarAnunciosAntigos from "@/components/anuncios/ml/BotaoVerificarAnunciosAntigos";
@@ -29,6 +30,8 @@ export default async function MercadoLivrePage({ searchParams }) {
   const { pode } = await exigirAcessoNaPagina("tela.canaisDeVenda.mercadoLivre", "ver");
   const podeEditar = pode("tela.canaisDeVenda.mercadoLivre", "editar");
   const verConcorrencia = pode("dado.concorrentes", "ver");
+  const verReclamacoes = pode("tela.atendimento", "ver");
+  const reclamacoesAbertas = verReclamacoes ? await contarAbertas("RECLAMACAO").catch(() => 0) : 0;
   const params = await searchParams;
   const busca = textoDe(params?.q);
   const ordenar = textoDe(params?.ordenar);
@@ -60,6 +63,18 @@ export default async function MercadoLivrePage({ searchParams }) {
         acao={
           <div className="flex flex-wrap items-center gap-2">
             {/* Varredura provisoria dos anuncios antigos da conta (09/11/2026): secundario, ao lado da acao principal. */}
+            {/* Reclamacoes do ML (04/12/2026, Opcao 1 do dono): a aba do Atendimento, com as abertas em vermelho. */}
+            {verReclamacoes && (
+              <Link
+                href="/atendimento?tipo=reclamacoes"
+                title={reclamacoesAbertas ? `${reclamacoesAbertas} ${reclamacoesAbertas === 1 ? "reclamação aberta" : "reclamações abertas"}` : "Nenhuma reclamação aberta"}
+                className={`${botao} border border-borda bg-superficie text-texto hover:bg-fundo`}
+              >
+                <ShieldAlert size={16} className={reclamacoesAbertas ? "text-red-600" : "text-suave"} aria-hidden="true" />
+                Reclamações
+                {reclamacoesAbertas > 0 && <span className="rounded-full bg-red-600 px-1.5 text-xs font-semibold text-white tabular-nums">{reclamacoesAbertas}</span>}
+              </Link>
+            )}
             {podeEditar && <BotaoVerificarAnunciosAntigos ultima={ultima} />}
             {podeEditar && (
             <Link href="/canais-de-venda/mercado-livre/novo" className={`${botao} bg-acento text-white hover:opacity-90`}>

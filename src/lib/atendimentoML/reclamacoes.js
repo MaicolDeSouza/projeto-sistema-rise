@@ -187,6 +187,67 @@ export async function lerReclamacaoDoML(ml, id, { reclamacao = null } = {}) {
 const NADA = { id: null, criada: false, reabriu: false, fechou: false, atualizou: false, status: null };
 
 /**
+ * O pedido do ML da reclamacao, achado pela PROPRIA reclamacao (`resource` order, ou o envio -> `order_id`). Ate 04/12/2026
+ * a linha so ganhava pedido copiando da `ReclamacaoML`, que a rotina `reclamacoesML` grava a cada 15 min: a reclamacao que
+ * chegava antes dela abria como "Venda fora do Rise", sem produto (a 5626817950). `guardado` e o `pedidoNoML` da volta
+ * anterior: o envio e o `/orders` sao lidos uma vez so. Sem `ml` (ou com erro do ML) devolve o que der, nunca lanca.
+ *
+ * @returns {Promise<{ numero: string, packId: string | null, itens: { titulo: string, itemId: string | null, quantidade: number }[] } | null>}
+ */
+async function pedidoDaReclamacao(reclamacao, { ml = null, guardado = null, numeroDaBase = null } = {}) {
+  let numero = texto(numeroDaBase, 40) ?? texto(guardado?.numero, 40);
+  if (!numero && reclamacao?.resource === "order") numero = texto(String(reclamacao?.resource_id ?? ""), 40);
+  if (!numero && reclamacao?.resource === "shipment" && reclamacao?.resource_id && ml) {
+    try {
+      const envio = await ml.get(`/shipments/${encodeURIComponent(reclamacao.resource_id)}`);
+      if (envio?.ok) numero = texto(String(envio.dados?.order_id ?? ""), 40);
+    } catch {
+      // Sem o envio a linha fica sem pedido nesta volta; a proxima tenta de novo.
+    }
+  }
+  if (!numero) return null;
+  if (Array.isArray(guardado?.itens) && guardado.itens.length && String(guardado.numero) === numero) return guardado;
+  const pedido = { numero, packId: null, itens: [] };
+  if (!ml) return pedido;
+  try {
+    const resposta = await ml.get(`/orders/${encodeURIComponent(numero)}`);
+    if (resposta?.ok) {
+      pedido.packId = texto(String(resposta.dados?.pack_id ?? ""), 40);
+      pedido.itens = (Array.isArray(resposta.dados?.order_items) ? resposta.dados.order_items : []).slice(0, 20).map((i) => ({
+        titulo: texto(i?.item?.title, 200) ?? "Item sem título",
+        itemId: texto(String(i?.item?.id ?? ""), 40),
+        quantidade: Number(i?.quantity) || 1,
+      }));
+    }
+  } catch {
+    // O numero ja basta para o link; os itens vem na proxima volta.
+  }
+  return pedido;
+}
+
+/**
+ * O pedido do Rise e o produto da reclamacao: o pedido pela `ReclamacaoML` ou pelo numero; o anuncio e o produto pelo
+ * 1o item do pedido do Rise, ou pelo MLB do 1o item lido do ML. Preenche `itemId`/`anuncioId`/`produtoId` da linha, que a
+ * lista e a janela ja usam para a foto e o titulo.
+ */
+async function ligacoesDaReclamacao(base, pedidoNoML) {
+  const pedido = base?.pedidoId
+    ? { id: base.pedidoId }
+    : pedidoNoML?.numero
+      ? await prisma.pedidoDeVenda.findFirst({ where: { origem: "MERCADO_LIVRE", idExterno: pedidoNoML.numero }, select: { id: true } })
+      : null;
+  const item = pedido ? await prisma.itemDoPedidoDeVenda.findFirst({ where: { pedidoId: pedido.id }, orderBy: { ordem: "asc" }, select: { anuncioId: true, produtoId: true, idNaOrigem: true } }) : null;
+  const itemId = item?.idNaOrigem ?? pedidoNoML?.itens?.[0]?.itemId ?? null;
+  const anuncio =
+    item?.anuncioId || item?.produtoId
+      ? { id: item.anuncioId ?? null, produtoId: item.produtoId ?? null }
+      : itemId
+        ? await prisma.anuncio.findFirst({ where: { canal: "MERCADO_LIVRE", idExterno: itemId }, select: { id: true, produtoId: true } })
+        : null;
+  return { pedidoId: pedido?.id ?? null, itemId, anuncioId: anuncio?.id ?? null, produtoId: anuncio?.produtoId ?? null };
+}
+
+/**
  * Grava (ou atualiza) a reclamacao lida. So a reclamacao `mediations` ABERTA que espera resposta cria linha. Linha ABERTA
  * cuja reclamacao fechou, ou cuja ultima mensagem passou a ser da loja (respondida pelo app do ML), vira FECHADA_FORA.
  * Linha respondida, ignorada ou fechada em que chegou mensagem NOVA de fora reabre limpa (sem rascunho nem o aviso antigo
@@ -194,25 +255,29 @@ const NADA = { id: null, criada: false, reabriu: false, fechou: false, atualizou
  *
  * @returns {Promise<{ id: string | null, criada: boolean, reabriu: boolean, fechou: boolean, atualizou: boolean, status: string | null }>}
  */
-export async function aplicarReclamacaoLida({ reclamacao, mensagens, detalhe = null }, { vendedorId, agora = new Date() } = {}) {
+export async function aplicarReclamacaoLida({ reclamacao, mensagens, detalhe = null }, { vendedorId, agora = new Date(), ml = null } = {}) {
   const idExterno = String(reclamacao?.id ?? "");
   if (!idExterno) return NADA;
   const resumo = resumirReclamacao(reclamacao, mensagens, vendedorId, detalhe);
   const chave = { tipo_idExterno: { tipo: "RECLAMACAO", idExterno } };
-  const existente = await prisma.atendimentoML.findUnique({ where: chave, select: { id: true, status: true, ultimaDoClienteId: true } });
+  const existente = await prisma.atendimentoML.findUnique({ where: chave, select: { id: true, status: true, ultimaDoClienteId: true, conversa: true } });
   // Cancelamento de compra, devolucao sem conversa etc.: nunca tem mensagem (medido em 25/11/2026).
   if (!existente && resumo.tipoNoML !== "mediations") return NADA;
 
-  const base = await prisma.reclamacaoML.findUnique({ where: { id: idExterno }, select: { id: true, pedidoId: true, motivoNome: true } });
+  const base = await prisma.reclamacaoML.findUnique({ where: { id: idExterno }, select: { id: true, pedidoId: true, pedidoNumero: true, motivoNome: true } });
+  const pedidoNoML = await pedidoDaReclamacao(reclamacao, { ml, guardado: existente?.conversa?.pedidoNoML ?? null, numeroDaBase: base?.pedidoNumero ?? null });
+  const ligacoes = await ligacoesDaReclamacao(base, pedidoNoML);
   const retrato = {
-    conversa: { mensagens: resumo.mensagens, longa: resumo.longa, outrasAcoes: resumo.outrasAcoes, detalhe: resumo.detalhe },
+    conversa: { mensagens: resumo.mensagens, longa: resumo.longa, outrasAcoes: resumo.outrasAcoes, detalhe: resumo.detalhe, pedidoNoML },
     bloqueio: resumo.bloqueio,
     limite: LIMITE_DA_RECLAMACAO,
     situacaoNoML: resumo.statusNoML || "desconhecida",
     etapa: resumo.etapa,
     destinatario: resumo.destinatario,
     prazoEm: data(resumo.prazoEm),
-    ...(base ? { reclamacaoId: base.id, pedidoId: base.pedidoId ?? null } : {}),
+    ...(base ? { reclamacaoId: base.id } : {}),
+    // Nunca apaga uma ligacao ja feita: o ML fora numa volta nao desliga o produto da linha.
+    ...Object.fromEntries(Object.entries(ligacoes).filter(([, valor]) => valor)),
   };
   const deFora = {
     textoDoCliente: (resumo.textoUtilDeFora ?? base?.motivoNome ?? resumo.detalhe?.problema ?? "Reclamação aberta no Mercado Livre").slice(0, 4000),
@@ -288,7 +353,7 @@ export async function aplicarNotificacaoDeReclamacao(ml, recurso, { agora = new 
   const id = reclamacaoDoRecurso(recurso);
   if (!id) return NADA;
   const lida = await lerReclamacaoDoML(ml, id);
-  return lida ? aplicarReclamacaoLida(lida, { vendedorId: await ml.usuarioId(), agora }) : NADA;
+  return lida ? aplicarReclamacaoLida(lida, { vendedorId: await ml.usuarioId(), agora, ml }) : NADA;
 }
 
 /**
@@ -321,7 +386,7 @@ export async function rodarReclamacoesML({ ml = clienteML(), agora = new Date(),
     const vistas = new Set();
     for (const reclamacao of abertas) {
       vistas.add(String(reclamacao.id));
-      await tentar(async () => aplicarReclamacaoLida(await lerReclamacaoDoML(ml, String(reclamacao.id), { reclamacao }), { vendedorId, agora }));
+      await tentar(async () => aplicarReclamacaoLida(await lerReclamacaoDoML(ml, String(reclamacao.id), { reclamacao }), { vendedorId, agora, ml }));
     }
     // As ABERTAS do banco que sairam da busca: a reclamacao fechou (ou mudou) no ML.
     const linhas = await prisma.atendimentoML.findMany({
@@ -333,7 +398,7 @@ export async function rodarReclamacoesML({ ml = clienteML(), agora = new Date(),
       await tentar(async () => {
         const lida = await lerReclamacaoDoML(ml, linha.idExterno);
         // O ML nao tem mais a reclamacao: para o Rise ela fechou.
-        return aplicarReclamacaoLida(lida ?? { reclamacao: { id: linha.idExterno, status: "closed", type: "mediations", players: [] }, mensagens: [] }, { vendedorId, agora });
+        return aplicarReclamacaoLida(lida ?? { reclamacao: { id: linha.idExterno, status: "closed", type: "mediations", players: [] }, mensagens: [] }, { vendedorId, agora, ml });
       });
     }
   } catch (erro) {
@@ -396,7 +461,7 @@ export async function enviarMensagemDeReclamacao({ linha, por, via, ml = cliente
     const resumo = resumirReclamacao(lida.reclamacao, lida.mensagens, vendedorId, lida.detalhe);
     const parar = async (motivo, extra) => {
       await soltar();
-      await aplicarReclamacaoLida(lida, { vendedorId, agora });
+      await aplicarReclamacaoLida(lida, { vendedorId, agora, ml });
       return recusa(motivo, extra);
     };
     if (resumo.statusNoML !== "opened") return await parar("fechada");

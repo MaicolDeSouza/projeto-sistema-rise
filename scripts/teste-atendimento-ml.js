@@ -21,6 +21,9 @@ register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
 const { prisma } = await import("../src/lib/db.js");
 
 const MANTER = process.argv.includes("--manter");
+// As perguntas, conversas e reclamacoes falsas tem datas fixas (24 a 25/11/2026) e o aviso do Telegram so olha os ultimos
+// 3 dias: com o relogio de verdade o teste passou a falhar em 28/11/2026. O relogio do aviso fica na epoca dos falsos.
+const AGORA_DOS_FALSOS = Date.parse("2026-11-26T12:00:00.000Z");
 
 let falhas = 0;
 let total = 0;
@@ -543,7 +546,7 @@ try {
       const falso = criarTelegramFalso();
       const cliente = criarClienteTelegram({ token: TOKEN, requisitar: falso.requisitar, urlPublica: "https://rise.exemplo" });
       const id = (await aplicarPerguntaLida(ml.porPergunta({ id: "ZZ-ATD-60", item: "MLB9900000001", texto: "Serve no Arduino? Me chama no zap @fulano" }))).id;
-      const avisar = (extra = {}) => avisarPerguntasNovas({ cliente, env, configuracao: ligado, autorizados, soPrefixo: "ZZ-ATD-", urlPublica: "https://rise.exemplo", ...extra });
+      const avisar = (extra = {}) => avisarPerguntasNovas({ cliente, env, configuracao: ligado, autorizados, soPrefixo: "ZZ-ATD-", urlPublica: "https://rise.exemplo", agora: AGORA_DOS_FALSOS, ...extra });
 
       conferir("bot desligado ou aviso desmarcado: nada sai", [(await avisar({ configuracao: { telegram: { ligado: false, avisos: { perguntaML: true } } } })).mandados, (await avisar({ configuracao: { telegram: { ligado: true, avisos: { perguntaML: false } } } })).mandados, falso.mensagens.length], [0, 0, 0]);
       const primeira = await avisar();
@@ -1000,7 +1003,7 @@ try {
       ml.naoLidas.add("ZZ-ATD-P40");
       await rodar();
       const id = (await linhaDoPack("ZZ-ATD-P40")).id;
-      const avisar = (extra = {}) => avisarPerguntasNovas({ cliente, env, configuracao: ligado, autorizados, soPrefixo: "ZZ-ATD-", urlPublica: "https://rise.exemplo", ...extra });
+      const avisar = (extra = {}) => avisarPerguntasNovas({ cliente, env, configuracao: ligado, autorizados, soPrefixo: "ZZ-ATD-", urlPublica: "https://rise.exemplo", agora: AGORA_DOS_FALSOS, ...extra });
       const ultima = () => falso.mensagens.at(-1);
       const dados = (mensagem) => (mensagem.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.callback_data ?? b.url);
 
@@ -1390,7 +1393,15 @@ try {
       conferir("a janela nao leva dado pessoal do comprador", /Fulano|529\.982|zzatd@|54988990008|Secreta/.test(JSON.stringify(janela)), false);
       conferir("com a trava ligada, sem motivo de envio desligado", (await detalhesDaReclamacao(id, { ml, env: { ML_RESPONDER_RECLAMACOES: "true" } })).motivoDoEnvioDesligado, null);
       janela = await detalhesDaReclamacao((await linhaDaReclamacao("ZZ-ATD-R41")).id, { ml, env: {} });
-      conferir("na mediacao: a etapa, o mediador e nenhum link sem pedido", [janela.etapa, janela.emMediacao, janela.destinatario, janela.urlNoML, janela.avisos], ["Mediação", true, "mediador do Mercado Livre", null, ["pedido-fora-do-rise"]]);
+      // Desde 04/12/2026 o numero da venda sai da propria reclamacao (`resource_id`): o link abre a venda no ML mesmo fora do Rise.
+      conferir("na mediacao: a etapa, o mediador e o link da venda pelo numero da reclamacao", [janela.etapa, janela.emMediacao, janela.destinatario, janela.urlNoML, janela.avisos], ["Mediação", true, "mediador do Mercado Livre", "https://www.mercadolivre.com.br/vendas/ZZ-ATD-O-RECL/detalhe", ["pedido-fora-do-rise"]]);
+      // Venda fora do Rise (04/12/2026): a reclamacao le o pedido no ML (`/orders`) e a janela e a lista mostram o produto.
+      ml.porPedido("ZZ-ATD-O-RECL", [{ titulo: "Módulo Relé 5V", itemId: "MLB9900000077", quantidade: 2 }]);
+      await rc.rodarReclamacoesML({ ml, soPrefixo: "ZZ-ATD-" });
+      const soNoML = await detalhesDaReclamacao((await linhaDaReclamacao("ZZ-ATD-R41")).id, { ml, env: {} });
+      conferir("venda fora do Rise: o pedido e o produto lidos do ML", [soNoML.pedido?.numero, soNoML.pedido?.itens, soNoML.avisos, soNoML.produto?.itemId, soNoML.urlNoML], ["ZZ-ATD-O-RECL", [{ titulo: "Módulo Relé 5V", quantidade: 2 }], ["pedido-so-no-ml"], "MLB9900000077", "https://www.mercadolivre.com.br/vendas/ZZ-ATD-O-RECL/detalhe"]);
+      const naLista = (await listarAtendimentos({ tipo: "RECLAMACAO", soPrefixo: "ZZ-ATD-", porPagina: 100 })).linhas.find((l) => l.idExterno === "ZZ-ATD-R41");
+      conferir("a lista mostra o produto da venda fora do Rise", [naLista?.pedido?.primeiroItem, naLista?.pedido?.numero, naLista?.itemId], ["Módulo Relé 5V", "ZZ-ATD-O-RECL", "MLB9900000077"]);
       ml.reclamacaoForaDoAr("ZZ-ATD-R41");
       janela = await detalhesDaReclamacao((await linhaDaReclamacao("ZZ-ATD-R41")).id, { ml, env: {} });
       conferir("sem o ML, a janela abre com o retrato guardado e avisa", [janela.ok, janela.conversa.length, janela.avisos.includes("ml-fora")], [true, 1, true]);
@@ -1450,7 +1461,7 @@ try {
       conferir("o aviso antigo (sem botoes) nao sai para a que tem conversa nem para a 'mediations' recem-aberta", await antigos(), ["ZZ-ATD-R62"]);
       conferir("passados 10 min sem conversa, a 'mediations' ganha o aviso antigo", await antigos(agora + 9 * 60000), ["ZZ-ATD-R61", "ZZ-ATD-R62"]);
 
-      const avisar = (extra = {}) => avisarPerguntasNovas({ cliente, env, configuracao: ligado, autorizados, soPrefixo: "ZZ-ATD-", urlPublica: "https://rise.exemplo", ...extra });
+      const avisar = (extra = {}) => avisarPerguntasNovas({ cliente, env, configuracao: ligado, autorizados, soPrefixo: "ZZ-ATD-", urlPublica: "https://rise.exemplo", agora: AGORA_DOS_FALSOS, ...extra });
       const ultima = () => falso.mensagens.at(-1);
       const dados = (mensagem) => (mensagem.reply_markup?.inline_keyboard ?? []).flat().map((b) => b.callback_data ?? b.url);
       conferir("aviso de reclamacao desmarcado: nada sai", (await avisar({ configuracao: { telegram: { ligado: true, avisos: { perguntaML: true, mensagemML: true, reclamacaoML: false } } } })).mandados, 0);

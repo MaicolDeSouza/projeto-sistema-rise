@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { MessageCircleQuestion, MessagesSquare, ShieldAlert } from "lucide-react";
 
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
+import FotoComLupa from "@/components/ui/FotoComLupa";
 
 import { haQuanto, SITUACAO_DO_ATENDIMENTO, SITUACOES, textoDoKit } from "./formatos";
 import JanelaDaPergunta from "./JanelaDaPergunta";
@@ -37,7 +38,8 @@ export default function TabelaDePerguntas({ linhas, status, contagem, tipo = "PE
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [aberta, setAberta] = useState(null);
+  // `?abrir=<id no ML>` (o link "Conversa" de Vendas > Reclamacoes, 04/12/2026): ja abre a janela daquela linha.
+  const [aberta, setAberta] = useState(() => linhas.find((l) => l.idExterno === searchParams.get("abrir")) ?? null);
 
   function escolher(valor) {
     const params = new URLSearchParams(searchParams);
@@ -103,6 +105,14 @@ export default function TabelaDePerguntas({ linhas, status, contagem, tipo = "PE
                     </td>
                     {mensagens && (
                       <td className="max-w-0 px-3 py-2.5">
+                        <div className="flex items-center gap-2.5">
+                          {reclamacoes &&
+                            (linha.anuncio?.foto ? (
+                              <FotoComLupa src={linha.anuncio.foto} alt="" className="h-9 w-9 shrink-0" />
+                            ) : (
+                              <span aria-hidden="true" className="h-9 w-9 shrink-0 rounded border border-borda bg-fundo" />
+                            ))}
+                          <span className="min-w-0 flex-1">
                         <span className="block truncate" title={linha.pedido?.primeiroItem ?? ""}>
                           {linha.pedido?.primeiroItem || <span className="text-suave">{reclamacoes ? "Venda fora do Rise" : "Pedido fora do Rise"}</span>}
                           {linha.pedido?.itens > 1 && <span className="text-suave"> e mais {linha.pedido.itens - 1}</span>}
@@ -112,6 +122,8 @@ export default function TabelaDePerguntas({ linhas, status, contagem, tipo = "PE
                           {reclamacoes && <span className={`rounded px-1 font-medium ${linha.etapa === "dispute" ? "bg-amber-100 text-amber-800" : "bg-fundo text-texto"}`}>{linha.etapa === "dispute" ? "Mediação" : "Reclamação"}</span>}
                           {linha.bloqueado && linha.status === "ABERTA" && <span className="rounded bg-amber-100 px-1 font-medium text-amber-800">{reclamacoes ? "Sem mensagem liberada" : "Bloqueada pelo ML"}</span>}
                         </span>
+                          </span>
+                        </div>
                       </td>
                     )}
                     <td className={`max-w-0 px-3 py-2.5 ${mensagens ? "hidden" : ""}`}>

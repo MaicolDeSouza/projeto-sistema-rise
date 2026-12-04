@@ -9316,6 +9316,21 @@ implementar"). Código em `src/lib/atendimentoML/reclamacoes.js`; o resto é o d
 claims_actions) nas notificações do aplicativo no painel do ML (opcional: só apressa); abrir a aba Reclamações e conferir
 a reclamação aberta; só então `ML_RESPONDER_RECLAMACOES=true` no `.env` da VPS.
 
+**Envio ligado e produto na reclamação (04/12/2026, "Aprovado" do dono no plano de 5 passos):** `ML_RESPONDER_RECLAMACOES=true`
+no `.env` da VPS (cópia `.env.bak-20261204-133514`; só `app` e `worker` recriados). O caso que puxou: a reclamação 5626817950 abriu
+como "Venda fora do Rise" porque o atendimento chegou ANTES da rotina `reclamacoesML` gravar a `ReclamacaoML` (a linha só copiava o
+pedido dela); na volta seguinte se ligou sozinha (pedido 2000019457313352, Módulo Interface ESP32). Agora a `aplicarReclamacaoLida`
+acha o pedido pela PRÓPRIA reclamação (`pedidoDaReclamacao`: `resource` order, ou o envio → `order_id`) e, fora do Rise, lê o
+`/orders/{id}` UMA vez (itens, MLB e quantidade em `conversa.pedidoNoML`); `ligacoesDaReclamacao` preenche `itemId`, `anuncioId` e
+`produtoId` da linha pelo 1º item (do pedido do Rise ou pelo MLB), sem nunca apagar uma ligação. A lista de reclamações ganhou a foto
+(`FotoComLupa`), a janela a foto, o código do produto (link) e "Abrir reclamação no ML", que é o detalhe da venda
+(`/vendas/{pedido}/detalhe`: pela ajuda do ML para vendedores, as ações e as mensagens da reclamação ficam lá), agora também fora do
+Rise. Aviso novo `pedido-so-no-ml`. **Opção 1 do passo 5:** botão "Reclamações" com o número de abertas no cabeçalho de Canais de
+Venda › Mercado Livre (só com `tela.atendimento`), e o link "Conversa" em Vendas › Reclamações
+(`/atendimento?tipo=reclamacoes&status=todas&q=<id>&abrir=<id>`; o `?abrir=` abre a janela da linha). O `teste:atendimento-ml` fixa o
+relógio do aviso do Telegram na época dos falsos (`AGORA_DOS_FALSOS`): com o relógio de verdade ele falhava desde 28/11/2026.
+**Não visto de verdade:** a janela com foto na tela (o PC não tem reclamação no Atendimento) e o 1º POST real de mensagem.
+
 ## Trabalho em paralelo: worktrees
 
 **As worktrees `sistema-rise-agente-1` e `sistema-rise-agente-2` foram removidas em 12/10/2026** (pedido do dono: não

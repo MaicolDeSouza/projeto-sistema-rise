@@ -87,6 +87,19 @@ async function pedidosDasLinhas(linhas) {
   return new Map(pedidos.map((p) => [p.id, { id: p.id, numero: p.numero, idExterno: p.idExterno, primeiroItem: p.itens[0]?.titulo ?? "", itens: p.itens.length }]));
 }
 
+/**
+ * O pedido da reclamacao que NAO esta no Rise, lido do ML pela propria reclamacao (`conversa.pedidoNoML`, 04/12/2026): o
+ * mesmo formato da lista (o Telegram, o MCP e a tela leem `numero`, `primeiroItem` e `itens`), sem `id` (nao ha tela do Rise
+ * para ele). `null` quando nem o numero se sabe.
+ */
+function pedidoSoNoML(linha) {
+  const doML = linha?.conversa?.pedidoNoML;
+  const itens = Array.isArray(doML?.itens) ? doML.itens : [];
+  // Sem os itens (o ML nao devolveu o pedido) fica como antes, "Venda fora do Rise": so o numero nao diz o produto.
+  if (linha?.tipo !== "RECLAMACAO" || !doML?.numero || itens.length === 0) return null;
+  return { id: null, numero: String(doML.numero), idExterno: String(doML.numero), primeiroItem: itens[0]?.titulo ?? "", itens: itens.length, soNoML: true };
+}
+
 /** Quantas perguntas ha em cada situacao (os numeros dos chips da tela). */
 export async function contagemPorStatus(tipo = "PERGUNTA") {
   const grupos = await prisma.atendimentoML.groupBy({ by: ["status"], where: { tipo }, _count: { _all: true } });
@@ -119,7 +132,7 @@ export async function listarAtendimentos({ tipo = "PERGUNTA", status = null, pag
     prisma.atendimentoML.findMany({ where, orderBy: [{ [campo]: direcao === "desc" ? "desc" : "asc" }, { id: "asc" }], skip: (atual - 1) * tamanho, take: tamanho }),
   ]);
   const [anuncios, pedidos] = await Promise.all([anunciosDasLinhas(linhas), pedidosDasLinhas(linhas)]);
-  return { linhas: linhas.map((l) => ({ ...l, anuncio: anuncios.get(l.anuncioId) ?? null, pedido: pedidos.get(l.pedidoId) ?? null })), total, pagina: atual, porPagina: tamanho };
+  return { linhas: linhas.map((l) => ({ ...l, anuncio: anuncios.get(l.anuncioId) ?? null, pedido: pedidos.get(l.pedidoId) ?? pedidoSoNoML(l) })), total, pagina: atual, porPagina: tamanho };
 }
 
 /** Uma linha com o anuncio, ou `null`. */
@@ -128,7 +141,7 @@ export async function lerAtendimento(id) {
   if (!linha) return null;
   // Reclamacao (fase 3): o motivo e a reputacao moram na `ReclamacaoML` (o bot e o MCP os mostram).
   const reclamacao = linha.reclamacaoId ? await prisma.reclamacaoML.findUnique({ where: { id: linha.reclamacaoId }, select: { motivoNome: true, motivoDetalhe: true, afetaReputacao: true } }) : null;
-  return { ...linha, anuncio: (await anunciosDasLinhas([linha])).get(linha.anuncioId) ?? null, pedido: (await pedidosDasLinhas([linha])).get(linha.pedidoId) ?? null, reclamacao };
+  return { ...linha, anuncio: (await anunciosDasLinhas([linha])).get(linha.anuncioId) ?? null, pedido: (await pedidosDasLinhas([linha])).get(linha.pedidoId) ?? pedidoSoNoML(linha), reclamacao };
 }
 
 /** Quantas esperam resposta (o numero do menu). */

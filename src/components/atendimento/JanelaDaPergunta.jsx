@@ -6,6 +6,7 @@ import { ExternalLink, Link2, Loader2, Sparkles, X } from "lucide-react";
 
 import { detalhesDaPerguntaAcao, enviarAcao, ignorarAcao, reabrirAcao, salvarRascunhoAcao, sugerirAcao } from "@/app/atendimento/acoes";
 import { CLASSE_CAMPO } from "@/components/cadastros/Campo";
+import FotoComLupa from "@/components/ui/FotoComLupa";
 import { filtrarResposta, textoDoBarrado } from "@/lib/atendimentoML/filtro";
 import { formatoDeMoeda } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
@@ -23,6 +24,7 @@ const AVISO = {
 // Os avisos da conversa de pos-venda (fase 2).
 const AVISO_DA_CONVERSA = {
   "pedido-fora-do-rise": "Pedido não encontrado no Rise: a sugestão usa só a conversa.",
+  "pedido-so-no-ml": "Venda fora do Rise: produto e quantidade lidos do Mercado Livre.",
   "ml-fora": "Mercado Livre não conectado ou fora do ar: a conversa abaixo é a última que o Rise guardou.",
 };
 
@@ -190,6 +192,8 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
   const podeEnviar = aberta && Boolean(detalhes) && texto.trim() !== "" && !passou && !motivoDoEnvio && !bloqueio && aoVivo.length === 0;
   const pedido = detalhes?.pedido ?? null;
   const conversa = detalhes?.conversa?.length || (reclamacao && detalhes) ? (detalhes.conversa ?? []) : [{ id: "ultima", de: "C", texto: detalhes?.textoDoCliente ?? linha.textoDoCliente, em: linha.recebidaEm, anexos: 0, retida: false }];
+  // O produto reclamado: o que a janela leu agora ou, enquanto ela carrega, o da lista.
+  const produtoDaReclamacao = reclamacao ? (detalhes?.produto ?? linha.anuncio ?? null) : null;
   const tituloDaConversa = pedido?.itens?.length ? `${pedido.itens[0].titulo}${pedido.itens.length > 1 ? ` e mais ${pedido.itens.length - 1}` : ""}` : linha.pedido?.primeiroItem || (reclamacao ? "Venda fora do Rise" : "Pedido fora do Rise");
   const fechada = posVenda ? { status: situacaoAtual, via: detalhes?.respondidaVia ?? linha.respondidaVia, em: detalhes?.respondidaEm ?? linha.respondidaEm, texto: detalhes?.respostaEnviada ?? linha.respostaEnviada } : { status: linha.status, via: linha.respondidaVia, em: linha.respondidaEm, texto: linha.respostaEnviada };
   const avisosDaJanela = (detalhes?.avisos ?? []).map((aviso) => (posVenda ? AVISO_DA_CONVERSA[aviso] : AVISO[aviso])).filter(Boolean);
@@ -198,7 +202,13 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 pt-12" {...propsDoFundo(fechar)}>
       <section role="dialog" aria-modal="true" aria-label={reclamacao ? "Reclamação do Mercado Livre" : posVenda ? "Mensagem de comprador do Mercado Livre" : "Pergunta do Mercado Livre"} className="w-full max-w-2xl rounded-lg border border-borda bg-superficie shadow-2xl">
         <header className="flex items-start justify-between gap-4 border-b border-borda px-5 py-4">
-          <div className="min-w-0">
+          {reclamacao &&
+            (produtoDaReclamacao?.foto ? (
+              <FotoComLupa src={produtoDaReclamacao.foto} alt={produtoDaReclamacao.titulo ?? ""} className="h-14 w-14 shrink-0" />
+            ) : (
+              <span aria-hidden="true" className="h-14 w-14 shrink-0 rounded border border-borda bg-fundo" />
+            ))}
+          <div className="min-w-0 flex-1">
             <p className="text-xs text-suave">
               {reclamacao ? "Reclamação: última mensagem" : posVenda ? "Mensagem recebida" : "Pergunta recebida"} {haQuanto(linha.recebidaEm)} · {SITUACAO_DO_ATENDIMENTO[situacaoAtual]?.texto}
             </p>
@@ -208,6 +218,12 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
             {posVenda && (
               <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-suave">
                 <span className="font-mono">{reclamacao && !(pedido?.numero ?? linha.pedido?.numero) ? `Reclamação ${linha.idExterno}` : `Pedido ${pedido?.numero ?? linha.pedido?.numero ?? linha.idExterno}`}</span>
+                {reclamacao && produtoDaReclamacao?.sku && produtoDaReclamacao?.produtoId && (
+                  <a href={`/produtos/${produtoDaReclamacao.produtoId}`} target="_blank" rel="noreferrer" className="font-mono text-acento hover:underline" title="Abrir o produto no Rise">
+                    {produtoDaReclamacao.sku}
+                  </a>
+                )}
+                {reclamacao && !produtoDaReclamacao?.sku && produtoDaReclamacao?.itemId && <span className="font-mono">{produtoDaReclamacao.itemId}</span>}
                 {reclamacao && detalhes?.etapa && <span className={`rounded px-1.5 py-0.5 font-medium ${detalhes.emMediacao ? "bg-amber-100 text-amber-800" : "bg-fundo text-texto"}`}>{detalhes.etapa}</span>}
                 {reclamacao && detalhes?.afetaReputacao === true && <span className="rounded bg-red-100 px-1.5 py-0.5 font-medium text-red-700">Afeta a reputação</span>}
                 {reclamacao && detalhes?.devolucao && <span>Devolução: {detalhes.devolucao}</span>}
@@ -222,7 +238,7 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
                 )}
                 {detalhes?.urlNoML && (
                   <a href={detalhes.urlNoML} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
-                    Abrir no ML <ExternalLink size={12} aria-hidden="true" />
+                    {reclamacao ? "Abrir reclamação no ML" : "Abrir no ML"} <ExternalLink size={12} aria-hidden="true" />
                   </a>
                 )}
               </p>

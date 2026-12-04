@@ -221,6 +221,8 @@ export async function montarContextoDeReclamacao(id) {
   const mensagens = Array.isArray(retrato.mensagens) ? retrato.mensagens : [];
   const envio = pedido?.envio && typeof pedido.envio === "object" ? pedido.envio : {};
   const texto = (valor, teto = 120) => (typeof valor === "string" && valor.trim() ? cortar(valor, teto) : null);
+  // So com os itens: o numero sozinho nao diz o produto (fica "pedido-fora-do-rise", e o link da janela usa o numero).
+  const doML = retrato.pedidoNoML?.numero && Array.isArray(retrato.pedidoNoML.itens) && retrato.pedidoNoML.itens.length ? retrato.pedidoNoML : null;
 
   return {
     tipo: "RECLAMACAO",
@@ -242,8 +244,11 @@ export async function montarContextoDeReclamacao(id) {
           itens: pedido.itens.map((item) => ({ titulo: cortar(item.titulo, 200), quantidade: item.quantidade })),
           envio: { situacao: SITUACAO_DO_ENVIO[pedido.statusDoEnvio] ?? null, transportadora: texto(envio.transportadora), servico: texto(envio.servico), rastreio: texto(envio.rastreio) },
         }
-      : null,
-    avisos: pedido ? [] : ["pedido-fora-do-rise"],
+      : doML
+        ? // Venda que nao esta no Rise: o numero e os itens lidos do ML pela propria reclamacao (04/12/2026).
+          { numero: String(doML.numero), data: null, situacao: null, itens: doML.itens.map((item) => ({ titulo: cortar(item.titulo, 200), quantidade: item.quantidade })), envio: null }
+        : null,
+    avisos: pedido ? [] : doML ? ["pedido-so-no-ml"] : ["pedido-fora-do-rise"],
   };
 }
 

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, MessagesSquare } from "lucide-react";
 
 import NotaDeDevolucao from "@/components/pedidos/NotaDeDevolucao";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
@@ -95,6 +95,12 @@ export default function TabelaReclamacoes({ linhas, ordenar, direcao, podeMarcar
                   </span>
                 ) : (
                   <span className="text-suave">{TEXTO_DA_RESOLUCAO[linha.resolucao] ?? "Fechada"}</span>
+                )}
+                {linha.conversa && (
+                  <Link href={`/atendimento?tipo=reclamacoes&status=todas&q=${encodeURIComponent(linha.id)}&abrir=${encodeURIComponent(linha.id)}`} className="mt-1 flex items-center gap-1 text-acento hover:underline" title="Abrir a conversa da reclamação no Atendimento ML">
+                    <MessagesSquare size={12} aria-hidden="true" />
+                    Conversa
+                  </Link>
                 )}
               </td>
               <td className="px-3 py-2 text-xs">

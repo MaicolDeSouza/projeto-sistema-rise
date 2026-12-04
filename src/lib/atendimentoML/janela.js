@@ -20,7 +20,7 @@ export async function detalhesDaReclamacao(id, { ml = null, env = process.env } 
     const cliente = ml ?? clienteML();
     const lida = await lerReclamacaoDoML(cliente, antes.idExterno);
     if (lida) {
-      const aplicada = await aplicarReclamacaoLida(lida, { vendedorId: await cliente.usuarioId() });
+      const aplicada = await aplicarReclamacaoLida(lida, { vendedorId: await cliente.usuarioId(), ml: cliente });
       if (aplicada.fechou) await atualizarAvisoFechado(id);
     }
   } catch (erro) {
@@ -31,7 +31,9 @@ export async function detalhesDaReclamacao(id, { ml = null, env = process.env } 
   const atendimento = await lerAtendimento(id);
   const contexto = await montarContextoDeReclamacao(id);
   const retrato = atendimento.conversa && typeof atendimento.conversa === "object" ? atendimento.conversa : {};
-  const pedidoNoML = atendimento.pedido?.idExterno ?? null;
+  // O pedido do Rise ou, fora dele, o lido do ML pela propria reclamacao (`conversa.pedidoNoML`).
+  const pedidoNoML = atendimento.pedido?.idExterno ?? retrato.pedidoNoML?.numero ?? null;
+  const anuncio = atendimento.anuncio;
   return {
     ok: true,
     tipo: "RECLAMACAO",
@@ -61,7 +63,10 @@ export async function detalhesDaReclamacao(id, { ml = null, env = process.env } 
     devolucao: contexto.devolucao,
     situacaoNoML: contexto.situacaoNoML,
     pedido: contexto.pedido ? { ...contexto.pedido, id: atendimento.pedido?.id ?? null } : null,
-    // A reclamacao aparece dentro da venda, no painel do ML. Sem o pedido no Rise nao ha endereco certo para montar.
+    // O produto reclamado (o 1o item da venda): foto, codigo e titulo do Rise, ou so o MLB quando o anuncio nao esta nele.
+    produto: anuncio || atendimento.itemId ? { titulo: anuncio?.titulo ?? null, sku: anuncio?.sku ?? null, produtoId: anuncio?.produtoId ?? null, foto: anuncio?.foto ?? null, itemId: anuncio?.itemId ?? atendimento.itemId ?? null } : null,
+    // A reclamacao mora DENTRO da venda no painel do ML (as acoes e as mensagens ficam no detalhe da venda, pela ajuda do
+    // ML para vendedores), entao o detalhe da venda e o endereco da reclamacao.
     urlNoML: pedidoNoML ? `https://www.mercadolivre.com.br/vendas/${encodeURIComponent(pedidoNoML)}/detalhe` : null,
     outros: [],
     respondidas: [],
