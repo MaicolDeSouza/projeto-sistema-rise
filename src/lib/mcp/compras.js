@@ -242,6 +242,8 @@ export async function produtosAbaixoDoMinimo({ termos, limite = 50 }, { pode }) 
     produtos: linhas.map((linha) => ({
       sku: linha.sku,
       nome: linha.nome,
+      // Material da operacao (saquinho, etiqueta, caixa): compra-se igual, mas nao e produto de venda.
+      ...(linha.insumo ? { insumo: true } : {}),
       estoque: linha.estoque,
       aCaminho: linha.aCaminho,
       minimo: linha.minimo,
@@ -406,7 +408,7 @@ export const FERRAMENTAS_DE_COMPRAS_LEITURA = [
   {
     nome: "produtosAbaixoDoMinimo",
     descricao: [
-      "Lista os produtos conferidos e ativos cujo estoque mais o que está a caminho (pedidos enviados) ficou abaixo do estoque mínimo, quem mais falta primeiro.",
+      "Lista os produtos conferidos e ativos, e os insumos (materiais que a loja usa e não vende, marcados com insumo: true), cujo estoque mais o que está a caminho (pedidos enviados) ficou abaixo do estoque mínimo, quem mais falta primeiro.",
       "Traz estoque, a caminho, mínimo, máximo, quanto falta, a quantidade sugerida (o máximo cheio), os pedidos em que já está e os fornecedores vinculados (com o código no fornecedor e o custo).",
     ].join(" "),
     esquema: z.object({

@@ -13,6 +13,7 @@ import { FERRAMENTAS_DE_FRETE_ESCRITA, FERRAMENTAS_DE_FRETE_LEITURA } from "./fr
 import { FERRAMENTAS_DO_ATENDIMENTO_ESCRITA, FERRAMENTAS_DO_ATENDIMENTO_LEITURA } from "./atendimentoML.js";
 import { FERRAMENTAS_DO_CATALOGO } from "./catalogo.js";
 import { horasDeBrasilia } from "./horario.js";
+import { FERRAMENTAS_DE_INSUMOS } from "./insumos.js";
 import { FERRAMENTA_MERCADO } from "./mercado.js";
 import { FERRAMENTAS_DE_PEDIDOS_DE_VENDA } from "./pedidosDeVenda.js";
 import { autenticacaoParaSdk } from "./portao.js";
@@ -51,6 +52,7 @@ export const INSTRUCOES = [
   "Para a proposta de ANÚNCIO de um produto (Loja Integrada ou Mercado Livre), chame primeiro situacaoDoProduto, diga à pessoa o próximo passo e então roteiroDaProposta com canal \"li\" ou \"ml\", e siga o roteiro; a proposta só preenche o rascunho do anúncio no Rise (o dono revisa e envia).",
   "Sincronizar canais: sincronizarComBling e sincronizarComLojaIntegrada ESCREVEM no Bling e na Loja Integrada (o mesmo que os ícones B e LI da lista de Produtos). Chame só quando situacaoDoProduto indicar o passo E a pessoa pedir, e diga a ela o que vai fazer antes. Se uma delas devolver ok falso com aviso, não tente de novo: a pessoa confere no Bling ou na loja primeiro.",
   "Compras: produtosAbaixoDoMinimo, listarPedidosDeCompra e lerPedidoDeCompra leem; montarPedidoDeCompra cria ou completa o RASCUNHO do fornecedor com os dados que a pessoa passar (mostre o pedido devolvido); mudarSituacaoDoPedidoDeCompra (enviar, cancelar, finalizar) só quando a pessoa pedir com todas as letras. Lançar estoque recebido é só na tela do Rise.",
+  "Insumos (os materiais que a loja usa e não vende: saquinhos zip, etiquetas, ribbon, caixas de envio): listarInsumos mostra o estoque, o mínimo e o que está acabando; produtosAbaixoDoMinimo traz os insumos junto dos produtos, marcados com insumo: true, e o pedido de compra deles é o de sempre (montarPedidoDeCompra). ajustarEstoque num insumo grava só no Rise. Insumo não tem anúncio e não vai ao Bling nem à loja: situacaoDoProduto diz isso, e as sincronizações e as propostas o recusam.",
   "Estudo de viabilidade (vale a pena trabalhar com um produto mandado pelo Scraper? quanto comprar?): chame primeiro roteiroDoEstudoDeViabilidade e siga o roteiro; o relatório volta ao Rise com gravarEstudoDeViabilidade.",
   "Análise de lista de fornecedor (comparar os preços de um fornecedor, em R$ ou US$, com os concorrentes e os outros fornecedores, e montar a página padrão): chame primeiro roteiroDaAnaliseDeFornecedor e siga o roteiro; com parte \"modelo\" ela traz o HTML da página.",
   "Vendas: relatorioDeVendas (totais, canais, dias, mais vendidos e lucro de um período), listarPedidosDeVenda e lerPedidoDeVenda leem os pedidos do Mercado Livre, da Loja Integrada e do Bling (desde 01/11/2026). Datas como AAAA-MM-DD; sem período, os últimos 30 dias. Do cliente só vêm o nome e a cidade.",
@@ -69,7 +71,7 @@ const ANOTACAO = { readOnlyHint: false, destructiveHint: false, idempotentHint: 
  * fornecedores e concorrentes coletados, os filtros do catalogo, os anuncios, o historico de preco, os cadastros e a
  * anotacao da duvida. Conferem o `pode()` do login por conta propria. So a anotacao escreve.
  */
-const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FERRAMENTAS_DE_CADASTRO, ...FERRAMENTAS_DE_COMPRAS_LEITURA, ...FERRAMENTAS_DE_PEDIDOS_DE_VENDA, ...FERRAMENTAS_DE_PROPOSTAS_PARA_CLIENTE, ...FERRAMENTAS_DE_FRETE_LEITURA, ...FERRAMENTAS_DE_LICENCAS_LEITURA, ...FERRAMENTAS_DE_PRODUCAO_LEITURA];
+const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FERRAMENTAS_DE_CADASTRO, ...FERRAMENTAS_DE_COMPRAS_LEITURA, ...FERRAMENTAS_DE_PEDIDOS_DE_VENDA, ...FERRAMENTAS_DE_PROPOSTAS_PARA_CLIENTE, ...FERRAMENTAS_DE_FRETE_LEITURA, ...FERRAMENTAS_DE_LICENCAS_LEITURA, ...FERRAMENTAS_DE_PRODUCAO_LEITURA, ...FERRAMENTAS_DE_INSUMOS];
 // O Atendimento do ML (24/11/2026): ler as perguntas e responder em dois passos (preparar, confirmar com o codigo). Todas
 // conferem acao.atendimentoML.mcp (so o dono; a Andrea quando ele liberar) e o envio passa pela trava ML_RESPONDER_PERGUNTAS.
 // Sao trabalho do dono, nao duvida de atendimento: sem o lembrete de anotar, inclusive as duas de leitura.

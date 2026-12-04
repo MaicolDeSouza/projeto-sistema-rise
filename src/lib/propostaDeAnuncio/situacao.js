@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { iconeBlingDoProduto, INCLUDE_DO_ICONE_BLING } from "@/lib/blingSync/estado";
+import { RECUSA_DO_INSUMO } from "@/lib/insumos/cadastro";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
 /**
@@ -52,6 +53,8 @@ export function blingVerde(produto) {
 export async function exigirProdutoPronto(sku) {
   const produto = await prisma.produto.findUnique({ where: { sku }, include: INCLUDE_DO_ICONE_BLING });
   if (!produto) throw new ErroDeFerramenta(`Produto ${sku} não encontrado.`);
+  // Insumo nao e mercadoria: recusa antes das outras, que mandariam "conferir" ou "sincronizar o Bling" o que nunca vai la.
+  if (produto.insumo) throw new ErroDeFerramenta(RECUSA_DO_INSUMO);
   if (!produto.conferido) throw new ErroDeFerramenta(`O produto ${sku} ainda não está Conferido no Rise: a proposta de anúncio vem depois.`);
   if (!blingVerde(produto).verde) {
     throw new ErroDeFerramenta(`O produto ${sku} não está igual no Bling (sincronize com o Bling antes; o ícone precisa estar verde e sem "!").`);
@@ -73,6 +76,8 @@ export async function lerSituacaoDoProduto(sku) {
     },
   });
   if (!produto) return null;
+  // O insumo nao tem caminho de anuncio: quem chama (situacaoDoProduto) responde so isto, sem passo nenhum.
+  if (produto.insumo) return { sku: produto.sku, nome: produto.tituloBase, insumo: true };
 
   const li = produto.anuncios.find((anuncio) => anuncio.canal === "LOJA_INTEGRADA");
   const ml = produto.anuncios.filter((anuncio) => anuncio.canal === "MERCADO_LIVRE");

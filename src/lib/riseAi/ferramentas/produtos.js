@@ -97,6 +97,9 @@ export const FERRAMENTAS_DE_PRODUTO = [
 
       const resultado = {
         ...cartaoDoProduto(produto, { perfil: contexto.perfil, pode: podeDe(contexto) }),
+        // Material da operacao (saquinho, etiqueta, caixa): a busca nao o traz, mas pelo codigo ele responde, e quem le
+        // precisa saber que nao e produto de venda (sem anuncio, sem Bling).
+        ...(produto.insumo ? { insumo: true } : {}),
         descricao: (produto.descricaoBase ?? "").slice(0, 3000),
         ficha: linhasDeEspecificacao(produto.descricaoBase),
         fotos: produto.arquivos.filter((arquivo) => arquivo.tipo === "IMAGEM" && arquivo.papel === "FOTO").length,
@@ -139,6 +142,8 @@ export const FERRAMENTAS_DE_PRODUTO = [
         if (!produto) return { sku: codigo, encontrado: false };
         return {
           sku: produto.sku,
+          // O saldo do insumo e so do Rise: nao ha leitura do Bling para esperar.
+          ...(produto.insumo ? { insumo: true } : {}),
           estoque: estoqueVisivel(produto.estoque, contexto),
           estoqueLidoEm: produto.blingSaldoLidoEm ? new Date(produto.blingSaldoLidoEm).toISOString() : null,
           blingSaldo: exato ? (produto.blingSaldo ?? null) : RESTRITO,

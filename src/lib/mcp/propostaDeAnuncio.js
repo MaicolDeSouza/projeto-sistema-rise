@@ -43,7 +43,7 @@ const SITUACAO_DO_PRODUTO = {
   nome: "situacaoDoProduto",
   descricao: [
     "Diz onde o produto está no caminho do anúncio: Rise Conferido, Bling em dia, anúncio da Loja Integrada e do Mercado Livre (e se há proposta esperando o dono),",
-    "e o próximo passo (proximoPasso) com o motivo em texto. Chame ANTES de qualquer proposta de anúncio e diga à pessoa, no chat, o que vai fazer.",
+    "e o próximo passo (proximoPasso) com o motivo em texto. Insumo (material da operação) volta só com insumo: true: não tem anúncio nem Bling. Chame ANTES de qualquer proposta de anúncio e diga à pessoa, no chat, o que vai fazer.",
   ].join(" "),
   esquema: z.object({ sku: SKU }),
   anotacoes: SO_LEITURA,
@@ -53,6 +53,7 @@ const SITUACAO_DO_PRODUTO = {
     }
     const situacao = await lerSituacaoDoProduto(sku);
     if (!situacao) throw new ErroDeFerramenta(`Produto ${sku} não encontrado.`);
+    if (situacao.insumo) return { ...situacao, proximoPasso: "É insumo (material da operação): não tem anúncio nem Bling." };
     const { passo, motivo } = proximoPasso(situacao);
     return { ...situacao, proximoPasso: passo, motivo };
   },

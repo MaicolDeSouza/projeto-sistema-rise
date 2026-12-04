@@ -97,6 +97,8 @@ const DIA_A_DIA_ESCRITA = [
   "concluirOrdemDeProducao",
 ];
 const DIA_A_DIA_LEITURA = ["listarLicencasDeSoftware", "listarOrdensDeProducao"];
+// Os insumos (04/12/2026): a lista de Estoque > Insumos, so leitura (lembra de anotar, como as outras leituras).
+const INSUMOS = ["listarInsumos"];
 
 async function lerRespostaMcp(resposta) {
   const texto = await resposta.text();
@@ -805,12 +807,13 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
         // +2 de leitura do Atendimento do ML (listar e ler), 24/11/2026.
-        50,
+        // +1 de leitura dos insumos (listarInsumos), 04/12/2026.
+        51,
         true,
       ],
     );
@@ -1904,6 +1907,126 @@ try {
     conferir("listarOrdensDeProducao responde", typeof lerJson(await chamar("listarOrdensDeProducao", { limite: 1 })).total, "number");
     conferir("criarOrdemDeProducao de produto sem pecas proprias e recusado", erroDe(await chamar("criarOrdemDeProducao", { sku: "ZZ-MCP-SV", quantidade: 1 }))?.includes("peças próprias"), true);
     conferir("concluirOrdemDeProducao de ordem que nao existe", erroDe(await chamar("concluirOrdemDeProducao", { ordem: "OP-999999", quantidadeProduzida: 1 }))?.includes("não encontrada"), true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Insumos (04/12/2026, pedido do dono: "veja se tem necessidade de acrescentar alguma coisa no mcp"): a lista, o ajuste
+  // de estoque que grava SO no Rise e as recusas do que e de mercadoria (Bling, loja, anuncio, proposta, kit).
+  // -------------------------------------------------------------------------
+  {
+    console.log("\nInsumos");
+    const { responderMcp, INSTRUCOES } = await import("../src/lib/mcp/servidor.js");
+    const { RECUSA_DO_INSUMO } = await import("../src/lib/insumos/cadastro.js");
+    let id = 7000;
+    const quem = (pode) => ({ login: "zz-mcp-dia", clienteId: null, clienteNome: "Claude", escopos: ["consultar"], familia: "zz-mcp-familia", expiraEm: new Date(Date.now() + 3600e3), administrador: false, pode });
+    const tudo = quem(() => true);
+    const sem = (...recursos) => quem((recurso) => !recursos.includes(recurso));
+    const chamar = async (nome, argumentos, autenticacao = tudo) =>
+      (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/call", { name: nome, arguments: argumentos }, { id: id++ }), autenticacao)))?.result ?? null;
+    // A recusa vem como texto, nao JSON: vira objeto vazio, e a assercao seguinte acusa o campo que faltou.
+    const lerJson = (resultado) => {
+      try {
+        return JSON.parse(resultado?.content?.[0]?.text || "{}");
+      } catch {
+        return {};
+      }
+    };
+    const erroDe = (resultado) => (resultado?.isError ? resultado.content?.[0]?.text ?? "" : null);
+    const estoqueDe = async (sku) => (await prisma.produto.findUnique({ where: { sku }, select: { estoque: true } }))?.estoque;
+
+    // O saquinho abaixo do minimo (180 de 200), o ribbon com 75% do rolo, um insumo nao conferido para a lista do minimo
+    // e um produto comum abaixo do minimo, que e o controle.
+    const saquinho = await prisma.produto.create({ data: { sku: "ZZ-MCP-INS", tituloBase: "ZZ-MCP Saquinho", insumo: true, insumoTipo: "SAQUINHO_ZIP", insumoLarguraCm: 6, insumoAlturaCm: 9, estoque: 180, estoqueMinimo: 200 } });
+    await prisma.produto.create({ data: { sku: "ZZ-MCP-RIB", tituloBase: "ZZ-MCP Ribbon", insumo: true, insumoTipo: "RIBBON", insumoRendimento: 1000, insumoUsado: 250, estoque: 3, estoqueMinimo: 1 } });
+    await prisma.produto.create({ data: { sku: "ZZ-MCP-INS2", tituloBase: "ZZ-MCP Etiqueta", insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", estoque: 5, estoqueMinimo: 50 } });
+    await prisma.produto.create({ data: { sku: "ZZ-MCP-COMUM", tituloBase: "ZZ-MCP Comum", conferido: true, estoque: 1, estoqueMinimo: 5 } });
+
+    // ---- listarInsumos
+    const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), tudo)))?.result?.tools ?? [];
+    conferir("listarInsumos esta no tools/list como so leitura", lista.find((f) => f.name === "listarInsumos")?.annotations?.readOnlyHint, true);
+    conferir("as instrucoes falam dos insumos", INSTRUCOES.includes("listarInsumos"), true);
+    conferir(
+      "listarInsumos traz o saquinho abaixo do minimo, sem os campos vazios",
+      lerJson(await chamar("listarInsumos", { termos: "ZZ-MCP-INS" })).insumos?.find((insumo) => insumo.sku === "ZZ-MCP-INS"),
+      { sku: "ZZ-MCP-INS", nome: "ZZ-MCP Saquinho", tipo: "Saquinho zip", estoque: 180, minimo: 200, aCaminho: 0, abaixoDoMinimo: true },
+    );
+    const ribbon = lerJson(await chamar("listarInsumos", { termos: "ZZ-MCP-RIB" })).insumos?.[0];
+    conferir("o ribbon traz o resto do rolo em %", [ribbon?.tipo, ribbon?.restoDoRolo, ribbon?.abaixoDoMinimo], ["Ribbon", 75, false]);
+    const soAbaixo = lerJson(await chamar("listarInsumos", { termos: "ZZ-MCP", soAbaixoDoMinimo: true }));
+    conferir("soAbaixoDoMinimo traz so os que estao acabando, com o total deles", [soAbaixo.insumos?.map((insumo) => insumo.sku).sort(), soAbaixo.total], [["ZZ-MCP-INS", "ZZ-MCP-INS2"], 2]);
+    conferir("o limite corta a lista e o total vem inteiro", [lerJson(await chamar("listarInsumos", { termos: "ZZ-MCP", limite: 1 })).insumos?.length, lerJson(await chamar("listarInsumos", { termos: "ZZ-MCP", limite: 1 })).total], [1, 3]);
+    conferir("listarInsumos sem a tela de Insumos e recusado", erroDe(await chamar("listarInsumos", {}, sem("tela.estoque.insumos")))?.includes("insumos"), true);
+
+    // ---- ajustarEstoque: no insumo vale o acesso de Estoque > Insumos e nada vai ao Bling
+    const soInsumos = sem("tela.produtos", "acao.produtos.sincronizarBling");
+    const previaInsumo = lerJson(await chamar("ajustarEstoque", { sku: "ZZ-MCP-INS", tipo: "ENTRADA", quantidade: 1000 }, soInsumos));
+    conferir(
+      "ajuste de insumo sem confirmo: previa pelo saldo do Rise, sem a tela de Produtos nem a acao do Bling",
+      [previaInsumo.previa, previaInsumo.saldoAtual, previaInsumo.saldoDepois, previaInsumo.ondeGrava, await estoqueDe("ZZ-MCP-INS")],
+      [true, 180, 1180, "Insumo: grava só no Rise.", 180],
+    );
+    conferir("ajuste de insumo sem a tela de Insumos e recusado", erroDe(await chamar("ajustarEstoque", { sku: "ZZ-MCP-INS", tipo: "ENTRADA", quantidade: 1 }, sem("tela.estoque.insumos")))?.includes("insumo"), true);
+    conferir("ajuste de insumo com confirmo e sem saldoVisto e recusado", [erroDe(await chamar("ajustarEstoque", { sku: "ZZ-MCP-INS", tipo: "ENTRADA", quantidade: 1000, confirmo: true }, soInsumos))?.includes("O saldo agora é 180"), await estoqueDe("ZZ-MCP-INS")], [true, 180]);
+    conferir("saida maior que o saldo do insumo e recusada", erroDe(await chamar("ajustarEstoque", { sku: "ZZ-MCP-INS", tipo: "SAIDA", quantidade: 181 }, soInsumos))?.includes("maior que o saldo"), true);
+    const gravadoInsumo = lerJson(await chamar("ajustarEstoque", { sku: "ZZ-MCP-INS", tipo: "ENTRADA", quantidade: 1000, motivo: "Compra de fornecedor", saldoVisto: 180, confirmo: true }, soInsumos));
+    const movimento = await prisma.movimentoEstoque.findFirst({ where: { produtoId: saquinho.id }, orderBy: { criadoEm: "desc" } });
+    conferir(
+      "ajuste de insumo com confirmo grava so no Rise (o movimento ja nasce tratado, nada fica por enviar ao Bling)",
+      [gravadoInsumo.gravado, gravadoInsumo.saldoAnterior, gravadoInsumo.estoqueAgora, await estoqueDe("ZZ-MCP-INS"), movimento?.quantidade, movimento?.enviadoAoBlingEm !== null, Object.hasOwn(gravadoInsumo, "bling")],
+      [true, 180, 1180, 1180, 1000, true, false],
+    );
+    conferir(
+      "ajuste de insumo com o saldo velho e recusado e nada muda",
+      [erroDe(await chamar("ajustarEstoque", { sku: "ZZ-MCP-INS", tipo: "SAIDA", quantidade: 1, saldoVisto: 180, confirmo: true }, soInsumos))?.includes("O saldo agora é 1180, não 180"), await estoqueDe("ZZ-MCP-INS")],
+      [true, 1180],
+    );
+    conferir("produto comum continua pedindo a acao do Bling", erroDe(await chamar("ajustarEstoque", { sku: "ZZ-MCP-COMUM", tipo: "ENTRADA", quantidade: 1 }, soInsumos))?.includes("Este login não pode ajustar estoque"), true);
+
+    // ---- a lista do minimo marca o insumo
+    const minimo = lerJson(await chamar("produtosAbaixoDoMinimo", { termos: "ZZ-MCP" })).produtos ?? [];
+    const doMinimo = (sku) => minimo.find((linha) => linha.sku === sku) ?? {};
+    conferir(
+      "produtosAbaixoDoMinimo marca o insumo e nao marca o produto comum",
+      [doMinimo("ZZ-MCP-INS2").insumo, doMinimo("ZZ-MCP-INS2").falta, Object.hasOwn(doMinimo("ZZ-MCP-COMUM"), "insumo"), doMinimo("ZZ-MCP-COMUM").sku],
+      [true, 45, false, "ZZ-MCP-COMUM"],
+    );
+
+    // ---- o que e de mercadoria recusa o insumo, antes de qualquer leitura de fora
+    const situacao = lerJson(await chamar("situacaoDoProduto", { sku: "ZZ-MCP-INS" }));
+    conferir(
+      "situacaoDoProduto do insumo: nenhum passo de anuncio nem de Bling",
+      [situacao.insumo, situacao.proximoPasso, Object.hasOwn(situacao, "bling"), Object.hasOwn(situacao, "ml")],
+      [true, "É insumo (material da operação): não tem anúncio nem Bling.", false, false],
+    );
+    // O insumo do teste NAO esta Conferido: a frase do insumo prova que a recusa vem antes da de "nao Conferido", que
+    // por sua vez vem antes de qualquer leitura do Bling ou da loja.
+    conferir("sincronizarComBling recusa o insumo antes de tudo", erroDe(await chamar("sincronizarComBling", { sku: "ZZ-MCP-INS" })), RECUSA_DO_INSUMO);
+    conferir("sincronizarComLojaIntegrada recusa o insumo antes de tudo", erroDe(await chamar("sincronizarComLojaIntegrada", { sku: "ZZ-MCP-INS" })), RECUSA_DO_INSUMO);
+    conferir("gravarPropostaML recusa o insumo", erroDe(await chamar("gravarPropostaML", { sku: "ZZ-MCP-INS", categoriaId: "MLB99779" })), RECUSA_DO_INSUMO);
+    // Direto na biblioteca, com um ML que acusa qualquer uso: a leitura da proposta nao pode chegar ao Mercado Livre.
+    const { lerParaPropostaML, reaproveitarParaProposta } = await import("../src/lib/propostaDeAnuncio/ml.js");
+    let usosDoML = 0;
+    const mlQueAcusa = new Proxy({}, { get: () => () => { usosDoML++; throw new Error("o ML nao pode ser chamado para um insumo"); } });
+    const mensagemDe = async (trabalho) => trabalho().then(() => null, (erro) => erro?.message ?? String(erro));
+    conferir(
+      "lerParaPropostaML e reaproveitar recusam o insumo sem chamar o Mercado Livre",
+      [await mensagemDe(() => lerParaPropostaML(mlQueAcusa, "ZZ-MCP-INS")), await mensagemDe(() => reaproveitarParaProposta(mlQueAcusa, "ZZ-MCP-INS", "MLB1")), usosDoML],
+      [RECUSA_DO_INSUMO, RECUSA_DO_INSUMO, 0],
+    );
+    conferir("gravarSecao (proposta de cadastro) recusa o insumo", erroDe(await chamar("gravarSecao", { sku: "ZZ-MCP-INS", secao: "relatorio", conteudo: { texto: "zz" } }))?.includes(RECUSA_DO_INSUMO), true);
+    const kitComInsumo = erroDe(await chamar("criarKit", { nome: "ZZ-MCP KIT COM INSUMO", pecas: [{ sku: "ZZ-MCP-INS", quantidade: 1 }, { sku: "ZZ-MCP-COMUM", quantidade: 1 }], descricao: "ZZ descricao do kit de teste com insumo.", seoTitulo: "ZZ kit de teste com insumo", seoDescricao: "ZZ kit de teste com insumo, que o Rise tem de recusar." }));
+    conferir("criarKit recusa insumo de peca e nao cria nada", [kitComInsumo?.includes("é insumo"), await prisma.produto.count({ where: { tituloBase: "ZZ-MCP KIT COM INSUMO" } })], [true, 0]);
+
+    // ---- as consultas: pelo codigo dizem que e insumo; pela busca e pelos filtros ele nao aparece
+    const ficha = lerJson(await chamar("consultarProduto", { sku: "ZZ-MCP-INS" }));
+    const fichaComum = lerJson(await chamar("consultarProduto", { sku: "ZZ-MCP-COMUM" }));
+    conferir("consultarProduto diz que e insumo (e so nele)", [ficha.insumo, ficha.sku, Object.hasOwn(fichaComum, "insumo")], [true, "ZZ-MCP-INS", false]);
+    const saldos = lerJson(await chamar("consultarEstoque", { skus: ["ZZ-MCP-INS", "ZZ-MCP-COMUM"] }));
+    const listaDeSaldos = Array.isArray(saldos) ? saldos : (saldos.resultado ?? saldos.produtos ?? []);
+    conferir("consultarEstoque diz que e insumo (e so nele)", [listaDeSaldos[0]?.insumo, listaDeSaldos[0]?.estoque, Object.hasOwn(listaDeSaldos[1] ?? {}, "insumo")], [true, 1180, false]);
+    conferir("filtrarProdutos nao traz insumo", lerJson(await chamar("filtrarProdutos", { termos: "ZZ-MCP-INS" })).produtos?.length, 0);
+    const achados = await chamar("buscarProdutos", { termos: "ZZ-MCP Saquinho" });
+    conferir("buscarProdutos nao traz insumo", (achados?.content?.[0]?.text ?? "").includes("ZZ-MCP-INS"), false);
   }
 
   // (os blocos das tarefas seguintes entram aqui, antes do finally)

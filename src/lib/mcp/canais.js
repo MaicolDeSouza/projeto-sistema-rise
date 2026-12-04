@@ -13,6 +13,7 @@ import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { cadastrarNaLI, completarCadastroLI, sincronizarProdutoLI } from "@/lib/canaisDeVenda/li/envio";
 import { faltaNoCadastroLI, ofereceCompletar } from "@/lib/canaisDeVenda/li/etapasCadastro";
 import { lerParaPopupLI } from "@/lib/canaisDeVenda/li/leitura";
+import { RECUSA_DO_INSUMO } from "@/lib/insumos/cadastro";
 import { exigirProdutoPronto, lerSituacaoDoProduto, proximoPasso } from "@/lib/propostaDeAnuncio/situacao";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
@@ -118,8 +119,10 @@ const SINCRONIZAR_COM_BLING = {
   anotacoes: ESCRITA,
   async executar({ sku }, contexto) {
     exigirAcao(contexto, "acao.produtos.sincronizarBling", "Este login não pode sincronizar com o Bling (precisa da ação Sincronizar com o Bling).");
-    const produto = await prisma.produto.findUnique({ where: { sku }, select: { id: true, sku: true, conferido: true } });
+    const produto = await prisma.produto.findUnique({ where: { sku }, select: { id: true, sku: true, conferido: true, insumo: true } });
     if (!produto) throw new ErroDeFerramenta(`Produto ${sku} não encontrado.`);
+    // Insumo so existe no Rise: recusa aqui, antes de ler o Bling (a biblioteca de envio tambem recusa, mas depois da leitura).
+    if (produto.insumo) throw new ErroDeFerramenta(RECUSA_DO_INSUMO);
     if (!produto.conferido) throw new ErroDeFerramenta(`O produto ${sku} ainda não está Conferido no Rise: confira no Rise antes de sincronizar com o Bling.`);
 
     const bling = clienteDoBling(contexto);

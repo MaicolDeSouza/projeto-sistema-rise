@@ -18,6 +18,7 @@ import { aplicarProposta, montarProposta } from "./preencher";
 import { precoDaPropostaML } from "./preco";
 import { VERSAO_ROTEIRO_ML } from "./roteiros";
 import { exigirProdutoPronto } from "./situacao";
+import { RECUSA_DO_INSUMO } from "@/lib/insumos/cadastro";
 import { emDinheiro } from "@/lib/dinheiro";
 
 /**
@@ -40,8 +41,10 @@ const SO_DO_DONO = new Set(["GTIN", "EMPTY_GTIN_REASON", "SELLER_SKU"]);
 const PARA_A_LEITURA = new Set([401, 429]);
 
 async function produtoPeloSku(sku) {
-  const achado = await prisma.produto.findUnique({ where: { sku }, select: { id: true, tipo: true } });
+  const achado = await prisma.produto.findUnique({ where: { sku }, select: { id: true, tipo: true, insumo: true } });
   if (!achado) throw new ErroDeFerramenta(`Produto ${sku} não encontrado.`);
+  // Insumo nunca vira anuncio: recusa aqui, antes de qualquer leitura do Mercado Livre.
+  if (achado.insumo) throw new ErroDeFerramenta(RECUSA_DO_INSUMO);
   return { ...(await contextoDosProdutos([achado.id]))[achado.id], tipo: achado.tipo };
 }
 
