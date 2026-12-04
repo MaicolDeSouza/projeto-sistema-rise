@@ -91,26 +91,31 @@ export async function enviarMudancasML(anuncioId, { ml, bling = null, lerFoto = 
 
 /**
  * O texto da pergunta quando o envio SOBE o preco de um anuncio com promocao do ML ativa (a do Rise ou a do painel), ou nulo
- * quando nao ha o que perguntar. "Subir" e comparado com o preco que o ML tem AGORA (lido do item): o envio manda a tela
+ * quando nao ha o que perguntar. "Subir" e comparado com o preco normal que o ML tem AGORA (`original_price` do item lido, senao `price`): o envio manda a tela
  * inteira sempre, e o mesmo preco ou um menor nao tira o anuncio da promocao. O <nome> e o nome da campanha que o espelho leu
  * (`dados.promocoes.ativas`, por id), senao o tipo dela (`tipoML`, ex.: SELLER_CAMPAIGN), senao "do ML". Item que nao se
- * consegue ler nao pergunta: a escrita seguinte ja fala o erro do ML.
+ * consegue ler PERGUNTA mesmo assim, com outro texto.
  */
 async function perguntaDaPromocaoDoML(anuncioId, { ml, itemId, precoNovo }) {
   if (!(precoNovo > 0)) return null;
   const promocao = await prisma.promocao.findFirst({ where: { anuncioId, grupo: "ML", situacao: "ATIVA" }, orderBy: { criadoEm: "desc" } });
   if (!promocao) return null;
+  // O `price` do item, durante a promocao, e o COM desconto; o preco normal do anuncio e o `original_price` (sem promocao nao
+  // vem). Comparar com o `price` perguntaria a todo envio.
   let precoNoML = Number.NaN;
   try {
     const lido = await ml.get(`/items/${itemId}`);
-    if (lido?.ok) precoNoML = Number(lido.dados?.price);
+    if (lido?.ok) precoNoML = Number(lido.dados?.original_price ?? lido.dados?.price);
   } catch {
-    return null;
+    // cai no aviso abaixo
   }
-  if (!(precoNovo > precoNoML)) return null;
+  const lerFalhou = !Number.isFinite(precoNoML);
+  if (!lerFalhou && !(precoNovo > precoNoML)) return null;
   const anuncio = await prisma.anuncio.findUnique({ where: { id: anuncioId }, select: { dados: true } });
   const doEspelho = (anuncio?.dados?.promocoes?.ativas ?? []).find((item) => item?.id && String(item.id) === String(promocao.campanhaId ?? ""));
   const nome = doEspelho?.nome || promocao.tipoML || "do ML";
+  // Leitura que falha (429, 5xx, rede) nao libera o envio em silencio: um PUT que der certo tiraria o anuncio da promocao.
+  if (lerFalhou) return `Não consegui ler o preço no Mercado Livre; subir o preço pode tirar o anúncio da promoção ${nome}. Enviar assim?`;
   return `Subir o preço tira o anúncio da promoção ${nome}. Enviar assim?`;
 }
 

@@ -1348,7 +1348,7 @@ try {
     const { iconeBlingDoProduto } = await import("../src/lib/blingSync/estado.js");
     const { gravarPrecoVenda } = await import("../src/lib/ajusteRapido.js");
     const { devolverLojaBalcao } = await import("../src/lib/promocoes/lojaBalcao.js");
-    const vigor = { grupo: "LOJA_BALCAO", situacao: "ATIVA", precoPromocional: 80 };
+    const vigor = { grupo: "LOJA_BALCAO", situacao: "ATIVA", precoPromocional: 80, passos: { bling: { aplicadoEm: "2026-12-04T15:00:00.000Z" } } };
     const { criarBlingFalso } = await import("./lib/blingFalso.js");
     const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
     const precoBling = async (bling, id) => (await bling.get(`/produtos/${id}`)).dados.data.preco;
@@ -1365,6 +1365,11 @@ try {
     conferir("Bling: sem promocao compara o preco de tabela", normalizarDoRise({ precoVenda: 100 }).preco, 100);
     conferir("Bling: promocao ativa compara o preco da promocao", normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: vigor }).preco, 80);
     conferir("Bling: promocao agendada nao vale", normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: { ...vigor, situacao: "AGENDADA" } }).preco, 100);
+    // Rodada 1: o preco da promocao so vale para o Bling se o worker o aplicou la (ATIVA com o Bling pulado ou ja devolvido
+    // deixaria o Cadastrar/Sincronizar mandar o preco promocional a um Bling que nunca o teve).
+    for (const [rotulo, passos] of [["Bling pulado", { bling: { pulado: "sem cadastro no Bling" } }], ["Bling ja devolvido", { bling: { aplicadoEm: "2026-12-04T15:00:00.000Z", devolvidoEm: "2026-12-04T16:00:00.000Z" } }], ["sem passo do Bling", {}], ["Bling aplicado mas pulado depois", { bling: { aplicadoEm: "2026-12-04T15:00:00.000Z", pulado: "sem cadastro no Bling" } }]]) {
+      conferir(`Bling: promocao ativa com ${rotulo} manda o preco de tabela`, normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: { ...vigor, passos } }).preco, 100);
+    }
     conferir(
       "Bling: Bling no preco da promocao nao acende o '!' do preco",
       diferencas(normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: vigor }), normalizarDoBling({ preco: 80 })).filter((d) => d.campo === "preco"),
@@ -1374,7 +1379,7 @@ try {
     // No banco: Sincronizar durante a promocao nao empurra o preco de tabela por cima do Bling.
     const item = await novo({ comLI: false, extra: { precoVenda: 100 } });
     const promocao = await prisma.promocao.create({
-      data: { produtoId: item.p.id, grupo: "LOJA_BALCAO", precoPromocional: 80, precoAntes: { bling: 100, li: null }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "ATIVA", origem: "RISE", passos: {} },
+      data: { produtoId: item.p.id, grupo: "LOJA_BALCAO", precoPromocional: 80, precoAntes: { bling: 100, li: null }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "ATIVA", origem: "RISE", passos: { bling: { aplicadoEm: new Date().toISOString() } } },
     });
     const noBling = (preco) => ({ id: item.blingId, codigo: item.sku, nome: "Nome no Bling", preco, unidade: "Un", tributacao: {}, estoque: { minimo: 0, maximo: 0, localizacao: "" }, variacoes: [], midia: { imagens: { internas: [] } }, estrutura: {}, camposCustomizados: [] });
     const patches = (b) => b.chamadas.filter((c) => c.metodo === "PATCH" && /^\/produtos\//.test(c.caminho));

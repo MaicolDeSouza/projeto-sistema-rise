@@ -170,6 +170,16 @@ function descricaoDoRise(valor) {
 // ---------------------------------------------------------------------------
 
 /**
+ * A promocao so conta para o Bling quando o worker a APLICOU la: ATIVA com o passo do Bling pulado (produto sem cadastro la),
+ * nunca aplicado ou ja devolvido deixaria o Cadastrar/Sincronizar mandar o preco promocional a um Bling que nao o tem (e o
+ * produto nasceria promocional, sem a devolucao para corrigir).
+ */
+function promocaoNoBling(promocao) {
+  const passo = promocao?.passos?.bling;
+  return passo?.aplicadoEm && !passo.pulado && !passo.devolvidoEm ? promocao : null;
+}
+
+/**
  * O produto do Rise (a linha do Prisma) no formato comparavel: uma chave por campo de
  * `CAMPOS_DE_ENVIO`, vazio como null. Preco em 2 casas, peso em 3, medidas em 2.
  *
@@ -183,7 +193,7 @@ export function normalizarDoRise(produto, { tabela = false } = {}) {
   return {
     nome: texto(p.tituloBase),
     descricao: descricaoDoRise(p.descricaoBase),
-    preco: positivoOuNull(tabela ? p.precoVenda : precoEmVigor(p, p.promocaoLojaAtiva), 2),
+    preco: positivoOuNull(tabela ? p.precoVenda : precoEmVigor(p, promocaoNoBling(p.promocaoLojaAtiva)), 2),
     marca: maiusculas(p.marca),
     ean: texto(p.ean),
     // Unidade vazia fica vazia (nao vira "UN" por conta): quem decide e o cadastro.

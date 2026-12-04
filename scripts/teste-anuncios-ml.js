@@ -2329,6 +2329,24 @@ try {
         ml.itens.get(itemId).price = precoLa + 10;
         const menor = await enviarMudancasML(id, { ml, lerFoto });
         conferir("preco menor que o do ML: segue sem perguntar", [menor.ok, menor.pedeConfirmacao ?? null], [true, null]);
+        // Rodada 1: durante a promocao o `price` do item e o COM desconto e o `original_price` e o normal. Comparar com o
+        // `price` perguntaria a TODO envio; o que conta e o preco normal.
+        noML.price = Math.round(precoLa * 90) / 100;
+        noML.original_price = precoLa;
+        const naPromocao = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("item em promocao (price = promo, original_price = o do Rise): nao pergunta", [naPromocao.ok, naPromocao.pedeConfirmacao ?? null], [true, null]);
+        noML.original_price = precoLa - 10;
+        const acima = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("preco do Rise acima do original_price: pergunta", acima.pedeConfirmacao, "Subir o preço tira o anúncio da promoção Semana ZZ. Enviar assim?");
+        delete noML.original_price;
+        // Rodada 1: leitura do item que falha (HTTP ou queda de rede) nao libera o envio em silencio.
+        for (const [rotulo, falha] of [["HTTP 429", { status: 429 }], ["queda de rede", { status: 500, lancar: true }]]) {
+          const mlLeitura = criarMLFalso({ falhas: [{ metodo: "GET", caminho: `/items/${itemId}`, exato: true, ...falha }] });
+          mlLeitura.itens.set(itemId, structuredClone(ml.itens.get(itemId)));
+          const inicioL = mlLeitura.escritas.length;
+          const lida = await enviarMudancasML(id, { ml: mlLeitura, lerFoto });
+          conferir(`leitura do preco falha (${rotulo}): pede a confirmacao e nao escreve`, [lida, mlLeitura.escritas.length - inicioL], [{ ok: false, pedeConfirmacao: "Não consegui ler o preço no Mercado Livre; subir o preço pode tirar o anúncio da promoção Semana ZZ. Enviar assim?" }, 0]);
+        }
         // Promocao que nao esta ativa nao pergunta.
         ml.itens.get(itemId).price = precoLa - 10;
         await prisma.promocao.update({ where: { id: promo.id }, data: { situacao: "ENCERRADA" } });
