@@ -238,11 +238,13 @@ export async function devolverLojaBalcao(promocao, { bling, li, agora = new Date
  * So le: o Bling e a LI estao de volta no `precoAntes`? E a defesa contra "o preco que nao volta" (a conferencia diaria das
  * encerradas). Lugar pulado ou que nunca teve `precoAntes` nao entra na conta.
  *
- * @returns {Promise<{ ok: boolean, diferencas: string[] }>}
+ * @returns {Promise<{ ok: boolean, diferencas: string[], fora: object }>} `fora`: { lugar: preco que ficou } so dos que leram diferente
  */
 export async function conferirDevolvida(promocao, { bling, li }) {
   const precoAntes = promocao.precoAntes ?? {};
   const diferencas = [];
+  // O lugar em que o preco NAO voltou e o que ele tem agora (a rotina o marca como aplicado e nao devolvido).
+  const fora = {};
   for (const lugar of lugares(promocao, { bling, li })) {
     if (lugar.pulado) {
       // Aplicado antes e sem como ler agora: nao da para provar que voltou.
@@ -258,10 +260,11 @@ export async function conferirDevolvida(promocao, { bling, li }) {
       if (igual(valor, esperado) || (valor === null && esperado === null)) continue;
       const rotulo = lugar.chave === "li" ? "promocional" : "preço";
       const mostrar = (n) => (n === null ? "sem promocional" : emDinheiro(n));
+      fora[lugar.chave] = valor;
       diferencas.push(`${lugar.nome}: o ${rotulo} ficou ${mostrar(valor)}, devia voltar a ${mostrar(esperado)}.`);
     } catch (erro) {
       diferencas.push(`${lugar.nome}: não consegui ler o preço (${textoDaFalha(null, erro)}).`);
     }
   }
-  return { ok: diferencas.length === 0, diferencas };
+  return { ok: diferencas.length === 0, diferencas, fora };
 }

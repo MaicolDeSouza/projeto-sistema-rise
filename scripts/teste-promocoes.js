@@ -473,8 +473,9 @@ try {
   const { criarPromocao, sairDaPromocao, pegarParaAplicar, pegarParaDevolver } = await import("../src/lib/promocoes/banco.js");
   const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
   // Segundo guarda (restricoes.md): a rotina so olha produtos ZZ-PROMO-*; e nao roda se ha promocao aberta de produto real.
-  const abertasReais = await prisma.promocao.count({ where: { situacao: { in: ["AGENDADA", "APLICANDO", "ATIVA", "DEVOLVENDO"] }, produto: { sku: { not: { startsWith: "ZZ-PROMO-" } } } } });
-  if (abertasReais > 0) throw new Error(`Ha ${abertasReais} promocao(oes) aberta(s) de produto real neste banco: o teste nao roda aqui.`);
+  // Aberta, FALHOU ou ENCERRADA nos ultimos 7 dias (a conferencia diaria as leria): tudo isso e de produto real.
+  const abertasReais = await prisma.promocao.count({ where: { OR: [{ situacao: { in: ["AGENDADA", "APLICANDO", "ATIVA", "DEVOLVENDO", "FALHOU"] } }, { situacao: "ENCERRADA", fim: { gte: new Date(Date.now() - 8 * 86400000) } }], produto: { sku: { not: { startsWith: "ZZ-PROMO-" } } } } });
+  if (abertasReais > 0) throw new Error(`Ha ${abertasReais} promocao(oes) aberta(s), falhada(s) ou encerrada(s) ha pouco, de produto real neste banco: o teste nao roda aqui.`);
   const ESCOPO = { skuPrefixo: "ZZ-PROMO-" };
   const rodar = (opcoes = {}) => rodarPromocoes({ filtro: ESCOPO, ...opcoes });
   const { fimDaPromocao } = await import("../src/lib/promocoes/regras.js");
@@ -571,7 +572,7 @@ try {
     const c = await novo();
     const p = await criarPromocao(dadosDe(c), opcoes);
     const f = falsos([c]);
-    const [r1, r2] = await Promise.all([rodarPromocoes({ ...f, agora }), rodarPromocoes({ ...f, agora })]);
+    const [r1, r2] = await Promise.all([rodar({ ...f, agora }), rodar({ ...f, agora })]);
     conferir("foco 3: duas voltas ao mesmo tempo, o Bling recebe um PATCH so", [escritas(f.bling).filter((x) => x.metodo === "PATCH").length, r1.aplicadas + r2.aplicadas, (await recarregar(p.id)).situacao], [1, 1, "ATIVA"]);
 
     await zerar();
@@ -688,6 +689,14 @@ try {
     await prisma.promocao.update({ where: { id: velha.id }, data: { fim: mais(fim, -8 * 24 * 60) } });
     const c3 = await rodar({ ...f, agora: mais(hoje, 25 * 60) });
     conferir("conferencia: no dia seguinte confere de novo, e a de mais de 7 dias nao entra", c3.conferidas, 1);
+
+    // O preco que nao voltou: o lugar conta como aplicado e NAO devolvido, entao bloqueia nova promocao e o Sair desfaz.
+    conferir("conferencia: o passo do Bling perde o devolvidoEm e guarda o preco encontrado", [Boolean(tk.passos.bling.aplicadoEm), tk.passos.bling.devolvidoEm ?? null, tk.passos.bling.encontrado, Boolean(tk.passos.li.devolvidoEm)], [true, null, 80, true]);
+    conferir("FALHOU da conferencia: criar outra recusa", /onfira à mão/.test((await recusou(() => criarPromocao(dadosDe(k), { ...opcoes, agora: mais(hoje, 26 * 60) }))) ?? ""), true);
+    const volta = await sairDaPromocao(pk.id, { login: "maicol", agora: mais(hoje, 26 * 60) });
+    conferir("FALHOU da conferencia: Sair vai para DEVOLVENDO", [volta.situacao, volta.tentativas], ["DEVOLVENDO", 0]);
+    await rodar({ ...f, agora: mais(hoje, 26 * 60 + 1) });
+    conferir("e a devolucao reescreve o preco de antes: ENCERRADA com o Bling em 100", [(await recarregar(pk.id)).situacao, await precoBling(f.bling, k.blingId)], ["ENCERRADA", 100]);
   }
 
   // ---- O escopo da rotina (restricoes.md: o teste so escreve ZZ-PROMO-*) ----

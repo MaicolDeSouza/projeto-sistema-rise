@@ -109,9 +109,17 @@ async function conferirEncerradas({ bling, li, agora, filtro }) {
       falhas += 1;
       continue;
     }
+    // O lugar cujo preco nao voltou volta a valer como aplicado e NAO devolvido (guarda o que achou): assim a falha bloqueia nova
+    // promocao, o Sair a desfaz e a proxima devolucao reescreve o preco de antes.
+    const passos = JSON.parse(JSON.stringify(p.passos ?? {}));
+    for (const chave of Object.keys(lida.fora ?? {})) {
+      const { devolvidoEm: _, ...resto } = passos[chave] ?? {};
+      void _;
+      passos[chave] = { ...resto, encontrado: lida.fora[chave] };
+    }
     await prisma.promocao.update({
       where: { id: p.id },
-      data: { situacao: "FALHOU", erro: comPrefixo("conferir", lida.diferencas.join(" ")), atualizadoEm: agora },
+      data: { situacao: "FALHOU", passos, erro: comPrefixo("conferir", lida.diferencas.join(" ")), atualizadoEm: agora },
     });
     falhas += 1;
   }
