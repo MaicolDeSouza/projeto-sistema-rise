@@ -383,6 +383,7 @@ precisa ver primeiro X e a ação principal é Y", e desenha a partir dela. Cada
 | Propostas | **Propostas para cliente, fase 1 (12/11/2026, SEM deploy):** proposta comercial que vive só no Rise (nº 2026, 2027…), cliente do Rise ou do Bling (ou provisório, sem cadastro), itens com a descrição e o código do cliente, prazo por item, pagamento, frete, OC/obs. da NF, validade de 15 dias que vence sozinha, "!" de contato, PDF, link público com WhatsApp, cotação anexada e pedido de venda no Bling na aprovada. Ver "Propostas para cliente (12/11/2026)" |
 | Frete | **Módulo de frete, fase 1 (cotação) NO AR na VPS desde 19.11.2026.130, Melhor Envio de produção conectado em 19/11/2026.** **Fase 2 (etiqueta, rastreio e aviso) NO AR desde o deploy 20.11.2026.131** (`FRETE_COMPRA` e `EMAIL_ENVIO` ainda fechadas na VPS): comprar, imprimir e cancelar a etiqueta no pedido do Bling e no envio avulso, lista de Envios (bloco novo), rotina de rastreio no worker, custo da etiqueta no lucro e aviso ao cliente por e-mail (trava `EMAIL_ENVIO`) e WhatsApp. **MCP do frete (9 ferramentas, compra em dois passos) pronto em 20/11/2026, SEM deploy.** Reverso, a 3. Ver "Módulo de frete (18/11/2026)" |
 | Pós-venda (antigo Atendimento ML) | **Pós-venda (04/12/2026, SEM deploy):** cartão em Canais de Venda com abas Mercado Livre / Loja 4hobby / Shopee, linha do tempo das reclamações, reclamações do cliente somadas com Bloquear e a reclamação da Loja 4hobby; ver "Pós-venda (04/12/2026)". **Fase 1 (perguntas dos anúncios) NO AR na VPS desde 24.11.2026.147**, com `ML_RESPONDER_PERGUNTAS=true` lá (ok do dono em 24/11/2026): tela `/atendimento`, sugestão da IA só no botão, envio único, a pergunta no Telegram com botões (o bot passou a escutar) e 5 ferramentas no MCP com envio em dois passos. **Fase 2 (mensagens de pós-venda) NO AR na VPS desde 25.11.2026.149** (commit `377f563`, "Pode subir" do dono em 25/11/2026; migration `20261124e_atendimento_pos_venda` com backup de 343 MB antes; as 6 respostas de fora ok e a rotina `atendimentoML` ok depois do deploy; `ML_RESPONDER_MENSAGENS=true` no `.env` da VPS desde 25/11/2026 ("pode ligar o envio de mensagens" do dono; cópia `.env.bak-20261125-184055`, só `app` e `worker` recriados), e o dono marcou **Messages** (Created e Read) no aplicativo do ML no mesmo dia; nenhuma mensagem real vista ainda): aba Mensagens, conversa com o pedido, limite de 350 lido do ML, trava `ML_RESPONDER_MENSAGENS`, aviso `mensagemML` no Telegram e as mesmas 5 ferramentas no MCP. **Fase 3 (mensagens das reclamações) PRONTA em 25/11/2026, SEM deploy** (uma migration, `20261125_atendimento_reclamacoes`; trava `ML_RESPONDER_RECLAMACOES`, nasce desligada): aba Reclamações, conversa com o comprador e o mediador do ML, IA que nunca oferece resolução, o aviso `reclamacaoML` com botões e as mesmas 5 ferramentas no MCP. Ver "Atendimento do Mercado Livre (24/11/2026)" |
+| Promoções | **Central de promoções (04/12/2026, PRONTA, SEM deploy; duas migrations, `20261205` e `20261205b`, com backup antes):** cartão em Canais de Venda (`/canais-de-venda/promocoes`) com a lista dos produtos parados há mais de 90 dias e o dinheiro parado, promoção da Loja e balcão (Loja Integrada + preço do Bling) e do Mercado Livre por anúncio, campanhas do ML em lote, espelho do que se faz no painel do ML, preço riscado em Produtos e o relatório de domingo no Telegram. A promoção nunca muda o `precoVenda`. Falta o dono: rodar a carga da última venda na VPS (`--simular` e depois `--confirmo`) e o "sobe". Ver "Central de promoções (04/12/2026)" |
 | Financeiro | Esqueleto |
 
 **O que está no ar (24/10/2026):** o deploy 24.10.2026.29 (commit `5ede491`) subiu TUDO o que estava na main até esse commit
@@ -646,7 +647,7 @@ npm run teste:composicao          # 144 asserções do produto com composição 
 npm run teste:bling-sync          # 803 asserções da sincronização Rise <-> Bling: ícone, pop-up (com a frase do estoque igual e só ajuste por enviar), envio de campos e de fotos, fornecedores, ajustes e saldos de estoque (num lançamento só, com o saldo líquido, também dentro do Sincronizar), o ajuste da lista que já vai ao Bling e as travas (Bling falso, SEM rede; Postgres local, só escreve produtos ZZ-BS-*)
 npm run teste:rise-ai             # 621 asserções do Rise AI (Entrega 1 e A1; com a imagem na mensagem do usuário, 22/11/2026; o chat da tela e a leitura do fluxo SSE saíram em 20/10/2026): provedores, laço da conversa, ferramentas, conhecimento, sugestões, revisão, consumo e a coluna Outros, configuração e as quatro abas, orçamento e reserva, cotação do dia, Parar, texto seguro, perfil cliente, pesquisa na internet, trava do token e túnel. Provedores FALSOS (SEM rede, SEM IA paga); Postgres local, só escreve `ZZ-IA-*` e devolve a configuração e a conexão OLLAMA do dono
 npm run teste:mcp                 # 393 asserções do servidor MCP (com os insumos: listarInsumos, o ajuste só no Rise e as recusas de canal; com a escrita do dia a dia em dois passos: clientes, propostas e o pedido de venda delas, pedidos, preço/localização/estoque, licenças e produção; com o portal de compras do cliente que nunca sai; com o criarKit: kit de composição pelas peças, fotos marcadas, SEO, recusas; com as 9 ferramentas do frete, o marcarReferencias de item sem código pelo nome, o buscarNoMercado, os filtros do catálogo, anúncios, histórico de preço, os cadastros, as Correções da descrição e o roteiro da análise de fornecedor): sondagem do SDK, OAuth puro e no banco (só hash, rotação, revogação por família), portão 401/403/503, rotas do protocolo, tela Autorizar, as ferramentas com o pode() do login, o registro de cada chamada, anotarDuvida, a rota /mcp, o Caddyfile, a aba Conexões e a Revisão do dia. Postgres local, SEM rede e SEM IA; só escreve zz-mcp-*, ZZ-MCP * e ZZ-MCP-*
-npm run teste:telegram            # 157 asserções da Entrega C1 (avisos no Telegram, com a nova venda no formato "Canal de venda:" de 24/11/2026, com os produtos zerados dentro do resumo das 20h, com o relógio próprio da rotina, a nova venda com foto dos produtos, a venda da Loja Integrada só com pagamento aprovado e as vendas no resumo das 20h, contadas das 20h da véspera às 20h do dia): banco, texto dos avisos (4 linhas, neutralizado, mascarado), cliente da API do bot e o token mascarado no log, vínculo por código, a configuração e a aba Canais, e a rotina do worker (linha de base, zerou/voltou/zerou, orçamento 80/100%, varredura que falhou, resumo das 20h, bloqueado, 3 tentativas). Telegram FALSO (SEM rede); Postgres local, só escreve zz-tg-* e ZZ-TG-* e devolve a Conexao TELEGRAM, a configuração e a linha de base do dono
+npm run teste:telegram            # 204 asserções da Entrega C1 (com o relatório de produtos parados de domingo 20h e a segunda a partir das 08h, 04/12/2026, avisos no Telegram, com a nova venda no formato "Canal de venda:" de 24/11/2026, com os produtos zerados dentro do resumo das 20h, com o relógio próprio da rotina, a nova venda com foto dos produtos, a venda da Loja Integrada só com pagamento aprovado e as vendas no resumo das 20h, contadas das 20h da véspera às 20h do dia): banco, texto dos avisos (4 linhas, neutralizado, mascarado), cliente da API do bot e o token mascarado no log, vínculo por código, a configuração e a aba Canais, e a rotina do worker (linha de base, zerou/voltou/zerou, orçamento 80/100%, varredura que falhou, resumo das 20h, bloqueado, 3 tentativas). Telegram FALSO (SEM rede); Postgres local, só escreve zz-tg-* e ZZ-TG-* e devolve a Conexao TELEGRAM, a configuração e a linha de base do dono
 npm run teste:producao            # 89 asserções das peças próprias e da ordem de produção: regras (custo, cor do estoque, validação, arredondamento), custo pelas peças e o recálculo, trava da entrada manual, preparo do Salvar, clone, rascunho, a ordem (cria, baixa com falta, baixa, clique duplo, conclui com perda, cancela devolvendo, kit recalculado) contra o Bling falso. Postgres local, SEM rede; só escreve ZZ-PROD-*
 npm run teste:compras             # 206 asserções do módulo Compras (com a observação por item, o link público e o "Voltar para rascunho" do enviado): regras (totais, desconto % ou R$, a caminho, carrinho, situação), lista do mínimo e rascunho automático (com concorrência), pedido (salvar, itens, situação, preço que não se apaga), lançamento contra o Bling falso (clique duplo, Bling que recusa, desfazer com estoque vendido), proposta pelos bytes, dados da empresa, o PDF e as ferramentas de Compras do MCP. Postgres local, SEM rede; só escreve ZZ-COMPRA-* e "ZZ Compra *"
 npm run teste:aliexpress          # 156 asserções do AliExpress no Compras: regras puras, esquema, chave da extensão, depósito Virtual (saída por balanço, Reenviar que acerta), casamento (anúncio+opção, fator), importação, chegada, rotas e a leitura para a tela, contra um Bling falso. Postgres local, SEM rede; só escreve ZZ-ALI-*, "ZZ Ali *" e pedidos 99…; `-- --manter` deixa os dados para conferir a tela
@@ -656,6 +657,8 @@ npm run teste:estoque3d            # 110 asserções do Mapa do estoque: leitura
 npm run teste:etiquetas           # 170 asserções das etiquetas de estoque (com a baixa dos insumos na impressão): código e largura das barras (as três formas), desenho da linha (nome de 60 caracteres), TSPL e ZPL (com o modo ribbon/direta, contraste e velocidade), lote na chegada, na produção e no desfazer, o lote 1 do estoque antigo, saquinhos (dois ao mesmo tempo, reimprimir, cancelar), a fila e as rotas do programa (chave, sem confirmação), a rota /q/ e o Caddyfile, Configurações, Saúde e a lista de Estoque > Etiquetas. Postgres local, SEM rede; só escreve ZZ-ETQ-* e devolve a ConfigDeEtiquetas
 npm run impressao:pc              # NO PC da impressora: o programa que liga a fila do Rise à térmica (sinal a cada 2 s, bytes crus pelo spooler do Windows). Precisa de RISE_IMPRESSAO_URL e RISE_IMPRESSAO_CHAVE (a chave de Configurações > Etiquetas) no .env; `-- --arquivo=dados/diag/prn` grava os bytes em arquivo em vez de imprimir. Ver "Etiquetas de estoque"
 node scripts/etiquetas-lote-inicial.js --simular | --confirmo   # implantação: o lote 1 (estoque antigo) de todo produto com estoque e sem lote; idempotente. Na VPS, logo depois do deploy e só com o ok do dono
+npm run teste:promocoes           # 345 asserções da Central de promoções: regras puras (piso de lucro zero na Loja e balcão e no ML, 5% do desconto do vendedor, limite de 14 dias de calendário, preço em vigor), aplicar e devolver na Loja Integrada e no Bling falsos (travas, retomada, devolução que falha e tenta de novo), o ML falso (aplicar, devolver, convite, conferência), a rotina do worker (3 tentativas, FALHOU com aviso, expirar, conferência diária), o espelho do ML, a lista e a janela, as campanhas em lote, o preço riscado e o relatório de domingo. Postgres local, SEM rede; só escreve ZZ-PROMO-*
+node scripts/ultima-venda-carga-inicial.js --simular | --confirmo   # carga única da última venda de cada produto (Central de promoções): lê os pedidos de venda do Bling dos últimos 12 meses e grava `ultimaVendaEm` e `ultimaVendaCanal`; só avança, repetir é inofensivo. `--simular` só lê e conta. Na VPS, depois do deploy e só com o ok do dono
 npm run teste:insumos             # 251 asserções dos Insumos: regras puras, o cadastro (chave, tipos únicos, caixa, saquinho), a lista de Estoque > Insumos e o ribbon (Troquei o ribbon e Desfazer), cada baixa automática (impressão, ribbon, saquinho, caixa e 10×15 do frete, venda postada, uma vez por chave, sem saldo, devolução, venda anterior ao insumoDesde), a reposição, a chegada sem Bling/lote/Virtual, o insumo fora de tudo que é venda e a carga inicial. Postgres local, SEM rede; só escreve ZZ-INS-* e deixa inativos durante a rodada os insumos de verdade dos tipos únicos
 node scripts/insumos-carga-inicial.js --simular | --confirmo   # implantação dos Insumos: os 7 insumos com estoque 0 e o formato Térmica em Envios (só se vazio); idempotente. Na VPS, logo depois do deploy e só com o ok do dono
 npm run teste:estudos             # 51 asserções do estudo de viabilidade: regras puras (mediana, piso dos vendidos, demanda, preço por unidade, quantidade, vendas por mês entre estudos, veredito), banco (fila sem repetir, contas contra um ML falso, gravar, estudar de novo, lista) e as 5 ferramentas do MCP com o acesso. Postgres local, SEM rede; só escreve "ZZ-EST *" e ZZ-EST-*, e apaga
@@ -9359,6 +9362,96 @@ dono (nome do canal: **Loja 4hobby**). Seis partes:
   Pós-venda usa o `mlDelete` do commit dela: as duas features sobem juntas. Reiniciar o app depois do `migrate` (Prisma velho
   dá 500 na tela do cliente). Depois, com o ok do dono, `node scripts/clientes-comprador-ml.js --simular` e `--confirmo` para
   gravar o comprador do ML nos clientes dos pedidos já lidos (sem flag sai com código 1).
+
+### Central de promoções (04/12/2026, PRONTA, SEM deploy)
+
+Pedido do dono: achar os produtos parados há mais de 3 meses e usar promoções para vender, numa tela só em Canais de Venda. Plano de
+14 tarefas na main (commits `293ad2ad` a `67dd7992`, mais o fechamento), cada uma revisada. Desenho em
+`docs/superpowers/specs/2026-12-04-central-de-promocoes-design.md`, plano em `docs/superpowers/plans/2026-12-04-central-de-promocoes.md`.
+
+**Regras que não se quebram**
+- **Promoção nunca muda o `precoVenda`.** O preço que vale hoje é o **preço em vigor** (`precoEmVigor`, `src/lib/promocoes/regras.js`): o
+  da promoção LOJA_BALCAO ATIVA, senão o de tabela. Quem lê preço para fora usa ele: o Sincronizar com o Bling (sem "!" falso e sem
+  empurrar a tabela por cima; a assinatura do ícone grava sempre a tabela), as propostas (preço sugerido e a busca do "+ Adicionar
+  item") e a visão do Hobi (migration `20261205b_preco_em_vigor_hobi`, `ia_produto_publico.preco`). Se o dono muda o preço de tabela
+  no meio da promoção, `acompanharPrecoDeTabela` atualiza só o `precoAntes.bling` na mesma transação, para a devolução não voltar o
+  preço velho.
+- **Parado** = conferido, nem Serviço nem Insumo, estoque acima de 0 e `Produto.ultimaVendaEm` (e `ultimaVendaCanal`) há mais de 90
+  dias ou nula. Gravada em `aplicarPedidoLido` a cada pedido com item casado (kit conta nas peças e no kit). **Dinheiro parado** =
+  estoque × custo (o mesmo custo do lucro: peças próprias, fornecedor padrão, rascunho do Bling, cadastro); kit conta 0 de dinheiro
+  (o estoque vem das peças), mas entra como parado. Carga única dos 12 meses anteriores: `scripts/ultima-venda-carga-inicial.js`.
+- **Piso = lucro zero, nunca prejuízo** (o piso de R$5 do preço do ML não vale na promoção). Produto sem custo é recusado ("sem custo
+  para conferir o piso"). Loja e balcão: o piso é o maior entre o do Bling (balcão) e o da LI (meio de pagamento mais caro das Taxas).
+  ML: `pisoML` lê `listing_prices` e o frete do vendedor em poucas amostras de preço e depois consulta em memória; o ML que banca parte
+  do desconto soma `mlBancaPercentual` à receita (convite co-financiado).
+- **Máximo de 14 dias, de calendário** (`fimDaPromocao`: 00:00 de São Paulo do 15º dia). A promoção nasce AGENDADA; a que passa do fim
+  sem ser aplicada vira CANCELADA.
+- **O mínimo de 5% vale só para o PRICE_DISCOUNT do próprio vendedor.** Convite de campanha segue a faixa do convite (mín. e máx. que o
+  ML manda); convite SMART ou PRICE_MATCHING com **só preço sugerido aceita só aquele preço** (campo travado).
+- **Cada anúncio do ML (o de 1 un. e cada kit) tem a sua `Promocao`** (pedido do dono: vale para a unidade e para os kits; desmarcar um
+  é exceção). O desconto digitado vale para todos, o preço é editável um a um. Kit fora da Loja e balcão. Uma promoção aberta por
+  lugar (índice único).
+- **Promoção criada no painel do ML é espelhada** (origem `ML_PAINEL`) e **só se encerra lá**: o Sair do Rise recusa ("encerre por lá"),
+  porque o Rise só apaga o que ele criou (origem RISE). O espelho **só lê o ML**; leitura com erro não muda nada, e a promoção RISE
+  ATIVA só encerra quando o reconhecimento não acha a nossa (dúvida não mexe). Reconhecer: mesmo id basta; sem id, preço exato e datas
+  pelo dia de São Paulo.
+- **Preço que não volta é o fracasso.** Aplicar e devolver gravam os passos por lugar (`passos.bling|li|ml`, `precoAntes`), cada passo lê
+  antes de escrever (repetir continua de onde parou) e as travas de escrita são conferidas antes de qualquer escrita. Falha de lugar:
+  3 tentativas, 10 min entre elas, e então FALHOU com aviso `promocaoFalhou` no Telegram dizendo onde o preço ficou. **FALHOU com lugar
+  ainda no preço da promoção ganha desfazer** (Sair leva a DEVOLVENDO) e **bloqueia nova promoção** do produto. Conferência diária das
+  ENCERRADA dos últimos 7 dias: o preço que não voltou vira FALHOU. Toda ação com Sair; **CANCELADA não tem Reabrir** (o desfazer de
+  criar é o Sair).
+- **Enviar mudanças do ML que SOBE o preço** de um anúncio com promoção ativa **pergunta antes** ("Subir o preço tira o anúncio da
+  promoção ..."), pelo `confirmarPromocao`; comparado com o `original_price` lido do item. Leitura que falha também pergunta.
+
+**Rotinas do worker (sem `await`, uma por vez, como o `monitorLI`)**
+- **`promocoes`**, a cada 5 min: aplica as AGENDADAS que chegaram na data, devolve as que acabaram (ou pelo Sair), fecha as
+  esgotadas, expira as agendadas vencidas e faz a conferência diária. Gravada em `RotinaDoWorker` (aparece na Saúde).
+- **`promocoesML`**, de hora em hora, junto da releitura do estado dos anúncios (`relerEstadoML`): espelha as promoções de cada anúncio
+  conferido (só GET). Abrir o editor do anúncio também espelha o dele, de propósito.
+- **`promocoesCampanhasML`**: a leitura das campanhas da conta (convites) fica numa linha própria de `RotinaDoWorker` (a Saúde ignora),
+  feita na releitura geral e não na de um anúncio só.
+
+**Telegram:** relatório `produtosParados` **todo domingo às 20h** (São Paulo): quantos produtos e quanto dinheiro parado, novos da
+semana, os maiores valores (com ✉ onde há convite) e os que terminaram promoção sem venda. **Segunda a partir das 08h recupera** o do
+domingo que não saiu (chave `produtos-parados:<domingo>`, uma vez só). "Sem venda" conta o fim efetivo da promoção, nunca o
+`atualizadoEm`. Botão "Abrir no Rise" para a Central.
+
+**Tela** (`src/app/canais-de-venda/promocoes`, acesso próprio `tela.canaisDeVenda.promocoes`, ver e editar; a role Atendimento não o
+ganhou na semeadura, o dono dá na matriz): abas **Produtos** e **Campanhas do ML** (`?aba=campanhas`). Produtos: o resumo (dinheiro
+parado em primeiro), filtros Parados +90 dias (ligado), Em promoção e Com convite ML, 100 por página, cabeçalho que ordena, a coluna
+por canal com o estado da promoção (falhou em vermelho com o motivo no `title`). A janela Promoção tem as abas Loja e balcão e
+Mercado Livre (atalhos 5, 10, 15 e 20% e "no piso", lucro em R$ por lugar, Aplicar desabilitado com o motivo); a conclusão passa pelo
+`ConclusaoDoEnvio`. Campanhas: janela com a caixa por anúncio, preço editável e o lucro com a banca do ML; quem daria prejuízo, fica
+fora da faixa ou tem menos de 5% (no desconto do vendedor) vem desmarcado e desabilitado; a recusa de um não desfaz os outros. Em
+Produtos, o preço de tabela **riscado** com o da promoção embaixo e "até dd/mm" (Loja e balcão), e a linha "ML: R$X até dd/mm"; no
+cadastro, "Em promoção: R$X até dd/mm" abaixo do preço, que segue editável (`vitrine.js`).
+
+**O que foi MEDIDO (04/12/2026)**
+- **Loja Integrada**, no produto de teste inativo 405665318 (ZZ-TESTE-PROMO-LI, hoje na lixeira da LI, `removido: true`):
+  `PUT /produto_preco/{id}` com `{cheio, custo, promocional, sob_consulta}` dá 200; o promocional relido vem como a string `"45.0000"`
+  (4 casas); `promocional: null` tira. **`DELETE /produto/{id}` dá 405 (a API da LI não apaga)**; `PUT /produto/{id}
+  {removido:true}` dá 200 e manda para a lixeira. Script: `dados/diag/medir-promocao-li-produto-teste.mjs`. No Bling, o `PATCH
+  /produtos/{id} {preco}` no ZZ-TESTE-BLING deu 200 sem mexer nos vínculos das lojas nem no item do ML (por isso o Rise troca o
+  preço do Bling na promoção e devolve no fim).
+- **Mercado Livre, só leitura** (40 anúncios Conferidos da VPS): item sem promoção responde `HTTP 200 []`; a maioria tem um candidato
+  PRICE_DISCOUNT com preço 0 e candidatos DEAL com ids como `P-MLB18377236`. **NÃO medido ao vivo: o POST de uma promoção** (formato
+  da data, `start_date` no passado e o id da resposta). As datas vão em ISO com `-03:00`, como na documentação, e o `start_date` de uma
+  promoção que o worker aplica depois da hora vai a agora + 1 min. **A 1ª promoção real do ML é o teste**: se o ML recusar, vira
+  FALHOU na hora, visível, com a mensagem dele.
+- **Carga inicial da última venda** rodada com `--simular` na VPS: 1.457 pedidos em 13 meses, 107 cancelados, 1.350 lidos, 37 sem
+  produto do Rise; 460 produtos tiveram venda e 459 ganham data. Nada gravado. **O `--confirmo` só roda depois do deploy e com o ok do
+  dono.**
+
+**Para subir:** duas migrations, `20261205` (Promocao, CampanhaML, enums, `ultimaVendaEm`/`ultimaVendaCanal`) e `20261205b` (a visão do
+Hobi, `CREATE OR REPLACE`): **backup antes**. Depois: `--simular` e `--confirmo` da carga, conferir a rotina `promocoes` na Saúde e a
+1ª promoção do ML com um produto só. A trava de escrita do ML (`ML_PUBLICACAO`) e a do Bling e da LI valem para a promoção igual a
+qualquer escrita; o PC segue com tudo fechado.
+
+**Fica para depois (minors aceitos, não são recurso):** kits entram nos parados com R$0; CANCELADA sem Reabrir; Sair em promoção ML
+ATIVA depende do `DELETE` real; a janela lê as tarifas do ML a cada abertura (lenta com muitos kits); `riseAi/busca.js` filtra
+`precoMaximo` pelo `precoVenda`; promoção ML cujo id o ML normaliza sem id e fora da tolerância de datas encerra sem aviso. Lista
+completa no ledger `.superpowers/sdd/2026-12-04-central-de-promocoes/progress.md`.
 
 ## Trabalho em paralelo: worktrees
 
