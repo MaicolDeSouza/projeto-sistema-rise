@@ -293,7 +293,7 @@ export async function listarPedidosDeCompra({ situacao, termos, limite = 25 }, {
 export async function comprasACaminhoDoProduto({ produto, limite = 10 }, { pode }) {
   exigir(pode, "tela.compras.pedidos", "ver", "ver os pedidos de compra");
   const texto = String(produto ?? "").trim();
-  const palavras = texto.split(/s+/).filter(Boolean);
+  const palavras = texto.split(/\s+/).filter(Boolean);
   const exato = await prisma.produto.findFirst({ where: { sku: { equals: texto, mode: "insensitive" } }, select: { id: true } });
   const produtos = exato
     ? [exato]

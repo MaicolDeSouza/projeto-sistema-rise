@@ -24,7 +24,9 @@ const reais = (valor) => (valor === null || valor === undefined ? null : `R$${Nu
 
 export async function alterarPrecoDeVenda({ sku, preco, confirmo }, { pode }) {
   exigir(pode, "tela.produtos", "editar", "mudar o preço de venda");
-  const produto = await acharProdutoPorSku(sku, { id: true, sku: true, tituloBase: true, precoVenda: true, custo: true });
+  const produto = await acharProdutoPorSku(sku, { id: true, sku: true, tituloBase: true, precoVenda: true, custo: true, insumo: true });
+  // O insumo nao e vendido: um preco de venda nele nao serviria a nada e o faria parecer mercadoria.
+  if (produto.insumo) throw new ErroDeFerramenta(`O ${produto.sku} é insumo (material da operação): não tem preço de venda.`);
   const antes = produto.precoVenda === null ? null : Number(produto.precoVenda);
   if (antes !== null && Math.round(antes * 100) === Math.round(preco * 100)) throw new ErroDeFerramenta(`O preço do ${produto.sku} já é ${reais(preco)}.`);
   const resumo = {
@@ -40,9 +42,14 @@ export async function alterarPrecoDeVenda({ sku, preco, confirmo }, { pode }) {
 }
 
 export async function alterarLocalizacao({ sku, localizacao, confirmo }, { pode }) {
-  exigir(pode, "tela.produtos", "editar", "mudar a localização");
+  // Como no ajustarEstoque: o acesso depende do que o codigo e (o insumo e de Estoque > Insumos, nao de Produtos), e
+  // quem nao edita nenhum dos dois e recusado antes de saber se o codigo existe.
+  const editaAlgum = typeof pode === "function" && (pode("tela.produtos", "editar") || pode("tela.estoque.insumos", "editar"));
+  if (!editaAlgum) exigir(pode, "tela.produtos", "editar", "mudar a localização");
   exigir(pode, "dado.localizacao", "editar", "mudar a localização");
-  const produto = await acharProdutoPorSku(sku, { id: true, sku: true, tituloBase: true, localizacao: true });
+  const produto = await acharProdutoPorSku(sku, { id: true, sku: true, tituloBase: true, localizacao: true, insumo: true });
+  if (produto.insumo) exigir(pode, "tela.estoque.insumos", "editar", "mudar a localização de insumo (precisa editar Estoque > Insumos)");
+  else exigir(pode, "tela.produtos", "editar", "mudar a localização");
   const novo = localizacao.trim() || null;
   if ((produto.localizacao ?? null) === novo) throw new ErroDeFerramenta(`A localização do ${produto.sku} já é ${novo ?? "vazia"}.`);
   const resumo = { produto: `${produto.sku} · ${produto.tituloBase}`, localizacaoAntes: produto.localizacao ?? null, localizacaoDepois: novo };

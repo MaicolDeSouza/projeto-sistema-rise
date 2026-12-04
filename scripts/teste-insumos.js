@@ -483,14 +483,42 @@ try {
 
     // O gatilho sozinho: cada baixa no seu try/catch, e a que falha nao impede as outras.
     const chamadas = [];
-    await aoImprimir({ id: "zz-gatilho", tipo: "SAQUINHOS", saquinhoIds: primeiros.slice(1) }, { consumir: async (dados) => { chamadas.push(dados.chave); throw new Error("zz"); } });
-    conferir("consumo que lanca nao lanca para fora, e tenta todos", chamadas, ["trabalho:zz-gatilho:etiqueta", `saquinho:${primeiros[1]}`, `saquinho:${primeiros[2]}`]);
+    const lancar = (registro) => async (dados) => {
+      chamadas.push(registro(dados));
+      throw new Error("zz");
+    };
+    await aoImprimir({ id: "zz-gatilho", tipo: "SAQUINHOS", saquinhoIds: primeiros.slice(1) }, { consumir: lancar((dados) => dados.chave), consumirLote: lancar((dados) => dados.chaves) });
+    conferir("consumo que lanca nao lanca para fora, e tenta todos (os saquinhos num lote so)", chamadas, ["trabalho:zz-gatilho:etiqueta", [`saquinho:${primeiros[1]}`, `saquinho:${primeiros[2]}`]]);
     await prisma.consumoDeInsumo.deleteMany({ where: { chave: "trabalho:zz-gatilho:ribbon" } });
 
     // Sem insumo cadastrado, a impressao sai igual e nada e gravado.
     await prisma.produto.updateMany({ where: { id: { in: [etq.id, rib.id] } }, data: { ativo: false } });
     conferir("sem insumo de etiqueta nem ribbon a impressao sai", [(await imprimirDeTeste({ saquinhos: 1, insumoId: null })).ok, await linha(`trabalho:${ultimoTrabalho}:etiqueta`, ["pedido"]), await linha(`trabalho:${ultimoTrabalho}:ribbon`, ["pedido"])], [true, null, null]);
     conferir("ribbon sem insumo ativo", await consumirRibbon({ chave: "zz:rib-sem", etiquetas: 4 }), { ok: true, rolos: 0 });
+
+    // Muitos saquinhos numa impressao (500 de uma vez): UMA baixa por insumo, com a linha de consumo de cada saquinho (a
+    // chave dele, que a reimpressao bate). O que o estoque nao tinha sai com 0, como na baixa de um so.
+    await prisma.produto.update({ where: { id: n4.id }, data: { estoque: 3 } });
+    const movimentosDoN4 = async () => prisma.movimentoEstoque.count({ where: { produtoId: n4.id } });
+    const movimentosAntes = await movimentosDoN4();
+    await imprimirDeTeste({ saquinhos: 5, insumoId: n4.id });
+    const chavesDoLote = ultimos.map((id) => `saquinho:${id}`);
+    const doLote = await prisma.consumoDeInsumo.findMany({ where: { chave: { in: chavesDoLote } } });
+    conferir(
+      "lote de saquinhos: um consumo por saquinho, o que faltou com 0, e um movimento so",
+      [
+        (await ler(n4.id)).estoque,
+        doLote.length,
+        doLote.filter((consumo) => consumo.baixado === 1).length,
+        doLote.every((consumo) => consumo.pedido === 1 && consumo.origem === "saquinho"),
+        new Set(doLote.filter((consumo) => consumo.baixado > 0).map((consumo) => consumo.movimentoId)).size,
+        (await movimentosDoN4()) - movimentosAntes,
+        (await ultimoMovimento(n4.id)).quantidade,
+      ],
+      [0, 5, 3, true, 1, 1, 3],
+    );
+    await reimprimirDeTeste(ultimos);
+    conferir("reimprimir o lote nao gasta de novo", [await prisma.consumoDeInsumo.count({ where: { chave: { in: chavesDoLote } } }), (await movimentosDoN4()) - movimentosAntes], [5, 1]);
 
     const ribCurto = await criar("ZZ-INS-RIBC", "ZZ-INS Ribbon curto", { insumo: true, insumoTipo: "RIBBON", insumoRendimento: 1000, insumoUsado: 2500, estoque: 1 });
     conferir("ribbon que vira mais rolos do que ha", await consumirRibbon({ chave: "zz:rib-curto", etiquetas: 2 }), { ok: true, rolos: 2 });
@@ -750,12 +778,12 @@ try {
     const { listarProdutosParaEtiquetas } = await import("../src/lib/etiquetas/lista.js");
     const { criarLotesIniciais } = await import("../src/lib/etiquetas/lotes.js");
     const { destinoDoQr } = await import("../src/lib/etiquetas/destinoDoQr.js");
-    const { cadastrarNoBling, sincronizarProduto, enviarAjustesDeEstoque } = await import("../src/lib/blingSync/envio.js");
+    const { cadastrarNoBling, sincronizarProduto, enviarAjustesDeEstoque, enviarCustoDoFornecedor } = await import("../src/lib/blingSync/envio.js");
     const { lerSaldoParaAjuste, ajustarESincronizar } = await import("../src/lib/blingSync/ajusteComBling.js");
     const { sincronizarEstoqueDoBling } = await import("../src/lib/blingSync/saldos.js");
     const { novoRascunhoML, buscarProdutoParaAnuncio, salvarRascunhoML } = await import("../src/lib/canaisDeVenda/ml/banco.js");
     const { novoRascunhoLI } = await import("../src/lib/canaisDeVenda/li/banco.js");
-    const { sincronizarProdutoLI, cadastrarNaLI } = await import("../src/lib/canaisDeVenda/li/envio.js");
+    const { sincronizarProdutoLI, cadastrarNaLI, completarCadastroLI } = await import("../src/lib/canaisDeVenda/li/envio.js");
     const { pecasParaKit, pecasPermitidas } = await import("../src/lib/composicaoBanco.js");
     const { buscarPecasProprias, prepararPecasDoCadastro } = await import("../src/lib/producao/pecas.js");
     const { buscarProdutosParaProposta } = await import("../src/lib/propostas/banco.js");
@@ -792,6 +820,7 @@ try {
     conferir("Bling recusa cadastrar", await erroDe(() => cadastrarNoBling(n2.id, blingFalso)), RECUSA_DO_INSUMO);
     conferir("Bling recusa sincronizar", await erroDe(() => sincronizarProduto(n2.id, blingFalso)), RECUSA_DO_INSUMO);
     conferir("Bling recusa enviar ajustes", await erroDe(() => enviarAjustesDeEstoque(n2.id, blingFalso)), RECUSA_DO_INSUMO);
+    conferir("Bling recusa o custo do fornecedor (o envio da varredura)", await erroDe(() => enviarCustoDoFornecedor(n2.id, blingFalso)), RECUSA_DO_INSUMO);
     conferir("o ajuste da lista de Produtos nao le o Bling", await erroDe(() => lerSaldoParaAjuste(n2.id, blingFalso)), RECUSA_DO_INSUMO);
     conferir("nem ajusta por ali", [await erroDe(() => ajustarESincronizar(n2.id, { tipo: "ENTRADA", quantidade: 5, motivo: "Compra" }, blingFalso)), (await ler(n2.id)).estoque], [RECUSA_DO_INSUMO, 180]);
     conferir("a leitura de saldos pula o insumo", await sincronizarEstoqueDoBling(blingFalso, { produtoIds: [n2.id] }), { atualizados: 0, semCodigoNoBling: 0, falhas: [] });
@@ -811,6 +840,7 @@ try {
     conferir("LI recusa o rascunho", await erroDe(() => novoRascunhoLI(n2.id)), RECUSA_DO_INSUMO);
     conferir("LI recusa sincronizar", await erroDe(() => sincronizarProdutoLI(n2.id, semCliente, semCliente)), RECUSA_DO_INSUMO);
     conferir("LI recusa cadastrar", await erroDe(() => cadastrarNaLI(n2.id, semCliente, semCliente)), RECUSA_DO_INSUMO);
+    conferir("LI recusa completar o cadastro (o automatico)", await erroDe(() => completarCadastroLI(n2.id, semCliente, semCliente)), RECUSA_DO_INSUMO);
 
     // Pecas de kit e de lista personalizada.
     const paraKit = await pecasParaKit("ZZ-INS-N2");

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { lerConfigDeEtiquetas } from "@/lib/etiquetas/config";
-import { consumirInsumo, consumirRibbon, devolverConsumo, insumoDoTipo } from "@/lib/insumos/consumo";
+import { consumirInsumo, consumirInsumoEmLote, consumirRibbon, devolverConsumo, insumoDoTipo } from "@/lib/insumos/consumo";
 import { chaveDaEtiquetaDoPedido, descontaEtiquetaDeEnvio, etiquetasFisicas } from "@/lib/insumos/regras";
 
 /**
@@ -18,11 +18,12 @@ const avisar = (onde, erro) => console.error(`[insumos] gatilho ${onde}`, erro);
  *
  * - etiqueta 50x30: a linha sai inteira, entao 3 etiquetas em 2 colunas gastam 4; a pagina de teste e uma linha;
  * - ribbon: so no modo RIBBON, as mesmas etiquetas fisicas somadas ao contador do rolo;
- * - saquinho zip: 1 por saquinho que tem insumo escolhido, com a chave do SAQUINHO (a reimpressao bate nela e nao desconta).
+ * - saquinho zip: 1 por saquinho que tem insumo escolhido, com a chave do SAQUINHO (a reimpressao bate nela e nao desconta),
+ *   numa baixa so por insumo.
  *
  * @param {{ id: string, tipo: string, saquinhoIds: string[] }} trabalho
  */
-export async function aoImprimir(trabalho, { consumir = consumirInsumo } = {}) {
+export async function aoImprimir(trabalho, { consumir = consumirInsumo, consumirLote = consumirInsumoEmLote } = {}) {
   const saquinhoIds = Array.isArray(trabalho?.saquinhoIds) ? trabalho.saquinhoIds : [];
   let config = null;
   let fisicas = 0;
@@ -50,11 +51,15 @@ export async function aoImprimir(trabalho, { consumir = consumirInsumo } = {}) {
   } catch (erro) {
     avisar("saquinhos", erro);
   }
-  for (const saquinho of comSaquinho) {
+  // Uma baixa por insumo, e nao por saquinho: 500 saquinhos numa impressao eram 500 transacoes e 500 movimentos. Cada
+  // saquinho continua com a sua chave (a reimpressao bate nela); o que muda e que saem juntos, num movimento so.
+  const porInsumo = new Map();
+  for (const saquinho of comSaquinho) porInsumo.set(saquinho.insumoId, [...(porInsumo.get(saquinho.insumoId) ?? []), `saquinho:${saquinho.id}`]);
+  for (const [produtoId, chaves] of porInsumo) {
     try {
-      await consumir({ chave: `saquinho:${saquinho.id}`, produtoId: saquinho.insumoId, quantidade: 1, origem: "saquinho" });
+      await consumirLote({ chaves, produtoId, origem: "saquinho", observacao: `trabalho:${trabalho.id}:saquinhos` });
     } catch (erro) {
-      avisar("saquinho", erro);
+      avisar("saquinhos", erro);
     }
   }
 }

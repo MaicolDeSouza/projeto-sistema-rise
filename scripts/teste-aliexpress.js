@@ -864,6 +864,8 @@ try {
       [aCaminho.produtos.length, doT1.sku, doT1.aCaminho, doT1.pedidos[0].faltaChegar, doT1.pedidos[0].aliexpress?.numero, doT1.pedidos[0].rastreio[0]?.codigo, doT1.pedidos[0].rastreio[0]?.previsao, doT1.pedidos[0].rastreio[0]?.status],
       [1, "ZZ-ALI-T1", 4, 4, "9935244197193461", "NN446506474BR", "10/11 a 19/11", "Chegou ao armazém de consolidação"],
     );
+    // Palavras fora de ordem: cada uma tem de casar sozinha (o split era /s+/, que cortava na letra "s").
+    conferir("MCP: busca por palavras fora de ordem", (await mcp.comprasACaminhoDoProduto({ produto: "zz-ali-t1  produto" }, tudo)).produtos.map((p) => p.sku), ["ZZ-ALI-T1"]);
     conferir("MCP: produto sem compra a caminho", (await mcp.comprasACaminhoDoProduto({ produto: "ZZ-ALI-NADA" }, tudo)).produtos, []);
     conferir("MCP: sem ver pedidos recusa", await mcp.comprasACaminhoDoProduto({ produto: "ZZ-ALI-T1" }, { pode: () => false }).then(() => "passou", (erro) => (/não pode/i.test(erro.message) ? "recusou" : erro.message)), "recusou");
     const lidoPeloMcp = await mcp.lerPedidoDeCompra({ pedido: lido.codigo }, tudo);

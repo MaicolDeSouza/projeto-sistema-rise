@@ -57,6 +57,64 @@ export async function consumirInsumo({ chave, produtoId, quantidade, origem } = 
 }
 
 /**
+ * A mesma baixa para VARIOS fatos do mesmo insumo, numa transacao so (a impressao de 500 saquinhos fazia 500 baixas, uma a
+ * uma). Cada chave continua com a SUA linha de consumo de 1 unidade (e ela que a reimpressao bate), mas o estoque sai num
+ * movimento so, com a soma. Sem saldo para todas, as primeiras chaves baixam 1 e as demais ficam com 0, como na baixa de
+ * uma so. Chave que ja existe nao conta de novo.
+ *
+ * @param {{ chaves: string[], produtoId: string, origem: string, observacao?: string }} dados
+ * @returns {Promise<{ ok: true, baixado: number, repetidos: number } | { ok: false, erro: string }>}
+ */
+export async function consumirInsumoEmLote({ chaves, produtoId, origem, observacao } = {}) {
+  try {
+    const unicas = [...new Set((Array.isArray(chaves) ? chaves : []).filter(Boolean))];
+    if (!unicas.length || !produtoId) return { ok: true, baixado: 0, repetidos: 0 };
+
+    return await prisma.$transaction(async (tx) => {
+      const linhas = await tx.$queryRaw`SELECT "sku", "estoque", "insumo" FROM "Produto" WHERE "id" = ${produtoId} FOR UPDATE`;
+      if (linhas.length === 0 || !linhas[0].insumo) return { ok: true, baixado: 0, repetidos: 0 };
+
+      // Com a linha do insumo travada, quem gravou antes estas chaves ja terminou: as que existem saem aqui, e o indice
+      // unico continua de guarda (P2002 desfaz o lote inteiro, la embaixo).
+      const existentes = await tx.consumoDeInsumo.findMany({ where: { chave: { in: unicas } }, select: { chave: true } });
+      const jaContadas = new Set(existentes.map((consumo) => consumo.chave));
+      const novas = unicas.filter((chave) => !jaContadas.has(chave));
+      const baixado = Math.min(novas.length, Math.max(0, linhas[0].estoque));
+
+      let movimentoId = null;
+      if (baixado > 0) {
+        const ajuste = await ajustarEstoqueNaTransacao(tx, produtoId, {
+          tipo: "SAIDA",
+          quantidade: baixado,
+          motivo: "Consumo",
+          observacao: observacao || `${novas.length} ${String(origem ?? "")}`.trim(),
+          doSistema: true,
+        });
+        if (!ajuste.ok) throw new Error(ajuste.erro);
+        movimentoId = ajuste.movimentoId;
+      }
+      if (novas.length) {
+        await tx.consumoDeInsumo.createMany({
+          data: novas.map((chave, posicao) => ({
+            chave,
+            produtoId,
+            sku: linhas[0].sku,
+            origem: String(origem ?? ""),
+            pedido: 1,
+            baixado: posicao < baixado ? 1 : 0,
+            movimentoId: posicao < baixado ? movimentoId : null,
+          })),
+        });
+      }
+      return { ok: true, baixado, repetidos: unicas.length - novas.length };
+    });
+  } catch (erro) {
+    console.error("[insumos] consumo em lote", produtoId, erro);
+    return { ok: false, erro: texto(erro) };
+  }
+}
+
+/**
  * Devolve ao estoque o que a `chave` baixou (a etiqueta de frete cancelada, o saquinho cancelado). Uma vez so: a
  * segunda chamada, a chave que nao existe e o insumo apagado devolvem 0.
  *

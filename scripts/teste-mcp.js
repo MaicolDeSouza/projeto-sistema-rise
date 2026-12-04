@@ -1982,6 +1982,12 @@ try {
     );
     conferir("produto comum continua pedindo a acao do Bling", erroDe(await chamar("ajustarEstoque", { sku: "ZZ-MCP-COMUM", tipo: "ENTRADA", quantidade: 1 }, soInsumos))?.includes("Este login não pode ajustar estoque"), true);
 
+    // ---- localizacao e preco do insumo: a localizacao pelo acesso de Insumos; preco de venda nao existe (nao se vende)
+    const localDoInsumo = lerJson(await chamar("alterarLocalizacao", { sku: "ZZ-MCP-INS", localizacao: "Bancada" }, soInsumos));
+    conferir("localizacao do insumo pelo acesso de Insumos, sem a tela de Produtos", [localDoInsumo.previa, localDoInsumo.localizacaoDepois], [true, "Bancada"]);
+    conferir("localizacao do insumo sem a tela de Insumos e recusada", erroDe(await chamar("alterarLocalizacao", { sku: "ZZ-MCP-INS", localizacao: "Bancada" }, sem("tela.estoque.insumos")))?.includes("insumo"), true);
+    conferir("preco de venda do insumo e recusado", erroDe(await chamar("alterarPrecoDeVenda", { sku: "ZZ-MCP-INS", preco: 10 }))?.includes("não tem preço de venda"), true);
+
     // ---- a lista do minimo marca o insumo
     const minimo = lerJson(await chamar("produtosAbaixoDoMinimo", { termos: "ZZ-MCP" })).produtos ?? [];
     const doMinimo = (sku) => minimo.find((linha) => linha.sku === sku) ?? {};
