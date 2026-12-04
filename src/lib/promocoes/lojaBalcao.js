@@ -235,13 +235,15 @@ export async function devolverLojaBalcao(promocao, { bling, li, agora = new Date
 }
 
 /**
- * So le: o Bling e a LI estao de volta no `precoAntes`? E a defesa contra "o preco que nao volta" (a conferencia diaria das
- * encerradas). Lugar pulado ou que nunca teve `precoAntes` nao entra na conta.
+ * So le: o Bling e a LI ja sairam do preco da promocao? E a defesa contra "o preco que nao volta" (a conferencia diaria das
+ * encerradas). "Nao voltou" e so o lugar que AINDA tem o preco da promocao; o `precoAntes` aparece no texto como o esperado.
+ * Lugar pulado ou que nunca teve `precoAntes` nao entra na conta.
  *
  * @returns {Promise<{ ok: boolean, diferencas: string[], fora: object }>} `fora`: { lugar: preco que ficou } so dos que leram diferente
  */
 export async function conferirDevolvida(promocao, { bling, li }) {
   const precoAntes = promocao.precoAntes ?? {};
+  const promocional = centavos(promocao.precoPromocional);
   const diferencas = [];
   // O lugar em que o preco NAO voltou e o que ele tem agora (a rotina o marca como aplicado e nao devolvido).
   const fora = {};
@@ -257,11 +259,14 @@ export async function conferirDevolvida(promocao, { bling, li }) {
     const esperado = numeroOuNulo(precoAntes[lugar.chave]);
     try {
       const { valor } = await lugar.ler();
-      if (igual(valor, esperado) || (valor === null && esperado === null)) continue;
+      // So o preco da PROMOCAO prova que nao voltou. Qualquer outro valor conta como devolvido: depois do fim o dono pode
+      // mudar o preco de tabela (e o Bling e a LI acompanham), e comparar com o `precoAntes` acusaria um FALHOU falso, cujo
+      // Sair ainda escreveria o preco velho por cima do novo.
+      if (!igual(valor, promocional)) continue;
       const rotulo = lugar.chave === "li" ? "promocional" : "preço";
       const mostrar = (n) => (n === null ? "sem promocional" : emDinheiro(n));
       fora[lugar.chave] = valor;
-      diferencas.push(`${lugar.nome}: o ${rotulo} ficou ${mostrar(valor)}, devia voltar a ${mostrar(esperado)}.`);
+      diferencas.push(`${lugar.nome}: o ${rotulo} continua no preço da promoção (${emDinheiro(valor)}), devia voltar a ${mostrar(esperado)}.`);
     } catch (erro) {
       diferencas.push(`${lugar.nome}: não consegui ler o preço (${textoDaFalha(null, erro)}).`);
     }

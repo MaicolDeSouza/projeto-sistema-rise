@@ -515,7 +515,24 @@ async function promocoesQueFalharam({ agora }) {
     select: { id: true, precoPromocional: true, passos: true, erro: true, produto: { select: { sku: true, tituloBase: true } } },
     orderBy: { atualizadoEm: "asc" },
   });
-  return promocoes.map((p) => ({ chave: `promocao-falhou:${p.id}`, dados: dadosDoAvisoDeFalha(p) }));
+  const falhas = promocoes.map((p) => ({ chave: `promocao-falhou:${p.id}`, dados: dadosDoAvisoDeFalha(p) }));
+  // Meia aplicacao que a rotina desfez sozinha (vai a DEVOLVENDO, nao a FALHOU): o dono precisa saber que a promocao nao
+  // entrou. A marca `aplicacaoFalhou` fica nos passos depois de ENCERRADA; chave propria para uma falha posterior da mesma
+  // promocao (devolucao ou conferencia) ainda ter o seu aviso.
+  const desfeitas = await prisma.promocao.findMany({
+    where: { situacao: { in: ["DEVOLVENDO", "ENCERRADA", "FALHOU"] }, atualizadoEm: { gte: new Date(agora - SETE_DIAS_MS) } },
+    select: { id: true, passos: true, produto: { select: { sku: true, tituloBase: true } } },
+    orderBy: { atualizadoEm: "asc" },
+  });
+  for (const p of desfeitas) {
+    const marca = p.passos?.aplicacaoFalhou;
+    if (!marca || !(Date.parse(marca.em) >= agora - SETE_DIAS_MS)) continue;
+    falhas.push({
+      chave: `promocao-desfeita:${p.id}`,
+      dados: { sku: p.produto?.sku ?? "", nome: p.produto?.tituloBase ?? "", momento: "aplicar", ficou: marca.ficou ?? "", erro: `${marca.erro} O Rise está devolvendo o preço de antes.` },
+    });
+  }
+  return falhas;
 }
 
 /**
@@ -637,7 +654,7 @@ export function caminhoDoAviso(chave) {
   if (fato === "saude") return "/configuracoes/saude";
   if (fato === "saldo-frete") return "/envios/saldo";
   if (fato === "insumo-minimo") return "/compras/estoque-minimo";
-  if (fato === "promocao-falhou" || fato === "produtos-parados") return "/canais-de-venda/promocoes";
+  if (fato === "promocao-falhou" || fato === "promocao-desfeita" || fato === "produtos-parados") return "/canais-de-venda/promocoes";
   if (fato === "catalogo-ml") return `/canais-de-venda/mercado-livre/${id}`;
   return null;
 }

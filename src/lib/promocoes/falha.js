@@ -32,9 +32,12 @@ export function momentoDoErro(erro) {
  */
 export function lugaresComPrecoDaPromocao(promocao) {
   const preco = Number(promocao?.precoPromocional);
-  return LUGARES.filter(([chave]) => promocao?.passos?.[chave]?.aplicadoEm && !promocao.passos[chave].devolvidoEm).map(
-    ([, nome]) => `${nome} ${Number.isFinite(preco) ? emDinheiro(preco) : ""}`.trim(),
-  );
+  return LUGARES.filter(([chave]) => promocao?.passos?.[chave]?.aplicadoEm && !promocao.passos[chave].devolvidoEm).map(([chave, nome]) => {
+    // A conferencia guarda o preco que LEU (`encontrado`): e ele que ficou no lugar, e nao o que a promocao pediu.
+    const encontrado = promocao.passos[chave].encontrado;
+    const ficou = encontrado !== null && encontrado !== undefined && Number.isFinite(Number(encontrado)) ? Number(encontrado) : preco;
+    return `${nome} ${Number.isFinite(ficou) ? emDinheiro(ficou) : ""}`.trim();
+  });
 }
 
 /** Os `dados` do aviso `promocaoFalhou` de uma promocao FALHOU (com o produto carregado). */

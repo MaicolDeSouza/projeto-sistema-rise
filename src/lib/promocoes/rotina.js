@@ -4,7 +4,7 @@ import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { aplicarLojaBalcao, conferirDevolvida, devolverLojaBalcao } from "@/lib/promocoes/lojaBalcao";
 import { MAXIMO_DE_TENTATIVAS, ESPERA_ENTRE_TENTATIVAS_MS, SITUACOES_ABERTAS, pegarParaAplicar, pegarParaDevolver } from "@/lib/promocoes/banco";
-import { comPrefixo } from "@/lib/promocoes/falha";
+import { comPrefixo, lugaresComPrecoDaPromocao } from "@/lib/promocoes/falha";
 import { aplicarML, conferirDevolvidaML, devolverML } from "@/lib/promocoes/ml";
 
 const GRUPOS = ["LOJA_BALCAO", "ML"];
@@ -23,6 +23,14 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 const JANELA_DA_CONFERENCIA_MS = 7 * DIA_MS;
 /// Teto de promocoes por volta: uma lista enorme de uma vez (carga) nao pode prender o worker; as demais saem na volta seguinte.
 const TETO_POR_VOLTA = 50;
+/// Folga entre a devolucao e a primeira conferencia: o canal pode mostrar o preco antigo por um tempo (cache da LI).
+const ESPERA_DA_CONFERENCIA_MS = 60 * 60 * 1000;
+
+/** Quando a promocao foi devolvida: o ultimo `devolvidoEm` dos passos; sem nenhum, o `fim`. */
+function devolvidaEm(promocao) {
+  const datas = Object.values(promocao.passos ?? {}).map((passo) => Date.parse(passo?.devolvidoEm)).filter(Number.isFinite);
+  return datas.length ? Math.max(...datas) : new Date(promocao.fim).getTime();
+}
 
 const mensagem = (erro) => String(erro?.message ?? erro);
 
@@ -62,7 +70,7 @@ async function fecharEsgotadas(agora, filtro) {
  * memoria do preco de antes e do que cada lugar ja fez. O `updateMany` confere a situacao: se alguem a mudou por baixo
  * (nao pode, hoje), a gravacao nao desfaz.
  *
- * @returns {Promise<"ok"|"tentar"|"falhou">} o que aconteceu com a promocao nesta volta
+ * @returns {Promise<"ok"|"tentar"|"falhou"|"desfazer">} o que aconteceu com a promocao nesta volta
  */
 async function gravarResultado(promocao, resultado, { momento, agora }) {
   const dados = { passos: resultado.passos, atualizadoEm: agora };
@@ -74,8 +82,20 @@ async function gravarResultado(promocao, resultado, { momento, agora }) {
     destino = "ok";
   } else if (resultado.situacao === "FALHOU" || promocao.tentativas >= MAXIMO_DE_TENTATIVAS) {
     // Falha sem como tentar de novo (nenhum lugar tem o produto) ou as 3 tentativas gastas.
-    Object.assign(dados, { situacao: "FALHOU", proximaTentativaEm: null, erro: comPrefixo(momento, resultado.erro ?? "falhou") });
-    destino = "falhou";
+    const erro = comPrefixo(momento, resultado.erro ?? "falhou");
+    // Meia aplicacao (o Bling aplicou e a LI nao): FALHOU deixaria o preco da promocao no lugar aplicado para sempre, passando
+    // do fim, ate alguem clicar Sair. Entao desfaz sozinha, como o Sair: DEVOLVENDO com 3 tentativas novas e fim = agora.
+    // `aplicacaoFalhou` guarda o que o aviso precisa dizer, porque o `erro` some quando a devolucao fecha ENCERRADA.
+    const presos = momento === "aplicar" ? lugaresComPrecoDaPromocao({ passos: resultado.passos, precoPromocional: promocao.precoPromocional }) : [];
+    if (presos.length) {
+      dados.passos = { ...resultado.passos, aplicacaoFalhou: { em: agora.toISOString(), erro: resultado.erro ?? "falhou", ficou: presos.join("; ") } };
+      const fim = new Date(promocao.fim);
+      Object.assign(dados, { situacao: "DEVOLVENDO", tentativas: 0, proximaTentativaEm: null, erro, fim: fim.getTime() < agora.getTime() ? fim : agora });
+      destino = "desfazer";
+    } else {
+      Object.assign(dados, { situacao: "FALHOU", proximaTentativaEm: null, erro });
+      destino = "falhou";
+    }
   } else {
     // Segue na mesma situacao e espera 10 min; o erro fica visivel na Central enquanto isso.
     Object.assign(dados, { proximaTentativaEm: new Date(agora.getTime() + ESPERA_ENTRE_TENTATIVAS_MS), erro: comPrefixo(momento, resultado.erro ?? "falhou") });
@@ -103,6 +123,9 @@ async function conferirEncerradas({ bling, li, ml, agora, filtro }) {
   let conferidas = 0;
   let falhas = 0;
   for (const p of candidatas) {
+    // Devolvida ha menos de 1 h (inclusive nesta mesma volta): a leitura pode vir do cache da LI ainda com o preco da promocao
+    // e acusaria um FALHOU falso. Fica para a volta seguinte, sem gravar `conferidaEm`.
+    if (agora.getTime() - devolvidaEm(p) < ESPERA_DA_CONFERENCIA_MS) continue;
     // Outra promocao ja aberta no mesmo anuncio (a nova do Rise): o que o ML mostra agora e dela, nao prova nada sobre esta.
     if (p.grupo === "ML" && p.anuncioId && (await prisma.promocao.count({ where: { anuncioId: p.anuncioId, id: { not: p.id }, situacao: { in: SITUACOES_ABERTAS } } })) > 0) continue;
     const comNumeros = { ...p, precoPromocional: Number(p.precoPromocional), produto: { ...p.produto, precoVenda: Number(p.produto.precoVenda) } };
@@ -123,7 +146,8 @@ async function conferirEncerradas({ bling, li, ml, agora, filtro }) {
     for (const chave of Object.keys(lida.fora ?? {})) {
       const { devolvidoEm: _, ...resto } = passos[chave] ?? {};
       void _;
-      passos[chave] = { ...resto, encontrado: lida.fora[chave] };
+      // Sem `aplicadoEm` o lugar nao contaria como "preco da promocao ficou" e o aviso sairia sem dizer onde.
+      passos[chave] = { ...resto, aplicadoEm: resto.aplicadoEm ?? agora.toISOString(), encontrado: lida.fora[chave] };
     }
     await prisma.promocao.update({
       where: { id: p.id },

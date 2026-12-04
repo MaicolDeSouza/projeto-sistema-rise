@@ -215,3 +215,20 @@ export function precoEmVigor(produto, promocaoLojaAtiva) {
   }
   return Number(produto?.precoVenda);
 }
+
+/**
+ * O que a acao "criar promocao" aceita da tela: so os campos que a janela manda. `tipoML`, `campanhaId` e
+ * `mlBancaPercentual` ficam de fora de proposito: um % do ML forjado baixaria o piso e um `campanhaId` forjado pularia a
+ * regra dos 5%. A campanha entra pelo `entrarNaCampanha`, que le os tres da `CampanhaML` gravada.
+ */
+export function entradaDaTela(entrada) {
+  const dados = entrada ?? {};
+  return {
+    produtoId: String(dados.produtoId ?? ""),
+    grupo: dados.grupo,
+    anuncioId: dados.anuncioId ?? undefined,
+    precoPromocional: dados.precoPromocional,
+    inicio: dados.inicio ?? undefined,
+    fim: dados.fim ?? undefined,
+  };
+}

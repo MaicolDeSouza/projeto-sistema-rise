@@ -6,6 +6,7 @@ import { executarComAcesso } from "@/lib/acessos/servidor";
 import { criarPromocao, entrarNaCampanha, sairDaPromocao } from "@/lib/promocoes/banco";
 import { lerParaCampanha } from "@/lib/promocoes/campanhas";
 import { lerParaPromocao } from "@/lib/promocoes/janela";
+import { entradaDaTela } from "@/lib/promocoes/regras";
 
 /**
  * As acoes da Central de promocoes (spec 2026-12-04, secoes 6 e 7.5). Gravar e sair pedem `editar` na tela; abrir a janela
@@ -41,21 +42,8 @@ export async function lerParaPromocaoAcao(produtoId) {
 export async function criarPromocaoAcao(entrada) {
   return executarComAcesso(RECURSO, "editar", async (sessao) =>
     comRecusa(async () => {
-      const dados = entrada ?? {};
-      const criada = await criarPromocao(
-        {
-          produtoId: String(dados.produtoId ?? ""),
-          grupo: dados.grupo,
-          anuncioId: dados.anuncioId ?? undefined,
-          precoPromocional: dados.precoPromocional,
-          inicio: dados.inicio ?? undefined,
-          fim: dados.fim ?? undefined,
-          tipoML: dados.tipoML ?? undefined,
-          campanhaId: dados.campanhaId ?? undefined,
-          mlBancaPercentual: dados.mlBancaPercentual ?? undefined,
-        },
-        { login: quem(sessao) },
-      );
+      // So o que a janela manda: tipo, campanha e % do ML vem da campanha gravada (`entrarNaCampanhaAcao`), nunca do cliente.
+      const criada = await criarPromocao(entradaDaTela(entrada), { login: quem(sessao) });
       revalidatePath(CAMINHO);
       return { id: criada.id, situacao: criada.situacao };
     }),
