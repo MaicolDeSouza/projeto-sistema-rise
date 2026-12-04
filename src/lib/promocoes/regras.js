@@ -69,29 +69,42 @@ export function pisoLojaBalcao({ custo, taxasLI, imposto = IMPOSTO_PADRAO }) {
 }
 
 /**
- * Menor preco do anuncio do ML com lucro >= 0. A comissao e a tarifa fixa chegam lidas do anuncio (a tarifa fixa depende da
- * faixa de preco no ML: quem chama passa a da faixa em que a promocao cai, como o `custosDoAnuncio` ja espera).
+ * Menor preco do anuncio do ML com lucro >= 0. No ML a comissao, a tarifa fixa e o frete dependem do PRECO (faixas do
+ * `listing_prices`; frete gratis obrigatorio a partir de R$79), e o lucro nao e monotono: a taxa pula na borda da faixa.
+ * Por isso `taxas(p) -> { percentual, tarifaFixa }` e `frete(p) -> number` sao funcoes que quem chama monta com o que
+ * `leitura.js`/`faixas.js` leram (aqui nao ha rede), e o piso e o PRIMEIRO centavo, de baixo para cima, com lucro >= 0
+ * sob a faixa do proprio preco. A varredura vai de ~custo ate `limite` (padrao: 5x o custo, no minimo R$100; com `limite`
+ * passe o preco do anuncio); sem preco que chegue la, nulo.
  *
  * `mlBancaPercentual` (`meli_percentage` do convite): o ML cobre essa % DO PRECO DA PROMOCAO, entao a receita do vendedor
  * e `p * (1 + mlBancaPercentual/100)` enquanto a comissao e o imposto seguem sobre o `p` que o comprador paga:
  * `lucro(p) = custosDoAnuncio(p).lucro + p * mlBancaPercentual/100`. Primeira regra simples; a Tarefa 11 confere com dado real.
- * Nulo sem custo (o `custosDoAnuncio` nao calcula lucro sem ele) ou quando nenhum preco chega la.
+ * Nulo sem custo (o `custosDoAnuncio` nao calcula lucro sem ele).
  */
-export function pisoML({ custo, percentual, tarifaFixa, frete, imposto = IMPOSTO_PADRAO, mlBancaPercentual = 0 }) {
-  if (!(Number(custo) > 0)) return null;
+export function pisoML({ custo, taxas, frete, imposto = IMPOSTO_PADRAO, mlBancaPercentual = 0, limite = null }) {
+  if (!(Number(custo) > 0) || typeof taxas !== "function") return null;
   const banca = numeroOuZero(mlBancaPercentual) / 100;
   const lucro = (preco) => {
-    const custos = custosDoAnuncio({ preco, custo, percentual, tarifaFixa, frete, imposto });
+    const t = taxas(preco) ?? {};
+    const custos = custosDoAnuncio({
+      preco,
+      custo,
+      percentual: t.percentual,
+      tarifaFixa: t.tarifaFixa,
+      frete: typeof frete === "function" ? frete(preco) : frete,
+      imposto,
+    });
     return custos ? custos.lucro + centavos(preco * banca) : -Infinity;
   };
 
-  const parte = 1 + banca - numeroOuZero(percentual) - imposto;
-  if (!(parte > 0)) return null;
-  // Forma fechada como ponto de partida; os arredondamentos de centavo do `custosDoAnuncio` pedem o ajuste fino abaixo.
-  let preco = Math.max(0.01, centavoAcima((Number(custo) + numeroOuZero(tarifaFixa) + numeroOuZero(frete)) / parte));
-  for (let i = 0; i < 1000 && lucro(preco) < 0; i++) preco = centavoAcima(preco + 0.01);
-  for (let i = 0; i < 1000 && preco > 0.01 && lucro(centavos(preco - 0.01)) >= 0; i++) preco = centavos(preco - 0.01);
-  return preco;
+  // Abaixo de custo/(1+banca) nem a receita cobre o custo, com qualquer taxa.
+  const inicio = Math.max(1, Math.floor((Number(custo) / (1 + banca)) * 100));
+  const fim = Math.round((Number(limite) > 0 ? Number(limite) : Math.max(Number(custo) * 5, 100)) * 100);
+  for (let c = inicio; c <= fim; c++) {
+    const preco = c / 100;
+    if (lucro(preco) >= 0) return preco;
+  }
+  return null;
 }
 
 /**
@@ -104,7 +117,9 @@ export function validarPromocao({ grupo, precoPromocional, precoAtual, piso, ini
   const onde = grupo === "ML" ? "no ML" : "na Loja e balcão";
   if (!(preco > 0)) return { ok: false, motivo: "informe o preço da promoção" };
 
-  if (Number.isFinite(Number(piso)) && piso !== null && centavos(preco) < Number(piso)) {
+  // Sem piso (produto sem custo) nao da para provar que nao ha prejuizo, e a regra e nunca vender abaixo do custo.
+  if (piso === null || piso === undefined || !Number.isFinite(Number(piso))) return { ok: false, motivo: "sem custo para conferir o piso" };
+  if (centavos(preco) < Number(piso)) {
     const perda = Number(lucroNoPreco);
     return {
       ok: false,
@@ -120,7 +135,9 @@ export function validarPromocao({ grupo, precoPromocional, precoAtual, piso, ini
   const termino = new Date(fim);
   if (Number.isNaN(comeco.getTime()) || Number.isNaN(termino.getTime())) return { ok: false, motivo: "informe o início e o fim" };
   if (termino.getTime() <= comeco.getTime()) return { ok: false, motivo: "o fim precisa ser depois do início" };
-  if (termino.getTime() - comeco.getTime() > DIAS_MAXIMOS * DIA_MS) return { ok: false, motivo: `dura mais de ${DIAS_MAXIMOS} dias` };
+  // O limite e de CALENDARIO (devolucao a 00:00 de SP do 15o dia, o `fimDaPromocao`): em milissegundos recusaria a
+  // promocao padrao que nao comeca exatamente a 00:00.
+  if (termino.getTime() > fimDaPromocao(comeco).getTime()) return { ok: false, motivo: `dura mais de ${DIAS_MAXIMOS} dias` };
   if (termino.getTime() <= new Date(agora).getTime()) return { ok: false, motivo: "o fim já passou" };
   return { ok: true };
 }
