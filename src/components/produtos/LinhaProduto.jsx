@@ -23,6 +23,7 @@ import JanelaShopee from "./JanelaShopee";
 import MarcaNaoAnunciar from "./MarcaNaoAnunciar";
 import { naoAnunciaEm } from "@/lib/canaisDeVenda/naoAnunciar";
 import { formatoDeMoeda } from "@/lib/dinheiro";
+import { ultimoDiaDaPromocao } from "@/components/promocoes/datas";
 
 /// O produto sem estado conhecido do Bling: cinza, sem selo (nunca sincronizado e sem pendencia).
 const ICONE_BLING_PADRAO = { cor: "cinza", divergente: false, motivos: [] };
@@ -95,6 +96,20 @@ function dicaDoEstoque(estoquesNosCanais, virtual) {
         </>
       )}
       {estoquesNosCanais && <span className={`block text-slate-300 ${virtual ? "mt-1 border-t border-white/15 pt-1" : ""}`}>{estoquesNosCanais}</span>}
+    </>
+  );
+}
+
+/** O preço de venda; com promoção de Loja e balcão ativa ele vai riscado e o da promoção fica embaixo, com o último dia. */
+function PrecoDeVenda({ produto, moeda }) {
+  const loja = produto.promocao?.loja;
+  if (!loja) return <span className="font-medium text-emerald-700">{moeda.format(produto.precoVenda)}</span>;
+  return (
+    <>
+      <span className="block text-xs text-suave line-through">{moeda.format(produto.precoVenda)}</span>
+      <span className="block font-medium text-emerald-700">
+        {moeda.format(loja.preco)} <span className="text-xs font-normal text-suave">até {ultimoDiaDaPromocao(loja.fim)}</span>
+      </span>
     </>
   );
 }
@@ -250,12 +265,17 @@ export default function LinhaProduto({
       <td className="px-3 py-2.5 tabular-nums">
         {acessos.editar ? (
           <CelulaEditavel titulo="Editar preço de venda" aoClicar={() => setEditando("preco")}>
-            {produto.precoVenda === null ? "—" : <span className="font-medium text-emerald-700">{moeda.format(produto.precoVenda)}</span>}
+            {produto.precoVenda === null ? "—" : <PrecoDeVenda produto={produto} moeda={moeda} />}
           </CelulaEditavel>
         ) : produto.precoVenda === null ? (
           "—"
         ) : (
-          <span className="font-medium text-emerald-700">{moeda.format(produto.precoVenda)}</span>
+          <PrecoDeVenda produto={produto} moeda={moeda} />
+        )}
+        {produto.promocao?.ml && (
+          <span className="block text-xs text-suave" title="Promoção ativa no Mercado Livre">
+            ML: {moeda.format(produto.promocao.ml.preco)} até {ultimoDiaDaPromocao(produto.promocao.ml.fim)}
+          </span>
         )}
       </td>
 

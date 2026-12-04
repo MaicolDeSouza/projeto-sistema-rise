@@ -320,6 +320,26 @@ try {
     conferir("a carga so leu o Bling", simulado.chamadas.every((c) => c.metodo === "GET"), true);
   }
 
+// ---- Vitrine: o que Produtos e o cadastro mostram da promocao ATIVA (Tarefa 12), sem banco ----
+{
+  const { promocoesDaVitrine, vitrineDosProdutos } = await import("../src/lib/promocoes/vitrine.js");
+  const p = (grupo, preco, extra = {}) => ({ grupo, situacao: "ATIVA", precoPromocional: preco, fim: new Date("2026-12-12T03:00:00Z"), ...extra });
+  const kit = (codigo) => ({ dados: { composicao: { codigo } } });
+  const v0 = promocoesDaVitrine([], "A1");
+  conferir("Vitrine: sem promocao", v0, { loja: null, ml: null });
+  const v1 = promocoesDaVitrine([p("LOJA_BALCAO", "90.00")], "A1");
+  conferir("Vitrine: loja", [v1.loja.preco, v1.loja.fim, v1.ml], [90, "2026-12-12T03:00:00.000Z", null]);
+  conferir("Vitrine: promocao que nao esta ATIVA nao entra", promocoesDaVitrine([{ ...p("LOJA_BALCAO", 90), situacao: "AGENDADA" }], "A1"), { loja: null, ml: null });
+  const v2 = promocoesDaVitrine([p("ML", 80, { anuncio: kit("A1_3") }), p("ML", 95, { anuncio: { dados: {} } })], "A1");
+  conferir("Vitrine: ML mostra o anuncio de 1 un., mesmo mais caro", v2.ml.preco, 95);
+  const v3 = promocoesDaVitrine([p("ML", 80, { anuncio: kit("A1_3") }), p("ML", 70, { anuncio: kit("A1_5") })], "A1");
+  conferir("Vitrine: sem o de 1 un., o menor preco", v3.ml.preco, 70);
+  const v4 = promocoesDaVitrine([p("ML", 80, { anuncio: kit("A1") }), p("ML", 60, { anuncio: kit("A1_3") })], "A1");
+  conferir("Vitrine: codigo igual ao SKU conta como 1 un.", v4.ml.preco, 80);
+  const mapa = vitrineDosProdutos([{ ...p("LOJA_BALCAO", 50), produtoId: "x" }], (id) => id);
+  conferir("Vitrine: mapa por produto so com quem tem", [mapa.has("x"), mapa.has("y"), mapa.get("x").loja.preco], [true, false, 50]);
+}
+
 // ---- Loja e balcao (Tarefa 5): Bling e LI falsos, sem rede ----
 {
   const { aplicarLojaBalcao, devolverLojaBalcao, conferirDevolvida } = await import("../src/lib/promocoes/lojaBalcao.js");

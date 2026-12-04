@@ -113,6 +113,7 @@ import {
   promptsDaDescricao,
 } from "@/app/produtos/acoes";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
+import { ultimoDiaDaPromocao } from "@/components/promocoes/datas";
 
 /// O que o formulario faz quando NAO recebe `acessos` (a tela de hoje, sem restricao). O calculo de verdade e
 /// `acessosDoCadastro` (src/lib/acessos/produto.js), feito no servidor pelas paginas.
@@ -2109,6 +2110,8 @@ export default function FormularioProduto({
   // lista de Estoque > Insumos: o cadastro aberto por ela volta para ela no Salvar e no Cancelar (a lista de Produtos nao
   // mostra insumo, e o recem-salvo sumiria da vista).
   insumo = null,
+  // A promocao ATIVA do produto ({ loja, ml }, `promocoesDaVitrine`): so uma linha ao lado do preco, que continua editavel.
+  promocao = null,
 }) {
   const router = useRouter();
   // Para onde o Salvar e o Cancelar voltam: a lista de insumos quando o cadastro veio dela, senao a de Produtos.
@@ -3907,6 +3910,17 @@ export default function FormularioProduto({
                 />
                 {/* O preco do kit nasce na soma das pecas e fica aberto (pedido do dono em 22/11/2026): quando o digitado e
                     outro, a soma aparece embaixo para comparar. Soma incompleta ou igual ao preco, some (regra 4). */}
+                {/* Promocao ativa: so informa (o campo acima segue o preco de tabela e editavel). */}
+                {promocao?.loja && (
+                  <p className="mt-1 text-[11px] text-suave tabular-nums">
+                    Em promoção: {emDinheiro(promocao.loja.preco)} até {ultimoDiaDaPromocao(promocao.loja.fim)}
+                  </p>
+                )}
+                {promocao?.ml && (
+                  <p className="mt-1 text-[11px] text-suave tabular-nums">
+                    ML: {emDinheiro(promocao.ml.preco)} até {ultimoDiaDaPromocao(promocao.ml.fim)}
+                  </p>
+                )}
                 {ehKit && somaDasPecas !== null && precoVendaAtual !== null && Math.abs(precoVendaAtual - somaDasPecas) >= 0.005 && (
                   <p className="mt-1 text-[11px] text-suave tabular-nums">Soma das peças: {MOEDA_DA_SOMA.format(somaDasPecas)}</p>
                 )}

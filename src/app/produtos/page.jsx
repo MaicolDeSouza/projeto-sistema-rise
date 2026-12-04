@@ -10,6 +10,7 @@ import { textoDosEstoquesNosCanais } from "@/lib/canaisDeVenda/estoquesNosCanais
 import { estoqueVirtualDosProdutos } from "@/lib/compras/estoqueVirtual";
 import { localizacaoDoKit } from "@/lib/composicao";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { vitrineDaPromocaoDosProdutos } from "@/lib/promocoes/vitrineBanco";
 import { acessosDaListaDeProdutos, ordemPermitida, projetarProdutoDaLista } from "@/lib/acessos/projecoes";
 import PageHeader from "@/components/ui/PageHeader";
 import { LembrarListaDeProdutos } from "@/components/produtos/ListaDeProdutosNaAba";
@@ -220,6 +221,9 @@ export default async function ProdutosPage({ searchParams }) {
     console.error("[produtos] propostas prontas", excecao);
   }
 
+  // A promocao ATIVA de cada produto da pagina (Central de promocoes): uma consulta so, para o preco riscado e a linha do ML.
+  const promocoesDaPagina = await vitrineDaPromocaoDosProdutos(produtos ?? []);
+
   // Estoque virtual (pedido do dono em 07/11/2026): o que esta a caminho nos pedidos de compra enviados e a previsao de
   // entrega, na dica do estoque. So para quem ve o estoque exato; falha aqui nao derruba a lista.
   let estoqueVirtual = new Map();
@@ -243,6 +247,7 @@ export default async function ProdutosPage({ searchParams }) {
         ? (localizacaoDoKit(pecasDosKits.get(produto.id) ?? []).valor ?? produto.localizacao)
         : produto.localizacao,
       precoVenda: produto.precoVenda ? Number(produto.precoVenda) : null,
+      promocao: promocoesDaPagina.get(produto.id) ?? null,
       // So para a margem do popup de preco: o custo do cadastro e, na falta dele, o
       // do rascunho do Bling (e la que esta o custo da maioria dos produtos importados).
       custo: produto.custo

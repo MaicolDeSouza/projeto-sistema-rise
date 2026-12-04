@@ -8,6 +8,7 @@ import { carregarProdutoParaFormulario, projetarParaAcessos } from "@/lib/produt
 import { listarFornecedores } from "@/app/produtos/acoes";
 import { lerCaixinhaDoProduto } from "@/lib/estoque3d/banco";
 import { caixasParaEscolha, impedimentosDoInsumo, saquinhosParaEscolha } from "@/lib/insumos/cadastro";
+import { vitrineDaPromocaoDosProdutos } from "@/lib/promocoes/vitrineBanco";
 import PageHeader from "@/components/ui/PageHeader";
 import { SetaParaListaDeProdutos } from "@/components/produtos/ListaDeProdutosNaAba";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
@@ -41,6 +42,8 @@ export default async function EditarProdutoPage({ params, searchParams }) {
     // O insumo e aberto por Estoque > Insumos: a seta, o Salvar e o Cancelar voltam para la.
     voltarPara: registro.insumo ? "/estoque/insumos" : null,
   };
+
+  const promocao = (await vitrineDaPromocaoDosProdutos([{ id, sku: registro.sku }])).get(id) ?? null;
 
   const { integrados } = separarCanais(registro.anuncios);
 
@@ -97,6 +100,7 @@ export default async function EditarProdutoPage({ params, searchParams }) {
         acessos={acessos}
         caixinha={caixinha}
         insumo={insumo}
+        promocao={promocao}
         abaInicial={typeof busca?.aba === "string" ? busca.aba : null}
       />
     </>
