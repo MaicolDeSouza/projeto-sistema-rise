@@ -11,7 +11,7 @@ import { propsDoFundo } from "@/lib/fundoDaJanela";
 
 const data = (valor) => (valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "");
 const CANAL = { ML: "Mercado Livre", LOJA: "Loja 4hobby" };
-const SITUACAO = { opened: "Aberta", closed: "Fechada" };
+const SITUACAO = { opened: "Aberta", closed: "Fechada", ABERTA: "Aberta", ENCERRADA: "Encerrada" };
 
 /**
  * A aba Reclamacoes do cadastro do cliente (Pos-venda, 04/12/2026): o historico inteiro e o Bloquear / Desbloquear

@@ -96,6 +96,11 @@ function textoDoErro(resposta) {
   return `O Mercado Livre respondeu ${resposta?.status ?? "erro"}${detalhe ? `: ${detalhe}` : ""}.`;
 }
 
+/** A tela so oferece o Bloquear com 2 reclamacoes ou mais; o servidor confere o mesmo, porque a acao aceita qualquer id. */
+export async function clienteTemReclamacoesParaBloquear(clienteId) {
+  return podeBloquear((await reclamacoesDoCliente(clienteId)).length);
+}
+
 /**
  * Bloqueia o cliente. Sem `mlCompradorId` grava so no Rise ("sem-id", e o ML nao e chamado). Com id, o ML vem primeiro:
  * se ele recusar, nada e gravado (o dono ve o erro e decide) e a trava de escrita fechada tambem recusa.

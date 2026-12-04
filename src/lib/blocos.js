@@ -84,6 +84,8 @@ export const blocos = [
     icone: Store,
     resumo: "Criar e gerenciar anúncios no Mercado Livre, na Loja Integrada e na Shopee",
     pronto: true,
+    // O Pos-venda (cartao deste bloco) mora em /atendimento, fora do prefixo: sem isto o menu apagava ao abri-lo.
+    rotasExtras: ["/atendimento"],
   },
   {
     href: "/produtos",

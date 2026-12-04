@@ -43,7 +43,7 @@ export default function AjustesDoAtendimento({ prompt, limite, podeEditar }) {
       </button>
       {aberto && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/50 p-4 pt-16" {...propsDoFundo(fechar)}>
-          <form onSubmit={salvar} role="dialog" aria-modal="true" aria-label="Ajustes da IA do Atendimento ML" className="w-full max-w-xl rounded-lg border border-borda bg-superficie p-5 shadow-2xl">
+          <form onSubmit={salvar} role="dialog" aria-modal="true" aria-label="Ajustes da IA do Pós-venda" className="w-full max-w-xl rounded-lg border border-borda bg-superficie p-5 shadow-2xl">
             <h2 className="font-semibold">Ajustes da IA</h2>
             <p className="mt-1 text-sm text-suave">Valem para o botão “Sugerir com IA”, na tela e no Telegram.</p>
             <fieldset disabled={!podeEditar || pendente} className="mt-4 flex min-w-0 flex-col gap-4">

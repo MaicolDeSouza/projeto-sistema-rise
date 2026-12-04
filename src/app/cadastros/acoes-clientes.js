@@ -323,7 +323,8 @@ export async function bloquearClienteAcao(id) {
   const negado = await negarSemAcesso("acao.clientes.bloquear", "executar");
   if (negado) return negado;
   const sessao = await sessaoDeAcessos();
-  const { bloquearCliente } = await import("@/lib/clientes/reclamacoes");
+  const { bloquearCliente, clienteTemReclamacoesParaBloquear } = await import("@/lib/clientes/reclamacoes");
+  if (!(await clienteTemReclamacoesParaBloquear(String(id ?? "")))) return { ok: false, erro: "O cliente precisa ter 2 ou mais reclamações para ser bloqueado." };
   const resultado = await bloquearCliente(String(id ?? ""), { por: sessao.login || "pc" });
   revalidatePath("/cadastros", "layout");
   return resultado;

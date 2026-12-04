@@ -49,12 +49,18 @@ export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada, reclama
             <ExternalLink size={14} aria-hidden="true" /> Abrir no Bling
           </a>
         )}
+        {daLoja && reclamacaoLoja && (
+          <a
+            href={`/atendimento?canal=loja&abrir=${reclamacaoLoja.id}`}
+            title="Abrir a reclamação deste pedido"
+            className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${reclamacaoLoja.status === "ABERTA" ? "bg-amber-100 text-amber-800 hover:bg-amber-200" : "border border-borda text-suave hover:text-texto"}`}
+          >
+            <MessageSquareWarning size={14} aria-hidden="true" /> Reclamação {reclamacaoLoja.numero}
+            {reclamacaoLoja.status === "ABERTA" ? "" : " (encerrada)"}
+          </a>
+        )}
         {daLoja &&
-          (reclamacaoLoja ? (
-            <a href={`/atendimento?canal=loja&abrir=${reclamacaoLoja.id}`} title="Abrir a reclamação deste pedido" className="inline-flex items-center gap-1.5 rounded-md bg-amber-100 px-2.5 py-1.5 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-200">
-              <MessageSquareWarning size={14} aria-hidden="true" /> Reclamação {reclamacaoLoja.numero}
-            </a>
-          ) : (
+          (reclamacaoLoja?.status === "ABERTA" ? null : (
             <button type="button" onClick={() => setReclamando(true)} disabled={!podeReclamar} title={podeReclamar ? undefined : "Sem permissão para abrir reclamações"} className={`${link} disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-suave`}>
               <MessageSquareWarning size={14} aria-hidden="true" /> Abrir reclamação
             </button>

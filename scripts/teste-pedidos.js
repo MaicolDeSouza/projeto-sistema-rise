@@ -1690,14 +1690,15 @@ try {
     conferir("nota em reclamação que não existe recusa", (await rl.adicionarNota({ reclamacaoId: "nao-existe", texto: "x", de: "LOJA", por: "zz" })).ok, false);
     const lida = await rl.lerReclamacaoLoja(a1.reclamacao.id);
     conferir("ler: as notas vêm na ordem em que foram escritas, com o pedido", [lida.notas.map((n) => n.texto), lida.pedido.numero, lida.pedido.canal], [["O cliente mandou foto", "Pedimos o envio de volta"], "ZZ-PED-RL-B1", "BLING"]);
-    conferir("excluir nota: some da linha do tempo", [(await rl.excluirNota({ notaId: n1.nota.id, por: "zz-andrea" })).ok, (await rl.lerReclamacaoLoja(a1.reclamacao.id)).notas.map((n) => n.texto)], [true, ["Pedimos o envio de volta"]]);
-    conferir("excluir nota que já saiu recusa", (await rl.excluirNota({ notaId: n1.nota.id, por: "zz" })).ok, false);
+    conferir("excluir nota: some da linha do tempo", [(await rl.excluirNota({ notaId: n1.nota.id, reclamacaoId: a1.reclamacao.id, por: "zz-andrea" })).ok, (await rl.lerReclamacaoLoja(a1.reclamacao.id)).notas.map((n) => n.texto)], [true, ["Pedimos o envio de volta"]]);
+    conferir("excluir nota que já saiu recusa", (await rl.excluirNota({ notaId: n1.nota.id, reclamacaoId: a1.reclamacao.id, por: "zz" })).ok, false);
 
     // Encerrar e reabrir (desfazer)
     conferir("encerrar sem a resolução recusa", (await rl.encerrarReclamacaoLoja({ id: a1.reclamacao.id, resolucao: " ", por: "zz" })).ok, false);
     const enc = await rl.encerrarReclamacaoLoja({ id: a1.reclamacao.id, resolucao: "Trocamos o produto", por: "zz-maicol" });
     conferir("encerrar: ENCERRADA, com resolução, data e quem", [enc.ok, enc.reclamacao.status, enc.reclamacao.resolucao, enc.reclamacao.encerradaEm instanceof Date, enc.reclamacao.encerradaPor], [true, "ENCERRADA", "Trocamos o produto", true, "zz-maicol"]);
     conferir("encerrar de novo recusa", (await rl.encerrarReclamacaoLoja({ id: a1.reclamacao.id, resolucao: "x", por: "zz" })).ok, false);
+    conferir("nota de reclamação encerrada não se exclui, nem com o id de outra reclamação", [(await rl.excluirNota({ notaId: n2.nota.id, reclamacaoId: a1.reclamacao.id, por: "zz" })).ok, (await rl.excluirNota({ notaId: n2.nota.id, reclamacaoId: a2.reclamacao.id, por: "zz" })).ok], [false, false]);
     conferir("reclamação encerrada não aceita nota nova", (await rl.adicionarNota({ reclamacaoId: a1.reclamacao.id, texto: "x", de: "LOJA", por: "zz" })).ok, false);
     const reab = await rl.reabrirReclamacaoLoja({ id: a1.reclamacao.id, por: "zz-maicol" });
     conferir("reabrir: ABERTA de novo, sem resolução nem data de encerramento, e as notas ficam", [reab.ok, reab.reclamacao.status, reab.reclamacao.resolucao, reab.reclamacao.encerradaEm, reab.reclamacao.encerradaPor, (await rl.lerReclamacaoLoja(a1.reclamacao.id)).notas.length], [true, "ABERTA", null, null, null, 1]);
@@ -1723,7 +1724,7 @@ try {
     conferir("ordenar por motivo e por cliente roda (mesmo cliente: o número desempata)", [(await ids({ ordenar: "motivo" })).length, await ids({ ordenar: "cliente", direcao: "asc" })], [2, [idA2, idA1]]);
     conferir("coluna desconhecida vale a ordem de trabalho", await ids({ ordenar: "senha", direcao: "desc" }), [idA1, idA2]);
     conferir("a contagem para os chips (as do teste: 1 aberta, 1 encerrada)", await (async () => { const c = await rl.contagemReclamacoesLoja(); return [c.ABERTA >= 1, c.ENCERRADA >= 1]; })(), [true, true]);
-    conferir("a reclamação aberta do pedido: a do Bling sim, a encerrada da LI não, e pedido sem reclamação nada", [(await rl.reclamacaoAbertaDoPedido(pBling.id))?.id, await rl.reclamacaoAbertaDoPedido(pLi.id), await rl.reclamacaoAbertaDoPedido(pMl.id)], [a1.reclamacao.id, null, null]);
+    conferir("a reclamação do pedido: a aberta do Bling, a encerrada da LI (não perde o rastro) e pedido sem reclamação nada", [(await rl.reclamacaoDoPedido(pBling.id))?.id, (await rl.reclamacaoDoPedido(pLi.id))?.status, await rl.reclamacaoDoPedido(pMl.id)], [a1.reclamacao.id, "ENCERRADA", null]);
 
     // Soma no cliente (a de 2 reclamacoes da loja + 0 do ML)
     const doCliente = await reclamacoesDoCliente(cliLoja.id);

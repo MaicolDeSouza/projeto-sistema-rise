@@ -37,8 +37,8 @@ export default function TabelaDeReclamacoesLoja({ linhas, status, contagem, abri
 
   function escolher(valor) {
     const params = new URLSearchParams(searchParams);
-    if (valor) params.set("status", valor);
-    else params.delete("status");
+    // Sem parametro a lista abre nas abertas; "Todas" precisa de um valor proprio para nao voltar a elas.
+    params.set("status", valor ?? "todas");
     params.delete("pagina");
     router.push(`${pathname}?${params}`);
   }

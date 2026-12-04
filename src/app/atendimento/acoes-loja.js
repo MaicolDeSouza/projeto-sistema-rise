@@ -107,7 +107,7 @@ export async function excluirNotaAcao(reclamacaoId, notaId) {
   if (!ehId(reclamacaoId) || !ehId(notaId)) return INVALIDO;
   return protegendo(async () => {
     const por = (await sessaoDeAcessos()).login ?? null;
-    const resultado = await excluirNota({ notaId, por });
+    const resultado = await excluirNota({ notaId, reclamacaoId, por });
     return resultado.ok ? devolver(reclamacaoId) : resultado;
   });
 }

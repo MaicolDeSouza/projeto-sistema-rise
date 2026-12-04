@@ -60,7 +60,7 @@ function Marco({ item, encerrada }) {
     return (
       <p className="rounded bg-fundo px-3 py-1.5 text-xs text-suave">
         Reclamação {item.reclamacaoId} encerrada {diaMes(item.em)}
-        {` · ${TEXTO_DA_RESOLUCAO[item.resolucao] ?? "Encerrada"}`}
+        {item.resolucao ? ` · ${TEXTO_DA_RESOLUCAO[item.resolucao] ?? "Encerrada"}` : ""}
       </p>
     );
   }

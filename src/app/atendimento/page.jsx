@@ -63,7 +63,8 @@ function CabecalhoDoPosVenda({ canal, descricao, acao }) {
  * Rise: busca, chips de situacao, cabecalho que ordena e 25/100 por pagina.
  */
 async function AbaLoja({ acesso, params }) {
-  const status = params?.status === "ABERTA" || params?.status === "ENCERRADA" ? params.status : null;
+  // Abre nas abertas (o que espera o dono); quem quer ver tudo escolhe "Todas" (`?status=todas`).
+  const status = params?.status === "todas" ? null : params?.status === "ENCERRADA" ? "ENCERRADA" : "ABERTA";
   const busca = typeof params?.q === "string" ? params.q : "";
   const ordenar = COLUNAS_ORDENAVEIS.includes(params?.ordenar) ? params.ordenar : null;
   const direcao = params?.direcao === "desc" ? "desc" : "asc";

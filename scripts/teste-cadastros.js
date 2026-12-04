@@ -603,6 +603,8 @@ try {
     const p3 = await pedidoZZ("ZZ-REC-P3", outro.id);
     await reclamacaoZZ("ZZ-REC-R4", p3, "Atraso", "2026-11-12T12:00:00Z");
     conferir("com 1 reclamação o cliente não entra na lista", (await clientesParaBloquear()).some((i) => i.id === outro.id), false);
+    const { clienteTemReclamacoesParaBloquear } = await import("../src/lib/clientes/reclamacoes.js");
+    conferir("o servidor só deixa bloquear com 2 ou mais (1 recusa, 2 aceita)", [await clienteTemReclamacoesParaBloquear(outro.id), await clienteTemReclamacoesParaBloquear(cli.id)], [false, true]);
 
     // Bloquear com id: chama o ML e grava "ok".
     const ml = criarMlPerguntasFalso({ vendedorId: "212386247" });

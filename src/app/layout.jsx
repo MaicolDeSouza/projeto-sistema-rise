@@ -8,6 +8,7 @@ import { blocos } from "@/lib/blocos";
 import { blocosOcultos, podeNo } from "@/lib/acessos/resolucao";
 import { sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { contarAbertas } from "@/lib/atendimentoML/banco";
+import { contagemReclamacoesLoja } from "@/lib/posVenda/reclamacoesLoja";
 import { chaveDaSessao, lerOrdemDosCartoes } from "@/lib/ordemDosCartoes/banco";
 import { sessaoDoRise } from "@/lib/sessao";
 import "./globals.css";
@@ -37,7 +38,7 @@ export default async function RootLayout({ children }) {
   // O numero ao lado de "Canais de Venda": tudo o que espera resposta no Pos-venda (o tempo de resposta conta no ML, o
   // dono usa o numero do menu para responder rapido). So para quem tem a tela, e uma falha do banco nunca derruba o menu.
   const contadores = !hrefsOcultos.includes("/canais-de-venda") && podeNo(acesso.permissoes, "tela.atendimento", "ver")
-    ? { "/canais-de-venda": await contarAbertas().catch(() => 0) }
+    ? { "/canais-de-venda": await Promise.all([contarAbertas().catch(() => 0), contagemReclamacoesLoja().then((c) => c.ABERTA).catch(() => 0)]).then(([ml, loja]) => ml + loja) }
     : {};
 
   return (

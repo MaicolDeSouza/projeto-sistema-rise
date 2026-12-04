@@ -287,7 +287,7 @@ export default function Sidebar({ sessao = null, hrefsOcultos = [], ordemSalva =
                 }`}
               >
                 <SidebarItem
-                  // O que espera por alguem naquele bloco (hoje, so as perguntas abertas do Atendimento ML).
+                  // O que espera por alguem naquele bloco (hoje, so o que espera resposta no Pos-venda).
                   contador={contadores[bloco.href] ?? 0}
                   bloco={bloco}
                   ativo={ativo}

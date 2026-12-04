@@ -49,9 +49,10 @@ export async function adicionarNota({ reclamacaoId, texto, de, por }) {
 }
 
 /** O desfazer da nota escrita errado: qualquer usuario com o acesso da tela pode (spec 6 nao limita ao autor). */
-export async function excluirNota({ notaId, por }) {
+export async function excluirNota({ notaId, reclamacaoId, por }) {
   void por;
-  const apagadas = await prisma.reclamacaoLojaNota.deleteMany({ where: { id: String(notaId ?? "") } });
+  // So a nota DESTA reclamacao e so enquanto ela esta aberta: a historia de um caso encerrado nao se reescreve.
+  const apagadas = await prisma.reclamacaoLojaNota.deleteMany({ where: { id: String(notaId ?? ""), reclamacaoId: String(reclamacaoId ?? ""), reclamacao: { status: "ABERTA" } } });
   return apagadas.count ? { ok: true } : recusa("Nota não encontrada.");
 }
 
@@ -109,12 +110,15 @@ export async function contagemReclamacoesLoja() {
   return conta;
 }
 
-/** A reclamacao aberta de um pedido (a mais antiga, se houver mais de uma), para o selo "Reclamacao N" da tela do pedido. */
-export async function reclamacaoAbertaDoPedido(pedidoId) {
+/**
+ * A reclamacao mais recente de um pedido, de qualquer situacao, para o selo "Reclamacao N" da tela do pedido. A encerrada
+ * continua aparecendo (com a situacao) para o pedido nao perder o rastro do caso.
+ */
+export async function reclamacaoDoPedido(pedidoId) {
   return prisma.reclamacaoLoja.findFirst({
-    where: { pedidoId: String(pedidoId ?? ""), status: "ABERTA" },
-    orderBy: { abertaEm: "asc" },
-    select: { id: true, numero: true },
+    where: { pedidoId: String(pedidoId ?? "") },
+    orderBy: [{ abertaEm: "desc" }, { numero: "desc" }],
+    select: { id: true, numero: true, status: true },
   });
 }
 
