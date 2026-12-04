@@ -172,6 +172,9 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
   if (!devolucao && lucroDivergente(estimativa?.lucro, real?.lucro)) avisos.add("lucroDivergente");
   if (status === "DEVOLVIDO" && n.nf?.status === "authorized") avisos.add("nfACancelar");
   if (!pedido.clienteId) avisos.add("clienteSemDocumento");
+  // O `avisos` e refeito a cada leitura; o de cliente bloqueado e um fato da criacao do pedido (ver `aplicarPedidoLido`) e
+  // fica, mesmo que o dono desbloqueie o cliente depois.
+  if (pedido.avisos?.includes("clienteBloqueado") || avisosDosItens.includes("clienteBloqueado")) avisos.add("clienteBloqueado");
 
   // O Mercado Pago (so ML, 09/11/2026; lib/pedidos/mercadoPago.js): o lido agora ou, quando a leitura nao trouxe (falha, ou
   // cliente sem `mp`), o guardado. Bate com o Real: o lucro sai sem "~"; diverge: fica com "~" e liga o "!".
@@ -258,6 +261,14 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
       clienteId = resultado.clienteId;
       avisos.push(...resultado.avisos.filter((aviso) => aviso !== "clienteSemDocumento"));
       if (clienteId) await tx.pedidoDeVenda.update({ where: { id: gravado.id }, data: { clienteId } });
+    }
+
+    // Pos-venda (04/12/2026): o pedido NOVO de um cliente bloqueado nasce com o aviso `clienteBloqueado` (o "!" vermelho de
+    // Vendas e o aviso do Telegram). So na criacao: reler um pedido antigo de quem foi bloqueado depois nao o acende, porque
+    // aquela venda foi aceita quando o cliente ainda estava livre.
+    if (!existente && clienteId) {
+      const dono = await tx.cliente.findUnique({ where: { id: clienteId }, select: { bloqueadoEm: true } });
+      if (dono?.bloqueadoEm) avisos.push("clienteBloqueado");
     }
 
     // Itens: regravados a cada leitura (a origem pode mudar quantidade e preco), com o custo congelado preservado.

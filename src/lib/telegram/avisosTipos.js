@@ -4,7 +4,7 @@
  * `avisosDevidos` (avisos.js).
  */
 
-export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou"];
+export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "clienteBloqueado"];
 
 export const ROTULO_DO_AVISO = {
   resumoDoDia: "Resumo do dia às 20h",
@@ -29,6 +29,8 @@ export const ROTULO_DO_AVISO = {
   insumoMinimo: "Insumo abaixo do mínimo",
   // Central de promocoes (04/12/2026): a promocao que nao aplicou, nao devolveu ou ficou com o preco errado depois de encerrada.
   promocaoFalhou: "Promoção que falhou ao aplicar ou devolver",
+  // Pos-venda (04/12/2026): o pedido NOVO de um cliente que o dono bloqueou por reclamacoes.
+  clienteBloqueado: "Venda de cliente bloqueado",
 };
 
 /**

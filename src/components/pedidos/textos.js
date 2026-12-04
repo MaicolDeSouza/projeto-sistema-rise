@@ -38,11 +38,13 @@ export const TEXTO_DO_AVISO = {
   emMediacao: "Reclamação aberta no Mercado Livre: a venda está fora do faturamento e do lucro até a mediação fechar.",
   // O cliente postou a devolucao (20/11/2026, pedido do dono: emitir na postagem, "muitos produtos nunca chegam").
   notaDeDevolucao: "Devolução postada pelo cliente: emita a nota de devolução no faturador do Mercado Livre e marque em Vendas > Reclamações.",
+  // Pos-venda (04/12/2026): pedido NOVO de um cliente que o dono bloqueou por reclamacoes (nasce so na criacao do pedido).
+  clienteBloqueado: "Cliente bloqueado por reclamações: a venda não deveria ter sido aceita.",
   leituraFalhou: "A última leitura deste pedido falhou.",
 };
 
 /** Os avisos que pedem cuidado imediato: o "!" fica vermelho em vez de ambar. */
-export const AVISOS_GRAVES = new Set(["fraude", "nfACancelar", "emMediacao", "notaDeDevolucao"]);
+export const AVISOS_GRAVES = new Set(["fraude", "nfACancelar", "emMediacao", "notaDeDevolucao", "clienteBloqueado"]);
 
 /** Os avisos de uma linha, um por linha, para o `title` do "!". Chave desconhecida aparece como veio. */
 export function textoDosAvisos(avisos) {

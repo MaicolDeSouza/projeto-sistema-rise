@@ -16,6 +16,8 @@ import FormularioCliente from "@/components/cadastros/FormularioCliente";
 import { listarPedidosDeVenda } from "@/lib/pedidos/banco";
 import { licencasDoCliente } from "@/lib/ferramentas/licencas/banco";
 import { projetarLinhaDaLista } from "@/lib/pedidos/projecao";
+import { reclamacoesDoCliente } from "@/lib/clientes/reclamacoes";
+import { abaInicialDoCliente } from "@/lib/clientes/abaReclamacoes";
 import FormularioParceiro from "@/components/cadastros/FormularioParceiro";
 import FormularioTransportadora from "@/components/cadastros/FormularioTransportadora";
 
@@ -166,8 +168,9 @@ async function carregarTransportadora(id) {
   };
 }
 
-export default async function EditarCadastroPage({ params }) {
+export default async function EditarCadastroPage({ params, searchParams }) {
   const { tipo, id } = await params;
+  const consulta = (await searchParams) ?? {};
   const config = PARCEIROS[tipo];
   if (!config && tipo !== "clientes") notFound();
 
@@ -192,6 +195,14 @@ export default async function EditarCadastroPage({ params }) {
       if (dadosDoCliente && pode("tela.pedidos", "ver")) {
         const pedidos = await listarPedidosDeVenda({ clienteId: id, porPagina: 50 });
         dadosDoCliente.pedidos = { ...pedidos, linhas: pedidos.linhas.map((linha) => projetarLinhaDaLista(linha, pode)) };
+      }
+      // A aba Reclamacoes (Pos-venda, 04/12/2026): so existe com 1+ reclamacao; o bloqueio mostra o login e a data.
+      if (dadosDoCliente) {
+        dadosDoCliente.reclamacoes = JSON.parse(JSON.stringify(await reclamacoesDoCliente(id)));
+        const bloqueio = await prisma.cliente.findUnique({ where: { id }, select: { bloqueadoEm: true, bloqueadoPor: true, bloqueioMl: true } });
+        dadosDoCliente.bloqueio = bloqueio?.bloqueadoEm
+          ? { em: bloqueio.bloqueadoEm.toISOString(), por: bloqueio.bloqueadoPor ?? "", ml: bloqueio.bloqueioMl ?? "" }
+          : null;
       }
       // A ficha cadastral (13/11/2026). A ficha traz dado pessoal: so com o dado.
       if (dadosDoCliente) {
@@ -267,6 +278,10 @@ export default async function EditarCadastroPage({ params }) {
           arquivos={dadosDoCliente.arquivos}
           pedidos={dadosDoCliente.pedidos ?? null}
           licencas={dadosDoCliente.licencas ?? null}
+          reclamacoes={dadosDoCliente.reclamacoes}
+          bloqueio={dadosDoCliente.bloqueio}
+          podeBloquear={pode("acao.clientes.bloquear", "executar")}
+          abaInicial={abaInicialDoCliente({ aba: consulta.aba, total: dadosDoCliente.reclamacoes.length })}
           veLucro={pode("dado.custo", "ver")}
           hoje={new Date().toLocaleDateString("sv-SE")}
         />

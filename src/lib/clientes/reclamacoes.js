@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { LIMITE_DE_RECLAMACOES, podeBloquear } from "@/lib/clientes/reclamacoes-regras";
 
 /**
  * Pos-venda (04/12/2026, etapa 3): a contagem de reclamacoes de um cliente (historico inteiro, abertas e fechadas) e o
@@ -10,12 +11,8 @@ import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
  * do ML so quando o bloqueio la tinha dado certo.
  */
 
-/** Dois ou mais registros de reclamacao e o ponto em que o Rise sugere bloquear (o dono decide). */
-export const LIMITE_DE_RECLAMACOES = 2;
-
-export function podeBloquear(total) {
-  return Number(total) >= LIMITE_DE_RECLAMACOES;
-}
+// A regra pura mora em reclamacoes-regras.js (a tela de cliente nao pode importar este arquivo: ele le o banco).
+export { LIMITE_DE_RECLAMACOES, podeBloquear };
 
 const TRAVA = "mlBlacklist";
 

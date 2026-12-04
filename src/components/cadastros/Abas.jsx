@@ -47,6 +47,11 @@ export function BarraDeAbas({ abas, aba, aoMudar, comErro, compacta = false, chi
             }`}
           >
             {item.rotulo}
+            {item.marcador != null && (
+              <span aria-label={`${item.marcador} reclamações`} className="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-4 text-white">
+                {item.marcador}
+              </span>
+            )}
             {comErro(item.id) && (
               <span aria-label="Há erro nesta aba" className="h-2 w-2 rounded-full bg-red-500" />
             )}
@@ -71,8 +76,8 @@ export function BarraDeAbas({ abas, aba, aoMudar, comErro, compacta = false, chi
  *   parecia nao fazer nada. Abre a aba do primeiro campo invalido e repete a
  *   validacao quando ela aparecer.
  */
-export function useAbasDoFormulario({ abas, abaDoCampo }) {
-  const [aba, setAba] = useState(abas[0].id);
+export function useAbasDoFormulario({ abas, abaDoCampo, abaInicial = null }) {
+  const [aba, setAba] = useState(abaInicial ?? abas[0].id);
 
   const comErro = (erros) => (id) => Object.keys(erros).some((chave) => abaDoCampo(chave) === id);
 

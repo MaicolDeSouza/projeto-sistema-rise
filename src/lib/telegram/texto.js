@@ -124,6 +124,11 @@ const TIPOS = {
     linhas: ["Insumo abaixo do mínimo", `${trechoSeguro(nome, 60)} (${trechoSeguro(sku, 40)})`, `Estoque: ${Number(estoque) || 0} · mínimo: ${Number(minimo) || 0}`],
     caminho: "/compras/estoque-minimo",
   }),
+  // Venda de cliente bloqueado (Pos-venda, 04/12/2026): o nome passa pelo trecho seguro; o botao abre o pedido.
+  clienteBloqueado: ({ pedidoId, numero, cliente }) => ({
+    linhas: [`Venda de cliente bloqueado: ${trechoSeguro(cliente, 60)} · Pedido ${trechoSeguro(numero, 40)}`],
+    caminho: `/pedidos/${pedidoId}`,
+  }),
   // Promocao da Central que falhou (04/12/2026): o produto, o que falhou e ONDE o preco da promocao ficou, para a pessoa ir
   // direto ao lugar certo. O botao abre a Central.
   promocaoFalhou: ({ sku, nome, momento, ficou, erro }) => ({

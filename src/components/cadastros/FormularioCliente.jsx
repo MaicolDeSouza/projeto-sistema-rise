@@ -13,6 +13,8 @@ import { filtrarDigitacaoDeTelefone, formatarTelefone } from "@/lib/telefone";
 import Card from "@/components/ui/Card";
 import { BarraDeAbas, Painel, useAbasDoFormulario } from "./Abas";
 import Campo, { CLASSE_CAMPO, bordaDoCampo } from "./Campo";
+import AbaReclamacoes from "./AbaReclamacoes";
+import { abaDeReclamacoesVisivel, marcadorDeReclamacoes } from "@/lib/clientes/abaReclamacoes";
 import ArquivosDoCliente from "./ArquivosDoCliente";
 import CondicoesComerciais from "./CondicoesComerciais";
 import ContatosDoCliente from "./ContatosDoCliente";
@@ -156,7 +158,7 @@ function EscolhaDoNivel({ nivel, erro }) {
  * observacoes nao sao desenhados (o servidor nem os mandou), e a aba que ficaria vazia some. O Salvar os mantem como
  * estao no banco.
  */
-export default function FormularioCliente({ cliente, transportadoras, condicoes = [], arquivos = null, hoje, somenteLeitura = false, semPessoal = false, pedidos = null, veLucro = false, licencas = null }) {
+export default function FormularioCliente({ cliente, transportadoras, condicoes = [], arquivos = null, hoje, somenteLeitura = false, semPessoal = false, pedidos = null, veLucro = false, licencas = null, reclamacoes = [], bloqueio = null, podeBloquear = false, abaInicial = null }) {
   const router = useRouter();
   const inicial = cliente ?? { ativo: true };
   const [tipo, setTipo] = useState(inicial.tipoPessoa ?? "FISICA");
@@ -166,6 +168,7 @@ export default function FormularioCliente({ cliente, transportadoras, condicoes 
   const { aba, setAba, comErro, levarAoPrimeiroErro, aoInvalidar } = useAbasDoFormulario({
     abas: ABAS,
     abaDoCampo,
+    abaInicial,
   });
 
   const [estado, acao, enviando] = useActionState(async (anterior, formData) => {
@@ -195,6 +198,10 @@ export default function FormularioCliente({ cliente, transportadoras, condicoes 
     ...abasDoTipo,
     ...(pedidos ? [{ id: "pedidos", rotulo: `Pedidos (${pedidos.total})` }] : []),
     ...(licencas ? [{ id: "licencas", rotulo: `Licenças (${licencas.length})` }] : []),
+    // Pos-venda (04/12/2026): so com 1+ reclamacao; com 2+ leva o contador vermelho.
+    ...(cliente?.id && abaDeReclamacoesVisivel(reclamacoes.length)
+      ? [{ id: "reclamacoes", rotulo: "Reclamações", marcador: marcadorDeReclamacoes(reclamacoes.length) }]
+      : []),
   ];
   const abaAtiva = abasVisiveis.some((item) => item.id === aba) ? aba : abasVisiveis[0].id;
 
@@ -455,6 +462,12 @@ export default function FormularioCliente({ cliente, transportadoras, condicoes 
               )}
             </>
           )}
+        </Painel>
+      )}
+
+      {cliente?.id && abaDeReclamacoesVisivel(reclamacoes.length) && (
+        <Painel id="reclamacoes" aba={abaAtiva}>
+          <AbaReclamacoes cliente={{ id: cliente.id, nome: cliente.nome }} reclamacoes={reclamacoes} bloqueio={bloqueio} podeBloquear={podeBloquear} />
         </Painel>
       )}
 

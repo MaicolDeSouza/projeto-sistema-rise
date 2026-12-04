@@ -353,7 +353,7 @@ try {
     const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
     const { estadoDoTelegram } = await import("../src/lib/telegram/estado.js");
     const padrao = configuracaoPadrao("pc");
-    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true } });
+    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, clienteBloqueado: true } });
     conferir("os tipos de aviso tem rotulo", TIPOS_DE_AVISO.every((tipo) => typeof ROTULO_DO_AVISO[tipo] === "string" && ROTULO_DO_AVISO[tipo].length > 5), true);
     conferir("zod recusa aviso que nao e booleano", validarConfiguracao({ ...padrao, telegram: { ligado: true, avisos: { ...padrao.telegram.avisos, orcamento: "sim" } } }).ok, false);
     conferir("zod aceita o padrao", validarConfiguracao(padrao).ok, true);
@@ -646,6 +646,7 @@ try {
     // Insumo abaixo do minimo (04/12/2026): um aviso por queda, com o botao que abre a reposicao de Compras.
     console.log("\nInsumo abaixo do minimo");
     const { TIPOS_DE_AVISO: TODOS, ROTULO_DO_AVISO: ROTULOS, ROTULO_DO_BOTAO: BOTOES } = await import("../src/lib/telegram/avisosTipos.js");
+    const { mensagemDoAviso: mensagemDoAvisoB } = await import("../src/lib/telegram/texto.js");
     const compras = await import("../src/lib/compras/banco.js");
     conferir("tipo, rotulo e botao do insumo", [TODOS.includes("insumoMinimo"), ROTULOS.insumoMinimo, BOTOES.insumoMinimo, a.caminhoDoAviso("insumo-minimo:abc:55")], [true, "Insumo abaixo do mínimo", "Abrir reposição", "/compras/estoque-minimo"]);
     // O que ficou pendente dos blocos de cima sai da frente (o teto e de 10 mensagens por volta).
@@ -688,6 +689,29 @@ try {
     conferir("tipo desmarcado nao avisa", await rodadaDoInsumo(), 0);
     await prisma.produto.update({ where: { id: insumo.id }, data: { ativo: false } });
     conferir("insumo inativo nao conta", (await a.avisosDevidos("insumoMinimo", {})).some((aviso) => aviso.dados.sku === "ZZ-TG-INS"), false);
+
+    // Venda de cliente bloqueado (Pos-venda, 04/12/2026): um aviso por pedido NOVO que a leitura marcou com `clienteBloqueado`.
+    console.log("\nVenda de cliente bloqueado");
+    conferir("rotulo, padrao e botao", [TODOS.includes("clienteBloqueado"), ROTULOS.clienteBloqueado, a.caminhoDoAviso("cliente-bloqueado:abc")], [true, "Venda de cliente bloqueado", "/pedidos/abc"]);
+    conferir("texto do aviso", mensagemDoAvisoB("clienteBloqueado", { pedidoId: "p1", numero: "ZZ-TG-B1", cliente: "João da Silva" }), { texto: "Venda de cliente bloqueado: João da Silva · Pedido ZZ-TG-B1", caminho: "/pedidos/p1" });
+    conferir("texto neutraliza o nome", mensagemDoAvisoB("clienteBloqueado", { pedidoId: "p1", numero: "1", cliente: "a@b.com" }).texto.includes("@"), false);
+    await prisma.avisoTelegram.updateMany({ where: { chatId: { startsWith: "zz-tg-" }, enviadoEm: null }, data: { enviadoEm: new Date() } });
+    const soBloqueado = (ligado) => ({ telegram: { ligado: true, avisos: Object.fromEntries(TODOS.map((tipo) => [tipo, ligado && tipo === "clienteBloqueado"])) } });
+    await gravarConfiguracao(soBloqueado(true), { usuario: "zz-tg-admin" });
+    const marcado = await criarVenda("ZZ-TG-BLOQ1", "BLING", 30, [item(0, semFoto, "Peça do bloqueado", 1, 30)], { nomeDoComprador: "ZZ TG Bloqueado", avisos: ["clienteBloqueado"] });
+    await criarVenda("ZZ-TG-BLOQ2", "BLING", 30, [item(0, semFoto, "Peça do livre", 1, 30)], { nomeDoComprador: "ZZ TG Livre", avisos: [] });
+    await criarVenda("ZZ-TG-BLOQ3", "BLING", 30, [item(0, semFoto, "Peça relida", 1, 30)], { nomeDoComprador: "ZZ TG Antigo", avisos: ["clienteBloqueado"], criadoEm: new Date(agoraReal - 5 * 60 * 60 * 1000) });
+    const falsoB = criarTelegramFalso();
+    const clienteB = criarClienteTelegram({ token: TOKEN, requisitar: falsoB.requisitar, urlPublica: "https://rise.4hobby.com.br" });
+    const doBloqueado = () => falsoB.mensagens.filter((m) => m.text.includes("Venda de cliente bloqueado"));
+    await a.rodarAvisosDoTelegram({ agora: agoraReal, cliente: clienteB, ...soTeste, ...semPausa });
+    await a.rodarAvisosDoTelegram({ agora: agoraReal + 60000, cliente: clienteB, ...soTeste, ...semPausa });
+    conferir("avisa so o pedido novo marcado, uma vez", doBloqueado().map((m) => m.text), ["Venda de cliente bloqueado: ZZ TG Bloqueado · Pedido ZZ-TG-BLOQ1"]);
+    conferir("botao abre o pedido", doBloqueado()[0].reply_markup.inline_keyboard[0][0], { text: "Abrir no Rise", url: `https://rise.4hobby.com.br/pedidos/${marcado.id}` });
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: `cliente-bloqueado:${marcado.id}:` } } });
+    await gravarConfiguracao(soBloqueado(false), { usuario: "zz-tg-admin" });
+    await a.rodarAvisosDoTelegram({ agora: agoraReal + 120000, cliente: clienteB, ...soTeste, ...semPausa });
+    conferir("tipo desmarcado nao avisa", doBloqueado().length, 1);
   }
 
   {

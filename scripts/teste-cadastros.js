@@ -642,6 +642,17 @@ try {
     mlTrava.fecharEscrita();
     const naoDesbloqueia = await desbloquearCliente(cli.id, { por: "zz-teste", ml: mlTrava });
     conferir("desbloquear com a trava fechada mantém o bloqueio", [naoDesbloqueia.ok, (await prisma.cliente.findUnique({ where: { id: cli.id } })).bloqueioMl], [false, "ok"]);
+
+    // A aba Reclamações do cadastro (Task 6): so existe com 1+ reclamação, abre por ?aba=reclamacoes (o botão do Telegram) e
+    // leva o contador vermelho com 2+.
+    const { abaDeReclamacoesVisivel, abaInicialDoCliente, marcadorDeReclamacoes } = await import("../src/lib/clientes/abaReclamacoes.js");
+    conferir("aba Reclamações só com 1+", [abaDeReclamacoesVisivel(0), abaDeReclamacoesVisivel(1), abaDeReclamacoesVisivel(5)], [false, true, true]);
+    conferir("?aba=reclamacoes abre a aba quando ela existe", [abaInicialDoCliente({ aba: "reclamacoes", total: 2 }), abaInicialDoCliente({ aba: "reclamacoes", total: 1 })], ["reclamacoes", "reclamacoes"]);
+    conferir("?aba=reclamacoes sem reclamação, ou outro valor, cai na primeira aba", [abaInicialDoCliente({ aba: "reclamacoes", total: 0 }), abaInicialDoCliente({ aba: "endereco", total: 3 }), abaInicialDoCliente({ aba: undefined, total: 3 }), abaInicialDoCliente({ aba: ["reclamacoes", "x"], total: 3 })], [null, null, null, null]);
+    conferir("contador vermelho só com 2+", [marcadorDeReclamacoes(1), marcadorDeReclamacoes(2), marcadorDeReclamacoes(7)], [null, 2, 7]);
+    const { readFileSync } = await import("node:fs");
+    const paginaDoCliente = readFileSync(new URL("../src/app/cadastros/[tipo]/[id]/page.jsx", import.meta.url), "utf8");
+    conferir("a página lê ?aba= e as reclamações do cliente", [/searchParams/.test(paginaDoCliente), /abaInicialDoCliente/.test(paginaDoCliente), /reclamacoesDoCliente/.test(paginaDoCliente)], [true, true, true]);
   }
 } finally {
   await prisma.auditoriaDeAcesso.deleteMany({ where: { quem: "zz-teste" } });

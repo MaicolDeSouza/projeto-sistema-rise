@@ -641,6 +641,26 @@ try {
     const gd = await prisma.pedidoDeVenda.findUnique({ where: { id: dev.id } });
     conferir("devolucao reabre, zera e deixa o retorno como prejuizo", [gd.status, gd.statusDoEnvio, gd.lucroFechado, Number(gd.lucroReal), gd.real.receita, gd.avisos.includes("lucroDivergente"), gd.avisos.includes("nfACancelar"), gd.clienteId === g1.clienteId], ["DEVOLVIDO", "DEVOLVIDO", false, -22.5, 0, false, true, true]);
     conferir("nf cancelada apaga o aviso", (await aplicarPedidoLido({ ...nml, devolucao: { entregueEm: agora, custoDoRetorno: 22.5 }, nf: { ...nml.nf, status: "cancelled" } }, { cliente: mlFalso, agora })).avisos.includes("nfACancelar"), false);
+    // Pos-venda (04/12/2026): o aviso `clienteBloqueado` so nasce no pedido NOVO de cliente bloqueado; reler o antigo nao o
+    // acende (o cliente pode ter sido bloqueado depois da venda) e reler o novo nao o apaga.
+    {
+      const lido = (id) => aplicarPedidoLido({ ...nml, idExterno: id, numero: id }, { cliente: mlFalso, agora });
+      const dosAvisos = async (id) => (await prisma.pedidoDeVenda.findFirst({ where: { idExterno: id }, select: { avisos: true } })).avisos.includes("clienteBloqueado");
+      const livre = await lido("ZZ-PED-125");
+      conferir("cliente livre: pedido novo sem o aviso", [livre.criado, livre.avisos.includes("clienteBloqueado")], [true, false]);
+      await prisma.cliente.update({ where: { id: g1.clienteId }, data: { bloqueadoEm: new Date(), bloqueadoPor: "zz-teste", bloqueioMl: "sem-id" } });
+      await lido("ZZ-PED-125");
+      conferir("pedido antigo relido depois do bloqueio nao acende o aviso", await dosAvisos("ZZ-PED-125"), false);
+      const novoDoBloqueado = await lido("ZZ-PED-126");
+      conferir("pedido novo de cliente bloqueado acende o aviso", [novoDoBloqueado.criado, novoDoBloqueado.avisos.includes("clienteBloqueado")], [true, true]);
+      await lido("ZZ-PED-126");
+      conferir("reler o pedido novo mantem o aviso", await dosAvisos("ZZ-PED-126"), true);
+      await prisma.cliente.update({ where: { id: g1.clienteId }, data: { bloqueadoEm: null, bloqueadoPor: null, bloqueioMl: null } });
+      await lido("ZZ-PED-126");
+      conferir("desbloquear depois nao apaga o aviso do pedido que ja nasceu", await dosAvisos("ZZ-PED-126"), true);
+      const { TEXTO_DO_AVISO, AVISOS_GRAVES } = await import("../src/components/pedidos/textos.js");
+      conferir("o '!' de cliente bloqueado e vermelho e tem texto", [AVISOS_GRAVES.has("clienteBloqueado"), TEXTO_DO_AVISO.clienteBloqueado], [true, "Cliente bloqueado por reclamações: a venda não deveria ter sido aceita."]);
+    }
     const pago = await aplicarPedidoLido({ ...nml, idExterno: "ZZ-PED-102", numero: "ZZ-PED-102", statusDaOrigem: "paid", envio: { ...nml.envio, statusDaOrigem: "handling" }, itens: [{ ...nml.itens[0], quantidade: 50 }] }, { cliente: mlFalso, agora });
     conferir("falta de peca vira aguardando pecas", pago.status, "AGUARDANDO_PECAS");
     // "Enviar hoje" (08/11/2026): a postar com o prazo do ML ate o fim de hoje (atrasados entram), sem olhar o periodo.

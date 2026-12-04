@@ -491,8 +491,23 @@ async function promocoesQueFalharam({ agora }) {
   return promocoes.map((p) => ({ chave: `promocao-falhou:${p.id}`, dados: dadosDoAvisoDeFalha(p) }));
 }
 
+/**
+ * Venda de cliente bloqueado (Pos-venda, 04/12/2026): o pedido NOVO que a leitura marcou com `clienteBloqueado` (so nasce no
+ * pedido criado com o cliente ja bloqueado). Lido ha pouco (2 h), como a nova venda: a carga inicial e as releituras nao
+ * avisam, e a chave impede a repeticao.
+ */
+async function vendasDeClienteBloqueado({ agora }) {
+  const pedidos = await prisma.pedidoDeVenda.findMany({
+    where: { avisos: { has: "clienteBloqueado" }, criadoEm: { gte: new Date(agora - DUAS_HORAS_MS) }, status: { not: "CANCELADO" } },
+    orderBy: { criadoEm: "asc" },
+    select: { id: true, numero: true, nomeDoComprador: true },
+  });
+  return pedidos.map((p) => ({ chave: `cliente-bloqueado:${p.id}`, dados: { pedidoId: p.id, numero: p.numero, cliente: p.nomeDoComprador } }));
+}
+
 const CALCULO = {
   novaVenda: novasVendas,
+  clienteBloqueado: vendasDeClienteBloqueado,
   reclamacaoML: reclamacoesAbertas,
   notaDevolucao: devolucoesSemNota,
   saldoFrete: saldoDoFreteBaixo,
@@ -520,7 +535,7 @@ export function avisosDevidos(tipo, contexto) {
 /** O caminho do botao "Abrir no Rise", tirado da chave (o texto gravado nao guarda o link). */
 export function caminhoDoAviso(chave) {
   const [fato, id] = chave.split(":");
-  if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao") return `/pedidos/${id}`;
+  if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao" || fato === "cliente-bloqueado") return `/pedidos/${id}`;
   if (fato === "produto-zerou") return `/produtos/${id}`;
   if (fato === "orcamento") return "/rise-ai/configuracoes";
   if (fato === "pc-esperando" || fato === "varredura-falhou") return "/mercados/fontes";
