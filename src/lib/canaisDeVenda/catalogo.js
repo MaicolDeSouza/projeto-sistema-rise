@@ -1,4 +1,4 @@
-import { BadgePercent, Handshake, ShoppingBag, ShoppingBasket } from "lucide-react";
+import { BadgePercent, Handshake, MessagesSquare, ShoppingBag, ShoppingBasket } from "lucide-react";
 
 /**
  * Fonte unica dos canais de venda. A pagina `/canais-de-venda` desenha um cartao por item,
@@ -45,6 +45,14 @@ export const CANAIS_DE_VENDA = [
     resumo: "Produtos parados há mais de 90 dias e promoções da Loja e balcão e do Mercado Livre.",
   },
   {
+    // Pos-venda (spec 2026-12-04): perguntas, mensagens e reclamacoes. Saiu do menu lateral e mora aqui.
+    href: "/atendimento",
+    recurso: "tela.atendimento",
+    rotulo: "Pós-venda",
+    icone: MessagesSquare,
+    resumo: "Perguntas, mensagens e reclamações do Mercado Livre e da Loja 4hobby.",
+  },
+  {
     href: "/canais-de-venda/shopee",
     rotulo: "Shopee",
     icone: ShoppingBasket,
@@ -52,3 +60,8 @@ export const CANAIS_DE_VENDA = [
     emBreve: true,
   },
 ];
+
+/** Os cartoes que a pessoa ve: o que nao tem `recurso` (o "em breve") fica; o resto pede `ver` no recurso. */
+export function canaisVisiveis(pode) {
+  return CANAIS_DE_VENDA.filter((canal) => !canal.recurso || pode(canal.recurso, "ver"));
+}

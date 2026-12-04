@@ -407,6 +407,18 @@ try {
     conferir("o Rise AI continua aceso na tela de configuracoes dele, e o Painel so na raiz", [ehRotaAtiva("/rise-ai/configuracoes", "/rise-ai"), ehRotaAtiva("/", "/"), ehRotaAtiva("/produtos", "/")], [true, true, false]);
   }
 
+  // --- Pos-venda: cartao em Canais de Venda, fora do menu ---
+  {
+    const { CANAIS_DE_VENDA, canaisVisiveis } = await import("../src/lib/canaisDeVenda/catalogo.js");
+    const { blocos } = await import("../src/lib/blocos.js");
+    const posVenda = CANAIS_DE_VENDA.find((canal) => canal.href === "/atendimento");
+    conferir("o cartao Pos-venda aponta para /atendimento e pede tela.atendimento", [posVenda?.rotulo, posVenda?.recurso], ["Pós-venda", "tela.atendimento"]);
+    conferir("o Pos-venda nao e mais um bloco do menu", blocos.some((bloco) => bloco.href === "/atendimento"), false);
+    const rotulos = (pode) => canaisVisiveis(pode).map((canal) => canal.rotulo);
+    conferir("com tela.atendimento o cartao aparece", rotulos((id) => id === "tela.atendimento").includes("Pós-venda"), true);
+    conferir("sem tela.atendimento o cartao some (e o Shopee, sem recurso, fica)", [rotulos((id) => id !== "tela.atendimento").includes("Pós-venda"), rotulos(() => false)], [false, ["Shopee"]]);
+  }
+
   // --- configuracoes: os cartoes e o detalhe vivo de cada um (src/lib/configuracoes/) ---
   {
     const { CARTOES_DE_CONFIGURACOES } = await import("../src/lib/configuracoes/catalogo.js");

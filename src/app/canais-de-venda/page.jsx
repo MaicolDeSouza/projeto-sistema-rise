@@ -2,7 +2,8 @@ import CartaoDeAtalho from "@/components/ui/CartaoDeAtalho";
 import GradeDeCartoes from "@/components/ui/GradeDeCartoes";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
-import { CANAIS_DE_VENDA } from "@/lib/canaisDeVenda/catalogo";
+import { contarAbertas } from "@/lib/atendimentoML/banco";
+import { canaisVisiveis } from "@/lib/canaisDeVenda/catalogo";
 
 export const metadata = { title: "Canais de Venda | Sistema Rise" };
 
@@ -14,7 +15,11 @@ export const metadata = { title: "Canais de Venda | Sistema Rise" };
 export default async function CanaisDeVendaPage() {
   // Acessos: o bloco em ver, e so os cartoes dos canais que a pessoa ve (o "em breve" nao tem tela e fica).
   const { pode } = await exigirAcessoNaPagina("tela.canaisDeVenda", "ver");
-  const canais = CANAIS_DE_VENDA.filter((canal) => !canal.recurso || pode(canal.recurso, "ver"));
+  const canais = canaisVisiveis(pode);
+  // Pos-venda: as reclamacoes abertas (ML; a Loja 4hobby soma quando a lista dela existir). Falha do banco nao derruba a grade.
+  const reclamacoesAbertas = canais.some((canal) => canal.recurso === "tela.atendimento") ? await contarAbertas("RECLAMACAO").catch(() => 0) : 0;
+  const detalheDe = (canal) =>
+    canal.recurso === "tela.atendimento" && reclamacoesAbertas > 0 ? `${reclamacoesAbertas} ${reclamacoesAbertas === 1 ? "reclamação aberta" : "reclamações abertas"}` : canal.detalhe;
 
   return (
     <>
@@ -28,7 +33,7 @@ export default async function CanaisDeVendaPage() {
             icone={canal.icone}
             titulo={canal.rotulo}
             descricao={canal.resumo}
-            detalhe={canal.detalhe}
+            detalhe={detalheDe(canal)}
             emBreve={canal.emBreve}
           />
         ))}

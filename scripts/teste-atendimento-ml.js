@@ -425,10 +425,21 @@ try {
     const { blocos } = await import("../src/lib/blocos.js");
     const NOVOS = ["tela.atendimento", "acao.atendimentoML.responder", "acao.atendimentoML.mcp"];
     conferir("os tres recursos existem", NOVOS.map((id) => recursoPorId(id)?.tipo ?? null), ["tela", "acao", "acao"]);
-    conferir("a tela e a entrada do bloco e as acoes dependem dela", [recursoPorId("tela.atendimento")?.grupo, recursoPorId("acao.atendimentoML.responder")?.pai, recursoPorId("acao.atendimentoML.mcp")?.pai], ["/atendimento", "tela.atendimento", "tela.atendimento"]);
+    conferir("a tela e a entrada do bloco e as acoes dependem dela", [recursoPorId("tela.atendimento")?.grupo, recursoPorId("acao.atendimentoML.responder")?.pai, recursoPorId("acao.atendimentoML.mcp")?.pai], ["/canais-de-venda", "tela.atendimento", "tela.atendimento"]);
     conferir("o pai vem antes dos filhos", RECURSOS.findIndex((r) => r.id === "tela.atendimento") < RECURSOS.findIndex((r) => r.id === "acao.atendimentoML.responder"), true);
     conferir("a funcao Atendimento (a da Andrea) nasce sem nenhum deles", PERMISSOES_DA_ATENDIMENTO.filter((p) => NOVOS.includes(p.recurso)), []);
-    conferir("o bloco esta no menu, logo depois de Vendas", [blocos.find((b) => b.href === "/atendimento")?.rotulo, blocos.findIndex((b) => b.href === "/atendimento") - blocos.findIndex((b) => b.href === "/pedidos")], ["Atendimento ML", 1]);
+    conferir("Pos-venda saiu do menu (vive em Canais de Venda) e o rotulo do recurso e Pos-venda", [blocos.some((b) => b.href === "/atendimento"), recursoPorId("tela.atendimento")?.rotulo], [false, "Pós-venda"]);
+    conferir("a tela e filha de Canais de Venda: sem ele, nao ha caminho ate o cartao", recursoPorId("tela.atendimento")?.pai, "tela.canaisDeVenda");
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
+  console.log("\n# Pos-venda: a aba de canal da URL");
+  {
+    const { canalDaUrl } = await import("../src/lib/atendimentoML/parametros.js");
+    conferir("sem canal e ML (Telegram, botao Reclamacoes do canal ML e Conversa de Vendas)", [canalDaUrl({}), canalDaUrl(undefined), canalDaUrl({ tipo: "reclamacoes", abrir: "1" })], ["ml", "ml", "ml"]);
+    conferir("canal=loja e a Loja 4hobby", canalDaUrl({ canal: "loja" }), "loja");
+    conferir("canal=ml e ML", canalDaUrl({ canal: "ml" }), "ml");
+    conferir("valor desconhecido, repetido ou da Shopee (desabilitada) cai no ML", [canalDaUrl({ canal: "shopee" }), canalDaUrl({ canal: ["loja", "ml"] }), canalDaUrl({ canal: "" }), canalDaUrl({ canal: "LOJA" })], ["ml", "ml", "ml", "ml"]);
   }
 
   // ---------------------------------------------------------------------------------------------------------------

@@ -6,16 +6,18 @@ import TabelaDePerguntas from "@/components/atendimento/TabelaDePerguntas";
 import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
 import Paginacao from "@/components/mercados/Paginacao";
 import CampoBusca from "@/components/ui/CampoBusca";
+import LinkDeVolta from "@/components/ui/LinkDeVolta";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { contagemPorStatus, contarAbertas, listarAtendimentos } from "@/lib/atendimentoML/banco";
+import { canalDaUrl } from "@/lib/atendimentoML/parametros";
 import { mensagemDePosVendaLiberada, TEXTO_DA_TRAVA_DE_MENSAGENS } from "@/lib/atendimentoML/posVenda";
 import { respostaDePerguntaLiberada, TEXTO_DA_TRAVA } from "@/lib/atendimentoML/enviar";
 import { mensagemDeReclamacaoLiberada, TEXTO_DA_TRAVA_DE_RECLAMACOES } from "@/lib/atendimentoML/reclamacoes";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 import { lerConfiguracao } from "@/lib/riseAi/configuracao";
 
-export const metadata = { title: "Atendimento ML | Sistema Rise" };
+export const metadata = { title: "Pós-venda | Sistema Rise" };
 export const dynamic = "force-dynamic";
 
 const ORDENAVEIS = ["recebidaEm", "itemId", "idExterno", "textoDoCliente", "status"];
@@ -29,14 +31,49 @@ const ABAS = [
 ];
 const esperando = (quantas, uma, varias) => (quantas === 0 ? null : quantas === 1 ? `1 ${uma}` : `${quantas} ${varias}`);
 
+// As abas de canal, como as abas do cadastro de Produto (border-b-2, a ativa em border-acento). A Shopee ainda nao
+// existe: fica desabilitada com o motivo no `title` (regra 8 do padrao visual).
+const CLASSE_DA_ABA = (ativa) => `-mb-px inline-flex items-center border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${ativa ? "border-acento text-acento" : "border-transparent text-suave hover:text-texto"}`;
+
+function CabecalhoDoPosVenda({ canal, descricao, acao }) {
+  return (
+    <>
+      <LinkDeVolta href="/canais-de-venda" rotulo="Canais de Venda" />
+      <PageHeader titulo="Pós-venda" descricao={descricao} acao={acao} />
+      <nav className="mb-4 flex gap-1 border-b border-borda" aria-label="Canal">
+        <Link href="/atendimento?canal=ml" aria-current={canal === "ml" ? "page" : undefined} className={CLASSE_DA_ABA(canal === "ml")}>
+          Mercado Livre
+        </Link>
+        <Link href="/atendimento?canal=loja" aria-current={canal === "loja" ? "page" : undefined} className={CLASSE_DA_ABA(canal === "loja")}>
+          Loja 4hobby
+        </Link>
+        <span aria-disabled="true" title="Em breve" className="-mb-px inline-flex cursor-not-allowed items-center border-b-2 border-transparent px-4 py-2.5 text-sm font-medium text-suave opacity-50">
+          Shopee
+        </span>
+      </nav>
+    </>
+  );
+}
+
 /**
- * Atendimento do ML, fase 1: as perguntas dos anuncios (spec 2026-11-24-atendimento-ml-design.md). Nesta tela o dono ve
+ * Pos-venda (antes "Atendimento ML"; spec 2026-12-04-pos-venda-design.md, 5.5), com as abas de canal. O canal Mercado Livre e
+ * o atendimento do ML, fase 1: as perguntas dos anuncios (spec 2026-11-24-atendimento-ml-design.md). Nesta tela o dono ve
  * primeiro as perguntas que esperam resposta, a mais antiga no alto; a acao principal e abrir a pergunta e responder.
  * So para quem tem `acao.atendimentoML.responder` (o dono pediu "apenas eu").
  */
 export default async function AtendimentoPage({ searchParams }) {
   const acesso = await exigirAcessoNaPagina("tela.atendimento", "ver");
   const params = await searchParams;
+  const canal = canalDaUrl(params);
+  if (canal === "loja") {
+    // A lista da Loja 4hobby vem numa tarefa seguinte: por ora so o estado vazio, para a aba ja existir.
+    return (
+      <>
+        <CabecalhoDoPosVenda canal={canal} />
+        <p className="rounded-md border border-dashed border-borda px-4 py-8 text-center text-sm text-suave">Nenhuma reclamação da Loja 4hobby.</p>
+      </>
+    );
+  }
   const tipo = params?.tipo === "mensagens" ? "POS_VENDA" : params?.tipo === "reclamacoes" ? "RECLAMACAO" : "PERGUNTA";
   const mensagens = tipo === "POS_VENDA";
   const reclamacoes = tipo === "RECLAMACAO";
@@ -68,8 +105,8 @@ export default async function AtendimentoPage({ searchParams }) {
 
   return (
     <>
-      <PageHeader
-        titulo="Atendimento ML"
+      <CabecalhoDoPosVenda
+        canal={canal}
         descricao={resumo.length === 0 ? "Nada esperando resposta." : `${new Intl.ListFormat("pt-BR", { style: "long", type: "conjunction" }).format(resumo)} esperando resposta.`}
         acao={<AjustesDoAtendimento prompt={config.atendimentoML?.prompt ?? ""} limite={config.atendimentoML?.limiteDaPergunta ?? 2000} podeEditar={podeResponder && acesso.pode("riseAi.configuracoes", "editar")} />}
       />
