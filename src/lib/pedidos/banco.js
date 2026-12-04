@@ -13,6 +13,7 @@ import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
+import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
 
 /**
  * O pedido de venda no banco (spec 5.8): aplicar uma leitura (ML, LI ou Bling) sem duplicar, a lista, a leitura de um
@@ -224,8 +225,11 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
  * Depois de gravar, e fora da transacao, avisa os insumos (`aoLer`, 04/12/2026): a venda postada pela loja gasta uma
  * etiqueta 10x15. A baixa que falha nunca derruba a leitura, e o que a funcao devolve nao muda. `aoLer` so e trocado
  * no teste.
+ *
+ * Tambem fora da transacao grava a ultima venda dos produtos do pedido (`aoLerUltimaVenda`, Central de promocoes): o "parado"
+ * e um dado de apoio, entao a falha vai so ao log e nunca impede o pedido de ser lido.
  */
-export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = null, agora = new Date(), aoLer = aoLerPedido } = {}) {
+export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = null, agora = new Date(), aoLer = aoLerPedido, aoLerUltimaVenda = registrarUltimaVendaDoPedido } = {}) {
   const n = normalizado;
   if (!n?.origem || !n?.idExterno) throw new Error("Pedido sem origem ou sem idExterno.");
   const dataDaVenda = new Date(n.dataDaVenda);
@@ -302,6 +306,11 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
     await aoLer({ id: aplicado.id, origem: n.origem, packId: n.packId ?? null, dataDaVenda: vendidoEm, statusDoEnvio: doEnvio, tipoDoEnvio: n.envio?.tipo ?? null });
   } catch (erro) {
     console.error("[pedidos] baixa dos insumos:", erro?.message ?? erro);
+  }
+  try {
+    await aoLerUltimaVenda({ pedidoId: aplicado.id, normalizado: n, status: aplicado.status, em: vendidoEm });
+  } catch (erro) {
+    console.error("[pedidos] ultima venda:", erro?.message ?? erro);
   }
   return aplicado;
 }

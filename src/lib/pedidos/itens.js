@@ -74,7 +74,7 @@ function unidadesDoKit(anuncio) {
 }
 
 /** "910207_20" -> { sku: "910207", unidades: 20 }; codigo sem o "_N" (N de 2 a 9999) devolve null. */
-function baseDoCodigoDeKit(codigo) {
+export function baseDoCodigoDeKit(codigo) {
   const achou = /^(.+)_(\d{1,4})$/.exec(String(codigo ?? "").trim());
   if (!achou) return null;
   const unidades = Number(achou[2]);
