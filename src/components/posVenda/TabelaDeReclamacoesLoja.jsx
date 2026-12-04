@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ShieldAlert } from "lucide-react";
 
 import { haQuanto } from "@/components/atendimento/formatos";
+import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
 import { TEXTO_DO_GRUPO } from "@/lib/pedidos/reclamacoesTextos";
 
@@ -26,6 +27,13 @@ export default function TabelaDeReclamacoesLoja({ linhas, status, contagem, abri
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [aberta, setAberta] = useState(abrirId);
+  // Um `?abrir=` novo (o selo do pedido, o link do cliente) com a tela ja montada tambem abre a janela: o estado inicial
+  // so le a prop uma vez, entao a mudanca dela e acompanhada durante a renderizacao.
+  const [abrirVisto, setAbrirVisto] = useState(abrirId);
+  if (abrirId !== abrirVisto) {
+    setAbrirVisto(abrirId);
+    if (abrirId) setAberta(abrirId);
+  }
 
   function escolher(valor) {
     const params = new URLSearchParams(searchParams);
@@ -73,8 +81,10 @@ export default function TabelaDeReclamacoesLoja({ linhas, status, contagem, abri
       {linhas.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-borda bg-superficie px-6 py-12 text-center">
           <ShieldAlert size={30} className="text-suave" />
-          <p className="font-medium">{status === "ABERTA" ? "Nenhuma reclamação aberta." : "Nenhuma reclamação da Loja 4hobby aqui."}</p>
-          {total === 0 && <p className="max-w-md text-sm text-suave">A reclamação nasce no pedido do Bling ou da Loja Integrada, pelo botão Abrir reclamação.</p>}
+          <p className="inline-flex items-center gap-1.5 font-medium">
+            {status === "ABERTA" ? "Nenhuma reclamação aberta." : "Nenhuma reclamação da Loja 4hobby aqui."}
+            {total === 0 && <BolhaDeAjuda variante="inline" texto="A reclamação nasce no pedido do Bling ou da Loja Integrada, pelo botão Abrir reclamação." />}
+          </p>
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-borda bg-superficie">

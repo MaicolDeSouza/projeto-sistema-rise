@@ -86,7 +86,6 @@ async function AbaLoja({ acesso, params }) {
   return (
     <>
       <CabecalhoDoPosVenda canal="loja" descricao={abertas === 0 ? "Nenhuma reclamação aberta." : `${abertas} ${abertas === 1 ? "reclamação aberta" : "reclamações abertas"}.`} />
-      {!pode && <p className="mb-3 text-sm text-amber-700">Você vê as reclamações, mas não tem a permissão de abrir e anotar.</p>}
       <div className="mb-3 flex flex-wrap items-start gap-3">
         <CampoBusca valorInicial={busca} rotulo="Buscar pelo número, pelo pedido ou pelo cliente" className="w-full max-w-sm" />
         <NavegacaoDoTopo pagina={lista.pagina} totalPaginas={lista.paginas} total={lista.total} porPagina={porPagina} />

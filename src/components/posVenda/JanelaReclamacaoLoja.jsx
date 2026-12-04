@@ -18,11 +18,12 @@ import { TEXTO_DO_GRUPO } from "@/lib/pedidos/reclamacoesTextos";
 const FUSO = "America/Sao_Paulo";
 const BOTAO = "inline-flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium transition-[background-color,opacity,transform] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50";
 const TEXTO_DO_CANAL = { BLING: "Bling", LOJA_INTEGRADA: "Loja Integrada" };
-const QUEM = { CLIENTE: "Cliente", LOJA: "4hobby" };
+const QUEM = { CLIENTE: "Cliente", LOJA: "Nós" };
 
 const dataHora = (em) => (em ? new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).format(new Date(em)) : "");
 
-// Esc fecha a janela de cima antes da de baixo: o ouvinte e posto na captura e para a propagacao (a mesma ideia do `Pergunta`).
+// Esc na captura, como o `Pergunta` (e antes de qualquer ouvinte da pagina). Varios ouvintes no mesmo `document` rodam
+// todos; por isso a janela de baixo recebe um `aoEsc` vazio enquanto um popup esta aberto (`semPopup`).
 function useEsc(aoEsc) {
   useEffect(() => {
     const ouvir = (evento) => {
@@ -30,8 +31,8 @@ function useEsc(aoEsc) {
       evento.stopPropagation();
       aoEsc();
     };
-    document.addEventListener("keydown", ouvir);
-    return () => document.removeEventListener("keydown", ouvir);
+    document.addEventListener("keydown", ouvir, true);
+    return () => document.removeEventListener("keydown", ouvir, true);
   }, [aoEsc]);
 }
 
@@ -214,7 +215,7 @@ export default function JanelaReclamacaoLoja({ id, pode, resolucaoPorEngano, aoF
                   {Object.keys(QUEM).map((chave) => (
                     <label key={chave} className={`cursor-pointer rounded-full border px-3 py-1 text-xs font-medium transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acento ${de === chave ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:text-texto"}`}>
                       <input type="radio" name="de" value={chave} checked={de === chave} onChange={() => setDe(chave)} className="sr-only" />
-                      {chave === "CLIENTE" ? "O cliente disse" : "A loja respondeu"}
+                      {chave === "CLIENTE" ? "O cliente disse" : "Nós respondemos"}
                     </label>
                   ))}
                 </div>
@@ -245,7 +246,7 @@ export default function JanelaReclamacaoLoja({ id, pode, resolucaoPorEngano, aoF
               </>
             ) : (
               <div className="flex justify-end">
-                <button type="button" onClick={() => rodar(() => reabrirReclamacaoLojaAcao(r.id))} disabled={!pode || pendente} title={!pode ? semPermissao : "Volta a aberta, sem a resolução. As notas ficam."} className={`${BOTAO} border border-borda hover:bg-fundo`}>
+                <button type="button" onClick={() => rodar(() => reabrirReclamacaoLojaAcao(r.id))} disabled={!pode || pendente} aria-label="Reabrir reclamação" title={!pode ? semPermissao : "Volta a aberta, sem a resolução. As notas ficam."} className={`${BOTAO} border border-borda hover:bg-fundo`}>
                   {pendente && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
                   Reabrir
                 </button>
@@ -260,7 +261,7 @@ export default function JanelaReclamacaoLoja({ id, pode, resolucaoPorEngano, aoF
           porEngano={resolucaoPorEngano}
           ocupado={pendente}
           erro={erro}
-          aoRecuar={() => setEncerrando(false)}
+          aoRecuar={() => (setEncerrando(false), setErro(null))}
           aoEncerrar={(resolucao) => rodar(() => encerrarReclamacaoLojaAcao(r.id, resolucao), () => setEncerrando(false))}
         />
       )}
