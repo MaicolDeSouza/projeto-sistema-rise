@@ -37,7 +37,7 @@ async function retrato(rotulo) {
     produtoBling: p?.preco,
     // o vinculo da loja LI e o que tem `codigo` igual ao id da LI; imprime todos para o dono ver qual e
     vinculos: vinc.map((v) => ({ id: v.id, loja: v.loja?.id, codigo: v.codigo, preco: v.preco, promo: v.precoPromocional })),
-    li: li?.ok ? { cheio: li.dados.cheio, promocional: li.dados.promocional, custo: li.dados.custo } : `HTTP ${li?.status}`,
+    li: li?.ok ? { cheio: li.dados.cheio, promocional: li.dados.promocional, custo: li.dados.custo ?? null, sob_consulta: Boolean(li.dados.sob_consulta) } : `HTTP ${li?.status}`,
   };
   console.log(rotulo, JSON.stringify(r));
   return r;
@@ -50,15 +50,44 @@ if (typeof antes.li !== "object") { console.log("recusado: nao consegui ler o pr
 const cheio = Number(antes.li.cheio);
 if (!(cheio > 1.11)) { console.log("recusado: cheio da LI invalido", antes.li.cheio); process.exit(1); }
 const promoOriginal = antes.li.promocional ?? null;
-const corpoOriginal = antes.li;
+// Mesmo corpo do gravarPreco de producao (envio.js): sem `sob_consulta` o PUT pode zerar a chave.
+const corpoOriginal = { cheio: antes.li.cheio, custo: antes.li.custo ?? null, promocional: promoOriginal, sob_consulta: Boolean(antes.li.sob_consulta) };
+console.log("VALORES ORIGINAIS (para devolver a mao se o script morrer): preco Bling =", originalBling, "| LI =", JSON.stringify(corpoOriginal));
 const promoTeste = Math.round((cheio - 1.11) * 100) / 100;
 const blingTeste = Math.round((originalBling - 1.11) * 100) / 100;
 
 bling.exigirEscrita(SKU);
 let blingDevolvido = false;
 let liDevolvida = false;
+let devolvendo = false;
+// Devolucao unica, chamada pelo finally e pelos sinais: Ctrl+C, terminal fechado ou parada do contêiner durante a espera
+// de 15 min pulariam o finally e deixariam o preco real do Bling -1,11 e a promocao no ar na LI.
+async function devolver() {
+  if (devolvendo) return;
+  devolvendo = true;
+  // cada devolucao em try proprio: se a do Bling lancar erro, a da LI ainda tem de rodar
+  try {
+    const r3 = await bling.patch(`/produtos/${idBling}`, { preco: originalBling });
+    blingDevolvido = r3?.ok;
+    console.log("DEVOLVIDO Bling", blingTeste, "->", originalBling, "HTTP", r3?.status);
+  } catch (e) { console.log("ERRO ao devolver o Bling:", e?.message); }
+  // promocional original pode ser null: e o que faz a LI voltar a nao ter promocao
+  try {
+    const r4 = await clienteLojaIntegrada.put(`/produto_preco/${idLI}`, corpoOriginal);
+    liDevolvida = r4?.ok;
+    console.log("DEVOLVIDO LI promocional ->", promoOriginal, "HTTP", r4?.status);
+  } catch (e) { console.log("ERRO ao devolver a LI:", e?.message); }
+}
+for (const sinal of ["SIGINT", "SIGTERM"]) {
+  process.on(sinal, async () => {
+    console.log(`
+${sinal}: devolvendo os valores originais antes de sair`);
+    await devolver();
+    process.exit(130);
+  });
+}
 try {
-  // Le o corpo atual e devolve com SO o promocional trocado, para nao zerar o cheio nem o custo.
+  // Corpo completo do gravarPreco (cheio, custo, promocional, sob_consulta), so o promocional muda.
   const r1 = await clienteLojaIntegrada.put(`/produto_preco/${idLI}`, { ...corpoOriginal, promocional: promoTeste });
   console.log("PUT LI promocional", promoOriginal, "->", promoTeste, "HTTP", r1?.status);
   await retrato("LI GRAVADA");
@@ -68,18 +97,7 @@ try {
   await dormir(ESPERA_MS);
   await retrato(`DEPOIS DE ${ESPERA_MS / 1000}s`);
 } finally {
-  // cada devolucao em try proprio: se a do Bling lancar erro, a da LI ainda tem de rodar
-  try {
-    const r3 = await bling.patch(`/produtos/${idBling}`, { preco: originalBling });
-    blingDevolvido = r3?.ok;
-    console.log("DEVOLVIDO Bling", blingTeste, "->", originalBling, "HTTP", r3?.status);
-  } catch (e) { console.log("ERRO ao devolver o Bling:", e?.message); }
-  // promocional original pode ser null: e o que faz a LI voltar a nao ter promocao
-  try {
-    const r4 = await clienteLojaIntegrada.put(`/produto_preco/${idLI}`, { ...corpoOriginal, promocional: promoOriginal });
-    liDevolvida = r4?.ok;
-    console.log("DEVOLVIDO LI promocional ->", promoOriginal, "HTTP", r4?.status);
-  } catch (e) { console.log("ERRO ao devolver a LI:", e?.message); }
+  await devolver();
 }
 await dormir(30000);
 await retrato("FIM");

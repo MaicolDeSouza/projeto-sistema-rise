@@ -38,6 +38,7 @@ mostrar("ITEM ANTES", item0);
 mostrar("PROMOCOES ANTES", await lerPromocoes());
 const preco = Number(item0?.dados?.price);
 if (!(preco > 0)) { console.log("recusado: nao consegui ler o preco do item"); process.exit(1); }
+console.log("VALORES ORIGINAIS (para conferir a mao se o script morrer): preco do item =", preco, "| remover com DELETE /seller-promotions/items/" + mlb + "?promotion_type=PRICE_DISCOUNT&app_version=v2");
 if (item0.dados.status !== "active") console.log("AVISO: o item nao esta ativo (", item0.dados.status, "); o ML pode recusar a promocao");
 
 const dealPrice = Math.round(preco * 0.94 * 100) / 100;
@@ -65,6 +66,26 @@ async function mlDelete(caminho) {
 }
 
 let criou = false;
+let removendo = false;
+// Remocao unica, chamada pelo finally e pelos sinais: Ctrl+C ou parada do contêiner no meio do script pulariam o
+// finally e deixariam a promocao agendada num anuncio real.
+async function remover() {
+  if (removendo) return;
+  removendo = true;
+  if (!criou) { console.log("POST nao deu certo: nada para remover"); return; }
+  try {
+    const r2 = await mlDelete(`/seller-promotions/items/${mlb}?promotion_type=PRICE_DISCOUNT&app_version=v2`);
+    mostrar("DELETE", r2);
+  } catch (e) { console.log("ERRO no DELETE (remover a mao):", e?.message); }
+}
+for (const sinal of ["SIGINT", "SIGTERM"]) {
+  process.on(sinal, async () => {
+    console.log(`
+${sinal}: removendo a promocao antes de sair`);
+    await remover();
+    process.exit(130);
+  });
+}
 try {
   const r1 = await mlPost(`/seller-promotions/items/${mlb}?app_version=v2`, corpo);
   mostrar("POST", r1);
@@ -73,12 +94,7 @@ try {
   mostrar("ITEM DEPOIS DO POST", await lerItem());
 } finally {
   // Se o POST deu certo a promocao fica agendada para daqui a 5 min: sempre remove, mesmo que a leitura acima falhe.
-  if (criou) {
-    const r2 = await mlDelete(`/seller-promotions/items/${mlb}?promotion_type=PRICE_DISCOUNT&app_version=v2`);
-    mostrar("DELETE", r2);
-  } else {
-    console.log("POST nao deu certo: nada para remover");
-  }
+  await remover();
 }
 mostrar("PROMOCOES DEPOIS DO DELETE", await lerPromocoes());
 const item1 = await lerItem();
