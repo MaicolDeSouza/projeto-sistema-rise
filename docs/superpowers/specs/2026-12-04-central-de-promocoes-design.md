@@ -116,8 +116,9 @@ Foto | Produto              | Última venda | Estoque | Parado (R$) | Loja e bal
 **Janela "Promoção" (por produto), com abas Loja e balcão | Mercado Livre**
 - **Loja e balcão:** preço da tabela, custo, **preço da promoção** (com atalhos 5%, 10%, 15%, 20% e "no piso"), lucro
   em R$ na LI e no balcão, início (hoje ou uma data) e fim (até 14 dias depois do início; o padrão é 14 dias).
-- **Mercado Livre:** os anúncios publicados do produto (o de 1 unidade **marcado**, os kits desmarcados), cada um com o
-  preço atual, o preço da promoção, o lucro em R$ no ML com a comissão e o frete do anúncio, e o convite aberto quando
+- **Mercado Livre:** os anúncios publicados do produto, **o de 1 unidade e os kits, todos marcados** (pedido do dono em
+  04/12/2026: a promoção vale para a unidade e para os kits; desmarcar um é exceção). O % de desconto digitado vale para
+  todos, e cada anúncio mostra o preço atual, o preço da promoção (editável um a um), o lucro em R$ no ML com a comissão e o frete do anúncio, e o convite aberto quando
   houver (com o % que o ML banca). Mesmo início e fim (até 14 dias).
 - Preço abaixo do piso: o botão **Aplicar** fica desabilitado com o motivo ("prejuízo de R$1,20 no ML") no `title`.
 - ML: o preço da promoção precisa ser pelo menos **5% abaixo** do preço do anúncio (regra do ML); a tela avisa antes.
@@ -218,7 +219,7 @@ uma vez por hora e guardados, para a aba Campanhas abrir sem esperar o ML.
 ## 9. Relatório de domingo no Telegram
 
 - Tipo novo de aviso `produtosParados`, ligado por padrão, para quem tem o Telegram vinculado e o aviso ligado.
-- **Domingo às 9h** de São Paulo, **uma vez por domingo** (chave com a data); se o worker estava parado, sai na primeira
+- **Domingo às 20h** de São Paulo (pedido do dono em 04/12/2026), **uma vez por domingo** (chave com a data); se o worker estava parado, sai na primeira
   volta depois, ainda no domingo ou na segunda.
 - Conteúdo: total de produtos e de dinheiro parado; **novos nesta semana** (passaram dos 90 dias); os **10 de maior
   dinheiro parado** (código, nome, dias, R$, ✉ quando há convite do ML); os que **terminaram promoção sem venda**; link
@@ -250,10 +251,11 @@ uma vez por hora e guardados, para a aba Campanhas abrir sem esperar o ML.
 
 ## 12. Chamadas minhas (o dono confere)
 
-- Promoção do ML é **por anúncio**, com o de 1 unidade marcado por padrão e os kits escolhidos um a um.
+- Promoção do ML é **por anúncio**; a unidade e os kits vêm todos marcados (decisão do dono em 04/12/2026), com o mesmo
+  % de desconto e o preço de cada um editável.
 - **Preço em vigor** vale também para Propostas e para o Hobi (senão o cliente vê no site um preço e recebe outro).
 - A promoção do **kit** não entra na Loja e balcão nesta entrega.
-- O relatório de domingo sai **às 9h**, e só fala dos **conferidos**.
+- O relatório de domingo sai **às 20h** (decisão do dono em 04/12/2026), e só fala dos **conferidos**.
 - A Central abre com o filtro **Parados +90 dias** ligado.
 - O worker confere uma vez por dia se o preço voltou mesmo, nos 7 dias seguintes ao fim.
 
