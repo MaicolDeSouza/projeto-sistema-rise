@@ -97,7 +97,7 @@ export default function TabelaReclamacoes({ linhas, ordenar, direcao, podeMarcar
                   <span className="text-suave">{TEXTO_DA_RESOLUCAO[linha.resolucao] ?? "Fechada"}</span>
                 )}
                 {linha.conversa && (
-                  <Link href={`/atendimento?tipo=reclamacoes&status=todas&q=${encodeURIComponent(linha.id)}&abrir=${encodeURIComponent(linha.id)}`} className="mt-1 flex items-center gap-1 text-acento hover:underline" title="Abrir a conversa da reclamação no Atendimento ML">
+                  <Link href={`/atendimento?tipo=reclamacoes&status=todas&q=${encodeURIComponent(linha.id)}&abrir=${encodeURIComponent(linha.id)}`} className="mt-1 flex items-center gap-1 text-acento hover:underline" title="Abrir a conversa da reclamação no Pós-venda">
                     <MessagesSquare size={12} aria-hidden="true" />
                     Conversa
                   </Link>
