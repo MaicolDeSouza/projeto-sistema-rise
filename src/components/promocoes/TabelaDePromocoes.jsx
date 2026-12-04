@@ -118,6 +118,16 @@ export default function TabelaDePromocoes({ linhas, ordenar, direcao, podeEditar
                       <span className="mr-1.5 font-mono text-xs text-suave">{linha.sku}</span>
                       {linha.nome}
                     </Link>
+                    {linha.kit && linha.pecasParadas.length > 0 && (
+                      <span className="block truncate text-xs text-amber-700" title="O kit está aqui porque leva peça parada: a promoção do kit ajuda a vender a peça.">
+                        Kit · peça parada: {linha.pecasParadas.join(", ")}
+                      </span>
+                    )}
+                    {!linha.kit && linha.kits > 0 && (
+                      <Link href={`/canais-de-venda/promocoes?kitsDe=${linha.id}`} className="text-xs text-acento hover:underline" title="Ver os kits que levam esta peça, para pôr em promoção">
+                        em {numero.format(linha.kits)} {linha.kits === 1 ? "kit" : "kits"}
+                      </Link>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 tabular-nums" title={venda}>
                     {linha.diasParado === null ? <span className="text-suave">sem venda em 12 meses</span> : `há ${numero.format(linha.diasParado)} ${linha.diasParado === 1 ? "dia" : "dias"}`}

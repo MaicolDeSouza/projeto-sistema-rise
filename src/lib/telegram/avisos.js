@@ -560,7 +560,8 @@ const MAXIMO_SEM_VENDA = 5;
 export async function relatorioDeParados({ agora = Date.now() } = {}) {
   const instante = new Date(agora);
   const domingo = domingoDoRelatorio(agora) ?? hojeEmSaoPaulo(instante);
-  const lista = await listarParaCentral({ parados: true, por: 10, agora: instante });
+  // Sem os kits: o kit parado repete o R$ das pecas dele e tomaria lugares dos 10 de maior R$ (o total nao os soma).
+  const lista = await listarParaCentral({ parados: true, por: 10, agora: instante, kits: false });
   // Parado agora = ultima venda ha 91 dias ou mais; nao parado ha 7 dias = ultima venda depois de agora - 98 dias. Quem
   // nunca vendeu nao tem data e ja era parado.
   const corte = (DIAS_PARADO + 1) * UM_DIA_MS;

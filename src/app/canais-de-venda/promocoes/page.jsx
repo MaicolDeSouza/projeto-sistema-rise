@@ -10,6 +10,7 @@ import CampoBusca from "@/components/ui/CampoBusca";
 import { LembrarLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 import { COLUNAS_DAS_CAMPANHAS, listarCampanhas } from "@/lib/promocoes/campanhas";
@@ -34,6 +35,9 @@ export default async function CentralDePromocoesPage({ searchParams }) {
   const parados = params?.parados !== "0";
   const emPromocao = params?.promocao === "1";
   const comConvite = params?.convite === "1";
+  // "em N kits" da linha da peca: lista os kits que a levam (o filtro Parados nao vale aqui).
+  const kitsDe = typeof params?.kitsDe === "string" && params.kitsDe ? params.kitsDe : null;
+  const pecaDosKits = kitsDe ? await prisma.produto.findUnique({ where: { id: kitsDe }, select: { sku: true } }) : null;
   const naAbaDeCampanhas = params?.aba === "campanhas";
   const colunasDaAba = naAbaDeCampanhas ? COLUNAS_DAS_CAMPANHAS : COLUNAS_DA_CENTRAL;
   const ordenar = colunasDaAba.includes(params?.ordenar) ? params.ordenar : null;
@@ -43,7 +47,7 @@ export default async function CentralDePromocoesPage({ searchParams }) {
 
   const dadosDaAba = naAbaDeCampanhas
     ? await listarCampanhas({ ordenar, direcao, pagina: params?.pagina, por: POR_PAGINA })
-    : await listarParaCentral({ busca, parados, emPromocao, comConvite, ordenar, direcao, pagina: params?.pagina, por: POR_PAGINA });
+    : await listarParaCentral({ busca, parados, emPromocao, comConvite, kitsDe, ordenar, direcao, pagina: params?.pagina, por: POR_PAGINA });
   const { linhas, total, pagina, totalPaginas } = dadosDaAba;
   const resumo = dadosDaAba.resumo;
 
@@ -59,7 +63,8 @@ export default async function CentralDePromocoesPage({ searchParams }) {
     return texto ? `${CAMINHO}?${texto}` : CAMINHO;
   };
   const filtros = [
-    { rotulo: "Parados +90 dias", ligado: parados, href: hrefCom({ parados: parados ? "0" : null }) },
+    ...(kitsDe ? [{ rotulo: `Kits com ${pecaDosKits?.sku ?? "a peça"}`, ligado: true, href: hrefCom({ kitsDe: null }) }] : []),
+    { rotulo: "Parados +90 dias", ligado: parados && !kitsDe, href: hrefCom({ parados: parados ? "0" : null }) },
     { rotulo: "Em promoção", ligado: emPromocao, href: hrefCom({ promocao: emPromocao ? null : "1" }) },
     { rotulo: "Com convite ML", ligado: comConvite, href: hrefCom({ convite: comConvite ? null : "1" }) },
   ];
@@ -109,6 +114,14 @@ export default async function CentralDePromocoesPage({ searchParams }) {
           <strong className="text-2xl font-semibold tabular-nums tracking-tight text-amber-700">{emDinheiro(resumo.dinheiroParado)}</strong>{" "}
           parados em <span className="font-medium text-texto tabular-nums">{resumo.parados}</span> {resumo.parados === 1 ? "produto" : "produtos"}
         </span>
+        {resumo.kitsParados > 0 && (
+          <>
+            <span aria-hidden="true">·</span>
+            <span>
+              <span className="font-medium text-texto tabular-nums">{resumo.kitsParados}</span> {resumo.kitsParados === 1 ? "kit" : "kits"} com peça parada
+            </span>
+          </>
+        )}
         <span aria-hidden="true">·</span>
         <span>
           <span className="font-medium text-texto tabular-nums">{resumo.emPromocao}</span> em promoção
@@ -127,7 +140,8 @@ export default async function CentralDePromocoesPage({ searchParams }) {
           texto={
             <>
               <span className="block">Parado: Conferido com estoque e sem venda há mais de 90 dias (ou sem venda em 12 meses).</span>
-              <span className="block">Dinheiro parado: estoque × custo. Kit não soma: o estoque dele são as peças.</span>
+              <span className="block">Dinheiro parado: estoque × custo.</span>
+              <span className="block">Kit com peça parada entra na lista com o R$ dessa peça, mas não soma no total: a promoção do kit ajuda a vender a peça.</span>
             </>
           }
         />
@@ -153,7 +167,7 @@ export default async function CentralDePromocoesPage({ searchParams }) {
         </div>
       </div>
 
-      <TabelaDePromocoes linhas={linhas} ordenar={ordenar} direcao={direcao} podeEditar={podeEditar} comFiltro={Boolean(busca.trim()) || parados || emPromocao || comConvite} />
+      <TabelaDePromocoes linhas={linhas} ordenar={ordenar} direcao={direcao} podeEditar={podeEditar} comFiltro={Boolean(busca.trim()) || parados || emPromocao || comConvite || Boolean(kitsDe)} />
 
         </>
       )}

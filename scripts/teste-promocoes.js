@@ -1557,7 +1557,7 @@ try {
     conferir("Central: filtro Parados ligado por padrao e ordem por Parado (R$) desc", skus(padrao), ["ZZ-PROMO-L2", "ZZ-PROMO-L1", "ZZ-PROMO-L5", "ZZ-PROMO-L6"]);
     conferir("Central: 100 por pagina por padrao", [padrao.por, padrao.total, padrao.pagina], [100, 4, 1]);
     conferir("Central: dinheiro parado da linha", padrao.linhas.map((l) => l.dinheiroParado), [200, 50, 30, 1]);
-    conferir("Central: resumo", padrao.resumo, { dinheiroParado: 281, parados: 4, emPromocao: 0, convites: 0 });
+    conferir("Central: resumo", padrao.resumo, { dinheiroParado: 281, parados: 4, kitsParados: 0, emPromocao: 0, convites: 0 });
 
     const pag2 = await listarParaCentral({ busca, agora, por: 2, pagina: 2 });
     conferir("Central: paginada no banco (pagina 2 de 2)", [skus(pag2), pag2.total, pag2.pagina, pag2.totalPaginas], [["ZZ-PROMO-L5", "ZZ-PROMO-L6"], 4, 2, 2]);
@@ -1581,6 +1581,38 @@ try {
     const buscaNome = await listarParaCentral({ busca: "central zz-promo-l2", agora });
     conferir("Central: busca por palavras no nome e no codigo", skus(buscaNome), ["ZZ-PROMO-L2"]);
     void l2;
+
+    // Kit de composicao (pedido do dono em 04/12/2026, Opcao 1): o kit e um jeito de vender a peca parada. Kit com peca
+    // parada conta como parado, com o R$ parado das pecas paradas que usa (sem somar no topo); a peca mostra em quantos kits
+    // esta e o filtro `kitsDe` lista esses kits.
+    // K-P1: peca parada (10 x 2 = 20); K-P2: peca que vende; K-A: kit com P1 e P2; K-B: kit so com P2; K-C: kit com P1 sem estoque.
+    const kp1 = await criar("ZZ-PROMO-KP1", { estoque: 10, custo: 2 });
+    const kp2 = await criar("ZZ-PROMO-KP2", { estoque: 10, custo: 2, ultimaVendaEm: diasAtras(5) });
+    const ka = await criar("ZZ-PROMO-KA", { tipo: "COMPOSICAO", estoque: 3, ultimaVendaEm: diasAtras(5) });
+    const kb = await criar("ZZ-PROMO-KB", { tipo: "COMPOSICAO", estoque: 3 });
+    const kc = await criar("ZZ-PROMO-KC", { tipo: "COMPOSICAO", estoque: 0 });
+    await prisma.produtoComponente.createMany({
+      data: [
+        { kitId: ka.id, componenteId: kp1.id, quantidade: 2 },
+        { kitId: ka.id, componenteId: kp2.id, quantidade: 1 },
+        { kitId: kb.id, componenteId: kp2.id, quantidade: 1 },
+        { kitId: kc.id, componenteId: kp1.id, quantidade: 1 },
+      ],
+    });
+    const comKits = await listarParaCentral({ busca: "ZZ-PROMO-K", agora });
+    conferir("Central/kit: kit com peca parada entra nos parados (vendeu ha 5 dias, mas a peca nao)", skus(comKits).sort(), ["ZZ-PROMO-KA", "ZZ-PROMO-KP1"]);
+    const linhaKit = comKits.linhas.find((l) => l.sku === "ZZ-PROMO-KA");
+    conferir("Central/kit: R$ parado do kit = o das pecas paradas que usa, com a lista delas", [linhaKit?.kit, linhaKit?.dinheiroParado, linhaKit?.pecasParadas], [true, 20, ["ZZ-PROMO-KP1"]]);
+    conferir("Central/kit: o topo nao soma o kit (nem no R$ nem na contagem) e conta os kits a parte", comKits.resumo, { dinheiroParado: 20, parados: 1, kitsParados: 1, emPromocao: 0, convites: 0 });
+    const linhaPeca = comKits.linhas.find((l) => l.sku === "ZZ-PROMO-KP1");
+    conferir("Central/kit: a peca diz em quantos kits esta", [linhaPeca?.kit, linhaPeca?.kits], [false, 2]);
+    const kitsDaPeca = await listarParaCentral({ kitsDe: kp1.id, agora });
+    conferir("Central/kit: kitsDe lista os kits da peca (com e sem estoque, fora o filtro Parados)", skus(kitsDaPeca).sort(), ["ZZ-PROMO-KA", "ZZ-PROMO-KC"]);
+    const kitsDaPecaNaBusca = await listarParaCentral({ busca: "ZZ-PROMO-K", kitsDe: kp1.id, agora });
+    conferir("Central/kit: com kitsDe o topo continua o da busca (nao zera)", [kitsDaPecaNaBusca.total, kitsDaPecaNaBusca.resumo.dinheiroParado, kitsDaPecaNaBusca.resumo.parados], [2, 20, 1]);
+    const semKits = await listarParaCentral({ busca: "ZZ-PROMO-K", agora, kits: false });
+    conferir("Central/kit: kits:false (relatorio de domingo) deixa so as pecas", skus(semKits), ["ZZ-PROMO-KP1"]);
+    void kb;
 
     // A janela conta o lucro com as mesmas regras do piso: no piso o lucro e >= 0, um centavo abaixo e < 0.
     const R = await import("../src/lib/promocoes/regras.js");

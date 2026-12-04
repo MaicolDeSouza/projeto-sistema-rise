@@ -31,17 +31,20 @@ const escaparLike = (texto) => String(texto).replace(/[\\%_]/g, (c) => "\\" + c)
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
 /**
- * O SQL comum: os produtos que entram na Central (conferido, nem Servico nem Insumo, e a busca) com o custo, o "parado",
- * o dinheiro parado, se tem promocao aberta e quantos convites do ML. `$1` = agora; a busca vem depois.
+ * O SQL comum: os produtos que entram na Central (conferido, nem Servico nem Insumo) com o custo, o "parado", o dinheiro
+ * parado, se tem promocao aberta e quantos convites do ML. `$1` = agora; a busca e o `kitsDe` filtram depois
+ * (`ondeDaBusca`).
  *
- * O kit (COMPOSICAO) fica sem custo aqui de proposito: o estoque dele sai das pecas, e somar o kit ao dinheiro parado
- * contaria as mesmas pecas duas vezes.
+ * O kit (COMPOSICAO) fica sem custo proprio: o estoque dele sai das pecas. Pedido do dono em 04/12/2026 (Opcao 1: "os kits
+ * de composicao entram na promocao, pois e uma forma de vender o item parado que compoe o kit"): o kit com estoque e com
+ * alguma peca parada conta como parado, com o R$ parado DESSAS pecas (a ordem o poe ao lado delas), mas o topo nao o soma
+ * (as mesmas pecas contariam duas vezes). A conta das pecas corre sobre o catalogo inteiro, antes da busca: buscar o kit
+ * pelo nome nao pode esconder a peca parada dele.
  */
-function baseSql(palavras) {
-  const busca = palavras.map((_, i) => `AND (p."sku" ILIKE $${i + 2} OR p."tituloBase" ILIKE $${i + 2})`).join(" ");
+function baseSql() {
   return `
     WITH base AS (
-      SELECT p."id", p."sku", p."estoque", p."ultimaVendaEm",
+      SELECT p."id", p."sku", p."tituloBase", p."estoque", p."ultimaVendaEm", (p."tipo" = 'COMPOSICAO') AS "kit",
         CASE
           WHEN p."tipo" = 'COMPOSICAO' THEN NULL
           WHEN p."pecasProprias" THEN CASE WHEN p."custo" > 0 THEN p."custo" END
@@ -64,25 +67,55 @@ function baseSql(palavras) {
         SELECT SUM(jsonb_array_length(a."dados"->'promocoes'->'convites')) AS "n" FROM "Anuncio" a
          WHERE a."produtoId" = p."id" AND a."canal" = 'MERCADO_LIVRE' AND jsonb_typeof(a."dados"->'promocoes'->'convites') = 'array'
       ) cv ON true
-      WHERE p."conferido" AND NOT p."servico" AND NOT p."insumo" ${busca}
+      WHERE p."conferido" AND NOT p."servico" AND NOT p."insumo"
     ),
     calc AS (
       SELECT b.*,
         -- O mesmo corte do ehParado: dias inteiros > 90, isto e, 91 dias ou mais desde a ultima venda (ou nunca vendeu).
-        (b."estoque" > 0 AND (b."ultimaVendaEm" IS NULL OR b."ultimaVendaEm" <= $1::timestamp - interval '${DIAS_PARADO + 1} days')) AS "parado"
+        (NOT b."kit" AND b."estoque" > 0 AND (b."ultimaVendaEm" IS NULL OR b."ultimaVendaEm" <= $1::timestamp - interval '${DIAS_PARADO + 1} days')) AS "paradoProprio"
       FROM base b
     ),
-    c AS (
-      SELECT calc.*, CASE WHEN calc."parado" AND calc."custo" > 0 THEN round(calc."estoque" * calc."custo", 2) ELSE 0 END AS "dinheiroParado"
+    calc2 AS (
+      SELECT calc.*, CASE WHEN calc."paradoProprio" AND calc."custo" > 0 THEN round(calc."estoque" * calc."custo", 2) ELSE 0 END AS "dinheiroProprio"
       FROM calc
+    ),
+    -- As pecas paradas de cada kit (o R$ delas e os codigos, para a linha do kit dizer por que esta parado).
+    kp AS (
+      SELECT pc."kitId", SUM(pe."dinheiroProprio") AS "dinheiro", array_agg(pe."sku" ORDER BY pe."sku") AS "pecas"
+        FROM "ProdutoComponente" pc JOIN calc2 pe ON pe."id" = pc."componenteId"
+       WHERE pe."paradoProprio"
+       GROUP BY pc."kitId"
+    ),
+    -- Em quantos kits da Central cada peca esta (o "em N kits" da linha da peca).
+    nk AS (
+      SELECT pc."componenteId", COUNT(*)::int AS "n"
+        FROM "ProdutoComponente" pc JOIN base k ON k."id" = pc."kitId"
+       GROUP BY pc."componenteId"
+    ),
+    c AS (
+      SELECT calc2.*,
+        CASE WHEN calc2."kit" THEN (calc2."estoque" > 0 AND kp."kitId" IS NOT NULL) ELSE calc2."paradoProprio" END AS "parado",
+        CASE WHEN calc2."kit" THEN (CASE WHEN calc2."estoque" > 0 THEN COALESCE(kp."dinheiro", 0) ELSE 0 END) ELSE calc2."dinheiroProprio" END AS "dinheiroParado",
+        COALESCE(kp."pecas", ARRAY[]::text[]) AS "pecasParadas",
+        COALESCE(nk."n", 0) AS "kits"
+      FROM calc2
+      LEFT JOIN kp ON kp."kitId" = calc2."id"
+      LEFT JOIN nk ON nk."componenteId" = calc2."id"
     )`;
+}
+
+/** O filtro da busca e do `kitsDe` sobre o `c` (fica fora do `baseSql` para a conta das pecas valer no catalogo todo). */
+function ondeDaBusca(palavras, { kitsDe = false } = {}) {
+  const partes = palavras.map((_, i) => `(c."sku" ILIKE $${i + 2} OR c."tituloBase" ILIKE $${i + 2})`);
+  if (kitsDe) partes.push(`c."id" IN (SELECT pc."kitId" FROM "ProdutoComponente" pc WHERE pc."componenteId" = $${palavras.length + 2})`);
+  return partes;
 }
 
 /**
  * @param {{ busca?: string, parados?: boolean, emPromocao?: boolean, comConvite?: boolean, ordenar?: string|null,
- *   direcao?: "asc"|"desc", pagina?: number|string, por?: number, agora?: Date }} [filtros]
+ *   direcao?: "asc"|"desc", pagina?: number|string, por?: number, agora?: Date, kitsDe?: string|null, kits?: boolean }} [filtros]
  * @returns {Promise<{ linhas: object[], total: number, pagina: number, totalPaginas: number, por: number,
- *   resumo: { dinheiroParado: number, parados: number, emPromocao: number, convites: number } }>}
+ *   resumo: { dinheiroParado: number, parados: number, kitsParados: number, emPromocao: number, convites: number } }>}
  */
 export async function listarParaCentral({
   busca = "",
@@ -94,23 +127,39 @@ export async function listarParaCentral({
   pagina = 1,
   por = POR_PAGINA_DA_CENTRAL,
   agora = new Date(),
+  // So os kits que levam esta peca (o "em N kits" da linha da peca); ignora o filtro Parados, para o kit sem estoque aparecer.
+  kitsDe = null,
+  // false = so produtos, sem os kits (o relatorio de domingo: o kit repetiria o R$ das pecas nos 10 de maior R$).
+  kits = true,
 } = {}) {
   const palavras = String(busca ?? "").trim().split(/\s+/).filter(Boolean);
-  const parametros = [agora.toISOString(), ...palavras.map((p) => `%${escaparLike(p)}%`)];
-  const base = baseSql(palavras);
+  const parametros = [agora.toISOString(), ...palavras.map((p) => `%${escaparLike(p)}%`), ...(kitsDe ? [String(kitsDe)] : [])];
+  const base = baseSql();
+  const daBusca = ondeDaBusca(palavras, { kitsDe: Boolean(kitsDe) });
+  if (!kits) daBusca.push(`NOT c."kit"`);
+  // O topo segue a busca, mas nao o `kitsDe`: ver os kits de uma peca nao muda quanto esta parado na loja.
+  const doResumo = ondeDaBusca(palavras);
+  const ondeDaBuscaSql = doResumo.length ? `WHERE ${doResumo.join(" AND ")}` : "";
 
-  const filtros = [parados ? `c."parado"` : null, emPromocao ? `c."emPromocao"` : null, comConvite ? `c."convites" > 0` : null].filter(Boolean);
+  const filtros = [
+    ...daBusca,
+    parados && !kitsDe ? `c."parado"` : null,
+    emPromocao ? `c."emPromocao"` : null,
+    comConvite ? `c."convites" > 0` : null,
+  ].filter(Boolean);
   const onde = filtros.length ? `WHERE ${filtros.join(" AND ")}` : "";
 
-  // O resumo e da busca inteira, nao dos filtros: a linha de cima diz quanto esta parado na loja toda.
+  // O resumo e da busca inteira, nao dos filtros: a linha de cima diz quanto esta parado na loja toda. O kit fica fora do R$
+  // e da contagem (as pecas dele ja estao la) e e contado a parte.
   const [resumo] = await prisma.$queryRawUnsafe(
     `${base}
-     SELECT COALESCE(SUM(c."dinheiroParado"), 0)::float AS "dinheiroParado",
-            COUNT(*) FILTER (WHERE c."parado")::int AS "parados",
+     SELECT COALESCE(SUM(c."dinheiroParado") FILTER (WHERE NOT c."kit"), 0)::float AS "dinheiroParado",
+            COUNT(*) FILTER (WHERE c."parado" AND NOT c."kit")::int AS "parados",
+            COUNT(*) FILTER (WHERE c."parado" AND c."kit")::int AS "kitsParados",
             COUNT(*) FILTER (WHERE c."emPromocao")::int AS "emPromocao",
             COALESCE(SUM(c."convites"), 0)::int AS "convites",
             (SELECT COUNT(*)::int FROM c ${onde}) AS "total"
-       FROM c`,
+       FROM c ${ondeDaBuscaSql}`,
     ...parametros,
   );
 
@@ -125,7 +174,7 @@ export async function listarParaCentral({
   const nulos = coluna === ORDEM.ultimaVenda ? (sentido === "ASC" ? "NULLS FIRST" : "NULLS LAST") : "NULLS LAST";
   const pagina1 = await prisma.$queryRawUnsafe(
     `${base}
-     SELECT c."id", c."custo"::float AS "custo", c."parado", c."dinheiroParado"::float AS "dinheiroParado"
+     SELECT c."id", c."custo"::float AS "custo", c."parado", c."dinheiroParado"::float AS "dinheiroParado", c."pecasParadas", c."kits"
        FROM c ${onde}
       ORDER BY ${coluna} ${sentido} ${nulos}, c."sku" ASC
       LIMIT ${tamanho} OFFSET ${(atual - 1) * tamanho}`,
@@ -142,6 +191,7 @@ export async function listarParaCentral({
     resumo: {
       dinheiroParado: Math.round((resumo?.dinheiroParado ?? 0) * 100) / 100,
       parados: resumo?.parados ?? 0,
+      kitsParados: resumo?.kitsParados ?? 0,
       emPromocao: resumo?.emPromocao ?? 0,
       convites: resumo?.convites ?? 0,
     },
@@ -240,6 +290,9 @@ async function montarLinhas(pagina, agora) {
       parado: Boolean(calc.parado),
       custo: numero(calc.custo),
       dinheiroParado: Number(calc.dinheiroParado ?? 0),
+      // Kit: as pecas paradas que o poem na lista. Peca: em quantos kits da Central ela esta.
+      pecasParadas: calc.pecasParadas ?? [],
+      kits: Number(calc.kits ?? 0),
       anunciosML: produto.anuncios.filter((anuncio) => anuncio.status === "PUBLICADO" && anuncio.idExterno).length,
       loja,
       ml: { promocoes: ml, convites },
