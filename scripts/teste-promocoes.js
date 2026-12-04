@@ -1076,6 +1076,232 @@ try {
     }
   }
 }
+
+// ---- Espelho do ML e campanhas da conta (Tarefa 8): so le o ML; leitura que falha nao muda nada ----
+{
+  const E = await import("../src/lib/promocoes/espelhoML.js");
+  const { criarMLFalso } = await import("./lib/mlFalso.js");
+  const { relerEstadosML } = await import("../src/lib/canaisDeVenda/ml/relerEstadoML.js");
+  const { lugaresComPrecoDaPromocao } = await import("../src/lib/promocoes/falha.js");
+  const { fimDaPromocao } = await import("../src/lib/promocoes/regras.js");
+  const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
+  const { criarBlingFalso } = await import("./lib/blingFalso.js");
+  const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+
+  const zerar = () => prisma.promocao.deleteMany({ where: { produto: { sku: { startsWith: "ZZ-PROMO-" } } } });
+  await zerar();
+  const agora = new Date("2026-12-10T15:00:00Z");
+  const maisMin = (m) => new Date(agora.getTime() + m * 60000);
+  const inicio = new Date("2026-12-09T03:00:00Z");
+  const fim = fimDaPromocao(inicio);
+  const dataML = (d) => d.toISOString();
+
+  // ---- A conta pura ----
+  {
+    const anuncio = { id: "A1", produtoId: "P1", idExterno: "MLB1" };
+    const deal = { id: "D-1", type: "DEAL", status: "started", price: 80, original_price: 100, start_date: "2026-12-09T10:00:00-03:00", finish_date: "2026-12-20T00:00:00-03:00", meli_percentage: 5 };
+    const r1 = E.espelharPromocoesDoItem(anuncio, [deal], [], { agora });
+    conferir("espelho puro: DEAL ativo sem linha cria ML_PAINEL ATIVA", [r1.criar.length, r1.criar[0]?.origem, r1.criar[0]?.situacao, r1.criar[0]?.tipoML, r1.criar[0]?.campanhaId, r1.criar[0]?.mlBancaPercentual], [1, "ML_PAINEL", "ATIVA", "DEAL", "D-1", 5]);
+    conferir("espelho puro: dados.promocoes traz ativas, convites e lidoEm", [r1.dadosPromocoes.ativas.map((a) => [a.id, a.origem]), r1.dadosPromocoes.convites, r1.dadosPromocoes.lidoEm], [[["D-1", "PAINEL"]], [], agora.toISOString()]);
+    const conv = { id: "C-7", type: "SMART", status: "candidate", name: "Smart", meli_percentage: 12, seller_percentage: 8, suggested_discounted_price: 85, min_discounted_price: 80, max_discounted_price: 90 };
+    const r2 = E.espelharPromocoesDoItem(anuncio, [conv], [], { agora });
+    conferir("espelho puro: convite vira dados.promocoes.convites com meli_percentage e nao cria linha", [r2.dadosPromocoes.convites.map((c) => [c.id, c.meli_percentage, c.precoSugerido]), r2.criar.length, r2.dadosPromocoes.ativas.length], [[["C-7", 12, 85]], 0, 0]);
+    // Linha ATIVA do Rise e o ML sem promocao: ENCERRADA com devolvidoEm.
+    const nossa = { id: "L1", grupo: "ML", origem: "RISE", situacao: "ATIVA", tipoML: null, campanhaId: null, precoPromocional: 90, inicio, fim, atualizadoEm: new Date("2026-12-10T10:00:00Z"), passos: { ml: { aplicadoEm: "2026-12-09T12:00:00Z", criada: { id: "P-1", preco: 90 } } } };
+    const r3 = E.espelharPromocoesDoItem(anuncio, [], [nossa], { agora });
+    conferir("espelho puro: ATIVA do Rise que o ML nao traz vira encerrar, com devolvidoEm e ML", [r3.encerrar.length, r3.encerrar[0]?.encerradoPor, r3.encerrar[0]?.passos.ml.devolvidoEm, r3.encerrar[0]?.passos.ml.criada.id], [1, "ML", agora.toISOString(), "P-1"]);
+    const viva = { id: "P-1", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "2026-12-09T00:00:00-03:00", finish_date: "2026-12-24T00:00:00-03:00" };
+    const r4 = E.espelharPromocoesDoItem(anuncio, [viva], [nossa], { agora });
+    conferir("espelho puro: a nossa ainda la nao fecha e nao cria", [r4.encerrar.length, r4.criar.length, r4.dadosPromocoes.ativas[0].origem], [0, 0, "RISE"]);
+    // Duvida: sem id e com data ilegivel -> nao fecha.
+    const semId = { ...nossa, passos: { ml: { aplicadoEm: "2026-12-09T12:00:00Z" } } };
+    const duvida = { type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "???", finish_date: "???" };
+    const r5 = E.espelharPromocoesDoItem(anuncio, [duvida], [semId], { agora });
+    conferir("espelho puro: duvida nao fecha a linha nem cria outra", [r5.encerrar.length, r5.criar.length, r5.dadosPromocoes.ativas[0].origem], [0, 0, "RISE_EM_DUVIDA"]);
+    // Carencia: aplicada ha 1 minuto.
+    const nova = { ...nossa, passos: { ml: { aplicadoEm: maisMin(-1).toISOString(), criada: { id: "P-2", preco: 90 } } } };
+    conferir("espelho puro: recem-aplicada (ML pode nao listar ainda) nao fecha", E.espelharPromocoesDoItem(anuncio, [], [nova], { agora }).encerrar.length, 0);
+    // Rise aberta e promocao do painel: nao cria (indice unico), mas lista.
+    const r6 = E.espelharPromocoesDoItem(anuncio, [viva, deal], [nossa], { agora });
+    conferir("espelho puro: com linha do Rise aberta a do painel nao nasce, e fica em ativas", [r6.criar.length, r6.dadosPromocoes.ativas.map((a) => a.origem).sort(), r6.ignoradas.length > 0], [0, ["PAINEL", "RISE"], true]);
+    // ML_PAINEL que some -> encerrar; que continua -> fica.
+    const painel = { id: "L2", grupo: "ML", origem: "ML_PAINEL", situacao: "ATIVA", tipoML: "DEAL", campanhaId: "D-1", precoPromocional: 80, atualizadoEm: new Date(), passos: {} };
+    conferir("espelho puro: ML_PAINEL que sumiu do ML encerra", E.espelharPromocoesDoItem(anuncio, [], [painel], { agora }).encerrar.map((e) => e.id), ["L2"]);
+    const r7 = E.espelharPromocoesDoItem(anuncio, [deal], [painel], { agora });
+    conferir("espelho puro: ML_PAINEL que continua no ML fica e nao duplica", [r7.encerrar.length, r7.criar.length], [0, 0]);
+    conferir("espelho puro: DEAL com data ilegivel nao cria linha", E.espelharPromocoesDoItem(anuncio, [{ ...deal, start_date: "x" }], [], { agora }).criar.length, 0);
+  }
+
+  // ---- No banco, contra o ML falso ----
+  let seq = 0;
+  const novoML = async ({ conferido = true, extra = {} } = {}) => {
+    seq += 1;
+    const sku = `ZZ-PROMO-E${seq}`;
+    const mlb = `MLB78000${seq}`;
+    const p = await prisma.produto.create({ data: { sku, tituloBase: `ZZ Espelho ${seq}`, precoVenda: 100, custo: 40, conferido, ...extra } });
+    const anuncio = await prisma.anuncio.create({
+      data: { produtoId: p.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", idExterno: mlb, categoriaExternaId: "MLB99779", dados: { preco: 100, tipoAnuncio: "gold_special" } },
+    });
+    return { p, sku, mlb, anuncio };
+  };
+  const falsoML = (itens, opcoesDoFalso = {}) => {
+    const ml = criarMLFalso(opcoesDoFalso);
+    for (const i of itens) ml.itens.set(i.mlb, { id: i.mlb, status: "active", price: 100, family_name: i.sku, available_quantity: 5, sold_quantity: 0 });
+    return ml;
+  };
+  const carregar = (m) => prisma.anuncio.findUnique({ where: { id: m.anuncio.id }, select: { id: true, produtoId: true, idExterno: true, dados: true } });
+  const linhas = (m) => prisma.promocao.findMany({ where: { anuncioId: m.anuncio.id }, orderBy: { criadoEm: "asc" } });
+  const semEscrita = (ml) => ml.escritas.length === 0;
+  const deal = (extra = {}) => ({ id: "D-9", type: "DEAL", status: "started", price: 80, original_price: 100, start_date: dataML(inicio), finish_date: dataML(fim), meli_percentage: 5, ...extra });
+  const linhaRise = (m, extra = {}) => prisma.promocao.create({
+    data: { produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "ATIVA", origem: "RISE", precoAntes: { ml: 100 }, passos: { ml: { aplicadoEm: "2026-12-09T12:00:00.000Z", criada: { id: "P-1", preco: 90, inicio: dataML(inicio), fim: dataML(fim) } } }, ...extra },
+  });
+
+  // DEAL ativo sem linha: cria ML_PAINEL ATIVA, grava dados.promocoes, zero escrita, e a rotina do worker nao pega.
+  {
+    const m = await novoML();
+    const ml = falsoML([m]);
+    ml.promocoes.set(m.mlb, [deal(), { id: "C-5", type: "SMART", status: "candidate", name: "Smart", meli_percentage: 12 }]);
+    const r = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora });
+    const [linha] = await linhas(m);
+    conferir("espelho: DEAL ativo sem linha cria ML_PAINEL ATIVA", [r.criadas, linha?.origem, linha?.situacao, linha?.grupo, linha?.mlb, Number(linha?.precoPromocional), linha?.tipoML, linha?.campanhaId, Number(linha?.mlBancaPercentual)], [1, "ML_PAINEL", "ATIVA", "ML", m.mlb, 80, "DEAL", "D-9", 5]);
+    const dados = (await carregar(m)).dados.promocoes;
+    conferir("espelho: dados.promocoes com a ativa do painel e o convite com meli_percentage", [dados.ativas.map((a) => [a.id, a.origem]), dados.convites.map((c) => [c.id, c.meli_percentage])], [[["D-9", "PAINEL"]], [["C-5", 12]]]);
+    conferir("espelho: nenhuma escrita no ML", semEscrita(ml), true);
+    const falsos = { bling: criarBlingFalso({ produtos: [] }), li: criarLojaIntegradaFalsa({ produtos: [] }) };
+    await rodarPromocoes({ filtro: { skuPrefixo: "ZZ-PROMO-" }, ml, ...falsos, agora: new Date(fim.getTime() + 3600e3) });
+    conferir("espelho: o worker nao toca na linha do painel (nem escreve no ML)", [(await linhas(m))[0].situacao, semEscrita(ml)], ["ATIVA", true]);
+    // Segunda leitura igual: nao cria de novo e nao regrava o anuncio.
+    const antes = (await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } })).atualizadoEm.getTime();
+    const r2 = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora: maisMin(60) });
+    conferir("espelho: leitura repetida nao cria nem regrava", [r2.criadas, r2.gravou, (await linhas(m)).length, (await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } })).atualizadoEm.getTime() === antes], [0, false, 1, true]);
+    // A promocao some do ML: a linha do painel encerra, sem escrita.
+    ml.promocoes.set(m.mlb, []);
+    const r3 = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora: maisMin(120) });
+    conferir("espelho: ML_PAINEL que sumiu do ML vira ENCERRADA, sem escrita", [r3.encerradas, (await linhas(m))[0].situacao, (await carregar(m)).dados.promocoes.ativas.length, semEscrita(ml)], [1, "ENCERRADA", 0, true]);
+  }
+
+  // Foco 4: linha ATIVA do Rise e o ML sem promocao -> ENCERRADA, sem chamada de escrita, sem pendencia na falha.js.
+  {
+    const m = await novoML();
+    const ml = falsoML([m]);
+    const l = await linhaRise(m);
+    const r = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora });
+    const depois = await prisma.promocao.findUnique({ where: { id: l.id } });
+    conferir("foco 4: ATIVA do Rise que o ML derrubou vira ENCERRADA por ML", [r.encerradas, depois.situacao, depois.encerradoPor, Boolean(depois.passos.ml.devolvidoEm)], [1, "ENCERRADA", "ML", true]);
+    conferir("foco 4: sem chamada de escrita e sem 'preco que ficou' na falha.js", [semEscrita(ml), lugaresComPrecoDaPromocao(depois)], [true, []]);
+    conferir("foco 4: dados.promocoes sem ativas", (await carregar(m)).dados.promocoes.ativas.length, 0);
+  }
+
+  // A nossa ainda no ML: fica ATIVA. Duvida tambem. Recem-aplicada tambem.
+  {
+    const m = await novoML();
+    const ml = falsoML([m]);
+    const l = await linhaRise(m);
+    ml.promocoes.set(m.mlb, [{ id: "P-1", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: dataML(inicio), finish_date: dataML(fim) }]);
+    const r = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora });
+    conferir("espelho: a promocao do Rise ainda no ML fica ATIVA e nada nasce", [r.encerradas, r.criadas, (await prisma.promocao.findUnique({ where: { id: l.id } })).situacao, (await carregar(m)).dados.promocoes.ativas[0].origem], [0, 0, "ATIVA", "RISE"]);
+    const m2 = await novoML();
+    const ml2 = falsoML([m2]);
+    const l2 = await linhaRise(m2, { passos: { ml: { aplicadoEm: "2026-12-09T12:00:00.000Z" } } });
+    ml2.promocoes.set(m2.mlb, [{ type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "???", finish_date: "???" }]);
+    await E.espelharPromocoesDoAnuncio(await carregar(m2), { ml: ml2, agora });
+    conferir("espelho: promocao em duvida nao fecha a linha", (await prisma.promocao.findUnique({ where: { id: l2.id } })).situacao, "ATIVA");
+    const m3 = await novoML();
+    const l3 = await linhaRise(m3, { passos: { ml: { aplicadoEm: maisMin(-2).toISOString(), criada: { id: "P-3", preco: 90 } } } });
+    await E.espelharPromocoesDoAnuncio(await carregar(m3), { ml: falsoML([m3]), agora });
+    conferir("espelho: aplicada ha 2 min nao fecha (carencia)", (await prisma.promocao.findUnique({ where: { id: l3.id } })).situacao, "ATIVA");
+  }
+
+  // Leitura que falha: nao e "sem promocao". Nada muda e o dados.promocoes de antes fica.
+  {
+    const m = await novoML();
+    const ml = falsoML([m]);
+    ml.promocoes.set(m.mlb, [deal()]);
+    await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora });
+    const l = await linhaRise(m, { situacao: "ATIVA" }).catch(() => null); // o indice unico: ja ha a do painel aberta
+    conferir("falha: o indice unico parcial recusa a 2a aberta no anuncio (so uma linha aberta)", l, null);
+    await prisma.promocao.updateMany({ where: { anuncioId: m.anuncio.id }, data: { situacao: "ENCERRADA" } });
+    const rise = await linhaRise(m);
+    const dadosAntes = (await carregar(m)).dados.promocoes;
+    for (const [nome, falha] of [["500", { metodo: "GET", caminho: "/seller-promotions/items/", status: 500 }], ["429", { metodo: "GET", caminho: "/seller-promotions/items/", status: 429 }], ["rede", { metodo: "GET", caminho: "/seller-promotions/items/", lancar: true }]]) {
+      const mlF = falsoML([m], { falhas: [falha] });
+      mlF.promocoes.set(m.mlb, []);
+      const erro = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml: mlF, agora: maisMin(300) }).then(() => null, (e) => String(e?.message ?? e));
+      conferir(`falha ${nome}: lanca, a linha continua ATIVA e dados.promocoes fica como estava`, [Boolean(erro), (await prisma.promocao.findUnique({ where: { id: rise.id } })).situacao, JSON.stringify((await carregar(m)).dados.promocoes) === JSON.stringify(dadosAntes), (await linhas(m)).length, semEscrita(mlF)], [true, "ATIVA", true, 2, true]);
+    }
+    // Resposta sem lista (formato que nao se entende): tambem nao e "sem promocao".
+    const estranho = { get: async () => ({ ok: true, status: 200, dados: { message: "ok" } }), escritas: [] };
+    const erroForma = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml: estranho, agora: maisMin(300) }).then(() => null, (e) => String(e?.message ?? e));
+    conferir("falha: resposta sem lista lanca e nao fecha a linha", [Boolean(erroForma), (await prisma.promocao.findUnique({ where: { id: rise.id } })).situacao], [true, "ATIVA"]);
+  }
+
+  // Pela releitura de hora em hora: so produto Conferido, a falha de um anuncio nao derruba a releitura e nada e escrito.
+  {
+    const a = await novoML();
+    const b = await novoML({ conferido: false });
+    const c = await novoML();
+    const ml = falsoML([a, b, c], { falhas: [{ metodo: "GET", caminho: `/seller-promotions/items/${c.mlb}`, status: 500 }] });
+    ml.promocoes.set(a.mlb, [deal()]);
+    ml.promocoes.set(b.mlb, [deal()]);
+    ml.promocoes.set(c.mlb, [deal()]);
+    const r = await relerEstadosML({ ml, agora, anuncioIds: [a.anuncio.id, b.anuncio.id, c.anuncio.id], espera: 0, seguirCatalogo: false, bling: criarBlingFalso({ produtos: [] }) });
+    conferir("releitura: espelha o Conferido (a linha nasce) e pula o nao Conferido", [(await linhas(a)).length, (await linhas(b)).length, r.promocoes?.conferidos], [1, 0, 2]);
+    conferir("releitura: a falha de um anuncio so conta como falha e nao derruba a releitura", [(await linhas(c)).length, r.promocoes?.falhas, r.conferidos], [0, 1, 3]);
+    conferir("releitura: nenhuma escrita no ML", semEscrita(ml), true);
+  }
+
+  // ---- As campanhas da conta ----
+  {
+    const m = await novoML();
+    const outro = await novoML({ conferido: false });
+    const idsC = ["ZZ-PROMO-C1", "ZZ-PROMO-C2", "ZZ-PROMO-C3"];
+    const guardada = await prisma.rotinaDoWorker.findUnique({ where: { id: "promocoesCampanhasML" } });
+    await prisma.rotinaDoWorker.deleteMany({ where: { id: "promocoesCampanhasML" } });
+    await prisma.campanhaML.deleteMany({ where: { id: { in: idsC } } });
+    try {
+      const campanhas = [
+        { id: idsC[0], type: "DEAL", name: "Semana ZZ", status: "started", start_date: "2026-12-08T00:00:00-03:00", finish_date: "2026-12-20T00:00:00-03:00" },
+        { id: idsC[1], type: "SMART", name: "Smart ZZ", status: "pending", start_date: "2026-12-15T00:00:00-03:00", finish_date: "2026-12-30T00:00:00-03:00" },
+        { id: idsC[2], type: "DEAL", name: "Velha ZZ", status: "finished", start_date: "2026-11-01T00:00:00-03:00", finish_date: "2026-11-10T00:00:00-03:00" },
+      ];
+      const itens = {
+        [idsC[0]]: [
+          { id: m.mlb, status: "candidate", suggested_discounted_price: 85, min_discounted_price: 80, max_discounted_price: 90, meli_percentage: 7, original_price: 100 },
+          { id: outro.mlb, status: "candidate", suggested_discounted_price: 85 }, // produto nao Conferido: fora
+          { id: "MLB-DE-OUTRO", status: "candidate" }, // nao e do Rise: fora
+          { id: m.mlb, status: "started" },
+        ],
+        [idsC[1]]: [],
+      };
+      const ml = criarMLFalso({ campanhas, candidatosDeCampanha: itens });
+      const n = await E.lerCampanhasDaConta({ ml, agora });
+      const c1 = await prisma.campanhaML.findUnique({ where: { id: idsC[0] } });
+      conferir("campanhas: grava as 3 e devolve quantas", [n, await prisma.campanhaML.count({ where: { id: { in: idsC } } })], [3, 3]);
+      conferir("campanhas: candidatos so os do Rise (Conferido) com a faixa e meli_percentage", [c1.tipo, c1.situacao, c1.candidatos.map((x) => [x.mlb, x.anuncioId === m.anuncio.id, x.precoSugerido, x.precoMinimo, x.precoMaximo, x.meli_percentage])], ["DEAL", "started", [[m.mlb, true, 85, 80, 90, 7]]]);
+      conferir("campanhas: a encerrada fica sem candidatos", (await prisma.campanhaML.findUnique({ where: { id: idsC[2] } })).candidatos, []);
+      conferir("campanhas: so le (nenhuma escrita)", semEscrita(ml), true);
+      const gets = () => ml.chamadas.filter((x) => x.caminho.startsWith("/seller-promotions/users/")).length;
+      const antesGets = gets();
+      conferir("campanhas: dentro da hora nao le de novo", [await E.lerCampanhasDaConta({ ml, agora: maisMin(59) }), gets() === antesGets], [0, true]);
+      ml.candidatosDeCampanha.set(idsC[0], []);
+      conferir("campanhas: passada a hora le de novo", [await E.lerCampanhasDaConta({ ml, agora: maisMin(61) }), (await prisma.campanhaML.findUnique({ where: { id: idsC[0] } })).candidatos.length], [3, 0]);
+      // Falha no /users: nao muda nada. Falha nos itens de UMA campanha: ela fica como estava e a hora nao e marcada.
+      ml.candidatosDeCampanha.set(idsC[0], itens[idsC[0]]);
+      const mlF = criarMLFalso({ campanhas, candidatosDeCampanha: itens, falhas: [{ metodo: "GET", caminho: "/seller-promotions/users/", status: 500 }] });
+      conferir("campanhas: falha na lista da conta devolve 0 e nao mexe no banco", [await E.lerCampanhasDaConta({ ml: mlF, agora: maisMin(130) }), (await prisma.campanhaML.findUnique({ where: { id: idsC[0] } })).candidatos.length], [0, 0]);
+      const mlG = criarMLFalso({ campanhas, candidatosDeCampanha: itens, falhas: [{ metodo: "GET", caminho: `/seller-promotions/promotions/${idsC[0]}/items`, status: 500 }] });
+      const g = await E.lerCampanhasDaConta({ ml: mlG, agora: maisMin(131) });
+      conferir("campanhas: falha nos itens de uma campanha deixa os candidatos dela como estavam", [g, (await prisma.campanhaML.findUnique({ where: { id: idsC[0] } })).candidatos.length], [2, 0]);
+      conferir("campanhas: com falha parcial a hora nao e marcada (tenta na proxima rodada)", await E.lerCampanhasDaConta({ ml: criarMLFalso({ campanhas, candidatosDeCampanha: itens }), agora: maisMin(132) }), 3);
+    } finally {
+      await prisma.campanhaML.deleteMany({ where: { id: { in: idsC } } });
+      await prisma.rotinaDoWorker.deleteMany({ where: { id: "promocoesCampanhasML" } });
+      if (guardada) await prisma.rotinaDoWorker.create({ data: { id: guardada.id, ultimaOkEm: guardada.ultimaOkEm, ultimaFalhaEm: guardada.ultimaFalhaEm, ultimoErro: guardada.ultimoErro, aviso: guardada.aviso, duracaoMs: guardada.duracaoMs, intervaloMs: guardada.intervaloMs, dados: guardada.dados ?? undefined } });
+    }
+  }
+  await zerar();
+}
 } finally {
   await limpar();
   await prisma.$disconnect();

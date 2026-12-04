@@ -24,7 +24,8 @@
  *
  * Promocao do vendedor (Central de promocoes, 04/12/2026): GET/POST/DELETE /seller-promotions/items/{MLB}. A recusa de
  * menos de 5% abaixo do preco e o 400 que o ML da (regra da spec); o formato das datas (-03:00) ainda NAO foi medido ao vivo.
- * A promocao nunca muda o `price` do item: o ML mostra o riscado sozinho.
+ * A promocao nunca muda o `price` do item: o ML mostra o riscado sozinho. Leituras do espelho: GET /seller-promotions/users/{id}
+ * (`opcoes.campanhas`) e GET /seller-promotions/promotions/{id}/items (`opcoes.candidatosDeCampanha`, por id da campanha).
  *
  * Caminho que ele nao conhece LANCA um erro: e erro do teste ou do falso, e esconder isso
  * atras de um 404 faria o teste passar sem provar nada.
@@ -351,6 +352,9 @@ export function criarMLFalso(opcoes = {}) {
   // As promocoes do vendedor por MLB: [{ id, type, status, price, start_date, finish_date }] (`opcoes.promocoes` semeia).
   const promocoes = new Map(Object.entries(structuredClone(opcoes.promocoes ?? {})));
   let contadorDePromocao = 1;
+  // As campanhas da conta (`/seller-promotions/users/{id}`) e, por id de campanha, os itens que o ML lista nela.
+  const campanhasDaConta = structuredClone(opcoes.campanhas ?? []);
+  const candidatosDeCampanha = new Map(Object.entries(structuredClone(opcoes.candidatosDeCampanha ?? {})));
   const fiscais = new Map(Object.entries(structuredClone(opcoes.fiscais ?? {})));
   const ligacoes = new Map(Object.entries(opcoes.ligacoesFiscais ?? {}));
   const todosMeus = () => [...Object.values(estado.meusItens).flat(), ...Object.values(estado.porCustomField).flat()];
@@ -731,6 +735,20 @@ export function criarMLFalso(opcoes = {}) {
       return resposta(200, structuredClone(promocoes.get(mlb) ?? []));
     }
 
+    // As campanhas da conta e os anuncios candidatos de cada uma (espelho da Central de promocoes, 04/12/2026). So leitura.
+    const deCampanhas = rota.match(/^\/seller-promotions\/users\/([^/]+)$/);
+    if (deCampanhas) {
+      if (deCampanhas[1] !== estado.usuarioId) return resposta(403, { message: "forbidden", error: "forbidden", status: 403 });
+      return resposta(200, { results: structuredClone(campanhasDaConta), paging: { total: campanhasDaConta.length } });
+    }
+    const deCandidatos = rota.match(/^\/seller-promotions\/promotions\/([^/]+)\/items$/);
+    if (deCandidatos) {
+      const lista = candidatosDeCampanha.get(decodeURIComponent(deCandidatos[1]));
+      if (!lista) return naoAchou(`Promotion ${deCandidatos[1]} not found`);
+      const status = pedido.params?.status;
+      return resposta(200, { results: structuredClone(lista.filter((x) => !status || x.status === status)), paging: { total: lista.length } });
+    }
+
     // Precos do item (08/11/2026): a versao vai no header `x-version` (nunca no corpo, como no ML real) e as faixas de
     // atacado so vem com `show-all-prices: true`.
     const precos = rota.match(/^\/items\/([^/]+)\/prices$/);
@@ -850,6 +868,8 @@ export function criarMLFalso(opcoes = {}) {
     upload,
     exigirEscrita,
     promocoes,
+    campanhasDaConta,
+    candidatosDeCampanha,
     chamadas,
     escritas,
     itens,

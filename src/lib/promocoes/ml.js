@@ -21,7 +21,7 @@ const copiaPassos = (passos) => JSON.parse(JSON.stringify(passos ?? {}));
 const tem = (objeto, chave) => Object.prototype.hasOwnProperty.call(objeto ?? {}, chave);
 
 /** Promocao viva no ML: em andamento ou agendada. As encerradas ficam na lista por um tempo e nao contam. */
-const SITUACOES_VIVAS = ["started", "pending"];
+export const SITUACOES_VIVAS = ["started", "pending"];
 
 // ---------------------------------------------------------------------------
 // O corpo
@@ -110,7 +110,7 @@ const diaDeSP = (t) => dataParaOML(t).slice(0, 10);
  * nao foi medido. Sem id, o preco e exato e as datas valem pelo DIA de Sao Paulo: o fim no mesmo dia do enviado (ou no dia
  * anterior, o "fim da vespera" de uma meia-noite) e o inicio no dia enviado ou entre o inicio original e o envio mais 1 dia.
  */
-function reconhecer(item, promocao) {
+export function reconhecer(item, promocao) {
   const tipo = promocao.tipoML || "PRICE_DISCOUNT";
   if (item?.type !== tipo || !SITUACOES_VIVAS.includes(item?.status)) return "outra";
   if (promocao.campanhaId && item?.id !== promocao.campanhaId) return "outra";
