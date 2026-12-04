@@ -59,12 +59,15 @@ const blingTeste = Math.round((originalBling - 1.11) * 100) / 100;
 bling.exigirEscrita(SKU);
 let blingDevolvido = false;
 let liDevolvida = false;
-let devolvendo = false;
+let devolucao = null;
 // Devolucao unica, chamada pelo finally e pelos sinais: Ctrl+C, terminal fechado ou parada do contêiner durante a espera
 // de 15 min pulariam o finally e deixariam o preco real do Bling -1,11 e a promocao no ar na LI.
-async function devolver() {
-  if (devolvendo) return;
-  devolvendo = true;
+// Memoizada como promessa: um 2o sinal (ou um sinal durante o finally) espera a MESMA devolucao em andamento, em vez de
+// retornar na hora e deixar o process.exit matar o PATCH/PUT no meio.
+function devolver() {
+  return (devolucao ??= devolverDeVerdade());
+}
+async function devolverDeVerdade() {
   // cada devolucao em try proprio: se a do Bling lancar erro, a da LI ainda tem de rodar
   try {
     const r3 = await bling.patch(`/produtos/${idBling}`, { preco: originalBling });

@@ -66,13 +66,18 @@ async function mlDelete(caminho) {
 }
 
 let criou = false;
-let removendo = false;
+// Ligada ANTES do POST: se um sinal ou um erro pegar o POST em voo, o ML pode ja ter aceitado, entao o DELETE roda mesmo assim.
+let talvezCriada = false;
+let remocao = null;
 // Remocao unica, chamada pelo finally e pelos sinais: Ctrl+C ou parada do contêiner no meio do script pulariam o
 // finally e deixariam a promocao agendada num anuncio real.
-async function remover() {
-  if (removendo) return;
-  removendo = true;
-  if (!criou) { console.log("POST nao deu certo: nada para remover"); return; }
+// Memoizada como promessa: um 2o sinal espera a mesma remocao em andamento, sem process.exit no meio do DELETE.
+function remover() {
+  return (remocao ??= removerDeVerdade());
+}
+async function removerDeVerdade() {
+  if (!talvezCriada) { console.log("POST nao chegou a sair: nada para remover"); return; }
+  // DELETE sem promocao nenhuma e inofensivo; o status impresso diz o que aconteceu.
   try {
     const r2 = await mlDelete(`/seller-promotions/items/${mlb}?promotion_type=PRICE_DISCOUNT&app_version=v2`);
     mostrar("DELETE", r2);
@@ -87,6 +92,7 @@ ${sinal}: removendo a promocao antes de sair`);
   });
 }
 try {
+  talvezCriada = true;
   const r1 = await mlPost(`/seller-promotions/items/${mlb}?app_version=v2`, corpo);
   mostrar("POST", r1);
   criou = !!r1?.ok;
