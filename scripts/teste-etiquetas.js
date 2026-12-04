@@ -343,7 +343,12 @@ try {
     conferir(
       "junta tamanhos repetidos",
       sq.validarLinhas([{ unidades: "5", quantos: "2" }, { unidades: 5, quantos: 3 }, { unidades: 10, quantos: 1 }]),
-      { ok: true, linhas: [{ unidades: 5, quantos: 5 }, { unidades: 10, quantos: 1 }] },
+      { ok: true, linhas: [{ unidades: 5, quantos: 5, insumoId: null }, { unidades: 10, quantos: 1, insumoId: null }] },
+    );
+    conferir(
+      "mesmo tamanho em saquinhos zip diferentes fica em linhas separadas",
+      sq.validarLinhas([{ unidades: 5, quantos: 2, insumoId: "n2" }, { unidades: 5, quantos: 3, insumoId: "n4" }, { unidades: 5, quantos: 1, insumoId: "n2" }]).linhas,
+      [{ unidades: 5, quantos: 3, insumoId: "n2" }, { unidades: 5, quantos: 3, insumoId: "n4" }],
     );
 
     const produto = await criarProdutoEtq("ZZ-ETQ-1", { estoque: 300, localizacao: "M2", unidade: "UN" });
@@ -417,7 +422,13 @@ try {
 
     // A configuracao do dono volta como estava no fim; os trabalhos de teste saem.
     const original = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" } });
+    // A impressao que da certo desconta a etiqueta 50x30 e o ribbon cadastrados como insumo: os de verdade ficam inativos
+    // durante o bloco, para o teste nao mexer no estoque deles (a baixa em si e testada no teste:insumos).
+    const insumosPausados = (
+      await prisma.produto.findMany({ where: { insumo: true, ativo: true, insumoTipo: { in: ["ETIQUETA_DE_ESTOQUE", "RIBBON"] } }, select: { id: true } })
+    ).map((produto) => produto.id);
     try {
+      if (insumosPausados.length) await prisma.produto.updateMany({ where: { id: { in: insumosPausados } }, data: { ativo: false } });
       const lida = await config.lerConfigDeEtiquetas();
       conferir("config padrao", [lida.larguraMm, lida.alturaMm, lida.colunas, lida.linguagem, lida.destinoQr], [50, 30, 2, "TSPL", "loja"]);
       conferir("config recusa medida absurda", (await config.salvarConfigDeEtiquetas({ ...lida, larguraMm: 5 })).ok, false);
@@ -506,6 +517,7 @@ try {
         true,
       );
     } finally {
+      if (insumosPausados.length) await prisma.produto.updateMany({ where: { id: { in: insumosPausados } }, data: { ativo: true } });
       await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-etq" } });
       if (original) {
         const { id, atualizadoEm, ...resto } = original;

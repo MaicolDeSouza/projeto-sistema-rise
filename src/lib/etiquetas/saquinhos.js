@@ -20,21 +20,27 @@ function inteiroPositivo(valor) {
 }
 
 /**
- * As linhas da janela ("20 saquinhos de 5 un."): inteiros >= 1, tamanhos repetidos juntos, no maximo 500 saquinhos por vez.
- * @returns {{ ok: true, linhas: Array<{ unidades: number, quantos: number }> } | { ok: false, erro: string }}
+ * As linhas da janela ("20 saquinhos de 5 un."): inteiros >= 1, no maximo 500 saquinhos por vez. Tamanhos repetidos
+ * juntam-se so quando o saquinho zip escolhido (`insumoId`; nulo = "Sem saquinho") e o mesmo: 5 un. no N2 e 5 un. no N4
+ * sao duas linhas, porque cada uma desconta de um insumo.
+ * @returns {{ ok: true, linhas: Array<{ unidades: number, quantos: number, insumoId: string | null }> } | { ok: false, erro: string }}
  */
 export function validarLinhas(linhas) {
-  const porTamanho = new Map();
+  const juntas = new Map();
   for (const linha of Array.isArray(linhas) ? linhas : []) {
     const unidades = inteiroPositivo(linha?.unidades);
     const quantos = inteiroPositivo(linha?.quantos);
     if (!unidades || !quantos) return { ok: false, erro: "Cada linha precisa de unidades por saquinho e quantidade de saquinhos (inteiros, 1 ou mais)." };
-    porTamanho.set(unidades, (porTamanho.get(unidades) ?? 0) + quantos);
+    const insumoId = String(linha?.insumoId ?? "").trim() || null;
+    const chave = `${unidades}|${insumoId ?? ""}`;
+    const junta = juntas.get(chave) ?? { unidades, quantos: 0, insumoId };
+    junta.quantos += quantos;
+    juntas.set(chave, junta);
   }
-  if (porTamanho.size === 0) return { ok: false, erro: "Informe ao menos um tamanho de saquinho." };
-  const total = [...porTamanho.values()].reduce((soma, n) => soma + n, 0);
+  if (juntas.size === 0) return { ok: false, erro: "Informe ao menos um tamanho de saquinho." };
+  const total = [...juntas.values()].reduce((soma, linha) => soma + linha.quantos, 0);
   if (total > MAXIMO_POR_VEZ) return { ok: false, erro: `No máximo ${MAXIMO_POR_VEZ} saquinhos por vez (pedidos: ${total}).` };
-  return { ok: true, linhas: [...porTamanho].map(([unidades, quantos]) => ({ unidades, quantos })) };
+  return { ok: true, linhas: [...juntas.values()] };
 }
 
 /**
@@ -47,23 +53,32 @@ export async function criarSaquinhos(loteId, linhas, { criadoPor = null } = {}) 
   return prisma.$transaction(
     async (tx) => {
       const [lote] = await tx.$queryRaw`
-        SELECT l."id", l."numero", l."desfeitoEm", p."sku"
+        SELECT l."id", l."numero", l."desfeitoEm", l."produtoId", p."sku"
         FROM "LoteDeEstoque" l JOIN "Produto" p ON p."id" = l."produtoId"
         WHERE l."id" = ${String(loteId ?? "")}
         FOR UPDATE OF l`;
       if (!lote) return { ok: false, erro: "Lote não encontrado. Recarregue a página." };
       if (lote.desfeitoEm) return { ok: false, erro: `O lote ${lote.numero} foi desfeito; as etiquetas dele não valem mais.` };
+
+      // O saquinho zip de cada linha tem de ser um insumo de saquinho: e dele que a 1a impressao desconta.
+      const escolhidos = [...new Set(valida.linhas.map((linha) => linha.insumoId).filter(Boolean))];
+      if (escolhidos.length) {
+        const achados = await tx.produto.count({ where: { id: { in: escolhidos }, insumo: true, insumoTipo: "SAQUINHO_ZIP" } });
+        if (achados !== escolhidos.length) return { ok: false, erro: "Saquinho não encontrado. Recarregue a página." };
+        // O primeiro escolhido vira o saquinho padrao do produto que ainda nao tem um: a proxima janela ja abre nele.
+        await tx.produto.updateMany({ where: { id: lote.produtoId, saquinhoId: null, insumo: false }, data: { saquinhoId: escolhidos[0] } });
+      }
       const maior = await tx.saquinho.aggregate({ where: { loteId: lote.id }, _max: { numero: true } });
 
       let numero = maior._max.numero ?? 0;
       const dados = [];
-      for (const { unidades, quantos } of valida.linhas) {
+      for (const { unidades, quantos, insumoId } of valida.linhas) {
         for (let i = 0; i < quantos; i++) {
           numero += 1;
           const codigo = codigoDoSaquinho({ codigoVendido: codigoVendido({ sku: lote.sku, quantidadeDoKit: unidades }), lote: lote.numero, numero });
           // A forma interna (`S<sequencial>`) so se sabe depois do insert; as outras ja vao prontas.
           const barras = codigoDeBarras({ sku: lote.sku, unidades, lote: lote.numero, numero, sequencial: 0 });
-          dados.push({ loteId: lote.id, numero, unidades, codigo, codigoDeBarras: barras.forma === "interno" ? "" : barras.texto, criadoPor });
+          dados.push({ loteId: lote.id, numero, unidades, codigo, codigoDeBarras: barras.forma === "interno" ? "" : barras.texto, criadoPor, insumoId });
         }
       }
       const criados = await tx.saquinho.createManyAndReturn({ data: dados });

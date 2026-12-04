@@ -7,6 +7,7 @@ import { prisma } from "@/lib/db";
 import { enfileirarSaquinhos, estadoDaImpressora, estadoDoTrabalho } from "@/lib/etiquetas/fila";
 import { criarLoteManual, lotesDoProduto } from "@/lib/etiquetas/lotes";
 import { cancelarSaquinhos, criarSaquinhos, marcarReimpressao, saquinhosDoLote, tamanhosSugeridos } from "@/lib/etiquetas/saquinhos";
+import { saquinhosParaEscolha } from "@/lib/insumos/cadastro";
 
 /**
  * A janela "Imprimir etiquetas" (Estoque > Etiquetas, o pedido de compra e o menu da lista de Produtos). Ver = ler o produto,
@@ -30,19 +31,31 @@ export async function lerJanelaDeEtiquetasAcao(produtoId, loteId = null, lancame
     }
     const produto = await prisma.produto.findUnique({
       where: { id: String(produtoId ?? "") },
-      select: { id: true, sku: true, tituloBase: true, localizacao: true, estoque: true, unidade: true },
+      select: { id: true, sku: true, tituloBase: true, localizacao: true, estoque: true, unidade: true, saquinhoId: true },
     });
     if (!produto) return { ok: false, erro: "Produto não encontrado. Recarregue a página." };
     // O lote desfeito nao aparece: as etiquetas dele ja foram canceladas e ele nao recebe outras.
-    const [lotes, tamanhos, impressora] = await Promise.all([
+    const [lotes, tamanhos, impressora, saquinhosZip] = await Promise.all([
       lotesDoProduto(produto.id).then((todos) => todos.filter((lote) => !lote.desfeitoEm)),
       tamanhosSugeridos(produto.id),
       estadoDaImpressora(new Date()),
+      saquinhosParaEscolha(),
     ]);
     const lote = lotes.find((item) => item.id === loteId) ?? lotes[0] ?? null;
     const saquinhos = lote ? await saquinhosDoLote(lote.id) : [];
     return {
-      produto: { id: produto.id, sku: produto.sku, nome: produto.tituloBase, localizacao: produto.localizacao, estoque: produto.estoque, unidade: produto.unidade },
+      produto: {
+        id: produto.id,
+        sku: produto.sku,
+        nome: produto.tituloBase,
+        localizacao: produto.localizacao,
+        estoque: produto.estoque,
+        unidade: produto.unidade,
+        // O saquinho padrao que saiu de uso (inativo) nao esta na lista: a janela abre em "Sem saquinho".
+        saquinhoId: saquinhosZip.some((saquinho) => saquinho.id === produto.saquinhoId) ? produto.saquinhoId : null,
+      },
+      // Os saquinhos zip (insumos) que cada linha pode escolher; vazio = o seletor nao aparece.
+      saquinhosZip,
       lotes,
       loteId: lote?.id ?? null,
       tamanhos,

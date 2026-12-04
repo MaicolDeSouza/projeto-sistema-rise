@@ -4,6 +4,7 @@ import { impressaoDaConfig, lerConfigDeEtiquetas, medidasDaConfig } from "@/lib/
 import { desenharLinha } from "@/lib/etiquetas/desenho";
 import { bytesDaLinguagem } from "@/lib/etiquetas/linguagem";
 import { dadosParaDesenho } from "@/lib/etiquetas/saquinhos";
+import { aoImprimir } from "@/lib/insumos/gatilhos";
 
 /**
  * A fila de impressao (spec, "Impressao > Como funciona"): o Rise grava os bytes prontos na linguagem da impressora, o
@@ -102,8 +103,8 @@ export async function pegarProximoTrabalho(agora = new Date()) {
  * O que o programa devolveu. Vale tambem para o SEM_CONFIRMACAO (o programa demorou e respondeu depois: a resposta dele e
  * mais certa que a suposicao). Os bytes saem em qualquer fim.
  */
-export async function registrarResultado(id, { ok, erro = null } = {}) {
-  const trabalho = await prisma.trabalhoDeImpressao.findUnique({ where: { id: String(id ?? "") }, select: { id: true, situacao: true, saquinhoIds: true } });
+export async function registrarResultado(id, { ok, erro = null } = {}, { aoImprimir: gatilho = aoImprimir } = {}) {
+  const trabalho = await prisma.trabalhoDeImpressao.findUnique({ where: { id: String(id ?? "") }, select: { id: true, tipo: true, situacao: true, saquinhoIds: true } });
   if (!trabalho) return { ok: false, status: 404, erro: "Trabalho de impressão não encontrado." };
   if (!["IMPRIMINDO", "SEM_CONFIRMACAO"].includes(trabalho.situacao)) {
     return { ok: false, status: 409, erro: `O trabalho já está ${trabalho.situacao}.` };
@@ -120,6 +121,15 @@ export async function registrarResultado(id, { ok, erro = null } = {}) {
   });
   if (ok && trabalho.saquinhoIds.length) {
     await prisma.saquinho.updateMany({ where: { id: { in: trabalho.saquinhoIds }, impressoEm: null }, data: { impressoEm: agora } });
+  }
+  // A baixa dos insumos (etiqueta, ribbon, saquinho zip) vem DEPOIS de a impressao estar gravada e nunca a desfaz: a
+  // etiqueta ja saiu da impressora, e a contagem do insumo que falhar se acerta pelo Ajustar estoque.
+  if (ok) {
+    try {
+      await gatilho({ id: trabalho.id, tipo: trabalho.tipo, saquinhoIds: trabalho.saquinhoIds });
+    } catch (falha) {
+      console.error("[etiquetas] baixa dos insumos", trabalho.id, falha);
+    }
   }
   return { ok: true };
 }

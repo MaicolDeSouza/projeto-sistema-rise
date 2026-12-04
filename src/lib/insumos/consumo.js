@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { ajustarEstoqueNaTransacao } from "@/lib/ajusteRapido";
+import { girarRibbon } from "@/lib/insumos/regras";
 
 /**
  * A baixa automatica de insumo (spec 2026-12-03-insumos-design.md, secao 7): UM caminho so, com chave unica.
@@ -85,6 +86,48 @@ export async function devolverConsumo(chave) {
     });
   } catch (erro) {
     console.error("[insumos] devolucao", chave, erro);
+    return { ok: false, erro: texto(erro) };
+  }
+}
+
+/**
+ * O ribbon nao sai por etiqueta: cada impressao soma as etiquetas ao contador do rolo atual (`Produto.insumoUsado`) e,
+ * quando o contador passa do rendimento, um rolo sai do estoque. A linha do consumo e gravada sempre (mesmo sem rolo
+ * virado): e a chave dela que impede a mesma impressao de somar duas vezes.
+ *
+ * Sem ribbon ativo ou sem rendimento cadastrado nao ha conta a fazer. O estoque nunca fica negativo.
+ *
+ * @returns {Promise<{ ok: true, rolos: number, repetido?: true } | { ok: false, erro: string }>}
+ */
+export async function consumirRibbon({ chave, etiquetas } = {}) {
+  try {
+    const quantas = Math.floor(Number(etiquetas));
+    if (!chave || !(quantas >= 1)) return { ok: true, rolos: 0 };
+    const ribbon = await insumoDoTipo("RIBBON");
+    if (!ribbon) return { ok: true, rolos: 0 };
+
+    return await prisma.$transaction(async (tx) => {
+      const linhas = await tx.$queryRaw`SELECT "sku", "estoque", "insumoRendimento", "insumoUsado" FROM "Produto" WHERE "id" = ${ribbon.id} AND "insumo" AND "insumoTipo" = 'RIBBON' FOR UPDATE`;
+      const atual = linhas[0];
+      if (!atual || !(atual.insumoRendimento >= 1)) return { ok: true, rolos: 0 };
+
+      const { usado, rolos } = girarRibbon({ usado: atual.insumoUsado, rendimento: atual.insumoRendimento, etiquetas: quantas });
+      const baixado = Math.min(rolos, Math.max(0, atual.estoque));
+      const consumo = await tx.consumoDeInsumo.create({
+        data: { chave, produtoId: ribbon.id, sku: atual.sku, origem: "ribbon", pedido: rolos, baixado },
+        select: { id: true },
+      });
+      await tx.produto.update({ where: { id: ribbon.id }, data: { insumoUsado: usado } });
+      if (baixado > 0) {
+        const ajuste = await ajustarEstoqueNaTransacao(tx, ribbon.id, { tipo: "SAIDA", quantidade: baixado, motivo: "Consumo", observacao: chave, doSistema: true });
+        if (!ajuste.ok) throw new Error(ajuste.erro);
+        await tx.consumoDeInsumo.update({ where: { id: consumo.id }, data: { movimentoId: ajuste.movimentoId } });
+      }
+      return { ok: true, rolos };
+    });
+  } catch (erro) {
+    if (erro?.code === "P2002") return { ok: true, rolos: 0, repetido: true };
+    console.error("[insumos] ribbon", chave, erro);
     return { ok: false, erro: texto(erro) };
   }
 }

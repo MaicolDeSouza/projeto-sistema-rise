@@ -140,6 +140,9 @@ const pausados = (
   })
 ).map((produto) => produto.id);
 
+// A impressao le as colunas e o modo (ribbon ou direta) daqui: o teste troca e devolve no fim.
+const configDeEtiquetasDeAntes = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" }, select: { colunas: true, modoDeImpressao: true } });
+
 try {
   await limpar();
   if (pausados.length) await prisma.produto.updateMany({ where: { id: { in: pausados } }, data: { ativo: false } });
@@ -364,7 +367,137 @@ try {
     conferir("troquei so vale para ribbon", [(await trocarRibbon(saco.id, "zz")).ok, (await ler(saco.id)).estoque], [false, 500]);
     conferir("troquei em produto que nao existe", (await trocarRibbon("zz-nao-existe", "zz")).ok, false);
   }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 5: a impressao desconta a etiqueta 50x30, o ribbon e o saquinho zip
+  // -------------------------------------------------------------------------
+  {
+    await limpar();
+    const fila = await import("../src/lib/etiquetas/fila.js");
+    const { criarLoteManual } = await import("../src/lib/etiquetas/lotes.js");
+    const { cancelarSaquinhos, criarSaquinhos, validarLinhas } = await import("../src/lib/etiquetas/saquinhos.js");
+    const { aoImprimir } = await import("../src/lib/insumos/gatilhos.js");
+    const { consumirRibbon } = await import("../src/lib/insumos/consumo.js");
+
+    await prisma.configDeEtiquetas.upsert({ where: { id: "etiquetas" }, create: { id: "etiquetas", colunas: 2, modoDeImpressao: "RIBBON" }, update: { colunas: 2, modoDeImpressao: "RIBBON" } });
+
+    const etq = await criar("ZZ-INS-ETQ", "ZZ-INS Etiqueta 50x30", { insumo: true, insumoTipo: "ETIQUETA_DE_ESTOQUE", estoque: 100 });
+    const rib = await criar("ZZ-INS-RIB", "ZZ-INS Ribbon", { insumo: true, insumoTipo: "RIBBON", insumoRendimento: 3900, insumoUsado: 3898, estoque: 2 });
+    const n2 = await criar("ZZ-INS-N2", "ZZ-INS Saquinho N2", { insumo: true, insumoTipo: "SAQUINHO_ZIP", insumoLarguraCm: 6, insumoAlturaCm: 9, estoque: 50 });
+    const n4 = await criar("ZZ-INS-N4", "ZZ-INS Saquinho N4", { insumo: true, insumoTipo: "SAQUINHO_ZIP", insumoLarguraCm: 8, insumoAlturaCm: 12, estoque: 50 });
+    const produtoDoLote = await criar("ZZ-INS-PROD", "ZZ-INS produto etiquetado", { estoque: 300 });
+    const { lote } = await criarLoteManual(produtoDoLote.id, { quantidade: 200, criadoPor: "zz-ins" });
+
+    const situacao = async (id) => (await prisma.trabalhoDeImpressao.findUnique({ where: { id } })).situacao;
+    // O que o programa do PC faz: pega o trabalho (aqui direto pelo id, para nao mexer na fila de verdade) e responde.
+    async function responder(trabalhoId, resultado = "ok", opcoes) {
+      await prisma.trabalhoDeImpressao.update({ where: { id: trabalhoId }, data: { situacao: "IMPRIMINDO", pegoEm: new Date() } });
+      return fila.registrarResultado(trabalhoId, resultado === "ok" ? { ok: true } : { ok: false, erro: "zz" }, opcoes);
+    }
+    let ultimos = [];
+    let ultimoTrabalho = null;
+    async function imprimirDeTeste({ saquinhos, insumoId, resultado = "ok", unidades = 1 }) {
+      const criados = await criarSaquinhos(lote.id, [{ unidades, quantos: saquinhos, insumoId }], { criadoPor: "zz-ins" });
+      ultimos = criados.saquinhos.map((s) => s.id);
+      const { trabalhoId } = await fila.enfileirarSaquinhos(ultimos, { pedidoPor: "zz-ins" });
+      ultimoTrabalho = trabalhoId;
+      return responder(trabalhoId, resultado);
+    }
+    async function reimprimirDeTeste(ids) {
+      const { trabalhoId } = await fila.enfileirarSaquinhos(ids, { pedidoPor: "zz-ins" });
+      return responder(trabalhoId);
+    }
+    async function paginaDeTeste() {
+      const { trabalhoId } = await fila.enfileirarTeste({ pedidoPor: "zz-ins" });
+      return responder(trabalhoId);
+    }
+
+    conferir(
+      "linhas de saquinhos diferentes nao se juntam",
+      validarLinhas([{ unidades: 5, quantos: 2, insumoId: "a" }, { unidades: 5, quantos: 1, insumoId: "b" }]).linhas.length,
+      2,
+    );
+    conferir(
+      "mesmo tamanho e mesmo saquinho se juntam",
+      validarLinhas([{ unidades: 5, quantos: 2, insumoId: "a" }, { unidades: "5", quantos: 1, insumoId: "a" }, { unidades: 5, quantos: 4 }, { unidades: 5, quantos: 1, insumoId: "" }]).linhas,
+      [{ unidades: 5, quantos: 3, insumoId: "a" }, { unidades: 5, quantos: 5, insumoId: null }],
+    );
+
+    await imprimirDeTeste({ saquinhos: 3, insumoId: n2.id });
+    const primeiros = ultimos;
+    const primeiroTrabalho = ultimoTrabalho;
+    conferir("3 etiquetas gastam 4", (await ler(etq.id)).estoque, 96);
+    conferir("ribbon virou 1 rolo", [(await ler(rib.id)).estoque, (await ler(rib.id)).insumoUsado], [1, 2]);
+    conferir("3 saquinhos", (await ler(n2.id)).estoque, 47);
+    conferir("o saquinho guarda o insumo escolhido", (await prisma.saquinho.findUnique({ where: { id: primeiros[0] } })).insumoId, n2.id);
+    conferir("primeiro saquinho vira padrao do produto", (await ler(produtoDoLote.id)).saquinhoId, n2.id);
+    conferir("as chaves do trabalho", [await linha(`trabalho:${primeiroTrabalho}:etiqueta`, ["pedido", "baixado", "origem"]), await linha(`trabalho:${primeiroTrabalho}:ribbon`, ["pedido", "baixado", "origem"]), await linha(`saquinho:${primeiros[0]}`, ["pedido", "baixado", "origem"])], [
+      { pedido: 4, baixado: 4, origem: "impressao" },
+      { pedido: 1, baixado: 1, origem: "ribbon" },
+      { pedido: 1, baixado: 1, origem: "saquinho" },
+    ]);
+    conferir("resposta repetida do programa", [(await fila.registrarResultado(primeiroTrabalho, { ok: true })).status, (await ler(etq.id)).estoque], [409, 96]);
+
+    await reimprimirDeTeste(primeiros);
+    conferir("reimpressao gasta etiqueta", (await ler(etq.id)).estoque, 92);
+    conferir("reimpressao nao gasta saquinho", (await ler(n2.id)).estoque, 47);
+    conferir("reimpressao gasta ribbon", (await ler(rib.id)).insumoUsado, 6);
+    await cancelarSaquinhos([primeiros[0]]);
+    conferir("cancelar saquinho impresso nao devolve", (await ler(n2.id)).estoque, 47);
+
+    await imprimirDeTeste({ saquinhos: 2, insumoId: null });
+    conferir("sem saquinho gasta so etiqueta", [(await ler(etq.id)).estoque, (await ler(n2.id)).estoque], [90, 47]);
+    await imprimirDeTeste({ saquinhos: 2, insumoId: n2.id, resultado: "falhou" });
+    conferir("falhou nao desconta", [(await ler(etq.id)).estoque, (await ler(n2.id)).estoque, (await ler(rib.id)).insumoUsado], [90, 47, 8]);
+    // O que falhou e reimpresso: so entao o saquinho dele sai.
+    await reimprimirDeTeste(ultimos);
+    conferir("a impressao que deu certo depois desconta o saquinho", [(await ler(etq.id)).estoque, (await ler(n2.id)).estoque], [88, 45]);
+
+    await imprimirDeTeste({ saquinhos: 1, insumoId: n4.id });
+    conferir("outro saquinho nao troca o padrao do produto", [(await ler(produtoDoLote.id)).saquinhoId, (await ler(n4.id)).estoque, (await ler(etq.id)).estoque], [n2.id, 49, 86]);
+    conferir("saquinho que nao existe e recusado", (await criarSaquinhos(lote.id, [{ unidades: 1, quantos: 1, insumoId: etq.id }])).erro, "Saquinho não encontrado. Recarregue a página.");
+
+    await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { modoDeImpressao: "DIRETA" } });
+    const ribAntesDaDireta = await ler(rib.id);
+    await paginaDeTeste();
+    const ribDepoisDaDireta = await ler(rib.id);
+    conferir("pagina de teste gasta uma linha", (await ler(etq.id)).estoque, 84);
+    conferir("modo DIRETA nao gasta ribbon", ribDepoisDaDireta.insumoUsado, ribAntesDaDireta.insumoUsado);
+    await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { modoDeImpressao: "RIBBON" } });
+    await paginaDeTeste();
+    conferir("pagina de teste no ribbon gasta a linha do ribbon", (await ler(rib.id)).insumoUsado, ribAntesDaDireta.insumoUsado + 2);
+
+    const criados = await criarSaquinhos(lote.id, [{ unidades: 1, quantos: 1, insumoId: n2.id }], { criadoPor: "zz-ins" });
+    const { trabalhoId: trabalho2 } = await fila.enfileirarSaquinhos(criados.saquinhos.map((s) => s.id), { pedidoPor: "zz-ins" });
+    conferir(
+      "baixa que lanca nao derruba a impressao",
+      [(await responder(trabalho2, "ok", { aoImprimir: async () => { throw new Error("zz"); } })).ok, await situacao(trabalho2)],
+      [true, "IMPRESSO"],
+    );
+
+    // O gatilho sozinho: cada baixa no seu try/catch, e a que falha nao impede as outras.
+    const chamadas = [];
+    await aoImprimir({ id: "zz-gatilho", tipo: "SAQUINHOS", saquinhoIds: primeiros.slice(1) }, { consumir: async (dados) => { chamadas.push(dados.chave); throw new Error("zz"); } });
+    conferir("consumo que lanca nao lanca para fora, e tenta todos", chamadas, ["trabalho:zz-gatilho:etiqueta", `saquinho:${primeiros[1]}`, `saquinho:${primeiros[2]}`]);
+    await prisma.consumoDeInsumo.deleteMany({ where: { chave: "trabalho:zz-gatilho:ribbon" } });
+
+    // Sem insumo cadastrado, a impressao sai igual e nada e gravado.
+    await prisma.produto.updateMany({ where: { id: { in: [etq.id, rib.id] } }, data: { ativo: false } });
+    conferir("sem insumo de etiqueta nem ribbon a impressao sai", [(await imprimirDeTeste({ saquinhos: 1, insumoId: null })).ok, await linha(`trabalho:${ultimoTrabalho}:etiqueta`, ["pedido"]), await linha(`trabalho:${ultimoTrabalho}:ribbon`, ["pedido"])], [true, null, null]);
+    conferir("ribbon sem insumo ativo", await consumirRibbon({ chave: "zz:rib-sem", etiquetas: 4 }), { ok: true, rolos: 0 });
+
+    const ribCurto = await criar("ZZ-INS-RIBC", "ZZ-INS Ribbon curto", { insumo: true, insumoTipo: "RIBBON", insumoRendimento: 1000, insumoUsado: 2500, estoque: 1 });
+    conferir("ribbon que vira mais rolos do que ha", await consumirRibbon({ chave: "zz:rib-curto", etiquetas: 2 }), { ok: true, rolos: 2 });
+    conferir("rendimento encolhido com 1 rolo: estoque para em 0", [(await ler(ribCurto.id)).estoque, (await ler(ribCurto.id)).insumoUsado], [0, 502]);
+    conferir("a linha do ribbon guarda pedido e baixado", await linha("zz:rib-curto", ["pedido", "baixado", "origem"]), { pedido: 2, baixado: 1, origem: "ribbon" });
+    conferir("ribbon com a mesma chave nao conta de novo", [await consumirRibbon({ chave: "zz:rib-curto", etiquetas: 2 }), (await ler(ribCurto.id)).insumoUsado], [{ ok: true, rolos: 0, repetido: true }, 502]);
+    await prisma.produto.update({ where: { id: ribCurto.id }, data: { insumoRendimento: null } });
+    conferir("ribbon sem rendimento nao conta", [await consumirRibbon({ chave: "zz:rib-sem-rend", etiquetas: 2 }), await linha("zz:rib-sem-rend", ["pedido"])], [{ ok: true, rolos: 0 }, null]);
+  }
 } finally {
+  await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-ins" } });
+  if (configDeEtiquetasDeAntes) await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { colunas: configDeEtiquetasDeAntes.colunas, modoDeImpressao: configDeEtiquetasDeAntes.modoDeImpressao } });
+  else await prisma.configDeEtiquetas.deleteMany({ where: { id: "etiquetas" } });
   await limpar();
   if (pausados.length) await prisma.produto.updateMany({ where: { id: { in: pausados } }, data: { ativo: true } });
   await prisma.$disconnect();

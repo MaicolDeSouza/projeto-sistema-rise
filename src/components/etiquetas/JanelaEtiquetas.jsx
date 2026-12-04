@@ -32,7 +32,9 @@ function origemDoLote(lote) {
 
 const textoDoLote = (lote) => `Lote ${lote.numero} · ${data(lote.criadoEm)} · ${origemDoLote(lote)} · ${pecas(lote.quantidade)}`;
 
-const linhasDosTamanhos = (tamanhos) => (tamanhos?.length ? tamanhos : [1]).map((unidades) => ({ unidades: String(unidades), quantos: "", fixo: true }));
+// `insumoId` = o saquinho zip (insumo) de que a linha desconta; "" = Sem saquinho. Abre no saquinho padrao do produto.
+const linhasDosTamanhos = (tamanhos, saquinhoPadrao) =>
+  (tamanhos?.length ? tamanhos : [1]).map((unidades) => ({ unidades: String(unidades), quantos: "", fixo: true, insumoId: saquinhoPadrao ?? "" }));
 const inteiro = (texto) => {
   const n = Number(String(texto ?? "").trim());
   return Number.isInteger(n) && n > 0 ? n : 0;
@@ -81,7 +83,7 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
       if (!vivo) return;
       if (!resposta?.ok) return setErro(resposta?.erro ?? "Não foi possível abrir as etiquetas.");
       setDados(resposta);
-      setLinhas(linhasDosTamanhos(resposta.tamanhos));
+      setLinhas(linhasDosTamanhos(resposta.tamanhos, resposta.produto.saquinhoId));
     });
     return () => {
       vivo = false;
@@ -142,13 +144,16 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
   }
 
   function imprimir() {
-    const pedido = linhas.filter((linha) => inteiro(linha.quantos) > 0).map((linha) => ({ unidades: linha.unidades, quantos: linha.quantos }));
+    const pedido = linhas
+      .filter((linha) => inteiro(linha.quantos) > 0)
+      .map((linha) => ({ unidades: linha.unidades, quantos: linha.quantos, insumoId: linha.insumoId || null }));
     iniciar(async () => {
       const resposta = await imprimirSaquinhosAcao(dados.loteId, pedido);
       if (!resposta?.ok) return setErro(resposta?.erro ?? "Não foi possível imprimir.");
       setErro(null);
-      setLinhas(linhasDosTamanhos(dados.tamanhos));
-      await carregar(dados.loteId);
+      // O primeiro saquinho zip escolhido vira o padrao do produto: as linhas novas ja abrem nele.
+      const relido = await carregar(dados.loteId);
+      setLinhas(linhasDosTamanhos(dados.tamanhos, (relido ?? dados).produto.saquinhoId));
       acompanhar({ id: resposta.trabalhoId, situacao: "PENDENTE", erro: null, saquinhoIds: resposta.saquinhoIds, desligado: !resposta.conectada });
     });
   }
@@ -193,6 +198,8 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
   }
 
   const saquinhos = dados?.saquinhos ?? [];
+  // Os saquinhos zip (insumos) que cada linha pode escolher. Sem nenhum cadastrado, a coluna nao aparece.
+  const saquinhosZip = dados?.saquinhosZip ?? [];
   const marcaveis = saquinhos.filter((s) => !s.canceladoEm);
   const escolhidos = saquinhos.filter((s) => marcados.has(s.id));
   const alternar = (id) =>
@@ -350,6 +357,7 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
                       <tr>
                         <th className="pb-1 font-medium">Saquinho de</th>
                         <th className="pb-1 font-medium">Quantos</th>
+                        {saquinhosZip.length > 0 && <th className="pb-1 font-medium">Saquinho zip</th>}
                         <th className="pb-1 text-right font-medium">Peças</th>
                       </tr>
                     </thead>
@@ -388,6 +396,25 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
                               className="w-20 rounded-md border border-borda px-2 py-1 text-right tabular-nums disabled:bg-fundo"
                             />
                           </td>
+                          {saquinhosZip.length > 0 && (
+                            <td className="py-1 pr-3">
+                              <select
+                                aria-label={`Saquinho zip dos saquinhos de ${linha.unidades || "?"} un.`}
+                                title="A primeira impressão desconta 1 deste saquinho do estoque de insumos"
+                                value={linha.insumoId}
+                                disabled={!podeEditar}
+                                onChange={(evento) => setLinhas(linhas.map((l, i) => (i === indice ? { ...l, insumoId: evento.target.value } : l)))}
+                                className="w-40 rounded-md border border-borda bg-superficie px-2 py-1 disabled:bg-fundo"
+                              >
+                                <option value="">Sem saquinho</option>
+                                {saquinhosZip.map((saquinho) => (
+                                  <option key={saquinho.id} value={saquinho.id}>
+                                    {saquinho.nome}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                          )}
                           <td className="py-1 text-right tabular-nums text-suave">{inteiro(linha.unidades) * inteiro(linha.quantos) || "—"}</td>
                         </tr>
                       ))}
@@ -396,7 +423,7 @@ export default function JanelaEtiquetas({ produtoId, loteId: loteInicial = null,
                   {podeEditar && (
                     <button
                       type="button"
-                      onClick={() => setLinhas([...linhas, { unidades: "", quantos: "", fixo: false }])}
+                      onClick={() => setLinhas([...linhas, { unidades: "", quantos: "", fixo: false, insumoId: dados.produto.saquinhoId ?? "" }])}
                       className="inline-flex items-center gap-1 text-sm text-acento hover:underline"
                     >
                       <Plus size={14} /> Outro tamanho
