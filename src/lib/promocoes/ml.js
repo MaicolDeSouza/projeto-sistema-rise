@@ -91,32 +91,57 @@ async function promocoesDoItem(ml, mlb) {
   return Array.isArray(dados) ? dados : Array.isArray(dados?.results) ? dados.results : [];
 }
 
-const mesmoInstante = (a, b) => {
-  const x = new Date(a).getTime();
-  const y = new Date(b).getTime();
-  // Data que nao le (formato novo do ML) nao desempata: fica por conta do id e do preco.
-  return Number.isNaN(x) || Number.isNaN(y) ? true : x === y;
+const DIA_MS = 24 * 60 * 60 * 1000;
+const instante = (valor) => {
+  const t = new Date(valor ?? "").getTime();
+  return Number.isNaN(t) ? null : t;
 };
+/** O dia de Sao Paulo de um instante, "2026-12-25". */
+const diaDeSP = (t) => dataParaOML(t).slice(0, 10);
 
 /**
- * A promocao viva do anuncio que e DESTA promocao do Rise. O mesmo tipo nao basta: o anuncio pode ter outra do mesmo tipo (uma
- * nova do Rise, ou a que o dono fez no painel), e apagar essa seria uma escrita real sobre o que nao e nosso. So e nossa a que
- * bate com o que gravamos ao criar (`passos.ml.criada`: id, preco e datas enviadas); sem isso gravado (volta que caiu depois do
- * POST) vale o preco da promocao. Convite: o id da campanha.
+ * Esta promocao viva do ML e a nossa? Tres respostas, porque "nao sei" nao pode virar nem "sim" (apagaria o que nao e nosso)
+ * nem "nao" (fecharia ENCERRADA com a promocao ainda no ar):
+ *   - "nossa": mesmo tipo, vivo, mesmo preco e (id igual quando os dois existem; sem id, as datas batem);
+ *   - "outra": o tipo, o convite, o id ou o preco diferem, ou as datas caem em outro dia (a nova do Rise, ou a do painel);
+ *   - "duvida": sem id para comparar e uma data que nao se le.
+ *
+ * Com os dois ids iguais nao se olha a data: o ML pode normalizar (inicio no passado, fim no fim do dia) e o formato real
+ * nao foi medido. Sem id, o preco e exato e as datas valem pelo DIA de Sao Paulo: o fim no mesmo dia do enviado (ou no dia
+ * anterior, o "fim da vespera" de uma meia-noite) e o inicio no dia enviado ou entre o inicio original e o envio mais 1 dia.
  */
-function ehNossa(item, promocao) {
+function reconhecer(item, promocao) {
   const tipo = promocao.tipoML || "PRICE_DISCOUNT";
-  if (item?.type !== tipo || !SITUACOES_VIVAS.includes(item?.status)) return false;
-  if (promocao.campanhaId && item?.id !== promocao.campanhaId) return false;
+  if (item?.type !== tipo || !SITUACOES_VIVAS.includes(item?.status)) return "outra";
+  if (promocao.campanhaId && item?.id !== promocao.campanhaId) return "outra";
   const criada = promocao.passos?.ml?.criada ?? null;
-  if (criada?.id && item?.id && criada.id !== item.id) return false;
-  if (centavos(item?.price) !== centavos(criada?.preco ?? promocao.precoPromocional)) return false;
-  if (criada?.inicio && item?.start_date && !mesmoInstante(criada.inicio, item.start_date)) return false;
-  if (criada?.fim && item?.finish_date && !mesmoInstante(criada.fim, item.finish_date)) return false;
-  return true;
+  const preco = centavos(criada?.preco ?? promocao.precoPromocional);
+  if (criada?.id && item?.id) return criada.id === item.id && centavos(item.price) === preco ? "nossa" : "outra";
+  if (centavos(item?.price) !== preco) return "outra";
+
+  const comecouEm = instante(item?.start_date);
+  const terminaEm = instante(item?.finish_date);
+  if (comecouEm === null || terminaEm === null) return "duvida";
+  const enviadoInicio = instante(criada?.inicio) ?? instante(promocao.inicio);
+  const enviadoFim = instante(criada?.fim) ?? instante(promocao.fim);
+  if (enviadoInicio === null || enviadoFim === null) return "duvida";
+  const fimBate = diaDeSP(terminaEm) === diaDeSP(enviadoFim) || diaDeSP(terminaEm) === diaDeSP(enviadoFim - DIA_MS);
+  const inicioBate = diaDeSP(comecouEm) === diaDeSP(enviadoInicio) || (comecouEm >= (instante(promocao.inicio) ?? enviadoInicio) && comecouEm <= enviadoInicio + DIA_MS);
+  return fimBate && inicioBate ? "nossa" : "outra";
 }
 
-const daPromocao = (lista, promocao) => lista.find((x) => ehNossa(x, promocao)) ?? null;
+/** { nossa, duvida }: a nossa da lista (se ha) e se ha alguma que nao se sabe. */
+function achar(lista, promocao) {
+  let duvida = false;
+  for (const item of lista) {
+    const quem = reconhecer(item, promocao);
+    if (quem === "nossa") return { nossa: item, duvida: false };
+    if (quem === "duvida") duvida = true;
+  }
+  return { nossa: null, duvida };
+}
+
+const NAO_RECONHECI = "Não reconheci a promoção no Mercado Livre: confira à mão.";
 
 // ---------------------------------------------------------------------------
 // Aplicar e devolver
@@ -163,7 +188,7 @@ export async function aplicarML(promocao, { ml, agora = new Date() }) {
     }
 
     // Ja la (a volta anterior caiu depois do POST): so serve a que tem o preco e as datas que vamos mandar.
-    const viva = lista.find((x) => ehNossa(x, { ...promocao, passos: {} }) && mesmoInstante(corpo.finish_date, x.finish_date)) ?? null;
+    const viva = lista.find((x) => reconhecer(x, { ...promocao, passos: {} }) === "nossa") ?? null;
     if (viva) {
       passo.criada = { id: viva.id ?? null, preco: corpo.deal_price, inicio: viva.start_date ?? corpo.start_date, fim: viva.finish_date ?? corpo.finish_date };
     } else {
@@ -205,7 +230,9 @@ export async function devolverML(promocao, { ml, agora = new Date() }) {
   try {
     const lista = await promocoesDoItem(ml, mlb);
     // So a que bate com o que criamos: outra do mesmo tipo (nova do Rise, ou a do painel) fica como esta.
-    const nossa = daPromocao(lista, promocao);
+    const { nossa, duvida } = achar(lista, promocao);
+    // Uma promocao do mesmo tipo e preco que nao se sabe se e a nossa: nao apaga e nao fecha em silencio (3 tentativas e FALHOU).
+    if (!nossa && duvida) return falha("DEVOLVENDO", NAO_RECONHECI);
 
     if (nossa) {
       try {
@@ -217,7 +244,8 @@ export async function devolverML(promocao, { ml, agora = new Date() }) {
       const resposta = await ml.delete(`/seller-promotions/items/${encodeURIComponent(mlb)}`, { promotion_type: tipo, ...(promocao.campanhaId ? { promotion_id: promocao.campanhaId } : {}), app_version: "v2" });
       // 404: o ML ja tinha tirado entre a leitura e o DELETE (o fim dela), o que e o que se queria.
       if (!resposta?.ok && resposta?.status !== 404) throw erroDeResposta(resposta);
-      if (daPromocao(await promocoesDoItem(ml, mlb), promocao)) {
+      const depois = achar(await promocoesDoItem(ml, mlb), promocao);
+      if (depois.nossa || depois.duvida) {
         return falha("DEVOLVENDO", "O Mercado Livre ainda mostra a promoção depois de eu tirá-la.");
       }
     }
@@ -237,7 +265,8 @@ export async function devolverML(promocao, { ml, agora = new Date() }) {
  */
 export async function conferirDevolvidaML(promocao, { ml }) {
   try {
-    const viva = daPromocao(await promocoesDoItem(ml, promocao.mlb), promocao);
+    const { nossa: viva, duvida } = achar(await promocoesDoItem(ml, promocao.mlb), promocao);
+    if (!viva && duvida) return { ok: false, diferencas: [`Mercado Livre: ${NAO_RECONHECI}`], fora: {} };
     if (!viva) return { ok: true, diferencas: [], fora: {} };
     const preco = Number(viva.price);
     return {

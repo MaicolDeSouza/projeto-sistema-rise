@@ -805,7 +805,7 @@ try {
       await zerar();
       const mj = await novoML();
       const pj = await criarPromocao(dadosML(mj), { ...opcoes, ml: falsoML([mj]) });
-      const mlj = falsoML([mj], { promocoes: { [mj.mlb]: [{ id: "P-X", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "x", finish_date: "y" }] } });
+      const mlj = falsoML([mj], { promocoes: { [mj.mlb]: [{ id: "P-X", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "2026-12-10T09:01:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" }] } });
       await rodar({ ml: mlj, ...falsosVazios(), agora });
       conferir("ML aplicar: ja com esta ativa so anota, sem POST", [(await recarregar(pj.id)).situacao, escritasML(mlj).length], ["ATIVA", 0]);
     }
@@ -880,7 +880,7 @@ try {
     {
       await zerar();
       const m = await novoML();
-      const ml = falsoML([m], { promocoes: { [m.mlb]: [{ id: "P-Z", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "x", finish_date: "y" }] } });
+      const ml = falsoML([m], { promocoes: { [m.mlb]: [{ id: "P-Z", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "2026-12-10T09:01:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" }] } });
       const enc = await prisma.promocao.create({
         data: {
           produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "ENCERRADA", origem: "RISE",
@@ -956,6 +956,80 @@ try {
       ml.promocoes.set(m.mlb, [vivaDe("P-A", 90)]);
       await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 28 * 60) });
       conferir("revisao: a promocao que e nossa (id, preco e datas) e apagada", [(await recarregar(a.id)).situacao, ml.escritas.filter((e) => e.metodo === "DELETE").length, ativasNoML(ml, m.mlb).length], ["ENCERRADA", 1, 0]);
+    }
+
+    // ---- Revisao 2: o ML pode normalizar as datas e nao devolver id; data que nao se le nao autoriza apagar nem aprovar ----
+    {
+      const DATAS = { inicio: "2026-12-10T09:01:00-03:00", fim: "2026-12-25T00:00:00-03:00" };
+      const vivaDe = (price, extra = {}) => ({ type: "PRICE_DISCOUNT", status: "started", price, start_date: DATAS.inicio, finish_date: DATAS.fim, ...extra });
+      const comPasso = (criada) => ({ ml: { aplicadoEm: inicio.toISOString(), ...(criada ? { criada } : {}) } });
+      const devolvendo = (m, passos) => prisma.promocao.create({
+        data: { produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "DEVOLVENDO", origem: "RISE", precoAntes: { ml: 100 }, passos },
+      });
+      const deletes = (ml) => ml.escritas.filter((e) => e.metodo === "DELETE").length;
+
+      // (a) o mesmo id e nosso, com as datas que o ML quiser.
+      await zerar();
+      const m1 = await novoML();
+      const ml1 = falsoML([m1], { promocoes: { [m1.mlb]: [vivaDe(90, { id: "P-A", start_date: "2026-12-01T00:00:00-03:00", finish_date: "2027-02-01T23:59:59-03:00" })] } });
+      const p1 = await devolvendo(m1, comPasso({ id: "P-A", preco: 90, inicio: DATAS.inicio, fim: DATAS.fim }));
+      await rodar({ ml: ml1, ...falsosVazios(), agora: mais(fim, 1) });
+      conferir("revisao 2: o mesmo id e nosso mesmo com as datas normalizadas pelo ML (DELETE e ENCERRADA)", [(await recarregar(p1.id)).situacao, deletes(ml1), ativasNoML(ml1, m1.mlb).length], ["ENCERRADA", 1, 0]);
+
+      // (b) sem id no ML: o preco e o DIA de Sao Paulo das datas (fim no fim do dia, inicio puxado para o comeco do dia).
+      for (const [rotulo, datas] of [
+        ["fim as 23:59:59 do mesmo dia", { start_date: "2026-12-10T09:01:00-03:00", finish_date: "2026-12-25T23:59:59-03:00" }],
+        ["fim as 23:59:59 do dia anterior (fim da vespera)", { start_date: "2026-12-10T09:01:00-03:00", finish_date: "2026-12-24T23:59:59-03:00" }],
+        ["inicio movido para o comeco do dia", { start_date: "2026-12-10T00:00:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" }],
+        ["inicio puxado para o envio mais 1 dia", { start_date: "2026-12-11T09:01:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" }],
+      ]) {
+        await zerar();
+        const m = await novoML();
+        const ml = falsoML([m], { promocaoSemId: true, normalizarDatas: () => datas });
+        const p = await criarPromocao(dadosML(m), { ...opcoes, ml: falsoML([m]) });
+        await rodar({ ml, ...falsosVazios(), agora });
+        const d = await rodar({ ml, ...falsosVazios(), agora: mais(fim, 1) });
+        conferir(`revisao 2: sem id, ${rotulo}: aplica e devolve com DELETE`, [(await recarregar(p.id)).situacao, d.devolvidas, deletes(ml), ativasNoML(ml, m.mlb).length], ["ENCERRADA", 1, 1, 0]);
+      }
+
+      // Sem id, outro dia de fim ou outro preco: nao e nossa (o dono fez a dele no painel).
+      for (const [rotulo, viva] of [
+        ["fim em outro dia", vivaDe(90, { finish_date: "2027-01-30T23:59:59-03:00" })],
+        ["outro preco", vivaDe(85)],
+        ["inicio antes do inicio da promocao", vivaDe(90, { start_date: "2026-12-01T09:00:00-03:00" })],
+      ]) {
+        await zerar();
+        const m = await novoML();
+        const ml = falsoML([m], { promocoes: { [m.mlb]: [viva] } });
+        const p = await devolvendo(m, comPasso(null));
+        await rodar({ ml, ...falsosVazios(), agora: mais(fim, 1) });
+        conferir(`revisao 2: sem id, ${rotulo}: nao apaga e fecha ENCERRADA`, [(await recarregar(p.id)).situacao, deletes(ml), ativasNoML(ml, m.mlb).length], ["ENCERRADA", 0, 1]);
+      }
+
+      // (c) data que nao se le: nao autoriza o DELETE e nao fecha em silencio; 3 tentativas e FALHOU com aviso.
+      await zerar();
+      const mu = await novoML();
+      const mlu = falsoML([mu], { promocoes: { [mu.mlb]: [vivaDe(90, { start_date: "ontem", finish_date: "amanha" })] } });
+      const pu = await devolvendo(mu, comPasso(null));
+      await rodar({ ml: mlu, ...falsosVazios(), agora: mais(fim, 1) });
+      const t1 = await recarregar(pu.id);
+      conferir("revisao 2: data ilegivel: segue DEVOLVENDO, com o erro, sem DELETE", [t1.situacao, deletes(mlu), /Não reconheci a promoção no Mercado Livre: confira à mão/.test(t1.erro)], ["DEVOLVENDO", 0, true]);
+      await rodar({ ml: mlu, ...falsosVazios(), agora: mais(fim, 15) });
+      await rodar({ ml: mlu, ...falsosVazios(), agora: mais(fim, 30) });
+      const t3 = await recarregar(pu.id);
+      conferir("revisao 2: data ilegivel: 3 tentativas terminam FALHOU com aviso e nada apagado", [t3.situacao, t3.tentativas, deletes(mlu), ativasNoML(mlu, mu.mlb).length], ["FALHOU", 3, 0, 1]);
+      conferir("revisao 2: data ilegivel: o aviso promocaoFalhou sai", (await avisosDevidos("promocaoFalhou", { agora: mais(fim, 31).getTime() })).some((x) => x.chave === `promocao-falhou:${pu.id}`), true);
+
+      // A conferencia diaria tambem nao aprova o que nao reconhece.
+      await zerar();
+      const mc = await novoML();
+      const mlc = falsoML([mc], { promocoes: { [mc.mlb]: [vivaDe(90, { start_date: "ontem" })] } });
+      const pc = await prisma.promocao.create({
+        data: { produtoId: mc.p.id, grupo: "ML", anuncioId: mc.anuncio.id, mlb: mc.mlb, precoPromocional: 90, inicio, fim, situacao: "ENCERRADA", origem: "RISE", precoAntes: { ml: 100 }, passos: { ml: { aplicadoEm: inicio.toISOString(), devolvidoEm: fim.toISOString() } } },
+      });
+      await rodar({ ml: mlc, ...falsosVazios(), agora: mais(fim, 60) });
+      const tc = await recarregar(pc.id);
+      conferir("revisao 2: conferencia com data ilegivel nao aprova: FALHOU com o aviso de conferir a mao", [tc.situacao, /Não reconheci/.test(tc.erro)], ["FALHOU", true]);
     }
 
     // ---- Origem: so a promocao criada pelo Rise e aplicada, devolvida, fechada ou conferida; o Sair recusa a do painel ----

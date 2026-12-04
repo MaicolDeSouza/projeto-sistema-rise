@@ -464,7 +464,10 @@ export function criarMLFalso(opcoes = {}) {
       if (preco > Math.round(Number(item.price) * 95) / 100) return recusa(`deal_price must be at least 5% below the item price (${item.price})`);
       const lista = promocoes.get(mlb) ?? [];
       if (lista.some((p) => p.type === corpo.promotion_type && ["started", "pending"].includes(p.status))) return recusa("item already has an active promotion of this type");
-      lista.push({ id: `P-${contadorDePromocao++}`, type: corpo.promotion_type, status: "started", price: preco, original_price: item.price, start_date: corpo.start_date, finish_date: corpo.finish_date });
+      // `normalizarDatas(corpo)` e `promocaoSemId`: o ML pode devolver as datas ajustadas (inicio no passado, fim no fim do dia) e
+      // nao devolver id; o formato real nao foi medido, entao o teste cobre as variantes.
+      const datas = opcoes.normalizarDatas?.(corpo) ?? {};
+      lista.push({ ...(opcoes.promocaoSemId ? {} : { id: `P-${contadorDePromocao++}` }), type: corpo.promotion_type, status: "started", price: preco, original_price: item.price, start_date: datas.start_date ?? corpo.start_date, finish_date: datas.finish_date ?? corpo.finish_date });
       promocoes.set(mlb, lista);
       return resposta(200, structuredClone(lista.at(-1)));
     }
