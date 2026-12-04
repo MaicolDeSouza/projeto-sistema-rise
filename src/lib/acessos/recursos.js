@@ -69,6 +69,7 @@ const LISTA = [
   sub("tela.canaisDeVenda.mercadoLivre", "Canais de Venda › Mercado Livre", "tela.canaisDeVenda"),
   sub("tela.canaisDeVenda.mercadoLivre.frases", "Canais de Venda › Mercado Livre › Frases fixas", "tela.canaisDeVenda.mercadoLivre"),
   acao("acao.mercadoLivre.publicar", "Publicar no Mercado Livre", "tela.canaisDeVenda.mercadoLivre"),
+  sub("tela.canaisDeVenda.promocoes", "Canais de Venda › Central de promoções", "tela.canaisDeVenda"),
   sub("tela.canaisDeVenda.lojaIntegrada", "Canais de Venda › Loja Integrada", "tela.canaisDeVenda"),
   acao("acao.lojaIntegrada.sincronizar", "Cadastrar e sincronizar na Loja Integrada", "tela.canaisDeVenda.lojaIntegrada"),
   acao("acao.canaisDeVenda.proporAnuncio", "Propor anúncio (proposta automática)", "tela.canaisDeVenda", "Montar a proposta de anúncio da Loja Integrada e do Mercado Livre pelo Claude ou ChatGPT (MCP); nunca envia ao canal."),

@@ -1,4 +1,4 @@
-import { Handshake, ShoppingBag, ShoppingBasket } from "lucide-react";
+import { BadgePercent, Handshake, ShoppingBag, ShoppingBasket } from "lucide-react";
 
 /**
  * Fonte unica dos canais de venda. A pagina `/canais-de-venda` desenha um cartao por item,
@@ -36,6 +36,13 @@ export const CANAIS_DE_VENDA = [
     icone: ShoppingBag,
     resumo: "Anúncios da loja própria: conteúdo, SEO e dados fiscais pelo Rise; estoque e preço pelo Bling.",
     detalhe: "Sincronização sob trava · fotos e documentos na VPS",
+  },
+  {
+    href: "/canais-de-venda/promocoes",
+    recurso: "tela.canaisDeVenda.promocoes",
+    rotulo: "Central de promoções",
+    icone: BadgePercent,
+    resumo: "Produtos parados há mais de 90 dias e promoções da Loja e balcão e do Mercado Livre.",
   },
   {
     href: "/canais-de-venda/shopee",

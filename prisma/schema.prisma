@@ -274,24 +274,24 @@ model Produto {
   // --- Insumos (spec 2026-12-03-insumos-design.md) ---
   /// Material da operacao (saquinho zip, etiqueta, ribbon, caixa de envio), e nao mercadoria: estoque SO no Rise, fora de
   /// anuncio, Bling, etiquetas e relatorios. O Rise desconta sozinho o que sabe que foi gasto (`lib/insumos/consumo.js`).
-  insumo          Boolean       @default(false)
-  insumoTipo      TipoDeInsumo?
+  insumo           Boolean           @default(false)
+  insumoTipo       TipoDeInsumo?
   /// Medida do saquinho zip, largura x altura em cm (so no tipo SAQUINHO_ZIP).
-  insumoLarguraCm Decimal?      @db.Decimal(10, 2)
-  insumoAlturaCm  Decimal?      @db.Decimal(10, 2)
+  insumoLarguraCm  Decimal?          @db.Decimal(10, 2)
+  insumoAlturaCm   Decimal?          @db.Decimal(10, 2)
   /// Quantas etiquetas um rolo de ribbon imprime (so no tipo RIBBON).
   insumoRendimento Int?
   /// Etiquetas ja impressas com o rolo de ribbon que esta na impressora; chega no rendimento, vira um rolo do estoque.
-  insumoUsado     Int           @default(0)
+  insumoUsado      Int               @default(0)
   /// Desde quando o tipo vale: venda anterior a esta data nunca desconta etiqueta de envio (o Bling e o ML releem pedido antigo).
-  insumoDesde     DateTime?
+  insumoDesde      DateTime?
   /// O saquinho zip em que este produto costuma ir (um insumo SAQUINHO_ZIP): a janela de etiquetas abre nele.
-  saquinhoId      String?
-  saquinho        Produto?      @relation("SaquinhoPadrao", fields: [saquinhoId], references: [id], onDelete: SetNull)
-  embaladosNele   Produto[]     @relation("SaquinhoPadrao")
-  caixaDeEnvio    CaixaDeEnvio?
-  saquinhosFeitos Saquinho[]
-  consumos        ConsumoDeInsumo[]
+  saquinhoId       String?
+  saquinho         Produto?          @relation("SaquinhoPadrao", fields: [saquinhoId], references: [id], onDelete: SetNull)
+  embaladosNele    Produto[]         @relation("SaquinhoPadrao")
+  caixaDeEnvio     CaixaDeEnvio?
+  saquinhosFeitos  Saquinho[]
+  consumos         ConsumoDeInsumo[]
 
   /// Marca "produto totalmente conferido" (pedido do dono em 22/09/2026): antes
   /// vivia so no navegador (ConferidoProduto.jsx) e sumia ao recarregar. Agora
@@ -328,6 +328,12 @@ model Produto {
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
+
+  /// Quando e por onde o produto vendeu pela ultima vez (carga inicial + pedidos novos). Base do "parado ha 90 dias".
+  ultimaVendaEm    DateTime?
+  ultimaVendaCanal Canal?
+
+  promocoes Promocao[]
 
   concorrentesML ConcorrenteML[]
   posicoesML     PosicaoML[]
@@ -651,6 +657,8 @@ model Anuncio {
   id        String  @id @default(cuid())
   produtoId String
   produto   Produto @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+
+  promocoes Promocao[]
 
   canal         Canal
   status        StatusAnuncio @default(RASCUNHO)
@@ -3987,4 +3995,94 @@ model ConfigDeEtiquetas {
   /// As impressoras que o programa do PC enxerga, para a tela de Configuracoes escolher.
   programaImpressoras  Json?
   atualizadoEm         DateTime              @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Central de promocoes (04/12/2026)
+// ---------------------------------------------------------------------------
+
+enum GrupoDaPromocao {
+  LOJA_BALCAO
+  ML
+}
+
+enum SituacaoDaPromocao {
+  AGENDADA
+  APLICANDO
+  ATIVA
+  DEVOLVENDO
+  ENCERRADA
+  FALHOU
+  CANCELADA
+}
+
+enum OrigemDaPromocao {
+  RISE
+  ML_PAINEL
+}
+
+/// Uma promocao de um produto: a da Loja e balcao (Bling + LI, preco trocado pelo Rise e devolvido no fim) ou a do ML
+/// (campanha do vendedor ou convite aceito). O `precoVenda` do produto NUNCA muda por causa dela.
+///
+/// Os dois indices unicos parciais ("so uma promocao aberta") vivem so no SQL da migration, como o `Job_fonte_aberta`,
+/// porque o Prisma nao descreve indice parcial:
+///   Promocao_loja_aberta    (produtoId) onde grupo = LOJA_BALCAO e situacao em AGENDADA, APLICANDO, ATIVA, DEVOLVENDO
+///   Promocao_anuncio_aberta (anuncioId) onde grupo = ML e a mesma lista de situacoes
+/// O proximo `migrate diff` vai propor apagar os dois: tirar essas linhas.
+model Promocao {
+  id        String  @id @default(cuid())
+  produtoId String
+  produto   Produto @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+
+  grupo     GrupoDaPromocao
+  /// So no grupo ML. SetNull: excluir o anuncio nao pode apagar o historico da promocao.
+  anuncioId String?
+  anuncio   Anuncio?        @relation(fields: [anuncioId], references: [id], onDelete: SetNull)
+  mlb       String?
+
+  precoPromocional Decimal @db.Decimal(12, 2)
+  /// O preco de cada lugar antes da promocao: { bling, li, ml }. A devolucao usa o precoVenda atual, nao este.
+  precoAntes       Json
+
+  inicio DateTime
+  fim    DateTime
+
+  situacao SituacaoDaPromocao
+  origem   OrigemDaPromocao
+
+  /// Tipo da campanha no ML (ex.: SELLER_CAMPAIGN, DEAL) e o id dela, quando houver.
+  tipoML            String?
+  campanhaId        String?
+  /// Quanto do desconto o ML banca (convite com subsidio).
+  mlBancaPercentual Decimal? @db.Decimal(5, 2)
+
+  /// O que cada lugar ja fez (bling, li, ml), para a volta seguinte continuar so pelo passo que falta.
+  passos             Json      @default("{}")
+  tentativas         Int       @default(0)
+  proximaTentativaEm DateTime?
+  erro               String?
+
+  criadoPor    String?
+  encerradoPor String?
+  /// A ultima vez que o Rise leu o ML para conferir que a promocao ainda existe la.
+  conferidaEm  DateTime?
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([situacao, inicio])
+  @@index([produtoId])
+}
+
+/// Os convites de campanha do ML para a conta (lidos pelo worker). `id` e o id da campanha no ML.
+model CampanhaML {
+  id         String    @id
+  tipo       String
+  nome       String
+  inicio     DateTime?
+  fim        DateTime?
+  situacao   String
+  /// Os anuncios candidatos a entrar, como o ML devolveu.
+  candidatos Json      @default("[]")
+  lidoEm     DateTime  @default(now())
 }
