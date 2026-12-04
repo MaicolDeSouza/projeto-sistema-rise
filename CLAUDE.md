@@ -382,7 +382,7 @@ precisa ver primeiro X e a ação principal é Y", e desenha a partir dela. Cada
 | Pedidos | **Pedidos de venda, fase 1 (04/11/2026, NO AR na VPS desde 04.11.2026.60):** o worker lê a cada 5 min os pedidos do ML, da LI e do Bling (desde 01/11/2026), cria o cliente pelo CPF/CNPJ, casa os itens com os produtos, calcula status, peças em falta e lucro estimado × real; lista `/pedidos`, tela do pedido com abas, taxas da LI e nível do cliente. Ver "Pedidos de venda (04/11/2026)" |
 | Propostas | **Propostas para cliente, fase 1 (12/11/2026, SEM deploy):** proposta comercial que vive só no Rise (nº 2026, 2027…), cliente do Rise ou do Bling (ou provisório, sem cadastro), itens com a descrição e o código do cliente, prazo por item, pagamento, frete, OC/obs. da NF, validade de 15 dias que vence sozinha, "!" de contato, PDF, link público com WhatsApp, cotação anexada e pedido de venda no Bling na aprovada. Ver "Propostas para cliente (12/11/2026)" |
 | Frete | **Módulo de frete, fase 1 (cotação) NO AR na VPS desde 19.11.2026.130, Melhor Envio de produção conectado em 19/11/2026.** **Fase 2 (etiqueta, rastreio e aviso) NO AR desde o deploy 20.11.2026.131** (`FRETE_COMPRA` e `EMAIL_ENVIO` ainda fechadas na VPS): comprar, imprimir e cancelar a etiqueta no pedido do Bling e no envio avulso, lista de Envios (bloco novo), rotina de rastreio no worker, custo da etiqueta no lucro e aviso ao cliente por e-mail (trava `EMAIL_ENVIO`) e WhatsApp. **MCP do frete (9 ferramentas, compra em dois passos) pronto em 20/11/2026, SEM deploy.** Reverso, a 3. Ver "Módulo de frete (18/11/2026)" |
-| Atendimento ML | **Fase 1 (perguntas dos anúncios) NO AR na VPS desde 24.11.2026.147**, com `ML_RESPONDER_PERGUNTAS=true` lá (ok do dono em 24/11/2026): tela `/atendimento`, sugestão da IA só no botão, envio único, a pergunta no Telegram com botões (o bot passou a escutar) e 5 ferramentas no MCP com envio em dois passos. **Fase 2 (mensagens de pós-venda) NO AR na VPS desde 25.11.2026.149** (commit `377f563`, "Pode subir" do dono em 25/11/2026; migration `20261124e_atendimento_pos_venda` com backup de 343 MB antes; as 6 respostas de fora ok e a rotina `atendimentoML` ok depois do deploy; `ML_RESPONDER_MENSAGENS=true` no `.env` da VPS desde 25/11/2026 ("pode ligar o envio de mensagens" do dono; cópia `.env.bak-20261125-184055`, só `app` e `worker` recriados), e o dono marcou **Messages** (Created e Read) no aplicativo do ML no mesmo dia; nenhuma mensagem real vista ainda): aba Mensagens, conversa com o pedido, limite de 350 lido do ML, trava `ML_RESPONDER_MENSAGENS`, aviso `mensagemML` no Telegram e as mesmas 5 ferramentas no MCP. **Fase 3 (mensagens das reclamações) PRONTA em 25/11/2026, SEM deploy** (uma migration, `20261125_atendimento_reclamacoes`; trava `ML_RESPONDER_RECLAMACOES`, nasce desligada): aba Reclamações, conversa com o comprador e o mediador do ML, IA que nunca oferece resolução, o aviso `reclamacaoML` com botões e as mesmas 5 ferramentas no MCP. Ver "Atendimento do Mercado Livre (24/11/2026)" |
+| Pós-venda (antigo Atendimento ML) | **Pós-venda (04/12/2026, SEM deploy):** cartão em Canais de Venda com abas Mercado Livre / Loja 4hobby / Shopee, linha do tempo das reclamações, reclamações do cliente somadas com Bloquear e a reclamação da Loja 4hobby; ver "Pós-venda (04/12/2026)". **Fase 1 (perguntas dos anúncios) NO AR na VPS desde 24.11.2026.147**, com `ML_RESPONDER_PERGUNTAS=true` lá (ok do dono em 24/11/2026): tela `/atendimento`, sugestão da IA só no botão, envio único, a pergunta no Telegram com botões (o bot passou a escutar) e 5 ferramentas no MCP com envio em dois passos. **Fase 2 (mensagens de pós-venda) NO AR na VPS desde 25.11.2026.149** (commit `377f563`, "Pode subir" do dono em 25/11/2026; migration `20261124e_atendimento_pos_venda` com backup de 343 MB antes; as 6 respostas de fora ok e a rotina `atendimentoML` ok depois do deploy; `ML_RESPONDER_MENSAGENS=true` no `.env` da VPS desde 25/11/2026 ("pode ligar o envio de mensagens" do dono; cópia `.env.bak-20261125-184055`, só `app` e `worker` recriados), e o dono marcou **Messages** (Created e Read) no aplicativo do ML no mesmo dia; nenhuma mensagem real vista ainda): aba Mensagens, conversa com o pedido, limite de 350 lido do ML, trava `ML_RESPONDER_MENSAGENS`, aviso `mensagemML` no Telegram e as mesmas 5 ferramentas no MCP. **Fase 3 (mensagens das reclamações) PRONTA em 25/11/2026, SEM deploy** (uma migration, `20261125_atendimento_reclamacoes`; trava `ML_RESPONDER_RECLAMACOES`, nasce desligada): aba Reclamações, conversa com o comprador e o mediador do ML, IA que nunca oferece resolução, o aviso `reclamacaoML` com botões e as mesmas 5 ferramentas no MCP. Ver "Atendimento do Mercado Livre (24/11/2026)" |
 | Financeiro | Esqueleto |
 
 **O que está no ar (24/10/2026):** o deploy 24.10.2026.29 (commit `5ede491`) subiu TUDO o que estava na main até esse commit
@@ -9330,6 +9330,35 @@ Venda › Mercado Livre (só com `tela.atendimento`), e o link "Conversa" em Ven
 (`/atendimento?tipo=reclamacoes&status=todas&q=<id>&abrir=<id>`; o `?abrir=` abre a janela da linha). O `teste:atendimento-ml` fixa o
 relógio do aviso do Telegram na época dos falsos (`AGORA_DOS_FALSOS`): com o relógio de verdade ele falhava desde 28/11/2026.
 **Não visto de verdade:** a janela com foto na tela (o PC não tem reclamação no Atendimento) e o 1º POST real de mensagem.
+
+### Pós-venda (04/12/2026, SEM deploy)
+
+Spec `docs/superpowers/specs/2026-12-04-pos-venda-design.md`, plano `docs/superpowers/plans/2026-12-04-pos-venda.md`, aprovados pelo
+dono (nome do canal: **Loja 4hobby**). Seis partes:
+
+- **Linha do tempo do pedido na janela da reclamação do ML** (`lib/atendimentoML/linhaDoTempo.js`, `LinhaDoTempo.jsx`): as
+  reclamações antigas do mesmo pedido em cinza, a atual em destaque. "Reembolsar o dinheiro" e "Falar com o Mercado Livre" ficam
+  desabilitados com o motivo (essas ações só existem no painel do ML).
+- **"Atendimento ML" saiu do menu** e virou o cartão **Pós-venda** de Canais de Venda, com abas Mercado Livre / Loja 4hobby / Shopee
+  (`/atendimento?canal=ml|loja|shopee`; sem `canal` = ml, então os links antigos do Telegram e de Vendas continuam valendo). O
+  recurso `tela.atendimento` passou a filho de `tela.canaisDeVenda`; o contador do menu e do cartão soma as do ML e as abertas da Loja.
+- **Reclamações do cliente somadas em todos os canais** (`lib/clientes/reclamacoes.js`, aba Reclamações do cadastro do Cliente,
+  `?aba=reclamacoes`): conta só reclamação ligada a pedido que o Rise já leu. **Com 2 ou mais** (`LIMITE` em
+  `reclamacoes-regras.js`) aparece **Bloquear** (`acao.clientes.bloquear`), que bloqueia no Rise e, com `Cliente.mlCompradorId`,
+  no ML (`POST /users/{seller}/order_blacklist` `{user_id}`; Desbloquear faz o `DELETE` só se o bloqueio lá deu certo,
+  `bloqueioMl = "ok"`). **Nunca medido no ML de verdade**: o 1º bloqueio real é o teste. Venda NOVA de cliente bloqueado acende o
+  "!" vermelho em Vendas e o aviso `clienteBloqueado` no Telegram. Migration `20261204b_cliente_bloqueio`.
+- **Reclamação da Loja 4hobby** (pedidos do Bling e da LI; a do ML nasce no ML): "Abrir reclamação" no rodapé do pedido, conversa
+  "O cliente disse / Nós respondemos" com notas, Encerrar e Reabrir (`lib/posVenda/reclamacoesLoja.js`, `acoes-loja.js`,
+  `JanelaReclamacaoLoja.jsx`; migration `20261204c_reclamacao_loja`; recurso `acao.posVenda.reclamacaoLoja`). Também conta no
+  cliente.
+- **Bloco do domingo** (`lib/clientes/blocoDoDomingo.js`, `blocoClientesComReclamacoes`): "Clientes com 2 ou mais reclamações",
+  com até 5 botões "Abrir cadastro: <nome>" para a aba Reclamações. **Ainda não ligado ao relatório de domingo 20h**: espera o
+  relatório da sessão da Central de promoções (`produtosParados`). Ao ligar, o `tecladoDe` quer linhas (`botoes.map(b => [b])`).
+- **Implantação na VPS:** as migrations sobem junto das da Central de promoções (20261204b, 20261204c, 20261205, 20261205b) e o
+  Pós-venda usa o `mlDelete` do commit dela: as duas features sobem juntas. Reiniciar o app depois do `migrate` (Prisma velho
+  dá 500 na tela do cliente). Depois, com o ok do dono, `node scripts/clientes-comprador-ml.js --simular` e `--confirmo` para
+  gravar o comprador do ML nos clientes dos pedidos já lidos (sem flag sai com código 1).
 
 ## Trabalho em paralelo: worktrees
 
