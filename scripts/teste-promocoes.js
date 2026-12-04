@@ -904,6 +904,102 @@ try {
       const c2 = await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 25 * 60) });
       conferir("ML conferencia: sem promocao no ML fica ENCERRADA com conferidaEm", [c2.conferidas >= 1, (await recarregar(ok.id)).situacao, Boolean((await recarregar(ok.id)).conferidaEm)], [true, "ENCERRADA", true]);
     }
+
+    // ---- Revisao da Tarefa 7: so e NOSSA a promocao do ML com o mesmo id, preco e datas; origem diferente de RISE nao se toca ----
+    {
+      const vivaDe = (id, price, extra = {}) => ({ id, type: "PRICE_DISCOUNT", status: "started", price, start_date: "2026-12-10T09:01:00-03:00", finish_date: "2026-12-25T00:00:00-03:00", ...extra });
+
+      // A aplicacao grava o que o ML criou (id, preco e datas).
+      await zerar();
+      const g = await novoML();
+      const pg = await criarPromocao(dadosML(g), { ...opcoes, ml: falsoML([g]) });
+      const mlg = falsoML([g]);
+      await rodar({ ml: mlg, ...falsosVazios(), agora });
+      const tg = await recarregar(pg.id);
+      conferir("revisao: aplicar grava o que o ML criou (id, preco e datas enviadas)", [tg.passos.ml.criada.id, tg.passos.ml.criada.preco, tg.passos.ml.criada.inicio, tg.passos.ml.criada.fim], ["P-1", 90, "2026-12-10T09:01:00-03:00", "2026-12-25T00:00:00-03:00"]);
+
+      // A ENCERRADA e B (outra promocao, na mesma MLB) ATIVA: a conferencia de A nao toca em nada e B sobrevive.
+      await zerar();
+      const m = await novoML();
+      const ml = falsoML([m], { promocoes: { [m.mlb]: [vivaDe("P-B", 92)] } });
+      const antiga = (extra = {}) => ({
+        produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, origem: "RISE",
+        precoAntes: { ml: 100 }, passos: { ml: { aplicadoEm: inicio.toISOString(), devolvidoEm: fim.toISOString(), criada: { id: "P-A", preco: 90, inicio: "2026-12-10T09:01:00-03:00", fim: "2026-12-25T00:00:00-03:00" } } }, ...extra,
+      });
+      const a = await prisma.promocao.create({ data: antiga({ situacao: "ENCERRADA" }) });
+      const hoje = mais(fim, 60);
+      const c1 = await rodar({ ml, ...falsosVazios(), agora: hoje });
+      conferir("revisao: a promocao de outro preco/id no anuncio nao reprova a conferencia de A", [c1.falhas, (await recarregar(a.id)).situacao, ml.escritas.length], [0, "ENCERRADA", 0]);
+      // Mesmo com B aberta no Rise (uma nova do mesmo anuncio), a conferencia de A espera.
+      const b = await prisma.promocao.create({ data: { ...antiga({ situacao: "ATIVA", passos: { ml: { aplicadoEm: fim.toISOString() } }, precoPromocional: 92 }), inicio: fim, fim: mais(fim, 60 * 24 * 10) } });
+      ml.promocoes.get(m.mlb)[0].id = "P-A";
+      ml.promocoes.get(m.mlb)[0].price = 90;
+      const c2 = await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 25 * 60) });
+      conferir("revisao: com outra promocao aberta no mesmo anuncio a conferencia de A nao roda", [c2.conferidas, (await recarregar(a.id)).situacao], [0, "ENCERRADA"]);
+      await prisma.promocao.delete({ where: { id: b.id } });
+
+      // A em DEVOLVENDO com B viva na mesma MLB: devolver nao faz DELETE e B sobrevive.
+      await prisma.promocao.update({ where: { id: a.id }, data: { situacao: "DEVOLVENDO", tentativas: 0, passos: { ml: { aplicadoEm: inicio.toISOString(), criada: { id: "P-A", preco: 90, inicio: "2026-12-10T09:01:00-03:00", fim: "2026-12-25T00:00:00-03:00" } } } } });
+      ml.promocoes.get(m.mlb)[0].id = "P-B";
+      ml.promocoes.get(m.mlb)[0].price = 92;
+      const dv = await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 26 * 60) });
+      conferir("revisao: devolver A nao apaga a promocao B da mesma MLB", [dv.devolvidas, (await recarregar(a.id)).situacao, ml.escritas.filter((e) => e.metodo === "DELETE").length, ativasNoML(ml, m.mlb).map((x) => x.id)], [1, "ENCERRADA", 0, ["P-B"]]);
+
+      // O dono mudou o preco da promocao no painel: aplicadoEm sozinho nao basta para apagar.
+      await prisma.promocao.update({ where: { id: a.id }, data: { situacao: "DEVOLVENDO", tentativas: 0, proximaTentativaEm: null, passos: { ml: { aplicadoEm: inicio.toISOString(), criada: { id: "P-A", preco: 90, inicio: "2026-12-10T09:01:00-03:00", fim: "2026-12-25T00:00:00-03:00" } } } } });
+      ml.promocoes.set(m.mlb, [vivaDe("P-A", 85)]);
+      await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 27 * 60) });
+      conferir("revisao: promocao editada no painel (outro preco) nao e apagada ao devolver", [(await recarregar(a.id)).situacao, ml.escritas.filter((e) => e.metodo === "DELETE").length, ativasNoML(ml, m.mlb).length], ["ENCERRADA", 0, 1]);
+
+      // A nossa de verdade (mesmo id, preco e datas) e apagada.
+      await prisma.promocao.update({ where: { id: a.id }, data: { situacao: "DEVOLVENDO", tentativas: 0, proximaTentativaEm: null, passos: { ml: { aplicadoEm: inicio.toISOString(), criada: { id: "P-A", preco: 90, inicio: "2026-12-10T09:01:00-03:00", fim: "2026-12-25T00:00:00-03:00" } } } } });
+      ml.promocoes.set(m.mlb, [vivaDe("P-A", 90)]);
+      await rodar({ ml, ...falsosVazios(), agora: mais(hoje, 28 * 60) });
+      conferir("revisao: a promocao que e nossa (id, preco e datas) e apagada", [(await recarregar(a.id)).situacao, ml.escritas.filter((e) => e.metodo === "DELETE").length, ativasNoML(ml, m.mlb).length], ["ENCERRADA", 1, 0]);
+    }
+
+    // ---- Origem: so a promocao criada pelo Rise e aplicada, devolvida, fechada ou conferida; o Sair recusa a do painel ----
+    {
+      await zerar();
+      const m = await novoML();
+      const ml = falsoML([m], { promocoes: { [m.mlb]: [{ id: "P-PAINEL", type: "PRICE_DISCOUNT", status: "started", price: 90, start_date: "2026-12-10T09:01:00-03:00", finish_date: "2026-12-25T00:00:00-03:00" }] } });
+      const doPainel = await prisma.promocao.create({
+        data: { produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "ATIVA", origem: "ML_PAINEL", precoAntes: {}, passos: {} },
+      });
+      const r = await rodar({ ml, ...falsosVazios(), agora: mais(fim, 5) });
+      conferir("origem: ATIVA do painel com fim passado nao e devolvida nem apagada", [r.devolvidas, (await recarregar(doPainel.id)).situacao, ml.escritas.length, ativasNoML(ml, m.mlb).length], [0, "ATIVA", 0, 1]);
+      conferir("origem: o Sair recusa a do painel", /painel do Mercado Livre: encerre por lá/.test((await recusou(() => sairDaPromocao(doPainel.id, { login: "maicol", agora: mais(fim, 6) }))) ?? ""), true);
+      conferir("origem: a recusa nao mexeu na promocao", (await recarregar(doPainel.id)).situacao, "ATIVA");
+      // Outro anuncio: o indice unico deixa uma promocao aberta por anuncio, do painel ou nao.
+      const m2 = await novoML();
+      const agendada = await prisma.promocao.create({
+        data: { produtoId: m2.p.id, grupo: "ML", anuncioId: m2.anuncio.id, mlb: m2.mlb, precoPromocional: 90, inicio, fim, situacao: "AGENDADA", origem: "ML_PAINEL", precoAntes: {}, passos: {} },
+      });
+      await rodar({ ml, ...falsosVazios(), agora: mais(fim, 7) });
+      conferir("origem: AGENDADA do painel nao e cancelada nem aplicada", [(await recarregar(agendada.id)).situacao, ml.escritas.length], ["AGENDADA", 0]);
+      const encerradaPainel = await prisma.promocao.create({
+        data: { produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "ENCERRADA", origem: "ML_PAINEL", precoAntes: {}, passos: {} },
+      });
+      const c = await rodar({ ml, ...falsosVazios(), agora: mais(fim, 60) });
+      conferir("origem: ENCERRADA do painel nao entra na conferencia", [c.conferidas, (await recarregar(encerradaPainel.id)).conferidaEm], [0, null]);
+    }
+
+    // ---- A trava usa o codigo do proprio anuncio (o do kit, como o Publicar) ----
+    {
+      await zerar();
+      const m = await novoML();
+      await prisma.anuncio.update({ where: { id: m.anuncio.id }, data: { dados: { preco: 100, composicao: { codigo: "ZZ-PROMO-KITX", itens: [] } } } });
+      const p = await prisma.promocao.create({
+        data: { produtoId: m.p.id, grupo: "ML", anuncioId: m.anuncio.id, mlb: m.mlb, precoPromocional: 90, inicio, fim, situacao: "AGENDADA", origem: "RISE", precoAntes: {}, passos: {} },
+      });
+      const so = falsoML([m], { codigosLiberados: [m.sku.toLowerCase()] });
+      await rodar({ ml: so, ...falsosVazios(), agora });
+      conferir("trava: lista so com o SKU do produto nao libera o kit (a trava le o codigo do kit)", [(await recarregar(p.id)).situacao, escritasML(so).length], ["APLICANDO", 0]);
+      await prisma.promocao.update({ where: { id: p.id }, data: { situacao: "AGENDADA", tentativas: 0, proximaTentativaEm: null } });
+      const kit = falsoML([m], { codigosLiberados: ["zz-promo-kitx"] });
+      await rodar({ ml: kit, ...falsosVazios(), agora: mais(agora, 1) });
+      conferir("trava: com o codigo do kit liberado aplica", [(await recarregar(p.id)).situacao, ativasNoML(kit, m.mlb).length], ["ATIVA", 1]);
+    }
   }
 }
 } finally {

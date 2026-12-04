@@ -3,7 +3,7 @@ import { clienteBling } from "@/lib/blingSync/cliente";
 import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { aplicarLojaBalcao, conferirDevolvida, devolverLojaBalcao } from "@/lib/promocoes/lojaBalcao";
-import { MAXIMO_DE_TENTATIVAS, ESPERA_ENTRE_TENTATIVAS_MS, pegarParaAplicar, pegarParaDevolver } from "@/lib/promocoes/banco";
+import { MAXIMO_DE_TENTATIVAS, ESPERA_ENTRE_TENTATIVAS_MS, SITUACOES_ABERTAS, pegarParaAplicar, pegarParaDevolver } from "@/lib/promocoes/banco";
 import { comPrefixo } from "@/lib/promocoes/falha";
 import { aplicarML, conferirDevolvidaML, devolverML } from "@/lib/promocoes/ml";
 
@@ -31,7 +31,7 @@ const doEscopo = (filtro) => (filtro?.skuPrefixo ? { produto: { sku: { startsWit
 
 async function expirarAgendadas(agora, filtro) {
   await prisma.promocao.updateMany({
-    where: { grupo: { in: GRUPOS }, situacao: "AGENDADA", fim: { lte: agora }, ...doEscopo(filtro) },
+    where: { grupo: { in: GRUPOS }, origem: "RISE", situacao: "AGENDADA", fim: { lte: agora }, ...doEscopo(filtro) },
     data: { situacao: "CANCELADA", erro: "Passou do fim sem chegar a ser aplicada.", atualizadoEm: agora },
   });
 }
@@ -42,7 +42,7 @@ async function expirarAgendadas(agora, filtro) {
  */
 async function fecharEsgotadas(agora, filtro) {
   const presas = await prisma.promocao.findMany({
-    where: { grupo: { in: GRUPOS }, situacao: { in: ["APLICANDO", "DEVOLVENDO"] }, tentativas: { gte: MAXIMO_DE_TENTATIVAS }, proximaTentativaEm: { lte: agora }, ...doEscopo(filtro) },
+    where: { grupo: { in: GRUPOS }, origem: "RISE", situacao: { in: ["APLICANDO", "DEVOLVENDO"] }, tentativas: { gte: MAXIMO_DE_TENTATIVAS }, proximaTentativaEm: { lte: agora }, ...doEscopo(filtro) },
     select: { id: true, situacao: true, grupo: true },
   });
   let falhas = 0;
@@ -90,6 +90,7 @@ async function conferirEncerradas({ bling, li, ml, agora, filtro }) {
   const candidatas = await prisma.promocao.findMany({
     where: {
       grupo: { in: GRUPOS },
+      origem: "RISE",
       situacao: "ENCERRADA",
       ...doEscopo(filtro),
       fim: { gte: new Date(agora.getTime() - JANELA_DA_CONFERENCIA_MS) },
@@ -102,6 +103,8 @@ async function conferirEncerradas({ bling, li, ml, agora, filtro }) {
   let conferidas = 0;
   let falhas = 0;
   for (const p of candidatas) {
+    // Outra promocao ja aberta no mesmo anuncio (a nova do Rise): o que o ML mostra agora e dela, nao prova nada sobre esta.
+    if (p.grupo === "ML" && p.anuncioId && (await prisma.promocao.count({ where: { anuncioId: p.anuncioId, id: { not: p.id }, situacao: { in: SITUACOES_ABERTAS } } })) > 0) continue;
     const comNumeros = { ...p, precoPromocional: Number(p.precoPromocional), produto: { ...p.produto, precoVenda: Number(p.produto.precoVenda) } };
     const lida = p.grupo === "ML" ? await conferirDevolvidaML(comNumeros, { ml }) : await conferirDevolvida(comNumeros, { bling, li });
     conferidas += 1;

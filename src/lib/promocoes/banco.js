@@ -172,6 +172,9 @@ export async function criarPromocao(dados, { login = null, agora = new Date(), t
  * (APLICANDO), o clique nao a cancela por baixo dele, e a pessoa e avisada.
  */
 export async function sairDaPromocao(id, { login = null, agora = new Date() } = {}) {
+  // A promocao espelhada do painel do ML e do dono: o Rise nao a aplica nem a devolve, entao sair dela daqui nao teria efeito.
+  const dona = await prisma.promocao.findUnique({ where: { id }, select: { origem: true } });
+  if (dona && dona.origem !== "RISE") recusar("Promoção criada no painel do Mercado Livre: encerre por lá.");
   const cancelou = await prisma.promocao.updateMany({
     where: { id, situacao: "AGENDADA" },
     data: { situacao: "CANCELADA", encerradoPor: login, atualizadoEm: agora },
@@ -222,6 +225,8 @@ export async function sairDaPromocao(id, { login = null, agora = new Date() } = 
 
 const COM_O_PRODUTO = {
   produto: { select: { sku: true, tituloBase: true, blingId: true, precoVenda: true, anuncios: { select: { canal: true, idExterno: true } } } },
+  // O anuncio do grupo ML: o codigo do kit (`dados.composicao.codigo`) e o que a trava de escrita confere.
+  anuncio: { select: { dados: true } },
 };
 
 /** O banco guarda Decimal; as funcoes de `lojaBalcao.js` leem numero. */
@@ -240,7 +245,8 @@ function comNumeros(promocao) {
  * e poe `proximaTentativaEm` = agora + 10 min, que serve de LOCACAO: se a volta cair no meio, a promocao so volta a ser
  * pegavel depois da espera (e ja gastou uma das 3 tentativas), e uma segunda volta nao a toca enquanto a primeira trabalha.
  *
- * Os dois grupos entram (Loja e balcao e ML); a rotina despacha pelo `grupo` da promocao pega.
+ * So a promocao criada pelo Rise (`origem = RISE`): a espelhada do painel do ML (Tarefa 8) e do dono, e aplicar ou devolver
+ * aquilo seria escrever no que nao e nosso. Os dois grupos entram (Loja e balcao e ML); a rotina despacha pelo `grupo` da promocao pega.
  */
 async function pegar(agora, para, filtro = {}) {
   const quando = new Date(agora).toISOString();
@@ -258,6 +264,7 @@ async function pegar(agora, para, filtro = {}) {
      WHERE "id" = (
        SELECT p."id" FROM "Promocao" p
         WHERE p."grupo" IN ('LOJA_BALCAO', 'ML')
+          AND p."origem" = 'RISE'
           ${escopo}
           AND (
             (${filtroInicial})

@@ -69,6 +69,9 @@ function textoDaFalha(resposta, erro) {
   return [base, ...causas.filter((t) => t !== base)].join(" - ");
 }
 
+/** O codigo da trava: o do kit quando o anuncio e kit, senao o SKU do produto (como o Publicar e o Enviar mudancas). */
+const codigoDoAnuncio = (promocao) => promocao.anuncio?.dados?.composicao?.codigo ?? promocao.produto?.sku ?? "";
+
 /** Erro que carrega o status, para quem decide se repete (so o 400 e definitivo). */
 function erroDeResposta(resposta) {
   const erro = new Error(textoDaFalha(resposta));
@@ -88,11 +91,32 @@ async function promocoesDoItem(ml, mlb) {
   return Array.isArray(dados) ? dados : Array.isArray(dados?.results) ? dados.results : [];
 }
 
-/** A promocao viva do anuncio que e DESTA promocao do Rise: o mesmo tipo (e o mesmo convite, quando e convite). */
-function daPromocao(lista, promocao) {
+const mesmoInstante = (a, b) => {
+  const x = new Date(a).getTime();
+  const y = new Date(b).getTime();
+  // Data que nao le (formato novo do ML) nao desempata: fica por conta do id e do preco.
+  return Number.isNaN(x) || Number.isNaN(y) ? true : x === y;
+};
+
+/**
+ * A promocao viva do anuncio que e DESTA promocao do Rise. O mesmo tipo nao basta: o anuncio pode ter outra do mesmo tipo (uma
+ * nova do Rise, ou a que o dono fez no painel), e apagar essa seria uma escrita real sobre o que nao e nosso. So e nossa a que
+ * bate com o que gravamos ao criar (`passos.ml.criada`: id, preco e datas enviadas); sem isso gravado (volta que caiu depois do
+ * POST) vale o preco da promocao. Convite: o id da campanha.
+ */
+function ehNossa(item, promocao) {
   const tipo = promocao.tipoML || "PRICE_DISCOUNT";
-  return lista.find((x) => x?.type === tipo && SITUACOES_VIVAS.includes(x?.status) && (!promocao.campanhaId || x?.id === promocao.campanhaId)) ?? null;
+  if (item?.type !== tipo || !SITUACOES_VIVAS.includes(item?.status)) return false;
+  if (promocao.campanhaId && item?.id !== promocao.campanhaId) return false;
+  const criada = promocao.passos?.ml?.criada ?? null;
+  if (criada?.id && item?.id && criada.id !== item.id) return false;
+  if (centavos(item?.price) !== centavos(criada?.preco ?? promocao.precoPromocional)) return false;
+  if (criada?.inicio && item?.start_date && !mesmoInstante(criada.inicio, item.start_date)) return false;
+  if (criada?.fim && item?.finish_date && !mesmoInstante(criada.fim, item.finish_date)) return false;
+  return true;
 }
+
+const daPromocao = (lista, promocao) => lista.find((x) => ehNossa(x, promocao)) ?? null;
 
 // ---------------------------------------------------------------------------
 // Aplicar e devolver
@@ -122,7 +146,7 @@ export async function aplicarML(promocao, { ml, agora = new Date() }) {
 
   try {
     // A trava ANTES de qualquer leitura que leve a escrita: fechada, nada sai e a volta seguinte tenta de novo.
-    ml.exigirEscrita(promocao.produto?.sku);
+    ml.exigirEscrita(codigoDoAnuncio(promocao));
   } catch (erro) {
     return falha("APLICANDO", textoDaFalha(null, erro));
   }
@@ -138,10 +162,15 @@ export async function aplicarML(promocao, { ml, agora = new Date() }) {
       precoAntes.ml = Number.isFinite(Number(item.dados?.price)) ? centavos(item.dados.price) : null;
     }
 
-    const viva = daPromocao(lista, promocao);
-    if (!(viva && centavos(viva.price) === corpo.deal_price)) {
+    // Ja la (a volta anterior caiu depois do POST): so serve a que tem o preco e as datas que vamos mandar.
+    const viva = lista.find((x) => ehNossa(x, { ...promocao, passos: {} }) && mesmoInstante(corpo.finish_date, x.finish_date)) ?? null;
+    if (viva) {
+      passo.criada = { id: viva.id ?? null, preco: corpo.deal_price, inicio: viva.start_date ?? corpo.start_date, fim: viva.finish_date ?? corpo.finish_date };
+    } else {
       const resposta = await ml.post(`/seller-promotions/items/${encodeURIComponent(mlb)}?app_version=v2`, corpo);
       if (!resposta?.ok) throw erroDeResposta(resposta);
+      // O que o ML criou: a devolucao e a conferencia so tocam numa promocao que bate com isto.
+      passo.criada = { id: resposta.dados?.id ?? null, preco: corpo.deal_price, inicio: corpo.start_date, fim: corpo.finish_date };
     }
     passo.aplicadoEm = agora.toISOString();
     passo.erro = null;
@@ -154,8 +183,8 @@ export async function aplicarML(promocao, { ml, agora = new Date() }) {
 
 /**
  * Tira a promocao do ML. O ML encerra sozinho no `finish_date`: se ela ja nao esta viva so anota. Estando, `DELETE` e relê
- * (so fecha ENCERRADA quando o ML nao a mostra mais). Uma promocao viva que NAO e a nossa (sem `aplicadoEm` e com outro
- * preco: o dono criou a dele no painel) nao e tocada.
+ * (so fecha ENCERRADA quando o ML nao a mostra mais). Uma promocao viva que NAO e a nossa (outro id, preco ou datas: a nova do
+ * Rise ou a que o dono fez no painel) nao e tocada.
  *
  * @returns {Promise<{ situacao: "ENCERRADA"|"DEVOLVENDO"|"FALHOU", passos: object, erro: string|null }>}
  */
@@ -175,12 +204,12 @@ export async function devolverML(promocao, { ml, agora = new Date() }) {
 
   try {
     const lista = await promocoesDoItem(ml, mlb);
-    const viva = daPromocao(lista, promocao);
-    const nossa = viva && (Boolean(passo.aplicadoEm) || centavos(viva.price) === centavos(promocao.precoPromocional));
+    // So a que bate com o que criamos: outra do mesmo tipo (nova do Rise, ou a do painel) fica como esta.
+    const nossa = daPromocao(lista, promocao);
 
     if (nossa) {
       try {
-        ml.exigirEscrita(promocao.produto?.sku);
+        ml.exigirEscrita(codigoDoAnuncio(promocao));
       } catch (erro) {
         return falha("DEVOLVENDO", textoDaFalha(null, erro));
       }
@@ -249,6 +278,7 @@ export async function lerFaixasDoAnuncioML(ml, rascunho, precoAtual) {
   const limite = centavos(precoAtual);
 
   const precos = [...new Set([...AMOSTRAS_ABAIXO_DE_79.filter((p) => p < limite), ...(limite >= LIMITE_DO_FRETE_GRATIS ? [LIMITE_DO_FRETE_GRATIS] : []), limite])].sort((a, b) => a - b);
+  // Em paralelo: toda leitura do ML passa pela fila do cliente (`limitar` em `mercadolivre.js`, 8 por segundo), entao nao ha rajada.
   const amostras = await Promise.all(
     precos.map(async (preco) => {
       const taxa = await lerTaxas(ml, { preco, categoriaId, tipoAnuncio, logistica });
