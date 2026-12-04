@@ -795,6 +795,15 @@ try {
     conferir("bloco do domingo: _ * [ ficam como vieram", esc.texto.includes("Jo_ao *Silva* [x]"), true);
     conferir("bloco do domingo: @ e :// do nome neutralizados", /@|:\/\/mau/.test(esc.texto), false);
     conferir("bloco do domingo: o primeiro nome do botao e a primeira palavra", esc.botoes[0].texto, "Abrir cadastro: Jo_ao");
+
+    const semBase = blocoClientesComReclamacoes([cli(1, "Ana Souza"), cli(2, "Bia Lima"), cli(3, "Caio"), cli(4, "Davi"), cli(5, "Eva"), cli(6, "Fabio")], { base: "" });
+    conferir("bloco do domingo: base vazia = sem botao", semBase.botoes, []);
+    conferir("bloco do domingo: base vazia = sem link no texto", /:\/\/|\/cadastros/.test(semBase.texto), false);
+    conferir("bloco do domingo: base vazia mantem as 6 linhas", semBase.texto.split("\n").length, 7);
+    conferir("bloco do domingo: base sem http = sem botao", blocoClientesComReclamacoes([cli(1, "Ana")], { base: "rise.exemplo" }).botoes, []);
+
+    const semNome = blocoClientesComReclamacoes([cli(4, "")], { base });
+    conferir("bloco do domingo: nome vazio = botao sem sufixo", semNome.botoes[0].texto, "Abrir cadastro");
   }
 
   // MARCADOR: blocos novos entram acima desta linha.
