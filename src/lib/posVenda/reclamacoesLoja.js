@@ -84,6 +84,40 @@ async function motivoDaRecusa(id, queroFicar) {
   return queroFicar === "ENCERRADA" ? "A reclamação já está encerrada." : "A reclamação já está aberta.";
 }
 
+// As colunas da lista que o cabecalho ordena (padrao das listas do Rise). Sem coluna escolhida vale a ordem de trabalho:
+// as abertas primeiro. Com coluna, o numero desempata (mais nova antes) para a ordem nao mudar entre uma pagina e outra.
+export const COLUNAS_ORDENAVEIS = ["numero", "abertaEm", "pedido", "cliente", "motivo", "status"];
+function ordemDaLista(ordenar, direcao) {
+  const sentido = direcao === "desc" ? "desc" : "asc";
+  const campo = {
+    numero: { numero: sentido },
+    abertaEm: { abertaEm: sentido },
+    pedido: { pedido: { numero: sentido } },
+    cliente: { pedido: { nomeDoComprador: sentido } },
+    motivo: { motivo: sentido },
+    status: { status: sentido },
+  }[ordenar];
+  if (!campo) return [{ status: "asc" }, { abertaEm: "desc" }, { numero: "desc" }];
+  return ordenar === "numero" ? [campo] : [campo, { numero: "desc" }];
+}
+
+/** Quantas abertas e encerradas, para os chips da lista. */
+export async function contagemReclamacoesLoja() {
+  const grupos = await prisma.reclamacaoLoja.groupBy({ by: ["status"], _count: { _all: true } });
+  const conta = { ABERTA: 0, ENCERRADA: 0 };
+  for (const g of grupos) conta[g.status] = g._count._all;
+  return conta;
+}
+
+/** A reclamacao aberta de um pedido (a mais antiga, se houver mais de uma), para o selo "Reclamacao N" da tela do pedido. */
+export async function reclamacaoAbertaDoPedido(pedidoId) {
+  return prisma.reclamacaoLoja.findFirst({
+    where: { pedidoId: String(pedidoId ?? ""), status: "ABERTA" },
+    orderBy: { abertaEm: "asc" },
+    select: { id: true, numero: true },
+  });
+}
+
 const PEDIDO = { select: { id: true, numero: true, canal: true, nomeDoComprador: true, clienteId: true, total: true } };
 
 /** Uma reclamacao com o pedido e as notas na ordem em que foram escritas. */
@@ -98,7 +132,7 @@ export async function lerReclamacaoLoja(id) {
  * A lista da aba Loja 4hobby: as abertas primeiro (ABERTA vem antes de ENCERRADA na enum), depois a mais nova. `busca`
  * casa o numero da reclamacao, o numero do pedido ou o nome do cliente.
  */
-export async function listarReclamacoesLoja({ status = null, pagina = 1, porPagina = POR_PAGINA_PADRAO, busca = "" } = {}) {
+export async function listarReclamacoesLoja({ status = null, pagina = 1, porPagina = POR_PAGINA_PADRAO, busca = "", ordenar = null, direcao = "asc" } = {}) {
   const termo = aparar(busca);
   const where = {};
   if (STATUS.includes(status)) where.status = status;
@@ -119,7 +153,7 @@ export async function listarReclamacoesLoja({ status = null, pagina = 1, porPagi
   const atual = Math.min(Math.max(1, Number(pagina) || 1), paginas);
   const itens = await prisma.reclamacaoLoja.findMany({
     where,
-    orderBy: [{ status: "asc" }, { abertaEm: "desc" }, { numero: "desc" }],
+    orderBy: ordemDaLista(ordenar, direcao),
     skip: (atual - 1) * tamanho,
     take: tamanho,
     include: { pedido: PEDIDO, _count: { select: { notas: true } } },

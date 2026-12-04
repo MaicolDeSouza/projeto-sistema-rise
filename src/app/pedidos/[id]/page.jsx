@@ -16,6 +16,7 @@ import { cotacaoDaPropostaDoPedido, cotacaoParaATela, envioParaATela, lerEnvioDo
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { projetarPedido } from "@/lib/pedidos/projecao";
+import { reclamacaoAbertaDoPedido } from "@/lib/posVenda/reclamacoesLoja";
 
 export const dynamic = "force-dynamic";
 
@@ -48,7 +49,10 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     aceitarDivergencia: acesso.pode("acao.pedidos.aceitarDivergencia", "executar"),
     baixarNF: acesso.pode("acao.pedidos.baixarNF", "executar"),
     cotarFrete: acesso.pode("acao.envios.cotarNoPedido", "executar"),
+    reclamarNaLoja: acesso.pode("acao.posVenda.reclamacaoLoja", "executar"),
   };
+  // A reclamacao aberta da Loja 4hobby vira o selo "Reclamacao N" no lugar do botao (so pedido do Bling e da LI).
+  const reclamacaoLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA" ? await reclamacaoAbertaDoPedido(pedido.id) : null;
   // O envio pelo Rise (modulo de frete, fase 1): so no pedido do Bling (o ML usa o Mercado Envios e a LI o Enviali).
   const frete =
     pedido.origem === "BLING"
@@ -119,6 +123,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         frete={frete}
         nfeLigada={Boolean(config.travas.nfe)}
         abaInicial={typeof abaInicial === "string" ? abaInicial : null}
+        reclamacaoLoja={reclamacaoLoja}
       />
     </>
   );

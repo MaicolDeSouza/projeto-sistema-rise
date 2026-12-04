@@ -1,9 +1,10 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ExternalLink, FileText, PackageCheck } from "lucide-react";
+import { ExternalLink, FileText, MessageSquareWarning, PackageCheck } from "lucide-react";
 
 import { marcarEmSeparacaoAcao } from "@/app/pedidos/acoes";
+import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamacaoLoja";
 
 import { abrirNoCanal, linkNoBling, linkNoCanal } from "./formato";
 
@@ -12,9 +13,13 @@ const QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
 /**
  * O rodape do pedido. A unica acao de estado e "Marcar em separação" (ou Desmarcar), em destaque; os links para o canal
  * e para o Bling ficam discretos; "Criar NF" fica desligado enquanto a trava NFE_EMISSAO estiver fechada.
+ * "Abrir reclamação" (Pos-venda, 04/12/2026) so existe na venda do Bling e da Loja Integrada, com peso de link: a do ML
+ * nasce no ML. Com uma reclamacao ja aberta no pedido, o lugar do botao e o selo que leva a ela.
  */
-export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada }) {
+export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada, reclamacaoLoja = null, podeReclamar = false }) {
   const [erro, setErro] = useState(null);
+  const [reclamando, setReclamando] = useState(false);
+  const daLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA";
   const [ocupado, iniciar] = useTransition();
   const ligado = pedido.emSeparacao || pedido.status === "EM_SEPARACAO";
   const statusPermite = QUE_SEPARAM.has(pedido.status);
@@ -44,6 +49,16 @@ export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada }) {
             <ExternalLink size={14} aria-hidden="true" /> Abrir no Bling
           </a>
         )}
+        {daLoja &&
+          (reclamacaoLoja ? (
+            <a href={`/atendimento?canal=loja&abrir=${reclamacaoLoja.id}`} title="Abrir a reclamação deste pedido" className="inline-flex items-center gap-1.5 rounded-md bg-amber-100 px-2.5 py-1.5 text-sm font-medium text-amber-800 transition-colors hover:bg-amber-200">
+              <MessageSquareWarning size={14} aria-hidden="true" /> Reclamação {reclamacaoLoja.numero}
+            </a>
+          ) : (
+            <button type="button" onClick={() => setReclamando(true)} disabled={!podeReclamar} title={podeReclamar ? undefined : "Sem permissão para abrir reclamações"} className={`${link} disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-suave`}>
+              <MessageSquareWarning size={14} aria-hidden="true" /> Abrir reclamação
+            </button>
+          ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {erro && (
@@ -73,6 +88,7 @@ export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada }) {
           {ocupado ? "Salvando…" : ligado ? "Desmarcar separação" : "Marcar em separação"}
         </button>
       </div>
+      {reclamando && <JanelaAbrirReclamacaoLoja pedidoId={pedido.id} numeroDoPedido={pedido.numero} aoFechar={() => setReclamando(false)} />}
     </div>
   );
 }

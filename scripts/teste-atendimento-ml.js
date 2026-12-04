@@ -443,6 +443,28 @@ try {
   }
 
   // ---------------------------------------------------------------------------------------------------------------
+  console.log("\n# Pos-venda: as telas da Loja 4hobby (conferencia do texto dos arquivos)");
+  {
+    const { readFileSync } = await import("node:fs");
+    const ler = (caminho) => readFileSync(new URL(`../${caminho}`, import.meta.url), "utf8");
+    const acoes = ler("src/app/atendimento/acoes-loja.js");
+    const exportadas = acoes.split(/^export async function /m).slice(1);
+    conferir("as acoes da loja: 6, todas conferem o acesso nas primeiras linhas", [exportadas.length, exportadas.every((p) => /negarSemAcesso\(/.test(p.split(/\r?\n/).slice(0, 4).join(" ")))], [6, true]);
+    conferir("as que gravam pedem a acao da reclamacao; o login vem da sessao, nunca do navegador", [exportadas.filter((p) => /^(abrir|adicionar|excluir|encerrar|reabrir)/.test(p)).every((p) => p.includes("acao.posVenda.reclamacaoLoja") || p.includes("(ACAO,")), /por\s*=\s*\(await sessaoDeAcessos\(\)\)\.login/.test(acoes), /\bpor\b/.test(acoes.match(/export async function abrirReclamacaoLojaAcao\([^)]*\)/)[0])], [true, true, false]);
+    const pagina = ler("src/app/atendimento/page.jsx");
+    conferir("a aba da loja usa a lista paginada: 25 ou 100, busca, ordenacao e contagem", ["listarReclamacoesLoja(", "porPaginaDaUrl(params?.por)", "COLUNAS_ORDENAVEIS", "contagemReclamacoesLoja()", "NavegacaoDoTopo", "CampoBusca", "abrirId="].map((t) => pagina.includes(t)), Array(7).fill(true));
+    const tabela = ler("src/components/posVenda/TabelaDeReclamacoesLoja.jsx");
+    conferir("a tabela ordena pelo cabecalho, tem os chips e abre a janela pelo ?abrir=", ["CabecalhoOrdenavel", "parametrosDaOrdenacao", "aria-pressed", "JanelaReclamacaoLoja"].map((t) => tabela.includes(t)), Array(4).fill(true));
+    const janela = ler("src/components/posVenda/JanelaReclamacaoLoja.jsx");
+    conferir("a janela: dialog, fundo seguro, Sair sem salvar, Excluir nota com alertdialog (Pergunta), Reabrir e Aberta por engano", ['role="dialog"', "propsDoFundo(fechar)", "Sair sem salvar?", "Excluir nota", "Reabrir", "resolucaoPorEngano"].map((t) => janela.includes(t)), Array(6).fill(true));
+    conferir("o Pergunta e um alertdialog", ler("src/components/compras/Pergunta.jsx").includes('role="alertdialog"'), true);
+    const rodape = ler("src/components/pedidos/RodapeDoPedido.jsx");
+    conferir("o pedido: Abrir reclamacao so para BLING e LOJA_INTEGRADA, desabilitado com o motivo, e o selo com o link da reclamacao", ['"BLING"', '"LOJA_INTEGRADA"', "!podeReclamar", "Sem permissão para abrir reclamações", "Reclamação {reclamacaoLoja.numero}", "canal=loja&abrir="].map((t) => rodape.includes(t)) .concat(!rodape.includes("MERCADO_LIVRE")), Array(7).fill(true));
+    const abrir = ler("src/components/posVenda/JanelaAbrirReclamacaoLoja.jsx");
+    conferir("a janela de abrir: motivo (select), descricao e Sair sem salvar", ["<select", "<textarea", "Sair sem salvar?", "propsDoFundo(fechar)"].map((t) => abrir.includes(t)), Array(4).fill(true));
+  }
+
+  // ---------------------------------------------------------------------------------------------------------------
   console.log("\n# Tarefa 8: o bot passa a escutar");
   {
     const { criarClienteTelegram } = await import("../src/lib/telegram/cliente.js");

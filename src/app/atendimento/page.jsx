@@ -7,6 +7,7 @@ import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
 import Paginacao from "@/components/mercados/Paginacao";
 import CampoBusca from "@/components/ui/CampoBusca";
 import LinkDeVolta from "@/components/ui/LinkDeVolta";
+import TabelaDeReclamacoesLoja from "@/components/posVenda/TabelaDeReclamacoesLoja";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { contagemPorStatus, contarAbertas, listarAtendimentos } from "@/lib/atendimentoML/banco";
@@ -15,6 +16,7 @@ import { mensagemDePosVendaLiberada, TEXTO_DA_TRAVA_DE_MENSAGENS } from "@/lib/a
 import { respostaDePerguntaLiberada, TEXTO_DA_TRAVA } from "@/lib/atendimentoML/enviar";
 import { mensagemDeReclamacaoLiberada, TEXTO_DA_TRAVA_DE_RECLAMACOES } from "@/lib/atendimentoML/reclamacoes";
 import { porPaginaDaUrl } from "@/lib/porPagina";
+import { COLUNAS_ORDENAVEIS, contagemReclamacoesLoja, listarReclamacoesLoja, RESOLUCAO_ABERTA_POR_ENGANO } from "@/lib/posVenda/reclamacoesLoja";
 import { lerConfiguracao } from "@/lib/riseAi/configuracao";
 
 export const metadata = { title: "Pós-venda | Sistema Rise" };
@@ -56,6 +58,50 @@ function CabecalhoDoPosVenda({ canal, descricao, acao }) {
 }
 
 /**
+ * A aba Loja 4hobby (spec 5.4): as reclamacoes que o dono abre a mao nos pedidos do Bling e da Loja Integrada. Aqui o
+ * operador ve primeiro as abertas e a acao principal e abrir uma e anotar o andamento. A lista segue o padrao das listas do
+ * Rise: busca, chips de situacao, cabecalho que ordena e 25/100 por pagina.
+ */
+async function AbaLoja({ acesso, params }) {
+  const status = params?.status === "ABERTA" || params?.status === "ENCERRADA" ? params.status : null;
+  const busca = typeof params?.q === "string" ? params.q : "";
+  const ordenar = COLUNAS_ORDENAVEIS.includes(params?.ordenar) ? params.ordenar : null;
+  const direcao = params?.direcao === "desc" ? "desc" : "asc";
+  const porPagina = porPaginaDaUrl(params?.por);
+  const [lista, contagem] = await Promise.all([
+    listarReclamacoesLoja({ status, busca, ordenar, direcao, pagina: Math.max(1, Number.parseInt(params?.pagina, 10) || 1), porPagina }),
+    contagemReclamacoesLoja(),
+  ]);
+  const linhas = lista.itens.map((r) => ({
+    id: r.id,
+    numero: r.numero,
+    motivo: r.motivo,
+    status: r.status,
+    abertaEm: r.abertaEm.toISOString(),
+    notas: r._count.notas,
+    pedido: { numero: r.pedido.numero, canal: r.pedido.canal, comprador: r.pedido.nomeDoComprador ?? null },
+  }));
+  const abertas = contagem.ABERTA;
+  const pode = acesso.pode("acao.posVenda.reclamacaoLoja", "executar");
+  return (
+    <>
+      <CabecalhoDoPosVenda canal="loja" descricao={abertas === 0 ? "Nenhuma reclamação aberta." : `${abertas} ${abertas === 1 ? "reclamação aberta" : "reclamações abertas"}.`} />
+      {!pode && <p className="mb-3 text-sm text-amber-700">Você vê as reclamações, mas não tem a permissão de abrir e anotar.</p>}
+      <div className="mb-3 flex flex-wrap items-start gap-3">
+        <CampoBusca valorInicial={busca} rotulo="Buscar pelo número, pelo pedido ou pelo cliente" className="w-full max-w-sm" />
+        <NavegacaoDoTopo pagina={lista.pagina} totalPaginas={lista.paginas} total={lista.total} porPagina={porPagina} />
+      </div>
+      <TabelaDeReclamacoesLoja linhas={linhas} status={status} contagem={contagem} abrirId={typeof params?.abrir === "string" ? params.abrir : null} pode={pode} resolucaoPorEngano={RESOLUCAO_ABERTA_POR_ENGANO} />
+      {lista.paginas > 1 && (
+        <div className="mt-4">
+          <Paginacao pagina={lista.pagina} totalPaginas={lista.paginas} total={lista.total} primeiro={(lista.pagina - 1) * porPagina + 1} ultimo={Math.min(lista.pagina * porPagina, lista.total)} />
+        </div>
+      )}
+    </>
+  );
+}
+
+/**
  * Pos-venda (antes "Atendimento ML"; spec 2026-12-04-pos-venda-design.md, 5.5), com as abas de canal. O canal Mercado Livre e
  * o atendimento do ML, fase 1: as perguntas dos anuncios (spec 2026-11-24-atendimento-ml-design.md). Nesta tela o dono ve
  * primeiro as perguntas que esperam resposta, a mais antiga no alto; a acao principal e abrir a pergunta e responder.
@@ -65,15 +111,7 @@ export default async function AtendimentoPage({ searchParams }) {
   const acesso = await exigirAcessoNaPagina("tela.atendimento", "ver");
   const params = await searchParams;
   const canal = canalDaUrl(params);
-  if (canal === "loja") {
-    // A lista da Loja 4hobby vem numa tarefa seguinte: por ora so o estado vazio, para a aba ja existir.
-    return (
-      <>
-        <CabecalhoDoPosVenda canal={canal} />
-        <p className="rounded-md border border-dashed border-borda px-4 py-8 text-center text-sm text-suave">Nenhuma reclamação da Loja 4hobby.</p>
-      </>
-    );
-  }
+  if (canal === "loja") return <AbaLoja acesso={acesso} params={params} />;
   const tipo = params?.tipo === "mensagens" ? "POS_VENDA" : params?.tipo === "reclamacoes" ? "RECLAMACAO" : "PERGUNTA";
   const mensagens = tipo === "POS_VENDA";
   const reclamacoes = tipo === "RECLAMACAO";

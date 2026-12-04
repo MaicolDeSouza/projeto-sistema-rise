@@ -1715,6 +1715,15 @@ try {
     const pag = await rl.listarReclamacoesLoja({ busca: "ZZ-PED-RL", porPagina: 1, pagina: 2 });
     conferir("paginação: 1 por página, 2ª página", [pag.itens.map((i) => i.id), pag.total, pag.paginas, pag.pagina], [[a2.reclamacao.id], 2, 2, 2]);
     conferir("porPagina padrão é 25", (await rl.listarReclamacoesLoja({})).porPagina, 25);
+    // Ordenar pelo cabecalho (tela de 04/12/2026): cada coluna, nos dois sentidos, e coluna desconhecida cai na ordem de trabalho.
+    const ids = async (opcoes) => (await rl.listarReclamacoesLoja({ busca: "ZZ-PED-RL", ...opcoes })).itens.map((i) => i.id);
+    const [idA1, idA2] = [a1.reclamacao.id, a2.reclamacao.id];
+    conferir("ordenar por número, nos dois sentidos", [await ids({ ordenar: "numero", direcao: "asc" }), await ids({ ordenar: "numero", direcao: "desc" })], [[idA1, idA2], [idA2, idA1]]);
+    conferir("ordenar por pedido (B1 antes de L1) e por situação (aberta antes da encerrada)", [await ids({ ordenar: "pedido", direcao: "asc" }), await ids({ ordenar: "status", direcao: "asc" }), await ids({ ordenar: "status", direcao: "desc" })], [[idA1, idA2], [idA1, idA2], [idA2, idA1]]);
+    conferir("ordenar por motivo e por cliente roda (mesmo cliente: o número desempata)", [(await ids({ ordenar: "motivo" })).length, await ids({ ordenar: "cliente", direcao: "asc" })], [2, [idA2, idA1]]);
+    conferir("coluna desconhecida vale a ordem de trabalho", await ids({ ordenar: "senha", direcao: "desc" }), [idA1, idA2]);
+    conferir("a contagem para os chips (as do teste: 1 aberta, 1 encerrada)", await (async () => { const c = await rl.contagemReclamacoesLoja(); return [c.ABERTA >= 1, c.ENCERRADA >= 1]; })(), [true, true]);
+    conferir("a reclamação aberta do pedido: a do Bling sim, a encerrada da LI não, e pedido sem reclamação nada", [(await rl.reclamacaoAbertaDoPedido(pBling.id))?.id, await rl.reclamacaoAbertaDoPedido(pLi.id), await rl.reclamacaoAbertaDoPedido(pMl.id)], [a1.reclamacao.id, null, null]);
 
     // Soma no cliente (a de 2 reclamacoes da loja + 0 do ML)
     const doCliente = await reclamacoesDoCliente(cliLoja.id);
