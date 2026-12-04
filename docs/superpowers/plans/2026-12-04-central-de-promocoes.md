@@ -49,7 +49,7 @@ onde o preço da promoção substitui o `precoVenda`.
 
 ---
 
-### Tarefa 1: Medir antes de construir (LI × Bling e promoção do vendedor no ML)
+### Task 1: Medir antes de construir (LI × Bling e promoção do vendedor no ML)
 
 O desenho (seção 11) manda medir antes. O resultado decide o caminho da LI na Tarefa 5.
 
@@ -78,7 +78,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 2: Banco (Promocao, última venda, convites) e o acesso
+### Task 2: Banco (Promocao, última venda, convites) e o acesso
 
 **Arquivos:**
 - Modificar: `prisma/schema.prisma` (modelo `Produto`, novo `Promocao`, novo `CampanhaML`, enums)
@@ -111,7 +111,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 3: Última venda (leitura de pedidos e carga de 12 meses do Bling)
+### Task 3: Última venda (leitura de pedidos e carga de 12 meses do Bling)
 
 **Arquivos:**
 - Criar: `src/lib/promocoes/ultimaVenda.js`
@@ -137,7 +137,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 4: Regras puras (parado, piso, período, preço em vigor)
+### Task 4: Regras puras (parado, piso, período, preço em vigor)
 
 **Arquivos:**
 - Criar: `src/lib/promocoes/regras.js`
@@ -164,7 +164,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 5: Aplicar e devolver Loja e balcão
+### Task 5: Aplicar e devolver Loja e balcão
 
 **Arquivos:**
 - Criar: `src/lib/promocoes/lojaBalcao.js`
@@ -186,7 +186,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 6: Registro, rotina do worker, conferência diária e Sair da promoção
+### Task 6: Registro, rotina do worker, conferência diária e Sair da promoção
 
 **Arquivos:**
 - Criar: `src/lib/promocoes/banco.js`, `src/lib/promocoes/rotina.js`
@@ -211,7 +211,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 7: Aplicar e devolver no Mercado Livre
+### Task 7: Aplicar e devolver no Mercado Livre
 
 **Arquivos:**
 - Modificar: `src/lib/integracoes/mercadolivre.js` (`mlDelete = (caminho, params) => chamar("DELETE", caminho, { params, tentativas: 1 })`)
@@ -233,7 +233,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 8: Espelho do ML e convites da conta
+### Task 8: Espelho do ML e convites da conta
 
 **Arquivos:**
 - Modificar: `src/lib/canaisDeVenda/ml/relerEstadoML.js` (ler as promoções dos anúncios de produto conferido)
@@ -253,7 +253,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 9: Preço em vigor nos lugares que leem o preço
+### Task 9: Preço em vigor nos lugares que leem o preço
 
 **Arquivos:**
 - Modificar: `src/lib/blingSync/campos.js` (`normalizarDoRise` usa `precoEmVigor`; o produto chega com a promoção ativa)
@@ -275,7 +275,7 @@ o que a medição mostrou.
 
 ---
 
-### Tarefa 10: A tela — aba Produtos e janela Promoção
+### Task 10: A tela — aba Produtos e janela Promoção
 
 Só depois das Tarefas 5 a 7 (devolução e conferência existem antes de a tela poder aplicar).
 
@@ -298,7 +298,7 @@ Só depois das Tarefas 5 a 7 (devolução e conferência existem antes de a tela
 
 ---
 
-### Tarefa 11: Aba Campanhas do ML (entrar em lote)
+### Task 11: Aba Campanhas do ML (entrar em lote)
 
 **Arquivos:**
 - Criar: `src/components/promocoes/AbaCampanhasML.jsx`, `src/components/promocoes/JanelaCampanha.jsx`
@@ -312,7 +312,7 @@ Só depois das Tarefas 5 a 7 (devolução e conferência existem antes de a tela
 
 ---
 
-### Tarefa 12: Preço riscado na lista de Produtos e no cadastro
+### Task 12: Preço riscado na lista de Produtos e no cadastro
 
 **Arquivos:**
 - Modificar: `src/components/produtos/LinhaProduto.jsx`, `src/components/produtos/FormularioProduto.jsx`
@@ -325,7 +325,7 @@ Só depois das Tarefas 5 a 7 (devolução e conferência existem antes de a tela
 
 ---
 
-### Tarefa 13: Relatório de domingo no Telegram
+### Task 13: Relatório de domingo no Telegram
 
 **Arquivos:**
 - Modificar: `src/lib/telegram/avisosTipos.js` (`produtosParados`: "Produtos parados há mais de 90 dias (domingo 20h)")
@@ -341,7 +341,7 @@ Só depois das Tarefas 5 a 7 (devolução e conferência existem antes de a tela
 
 ---
 
-### Tarefa 14: Fechamento
+### Task 14: Fechamento
 
 - [ ] **Passo 1:** CLAUDE.md: linha na tabela de Estado (Canais de Venda), seção "Central de promoções (04/12/2026)" com o
   que foi medido na Tarefa 1, o preço em vigor e a regra "promoção nunca muda o `precoVenda`", e `teste:promocoes` em "Rodar".
