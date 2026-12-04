@@ -467,6 +467,228 @@ try {
     conferir("LI sem cheio na leitura: nao escreve, APLICANDO", [r2.situacao, escritas(m2.li).length, "li" in r2.precoAntes, Boolean(r2.passos.li.erro)], ["APLICANDO", 0, false, true]);
   }
 }
+
+// ---- Registro, rotina do worker, conferencia diaria e Sair (Tarefa 6): Bling e LI falsos, sem rede ----
+{
+  const { criarPromocao, sairDaPromocao, pegarParaAplicar, pegarParaDevolver } = await import("../src/lib/promocoes/banco.js");
+  const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
+  const { fimDaPromocao } = await import("../src/lib/promocoes/regras.js");
+  const { avisosDevidos } = await import("../src/lib/telegram/avisos.js");
+  const { mensagemDoAviso } = await import("../src/lib/telegram/texto.js");
+  const { criarBlingFalso } = await import("./lib/blingFalso.js");
+  const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+
+  const inicio = new Date("2026-12-10T03:00:00Z");
+  const fim = fimDaPromocao(inicio);
+  const agora = new Date("2026-12-10T12:00:00Z");
+  const mais = (data, minutos) => new Date(data.getTime() + minutos * 60000);
+  // Cartao 5% + R$0,50: com custo 40 e imposto 6% o piso da LI e 45,51 e o do balcao 42,55.
+  const taxasLI = { pagamento: [{ tipo: "cartao_credito", percentual: 0.05, fixa: 0.5 }], padrao: { percentual: 0, fixa: 0, frete: 0 } };
+  const opcoes = { login: "teste", agora, taxasLI };
+  const escritas = (falso) => falso.chamadas.filter((c) => ["PATCH", "PUT", "POST"].includes(c.metodo));
+  const precoBling = async (bling, id) => (await bling.get(`/produtos/${id}`)).dados.data.preco;
+
+  // Cada trecho comeca sem nenhuma promocao ZZ: a rotina pega QUALQUER promocao aberta do banco, e as deixadas por um
+  // trecho (ou pelo bloco de schema la de cima) seriam aplicadas pelos falsos do seguinte.
+  const zerar = () => prisma.promocao.deleteMany({ where: { produto: { sku: { startsWith: "ZZ-PROMO-" } } } });
+  await zerar();
+
+  // Um produto da rodada: no banco, no Bling falso e na LI falsa, com o mesmo codigo.
+  let seq = 0;
+  const novo = async ({ comLI = true, extra = {} } = {}) => {
+    seq += 1;
+    const sku = `ZZ-PROMO-R${seq}`;
+    const p = await prisma.produto.create({
+      data: { sku, tituloBase: `ZZ Rodada ${seq}`, precoVenda: 100, custo: 40, conferido: true, blingId: String(110 + seq), ...extra },
+    });
+    if (comLI) await prisma.anuncio.create({ data: { produtoId: p.id, canal: "LOJA_INTEGRADA", status: "PUBLICADO", idExterno: String(400 + seq) } });
+    return { p, sku, blingId: 110 + seq, liId: 400 + seq };
+  };
+  const falsos = (itens, { falhasBling = [] } = {}) => {
+    const bling = criarBlingFalso({ produtos: itens.map((i) => ({ id: i.blingId, codigo: i.sku, nome: i.sku, preco: 100 })), falhas: falhasBling });
+    const li = criarLojaIntegradaFalsa({ produtos: itens.map((i) => ({ id: i.liId, sku: i.sku, nome: i.sku, preco_cheio: "100.00", preco_custo: "40.00", preco_promocional: null })) });
+    return { bling, li };
+  };
+  // O dono mexeu no Bling por fora: libera a escrita do falso e muda o preco.
+  const mudarNoBling = async (bling, id, preco) => {
+    bling.exigirEscrita("ZZ");
+    await bling.patch(`/produtos/${id}`, { preco });
+  };
+  const dadosDe = (item, extra = {}) => ({ produtoId: item.p.id, grupo: "LOJA_BALCAO", precoPromocional: 80, inicio, fim, ...extra });
+  const recarregar = (id) => prisma.promocao.findUnique({ where: { id } });
+  const recusou = async (fazer) => {
+    try {
+      await fazer();
+      return null;
+    } catch (e) {
+      return String(e?.message ?? e);
+    }
+  };
+
+  // ---- criarPromocao: o servidor recalcula o piso e recusa o que esta fora da regra ----
+  const a = await novo();
+  const criada = await criarPromocao(dadosDe(a), opcoes);
+  conferir("criar: nasce AGENDADA, sem precoAntes, com quem criou", [criada.situacao, criada.precoAntes, criada.origem, criada.criadoPor], ["AGENDADA", {}, "RISE", "teste"]);
+  conferir("criar: segunda aberta do mesmo produto e recusada com o motivo", /já tem uma promoção/.test((await recusou(() => criarPromocao(dadosDe(a), opcoes))) ?? ""), true);
+
+  const b = await novo();
+  conferir("criar: abaixo do piso da LI (45,51) recusa", /piso de R\$45,51/.test((await recusou(() => criarPromocao(dadosDe(b, { precoPromocional: 44 }), opcoes))) ?? ""), true);
+  conferir("criar: sem custo recusa", /sem custo/.test((await recusou(async () => { const s = await novo({ extra: { custo: null } }); await criarPromocao(dadosDe(s), opcoes); })) ?? ""), true);
+  conferir("criar: preco igual ao da tabela recusa", /abaixo do preço/.test((await recusou(() => criarPromocao(dadosDe(b, { precoPromocional: 100 }), opcoes))) ?? ""), true);
+  conferir("criar: produto nao conferido recusa", /Conferido/.test((await recusou(async () => { const s = await novo({ extra: { conferido: false } }); await criarPromocao(dadosDe(s), opcoes); })) ?? ""), true);
+  conferir("criar: Servico recusa", /Servi/.test((await recusou(async () => { const s = await novo({ extra: { servico: true } }); await criarPromocao(dadosDe(s), opcoes); })) ?? ""), true);
+  conferir("criar: Insumo recusa", /Insumo/.test((await recusou(async () => { const s = await novo({ extra: { insumo: true } }); await criarPromocao(dadosDe(s), opcoes); })) ?? ""), true);
+  conferir("criar: kit fora da Loja e balcao", /kit/i.test((await recusou(async () => { const s = await novo({ extra: { tipo: "COMPOSICAO" } }); await criarPromocao(dadosDe(s), opcoes); })) ?? ""), true);
+  conferir("criar: mais de 14 dias recusa", /14 dias/.test((await recusou(() => criarPromocao(dadosDe(b, { fim: mais(fim, 60) }), opcoes))) ?? ""), true);
+  conferir("criar: produto que nao existe recusa", /não encontrei/i.test((await recusou(() => criarPromocao(dadosDe(b, { produtoId: "nao-existe" }), opcoes))) ?? ""), true);
+
+  // ---- A rotina: AGENDADA que chegou -> ATIVA; ATIVA que passou do fim -> ENCERRADA ----
+  {
+    const f = falsos([a]);
+    const antes = await rodarPromocoes({ ...f, agora: mais(inicio, -60) });
+    conferir("rotina: antes do inicio nada acontece e nada e escrito", [antes.aplicadas, escritas(f.bling).length, (await recarregar(criada.id)).situacao], [0, 0, "AGENDADA"]);
+
+    const r = await rodarPromocoes({ ...f, agora });
+    const ativa = await recarregar(criada.id);
+    conferir("rotina: AGENDADA com inicio passado vira ATIVA", [r.aplicadas, ativa.situacao, ativa.tentativas, ativa.erro], [1, "ATIVA", 0, null]);
+    conferir("rotina: o Bling e a LI estao no preco da promocao e o precoAntes foi gravado", [await precoBling(f.bling, a.blingId), Number((await f.li.get(`/produto_preco/${a.liId}`)).dados.promocional), [ativa.precoAntes.bling, ativa.precoAntes.li]], [80, 80, [100, null]]);
+    conferir("rotina: o precoVenda do Rise nunca muda", Number((await prisma.produto.findUnique({ where: { id: a.p.id } })).precoVenda), 100);
+    conferir("rotina: ATIVA antes do fim nao e tocada", [(await rodarPromocoes({ ...f, agora: mais(agora, 60) })).devolvidas, escritas(f.bling).length], [0, 1]);
+
+    const d = await rodarPromocoes({ ...f, agora: mais(fim, 1) });
+    const encerrada = await recarregar(criada.id);
+    conferir("rotina: ATIVA com fim passado vira ENCERRADA e devolve o preco", [d.devolvidas, encerrada.situacao, await precoBling(f.bling, a.blingId), (await f.li.get(`/produto_preco/${a.liId}`)).dados.promocional], [1, "ENCERRADA", 100, null]);
+  }
+
+  // ---- Foco 3: duas voltas ao mesmo tempo, uma so aplica ----
+  {
+    await zerar();
+    const c = await novo();
+    const p = await criarPromocao(dadosDe(c), opcoes);
+    const f = falsos([c]);
+    const [r1, r2] = await Promise.all([rodarPromocoes({ ...f, agora }), rodarPromocoes({ ...f, agora })]);
+    conferir("foco 3: duas voltas ao mesmo tempo, o Bling recebe um PATCH so", [escritas(f.bling).filter((x) => x.metodo === "PATCH").length, r1.aplicadas + r2.aplicadas, (await recarregar(p.id)).situacao], [1, 1, "ATIVA"]);
+
+    await zerar();
+    const e = await novo();
+    const pe = await criarPromocao(dadosDe(e), opcoes);
+    const tomada = await pegarParaAplicar(agora);
+    conferir("pegarParaAplicar entrega a promocao com o produto e marca APLICANDO", [tomada?.id, tomada?.situacao, tomada?.produto?.sku, tomada?.tentativas], [pe.id, "APLICANDO", e.sku, 1]);
+    conferir("pegarParaAplicar: a mesma nao sai duas vezes", await pegarParaAplicar(agora), null);
+    conferir("pegarParaDevolver: nada a devolver", await pegarParaDevolver(agora), null);
+  }
+
+  // ---- Sair da promocao ----
+  {
+    await zerar();
+    const g = await novo();
+    const pg = await criarPromocao(dadosDe(g), opcoes);
+    const f = falsos([g]);
+    const cancelada = await sairDaPromocao(pg.id, { login: "maicol", agora });
+    conferir("sair de AGENDADA: CANCELADA, sem nenhuma chamada ao Bling nem a LI", [cancelada.situacao, cancelada.encerradoPor, f.bling.chamadas.length, f.li.chamadas.length], ["CANCELADA", "maicol", 0, 0]);
+    await rodarPromocoes({ ...f, agora });
+    conferir("a CANCELADA nunca e aplicada", [escritas(f.bling).length, (await recarregar(pg.id)).situacao], [0, "CANCELADA"]);
+    conferir("sair de novo recusa com o motivo", /já foi cancelada/.test((await recusou(() => sairDaPromocao(pg.id, { login: "maicol", agora }))) ?? ""), true);
+
+    const h = await novo();
+    const ph = await criarPromocao(dadosDe(h), opcoes);
+    const fh = falsos([h]);
+    await rodarPromocoes({ ...fh, agora });
+    const saindo = await sairDaPromocao(ph.id, { login: "maicol", agora: mais(agora, 30) });
+    conferir("sair de ATIVA: DEVOLVENDO com fim = agora", [saindo.situacao, saindo.fim.toISOString(), saindo.encerradoPor], ["DEVOLVENDO", mais(agora, 30).toISOString(), "maicol"]);
+    const dv = await rodarPromocoes({ ...fh, agora: mais(agora, 31) });
+    conferir("e a rotina devolve na volta seguinte", [dv.devolvidas, (await recarregar(ph.id)).situacao, await precoBling(fh.bling, h.blingId)], [1, "ENCERRADA", 100]);
+  }
+
+  // ---- 3 falhas -> FALHOU e um aviso so ----
+  {
+    await zerar();
+    const i = await novo();
+    const pi = await criarPromocao(dadosDe(i), opcoes);
+    const f = falsos([i], { falhasBling: [{ metodo: "PATCH", caminho: `/produtos/${i.blingId}`, status: 500, mensagem: "Bling fora", vezes: 99 }] });
+    const v1 = await rodarPromocoes({ ...f, agora });
+    const t1 = await recarregar(pi.id);
+    conferir("falha 1: segue APLICANDO, espera 10 min, 1 tentativa", [v1.falhas, t1.situacao, t1.tentativas, t1.proximaTentativaEm.toISOString()], [1, "APLICANDO", 1, mais(agora, 10).toISOString()]);
+    conferir("falha 1: a LI aplicou e o passo do Bling guarda o erro", [Boolean(t1.passos.li.aplicadoEm), Boolean(t1.passos.bling.erro), [t1.precoAntes.bling, t1.precoAntes.li]], [true, true, [100, null]]);
+    const cedo = await rodarPromocoes({ ...f, agora: mais(agora, 5) });
+    conferir("antes dos 10 min nao tenta de novo", [cedo.falhas, (await recarregar(pi.id)).tentativas], [0, 1]);
+    await rodarPromocoes({ ...f, agora: mais(agora, 11) });
+    const t2 = await recarregar(pi.id);
+    conferir("falha 2: ainda APLICANDO", [t2.situacao, t2.tentativas], ["APLICANDO", 2]);
+    conferir("falha 2: nenhum aviso ainda", (await avisosDevidos("promocaoFalhou", { agora: mais(agora, 12).getTime() })).filter((x) => x.chave === `promocao-falhou:${pi.id}`).length, 0);
+    const v3 = await rodarPromocoes({ ...f, agora: mais(agora, 22) });
+    const t3 = await recarregar(pi.id);
+    conferir("falha 3: FALHOU, sem nova espera, com o motivo", [v3.falhas, t3.situacao, t3.tentativas, t3.proximaTentativaEm, /^Ao aplicar:/.test(t3.erro)], [1, "FALHOU", 3, null, true]);
+    const avisos = (await avisosDevidos("promocaoFalhou", { agora: mais(agora, 23).getTime() })).filter((x) => x.chave === `promocao-falhou:${pi.id}`);
+    conferir("falha 3: um aviso promocaoFalhou", avisos.length, 1);
+    const texto = mensagemDoAviso("promocaoFalhou", avisos[0]?.dados);
+    conferir("o aviso diz o produto, o lugar e o preco que ficou", [texto.texto.includes(i.sku), /Loja Integrada/.test(texto.texto), /R\$80,00/.test(texto.texto), texto.caminho], [true, true, true, "/canais-de-venda/promocoes"]);
+    const v4 = await rodarPromocoes({ ...f, agora: mais(agora, 40) });
+    conferir("depois de FALHOU a rotina nao tenta mais", [v4.falhas, v4.aplicadas, (await recarregar(pi.id)).tentativas], [0, 0, 3]);
+  }
+
+  // ---- Promocao presa em DEVOLVENDO (lugar que virou pulado) acaba FALHOU depois de 3 tentativas ----
+  {
+    await zerar();
+    const j = await novo({ comLI: false });
+    const pj = await prisma.promocao.create({
+      data: {
+        produtoId: j.p.id, grupo: "LOJA_BALCAO", precoPromocional: 80, inicio, fim, situacao: "ATIVA", origem: "RISE",
+        precoAntes: { bling: 100, li: null }, passos: { bling: { aplicadoEm: agora.toISOString() }, li: { aplicadoEm: agora.toISOString() } },
+      },
+    });
+    const f = falsos([j]);
+    await mudarNoBling(f.bling, j.blingId, 80);
+    for (let volta = 0; volta < 3; volta++) await rodarPromocoes({ ...f, agora: mais(fim, 1 + volta * 11) });
+    const t = await recarregar(pj.id);
+    conferir("DEVOLVENDO preso (conferir a mao): FALHOU na 3a, com o aviso de devolucao", [t.situacao, t.tentativas, /^Ao devolver:/.test(t.erro), /conferir à mão/.test(t.erro)], ["FALHOU", 3, true, true]);
+    conferir("e o Bling ja tinha voltado ao preco de antes (so o lugar pulado falhou)", await precoBling(f.bling, j.blingId), 100);
+  }
+
+  // ---- Conferencia diaria das ENCERRADA dos ultimos 7 dias ----
+  {
+    await zerar();
+    const k = await novo();
+    const l = await novo();
+    const f = falsos([k, l]);
+    await mudarNoBling(f.bling, k.blingId, 80); // o preco de K nao voltou
+    const encerrada = (item) =>
+      prisma.promocao.create({
+        data: {
+          produtoId: item.p.id, grupo: "LOJA_BALCAO", precoPromocional: 80, inicio, fim, situacao: "ENCERRADA", origem: "RISE",
+          precoAntes: { bling: 100, li: null }, passos: { bling: { aplicadoEm: inicio.toISOString(), devolvidoEm: fim.toISOString() }, li: { aplicadoEm: inicio.toISOString(), devolvidoEm: fim.toISOString() } },
+        },
+      });
+    const pk = await encerrada(k);
+    const pl = await encerrada(l);
+    const hoje = mais(fim, 60);
+    const c1 = await rodarPromocoes({ ...f, agora: hoje });
+    const tk = await recarregar(pk.id);
+    const tl = await recarregar(pl.id);
+    conferir("conferencia: o preco que nao voltou vira FALHOU com o que ficou", [c1.conferidas, tk.situacao, /^Conferência:/.test(tk.erro), /R\$80,00/.test(tk.erro)], [2, "FALHOU", true, true]);
+    conferir("conferencia: o que voltou fica ENCERRADA com conferidaEm", [tl.situacao, tl.conferidaEm?.toISOString()], ["ENCERRADA", hoje.toISOString()]);
+    conferir("conferencia: o aviso promocaoFalhou sai para a que nao voltou", (await avisosDevidos("promocaoFalhou", { agora: hoje.getTime() + 1000 })).some((x) => x.chave === `promocao-falhou:${pk.id}`), true);
+    const c2 = await rodarPromocoes({ ...f, agora: mais(hoje, 120) });
+    conferir("conferencia: so uma vez por dia", c2.conferidas, 0);
+    const velha = await encerrada(await novo());
+    await prisma.promocao.update({ where: { id: velha.id }, data: { fim: mais(fim, -8 * 24 * 60) } });
+    const c3 = await rodarPromocoes({ ...f, agora: mais(hoje, 25 * 60) });
+    conferir("conferencia: no dia seguinte confere de novo, e a de mais de 7 dias nao entra", c3.conferidas, 1);
+  }
+
+  // ---- O grupo ML fica parado ate a Tarefa 7 ----
+  {
+    await zerar();
+    const m = await novo();
+    const anuncioML = await prisma.anuncio.create({ data: { produtoId: m.p.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", idExterno: "MLB999" } });
+    const pm = await prisma.promocao.create({
+      data: { produtoId: m.p.id, grupo: "ML", anuncioId: anuncioML.id, mlb: "MLB999", precoPromocional: 80, precoAntes: {}, inicio, fim, situacao: "AGENDADA", origem: "RISE" },
+    });
+    const f = falsos([m]);
+    await rodarPromocoes({ ...f, agora });
+    conferir("ML: a rotina da Tarefa 6 nao pega o grupo ML", [(await recarregar(pm.id)).situacao, f.bling.chamadas.length], ["AGENDADA", 0]);
+  }
+}
 } finally {
   await limpar();
   await prisma.$disconnect();

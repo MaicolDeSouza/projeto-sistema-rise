@@ -15,6 +15,7 @@ import { avisoDeCatalogoPendente, textoDoAvisoDeCatalogo } from "@/lib/canaisDeV
 import { situacaoDoSaldo } from "@/lib/frete/saldo";
 import { aCaminhoDosProdutos } from "@/lib/compras/banco";
 import { entraNaListaDeMinimo } from "@/lib/compras/regras";
+import { dadosDoAvisoDeFalha } from "@/lib/promocoes/falha";
 
 import { ROTULO_DO_BOTAO, TIPOS_DE_AVISO } from "./avisosTipos";
 import { textoDoMotivo } from "@/lib/pedidos/reclamacoesTextos";
@@ -476,6 +477,20 @@ async function insumosAbaixoDoMinimo() {
   }));
 }
 
+/**
+ * Promocao da Central que FALHOU na ultima semana (04/12/2026): nao aplicou, nao devolveu ou, depois de encerrada, o preco
+ * nao voltou (a conferencia diaria). UM aviso por promocao (a chave nao repete). A rotina grava o `atualizadoEm` do
+ * instante da falha, entao a janela de 7 dias conta a partir dela.
+ */
+async function promocoesQueFalharam({ agora }) {
+  const promocoes = await prisma.promocao.findMany({
+    where: { situacao: "FALHOU", atualizadoEm: { gte: new Date(agora - SETE_DIAS_MS) } },
+    select: { id: true, precoPromocional: true, passos: true, erro: true, produto: { select: { sku: true, tituloBase: true } } },
+    orderBy: { atualizadoEm: "asc" },
+  });
+  return promocoes.map((p) => ({ chave: `promocao-falhou:${p.id}`, dados: dadosDoAvisoDeFalha(p) }));
+}
+
 const CALCULO = {
   novaVenda: novasVendas,
   reclamacaoML: reclamacoesAbertas,
@@ -494,6 +509,7 @@ const CALCULO = {
   perguntaML: () => [],
   mensagemML: () => [],
   insumoMinimo: () => insumosAbaixoDoMinimo(),
+  promocaoFalhou: promocoesQueFalharam,
 };
 
 /** Os avisos devidos de um tipo, ainda SEM o destinatario (a chave final e `<chave>:<chatId>`). */
@@ -512,6 +528,7 @@ export function caminhoDoAviso(chave) {
   if (fato === "saude") return "/configuracoes/saude";
   if (fato === "saldo-frete") return "/envios/saldo";
   if (fato === "insumo-minimo") return "/compras/estoque-minimo";
+  if (fato === "promocao-falhou") return "/canais-de-venda/promocoes";
   if (fato === "catalogo-ml") return `/canais-de-venda/mercado-livre/${id}`;
   return null;
 }

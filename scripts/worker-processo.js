@@ -58,6 +58,7 @@ const { relerConcorrentesML } = await import("../src/lib/canaisDeVenda/ml/relerC
 const { ativarAnunciosAguardandoEstoque } = await import("../src/lib/canaisDeVenda/ml/aguardandoEstoque.js");
 const { relerEstadosML } = await import("../src/lib/canaisDeVenda/ml/relerEstadoML.js");
 const { relerMonitorLI } = await import("../src/lib/canaisDeVenda/li/monitor.js");
+const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
 const { rodarAvisosDoTelegram, AVISOS_TELEGRAM_MS } = await import("../src/lib/telegram/avisos.js");
 const { registrarRotina, registrarMemoria } = await import("../src/lib/saude/registro.js");
 const { rodarLeituraDePedidos, processarNotificacoes } = await import("../src/lib/pedidos/leitura.js");
@@ -147,6 +148,13 @@ let estadoMLRelidoEm = 0;
 const RELER_MONITOR_LI_MS = INTERVALO_DOS_CANAIS_MS;
 let monitorLIRelidoEm = 0;
 let monitorLIEmCurso = false;
+
+/// A Central de promocoes (04/12/2026): aplica a AGENDADA que chegou, devolve a que passou do fim e confere uma vez por dia
+/// as encerradas. A cada 5 min, SEM `await` e uma por vez como o monitorLI: uma volta com muitas promocoes fala com o Bling
+/// (3 req/s) e com a LI, e nao pode segurar o laco (regra do deploy 168). So o worker normal.
+const PROMOCOES_MS = 5 * 60 * 1000;
+let promocoesRodadaEm = 0;
+let promocoesEmCurso = false;
 
 /// A rodada semanal (todo sabado 00:00, horario de Sao Paulo) e o relatorio dela: conferida a cada minuto, o que e barato
 /// (uma consulta). `RELATORIO_SEMANAL=false` desliga. So o worker normal, o da VPS.
@@ -733,6 +741,22 @@ async function laco() {
           .catch((erro) => logErro(`loja integrada: ${mensagem(erro)}`))
           .finally(() => {
             monitorLIEmCurso = false;
+          });
+      }
+      // A Central de promocoes (fora do `coletaPausada`). `rodarPromocoes` nunca lanca.
+      if (!FONTES && !SO_NO_PC && !encerrando && !promocoesEmCurso && Date.now() - promocoesRodadaEm >= PROMOCOES_MS) {
+        promocoesRodadaEm = Date.now();
+        promocoesEmCurso = true;
+        rodarRotina("promocoes", PROMOCOES_MS, () => rodarPromocoes())
+          .then((promocoes) => {
+            if (promocoes.motivo === "erro") logErro(`promocoes: ${promocoes.erro}`);
+            else if (promocoes.aplicadas || promocoes.devolvidas || promocoes.falhas || promocoes.conferidas) {
+              log(`promocoes: ${promocoes.aplicadas} aplicada(s), ${promocoes.devolvidas} devolvida(s), ${promocoes.conferidas} conferida(s), ${promocoes.falhas} falha(s)`);
+            }
+          })
+          .catch((erro) => logErro(`promocoes: ${mensagem(erro)}`))
+          .finally(() => {
+            promocoesEmCurso = false;
           });
       }
       if (!FONTES && !SO_NO_PC && process.env.HEALTHCHECKS_WORKER_URL && Date.now() - healthchecksBatidoEm >= PING_HEALTHCHECKS_MS) {

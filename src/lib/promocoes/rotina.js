@@ -1,0 +1,160 @@
+import { prisma } from "@/lib/db";
+import { clienteBling } from "@/lib/blingSync/cliente";
+import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
+import { aplicarLojaBalcao, conferirDevolvida, devolverLojaBalcao } from "@/lib/promocoes/lojaBalcao";
+import { MAXIMO_DE_TENTATIVAS, ESPERA_ENTRE_TENTATIVAS_MS, pegarParaAplicar, pegarParaDevolver } from "@/lib/promocoes/banco";
+import { comPrefixo } from "@/lib/promocoes/falha";
+
+/**
+ * A rotina `promocoes` do worker (spec 2026-12-04-central-de-promocoes, secao 7.4), a cada 5 minutos:
+ *   1. AGENDADA que chegou -> aplica (APLICANDO antes de escrever, pelo `pegarParaAplicar`);
+ *   2. ATIVA que passou do fim (ou saiu pelo "Sair") -> devolve;
+ *   3. uma vez por dia, confere que as ENCERRADA dos ultimos 7 dias tem o preco de volta.
+ *
+ * Nunca lanca (como as outras rotinas): um erro inesperado volta em `{ motivo: "erro", erro }` para a Saude do Rise.
+ * Por enquanto so o grupo LOJA_BALCAO: o ML entra na Tarefa 7.
+ */
+
+const DIA_MS = 24 * 60 * 60 * 1000;
+const JANELA_DA_CONFERENCIA_MS = 7 * DIA_MS;
+/// Teto de promocoes por volta: uma lista enorme de uma vez (carga) nao pode prender o worker; as demais saem na volta seguinte.
+const TETO_POR_VOLTA = 50;
+
+const mensagem = (erro) => String(erro?.message ?? erro);
+
+/** AGENDADA cujo fim ja passou antes de ser aplicada (o worker ficou parado): nao ha o que aplicar, vira CANCELADA. */
+async function expirarAgendadas(agora) {
+  await prisma.promocao.updateMany({
+    where: { grupo: "LOJA_BALCAO", situacao: "AGENDADA", fim: { lte: agora } },
+    data: { situacao: "CANCELADA", erro: "Passou do fim sem chegar a ser aplicada.", atualizadoEm: agora },
+  });
+}
+
+/**
+ * APLICANDO ou DEVOLVENDO com as 3 tentativas gastas e a locacao vencida: a volta caiu no meio (a rotina nunca fecha a
+ * tentativa sem gravar). Nao ha mais quem pegue, entao fecha como FALHOU para o aviso sair em vez de ficar preso.
+ */
+async function fecharEsgotadas(agora) {
+  const presas = await prisma.promocao.findMany({
+    where: { grupo: "LOJA_BALCAO", situacao: { in: ["APLICANDO", "DEVOLVENDO"] }, tentativas: { gte: MAXIMO_DE_TENTATIVAS }, proximaTentativaEm: { lte: agora } },
+    select: { id: true, situacao: true },
+  });
+  let falhas = 0;
+  for (const p of presas) {
+    const momento = p.situacao === "APLICANDO" ? "aplicar" : "devolver";
+    const { count } = await prisma.promocao.updateMany({
+      where: { id: p.id, situacao: p.situacao },
+      data: { situacao: "FALHOU", proximaTentativaEm: null, erro: comPrefixo(momento, "a rotina caiu no meio nas 3 tentativas. Conferir à mão o preço no Bling e na Loja Integrada."), atualizadoEm: agora },
+    });
+    falhas += count;
+  }
+  return falhas;
+}
+
+/**
+ * Grava o que a aplicacao ou a devolucao fez. Tudo (passos e precoAntes) vai a cada volta, ate a que falha: eles sao a unica
+ * memoria do preco de antes e do que cada lugar ja fez. O `updateMany` confere a situacao: se alguem a mudou por baixo
+ * (nao pode, hoje), a gravacao nao desfaz.
+ *
+ * @returns {Promise<"ok"|"tentar"|"falhou">} o que aconteceu com a promocao nesta volta
+ */
+async function gravarResultado(promocao, resultado, { momento, agora }) {
+  const dados = { passos: resultado.passos, atualizadoEm: agora };
+  if (resultado.precoAntes) dados.precoAntes = resultado.precoAntes;
+
+  let destino;
+  if (resultado.situacao === "ATIVA" || resultado.situacao === "ENCERRADA") {
+    Object.assign(dados, { situacao: resultado.situacao, tentativas: 0, proximaTentativaEm: null, erro: null });
+    destino = "ok";
+  } else if (resultado.situacao === "FALHOU" || promocao.tentativas >= MAXIMO_DE_TENTATIVAS) {
+    // Falha sem como tentar de novo (nenhum lugar tem o produto) ou as 3 tentativas gastas.
+    Object.assign(dados, { situacao: "FALHOU", proximaTentativaEm: null, erro: comPrefixo(momento, resultado.erro ?? "falhou") });
+    destino = "falhou";
+  } else {
+    // Segue na mesma situacao e espera 10 min; o erro fica visivel na Central enquanto isso.
+    Object.assign(dados, { proximaTentativaEm: new Date(agora.getTime() + ESPERA_ENTRE_TENTATIVAS_MS), erro: comPrefixo(momento, resultado.erro ?? "falhou") });
+    destino = "tentar";
+  }
+  await prisma.promocao.updateMany({ where: { id: promocao.id, situacao: promocao.situacao }, data: dados });
+  return destino;
+}
+
+/** A conferencia diaria: as ENCERRADA dos ultimos 7 dias estao com o preco de volta? */
+async function conferirEncerradas({ bling, li, agora }) {
+  const candidatas = await prisma.promocao.findMany({
+    where: {
+      grupo: "LOJA_BALCAO",
+      situacao: "ENCERRADA",
+      fim: { gte: new Date(agora.getTime() - JANELA_DA_CONFERENCIA_MS) },
+      OR: [{ conferidaEm: null }, { conferidaEm: { lte: new Date(agora.getTime() - DIA_MS) } }],
+    },
+    include: { produto: { select: { sku: true, tituloBase: true, blingId: true, precoVenda: true, anuncios: { select: { canal: true, idExterno: true } } } } },
+    orderBy: { fim: "asc" },
+    take: TETO_POR_VOLTA,
+  });
+  let conferidas = 0;
+  let falhas = 0;
+  for (const p of candidatas) {
+    const lida = await conferirDevolvida({ ...p, precoPromocional: Number(p.precoPromocional), produto: { ...p.produto, precoVenda: Number(p.produto.precoVenda) } }, { bling, li });
+    conferidas += 1;
+    if (lida.ok) {
+      await prisma.promocao.update({ where: { id: p.id }, data: { conferidaEm: agora, atualizadoEm: agora } });
+      continue;
+    }
+    // So nao conseguiu LER (rede, 429): nao prova que o preco ficou. Tenta de novo na proxima volta, sem alarme falso.
+    if (lida.diferencas.every((d) => /não consegui ler/.test(d))) {
+      falhas += 1;
+      continue;
+    }
+    await prisma.promocao.update({
+      where: { id: p.id },
+      data: { situacao: "FALHOU", erro: comPrefixo("conferir", lida.diferencas.join(" ")), atualizadoEm: agora },
+    });
+    falhas += 1;
+  }
+  return { conferidas, falhas };
+}
+
+/**
+ * Uma volta da rotina.
+ *
+ * @param {{ bling?, ml?, li?, agora?: Date }} [opcoes] os clientes sao os reais por padrao (os da escrita passam pelas
+ *   travas `exigirEscrita`); o teste passa os falsos. `ml` fica reservado para a Tarefa 7.
+ * @returns {Promise<{ aplicadas: number, devolvidas: number, falhas: number, conferidas: number, motivo?: string, erro?: string }>}
+ */
+export async function rodarPromocoes({ bling = null, ml = null, li = null, agora = new Date() } = {}) {
+  void ml;
+  const resultado = { aplicadas: 0, devolvidas: 0, falhas: 0, conferidas: 0 };
+  try {
+    const clientes = { bling: bling ?? clienteBling(), li: li ?? clienteLI(), agora };
+
+    await expirarAgendadas(agora);
+    resultado.falhas += await fecharEsgotadas(agora);
+
+    for (let i = 0; i < TETO_POR_VOLTA; i++) {
+      const promocao = await pegarParaAplicar(agora);
+      if (!promocao) break;
+      const feito = await aplicarLojaBalcao(promocao, clientes);
+      const destino = await gravarResultado(promocao, feito, { momento: "aplicar", agora });
+      if (destino === "ok") resultado.aplicadas += 1;
+      else resultado.falhas += 1;
+    }
+
+    for (let i = 0; i < TETO_POR_VOLTA; i++) {
+      const promocao = await pegarParaDevolver(agora);
+      if (!promocao) break;
+      const feito = await devolverLojaBalcao(promocao, clientes);
+      const destino = await gravarResultado(promocao, feito, { momento: "devolver", agora });
+      if (destino === "ok") resultado.devolvidas += 1;
+      else resultado.falhas += 1;
+    }
+
+    const conferencia = await conferirEncerradas(clientes);
+    resultado.conferidas = conferencia.conferidas;
+    resultado.falhas += conferencia.falhas;
+    return resultado;
+  } catch (erro) {
+    console.error("[promocoes] volta:", mensagem(erro));
+    return { ...resultado, motivo: "erro", erro: mensagem(erro) };
+  }
+}

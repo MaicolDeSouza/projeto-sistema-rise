@@ -124,6 +124,17 @@ const TIPOS = {
     linhas: ["Insumo abaixo do mínimo", `${trechoSeguro(nome, 60)} (${trechoSeguro(sku, 40)})`, `Estoque: ${Number(estoque) || 0} · mínimo: ${Number(minimo) || 0}`],
     caminho: "/compras/estoque-minimo",
   }),
+  // Promocao da Central que falhou (04/12/2026): o produto, o que falhou e ONDE o preco da promocao ficou, para a pessoa ir
+  // direto ao lugar certo. O botao abre a Central.
+  promocaoFalhou: ({ sku, nome, momento, ficou, erro }) => ({
+    linhas: [
+      momento === "conferir" ? `Promoção encerrada com o preço que não voltou: ${trechoSeguro(sku, 40)}` : `Promoção falhou ao ${momento === "devolver" ? "devolver" : "aplicar"}: ${trechoSeguro(sku, 40)}`,
+      trechoSeguro(nome, 60),
+      ficou ? `Preço da promoção que ficou: ${trechoSeguro(ficou, 100)}` : "",
+      trechoSeguro(erro),
+    ],
+    caminho: "/canais-de-venda/promocoes",
+  }),
   orcamento: ({ escopo, estado, percentual, tetoBrl }) => ({
     linhas: [
       `IA: orçamento ${ESCOPO[escopo] ?? escopo} em ${Math.round(Number(percentual))}% do teto de R$${formatarReais(tetoBrl)}`,
