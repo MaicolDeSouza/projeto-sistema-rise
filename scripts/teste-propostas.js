@@ -464,6 +464,20 @@ try {
   conferir("item copia o produto", [doProduto.codigoInterno, doProduto.precoUnitario, doProduto.custoUnitario, doProduto.unidade], ["ZZ-PROP-CLI-1", 100, 40, "UN"]);
   const achados = await banco.buscarProdutosParaProposta("zz-prop-cli");
   conferir("busca de produto", achados.map((a) => a.sku), ["ZZ-PROP-CLI-1"]);
+  // Central de promocoes (Tarefa 9): o preco sugerido do item e o EM VIGOR; o custo e o cadastro nao mudam.
+  {
+    const promo = await prisma.promocao.create({
+      data: { produtoId: produto.id, grupo: "LOJA_BALCAO", precoPromocional: 85, precoAntes: { bling: 100 }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "AGENDADA", origem: "RISE" },
+    });
+    conferir("promocao agendada: o item ainda copia o preco de tabela", (await banco.produtoParaProposta(produto.id)).precoUnitario, 100);
+    await prisma.promocao.update({ where: { id: promo.id }, data: { situacao: "ATIVA" } });
+    const emVigor = await banco.produtoParaProposta(produto.id);
+    conferir("promocao ativa da loja: o item copia o preco em vigor, o custo segue", [emVigor.precoUnitario, emVigor.custoUnitario], [85, 40]);
+    conferir("promocao ativa: a busca de produto mostra o preco em vigor", (await banco.buscarProdutosParaProposta("zz-prop-cli"))[0].preco, 85);
+    await prisma.promocao.update({ where: { id: promo.id }, data: { situacao: "ENCERRADA" } });
+    conferir("promocao encerrada: volta ao preco de tabela", (await banco.produtoParaProposta(produto.id)).precoUnitario, 100);
+    await prisma.promocao.delete({ where: { id: promo.id } });
+  }
 
   const entrada = {
     clienteNome: "ZZ Proposta Provisorio",

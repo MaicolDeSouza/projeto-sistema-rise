@@ -1339,6 +1339,89 @@ try {
       if (guardada) await prisma.rotinaDoWorker.create({ data: { id: guardada.id, ultimaOkEm: guardada.ultimaOkEm, ultimaFalhaEm: guardada.ultimaFalhaEm, ultimoErro: guardada.ultimoErro, aviso: guardada.aviso, duracaoMs: guardada.duracaoMs, intervaloMs: guardada.intervaloMs, dados: guardada.dados ?? undefined } });
     }
   }
+  // ---- Tarefa 9: o preco em vigor nos lugares que leem o preco ----
+  {
+    console.log("\nPreco em vigor (Tarefa 9)");
+    const { normalizarDoRise, diferencas, normalizarDoBling, assinaturaDoRise, normalizarFornecedoresDoRise } = await import("../src/lib/blingSync/campos.js");
+    const { sincronizarProduto } = await import("../src/lib/blingSync/envio.js");
+    const { lerProdutoDoRise } = await import("../src/lib/blingSync/leitura.js");
+    const { iconeBlingDoProduto } = await import("../src/lib/blingSync/estado.js");
+    const { gravarPrecoVenda } = await import("../src/lib/ajusteRapido.js");
+    const { devolverLojaBalcao } = await import("../src/lib/promocoes/lojaBalcao.js");
+    const vigor = { grupo: "LOJA_BALCAO", situacao: "ATIVA", precoPromocional: 80 };
+    const { criarBlingFalso } = await import("./lib/blingFalso.js");
+    const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+    const precoBling = async (bling, id) => (await bling.get(`/produtos/${id}`)).dados.data.preco;
+    const recarregar = (id) => prisma.promocao.findUnique({ where: { id } });
+    let seq9 = 0;
+    const novo = async ({ extra = {} } = {}) => {
+      seq9 += 1;
+      const sku = `ZZ-PROMO-T9-${seq9}`;
+      const p = await prisma.produto.create({ data: { sku, tituloBase: `ZZ Tarefa 9 ${seq9}`, precoVenda: 100, custo: 40, conferido: true, blingId: String(910 + seq9), ...extra } });
+      return { p, sku, blingId: 910 + seq9 };
+    };
+
+    // Puro: a comparacao com o Bling usa o preco em vigor; sem promocao, o de tabela.
+    conferir("Bling: sem promocao compara o preco de tabela", normalizarDoRise({ precoVenda: 100 }).preco, 100);
+    conferir("Bling: promocao ativa compara o preco da promocao", normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: vigor }).preco, 80);
+    conferir("Bling: promocao agendada nao vale", normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: { ...vigor, situacao: "AGENDADA" } }).preco, 100);
+    conferir(
+      "Bling: Bling no preco da promocao nao acende o '!' do preco",
+      diferencas(normalizarDoRise({ precoVenda: 100, promocaoLojaAtiva: vigor }), normalizarDoBling({ preco: 80 })).filter((d) => d.campo === "preco"),
+      [],
+    );
+
+    // No banco: Sincronizar durante a promocao nao empurra o preco de tabela por cima do Bling.
+    const item = await novo({ comLI: false, extra: { precoVenda: 100 } });
+    const promocao = await prisma.promocao.create({
+      data: { produtoId: item.p.id, grupo: "LOJA_BALCAO", precoPromocional: 80, precoAntes: { bling: 100, li: null }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "ATIVA", origem: "RISE", passos: {} },
+    });
+    const noBling = (preco) => ({ id: item.blingId, codigo: item.sku, nome: "Nome no Bling", preco, unidade: "Un", tributacao: {}, estoque: { minimo: 0, maximo: 0, localizacao: "" }, variacoes: [], midia: { imagens: { internas: [] } }, estrutura: {}, camposCustomizados: [] });
+    const patches = (b) => b.chamadas.filter((c) => c.metodo === "PATCH" && /^\/produtos\//.test(c.caminho));
+    {
+      const bling = criarBlingFalso({ produtos: [noBling(80)], exigirEscritaObrigatorio: false });
+      const lido = await lerProdutoDoRise(item.p.id);
+      conferir("lerProdutoDoRise traz a promocao ativa da loja", [lido.promocaoLojaAtiva?.situacao, Number(lido.promocaoLojaAtiva?.precoPromocional)], ["ATIVA", 80]);
+      const r = await sincronizarProduto(item.p.id, bling);
+      conferir("Sincronizar na promocao: ok e o preco nao esta entre os alterados", [r.ok, (r.alterados ?? []).some((a) => a.campo === "preco"), r.erro ?? null], [true, false, null]);
+      conferir("Sincronizar na promocao: nenhum PATCH leva o preco e o Bling segue em 80", [patches(bling).some((c) => c.corpo && "preco" in c.corpo), await precoBling(bling, item.blingId)], [false, 80]);
+      // A assinatura do icone e a do preco de TABELA: acabar a promocao nao acende o "!" por causa dela.
+      const depois = await prisma.produto.findUnique({ where: { id: item.p.id } });
+      const tabela = await lerProdutoDoRise(item.p.id);
+      delete tabela.promocaoLojaAtiva;
+      conferir("assinatura gravada = a do preco de tabela (sem a promocao)", depois.blingAssinatura, assinaturaDoRise(normalizarDoRise(tabela), normalizarFornecedoresDoRise(tabela.fornecedores)));
+      conferir("icone do Bling nao acende por causa da promocao", iconeBlingDoProduto({ ...depois, fornecedores: [], _count: { movimentosEstoque: 0 } }).divergente, false);
+    }
+    // Contraste: sem promocao ativa o mesmo Sincronizar manda o preco de tabela.
+    await prisma.promocao.update({ where: { id: promocao.id }, data: { situacao: "ENCERRADA" } });
+    {
+      const bling = criarBlingFalso({ produtos: [noBling(80)], exigirEscritaObrigatorio: false });
+      const r = await sincronizarProduto(item.p.id, bling);
+      conferir("sem promocao ativa o Sincronizar manda o preco de tabela", [r.ok, await precoBling(bling, item.blingId)], [true, 100]);
+    }
+
+    // Foco 2: o dono muda o precoVenda durante a promocao -> a devolucao manda o preco NOVO.
+    const outro = await novo({ comLI: false, extra: { precoVenda: 30 } });
+    const doOutro = await prisma.promocao.create({
+      data: { produtoId: outro.p.id, grupo: "LOJA_BALCAO", precoPromocional: 24, precoAntes: { bling: 30 }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "ATIVA", origem: "RISE", passos: { bling: { aplicadoEm: new Date().toISOString() } } },
+    });
+    conferir("edicao rapida do preco durante a promocao", (await gravarPrecoVenda(outro.p.id, "32")).ok, true);
+    const lida = await recarregar(doOutro.id);
+    conferir("Foco 2: precoAntes.bling vira 32; a LI nao depende do preco de tabela", [lida.precoAntes.bling, lida.precoAntes.li ?? null, Number((await prisma.produto.findUnique({ where: { id: outro.p.id } })).precoVenda)], [32, null, 32]);
+    {
+      const bling = criarBlingFalso({ produtos: [{ id: outro.blingId, codigo: outro.sku, nome: outro.sku, preco: 24 }], exigirEscritaObrigatorio: false });
+      const li = criarLojaIntegradaFalsa({ produtos: [] });
+      const d = await devolverLojaBalcao({ ...lida, precoPromocional: 24, produto: { sku: outro.sku, blingId: String(outro.blingId), anuncios: [] } }, { bling, li, agora: new Date() });
+      conferir("Foco 2: a devolucao manda 32 ao Bling", [d.situacao, d.erro, await precoBling(bling, outro.blingId)], ["ENCERRADA", null, 32]);
+    }
+    // Sem promocao aberta nada muda; promocao ja devolvida nao e mexida.
+    const solto = await novo({ comLI: false, extra: { precoVenda: 50 } });
+    await gravarPrecoVenda(solto.p.id, "55");
+    conferir("sem promocao: so o precoVenda muda", Number((await prisma.produto.findUnique({ where: { id: solto.p.id } })).precoVenda), 55);
+    await prisma.promocao.update({ where: { id: doOutro.id }, data: { passos: { bling: { devolvidoEm: new Date().toISOString() } } } });
+    await gravarPrecoVenda(outro.p.id, "33");
+    conferir("passo do Bling ja devolvido nao e reescrito", (await recarregar(doOutro.id)).precoAntes.bling, 32);
+  }
   await zerar();
 }
 } finally {

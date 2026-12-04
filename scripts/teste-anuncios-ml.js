@@ -2301,6 +2301,41 @@ try {
         await enviarMudancasML(id, { ml, lerFoto });
         conferir("enviar: o que o ML mudou volta ao do Rise", ml.itens.get(itemId).attributes.find((atributo) => atributo.id === "BRAND")?.value_name !== "MUDADO NO ML", true);
       }
+      // Central de promocoes (Tarefa 9): subir o preco de um anuncio em promocao do ML tira o anuncio dela. O envio pede a
+      // confirmacao ANTES de escrever; preco igual ou menor, ou promocao que nao esta ativa, segue sem perguntar.
+      {
+        const noML = ml.itens.get(itemId);
+        const precoLa = Number(noML.price);
+        const doAnuncio = await prisma.anuncio.findUnique({ where: { id }, select: { produtoId: true, dados: true } });
+        const promo = await prisma.promocao.create({
+          data: { produtoId: doAnuncio.produtoId, grupo: "ML", anuncioId: id, mlb: itemId, precoPromocional: Math.round(precoLa * 90) / 100, precoAntes: { ml: precoLa }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "ATIVA", origem: "ML_PAINEL", tipoML: "SELLER_CAMPAIGN", campanhaId: "ZZ-ML-C1" },
+        });
+        // O ML esta mais barato que o Rise: mandar o preco do Rise e SUBIR o preco do anuncio.
+        noML.price = precoLa - 10;
+        let inicio = ml.escritas.length;
+        let pedido = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("promocao do ML ativa + preco maior: pede a confirmacao (tipo da campanha, sem nome lido)", pedido, { ok: false, pedeConfirmacao: "Subir o preço tira o anúncio da promoção SELLER_CAMPAIGN. Enviar assim?" });
+        conferir("pedir a confirmacao nao escreve nada no ML", [ml.escritas.length - inicio, Number(ml.itens.get(itemId).price)], [0, precoLa - 10]);
+        // Com o nome que o espelho leu da campanha, o texto usa o nome.
+        await prisma.anuncio.update({ where: { id }, data: { dados: { ...doAnuncio.dados, promocoes: { ativas: [{ id: "ZZ-ML-C1", nome: "Semana ZZ" }], convites: [] } } } });
+        pedido = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("o nome da campanha lido pelo espelho entra no texto", pedido.pedeConfirmacao, "Subir o preço tira o anúncio da promoção Semana ZZ. Enviar assim?");
+        const confirmado = await enviarMudancasML(id, { ml, lerFoto, confirmarPromocao: true });
+        conferir("confirmado: envia e o preco chega ao ML", [confirmado.ok, Number(ml.itens.get(itemId).price)], [true, precoLa]);
+        // Preco igual ao do ML: nao ha o que perder, nao pergunta.
+        const igual = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("preco igual ao do ML: segue sem perguntar", [igual.ok, igual.pedeConfirmacao ?? null], [true, null]);
+        // Preco do Rise menor que o do ML: baixar nao tira da promocao.
+        ml.itens.get(itemId).price = precoLa + 10;
+        const menor = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("preco menor que o do ML: segue sem perguntar", [menor.ok, menor.pedeConfirmacao ?? null], [true, null]);
+        // Promocao que nao esta ativa nao pergunta.
+        ml.itens.get(itemId).price = precoLa - 10;
+        await prisma.promocao.update({ where: { id: promo.id }, data: { situacao: "ENCERRADA" } });
+        const encerrada = await enviarMudancasML(id, { ml, lerFoto });
+        conferir("promocao encerrada: segue sem perguntar", [encerrada.ok, encerrada.pedeConfirmacao ?? null], [true, null]);
+        await prisma.promocao.delete({ where: { id: promo.id } });
+      }
       // A regra de negocio do ML (UNITS_PER_PACK do 900309: 200 com aviso, e o ML troca o valor sozinho): a ficha falha com o motivo.
       {
         const marca = ml.itens.get(itemId).attributes.find((atributo) => atributo.id === "BRAND")?.value_name;

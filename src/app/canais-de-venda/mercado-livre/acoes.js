@@ -594,12 +594,12 @@ export async function validarNoMLAcao(anuncioId) {
  */
 // `moverBling` (08/11/2026): o OK do dono, por anuncio, para o vinculo do anuncio reaproveitado sair da loja ML_4h do Bling e
 // entrar na Rise_ML; sem ele o resultado traz `pedeBling` e o editor pergunta.
-export async function enviarMudancasMLAcao(anuncioId, { moverBling = false } = {}) {
+export async function enviarMudancasMLAcao(anuncioId, { moverBling = false, confirmarPromocao = false } = {}) {
   const negado = await negarSemAcessos(["acao.mercadoLivre.publicar", "executar"]);
   if (negado) return negado;
   if (!ehId(anuncioId)) return PEDIDO_INVALIDO;
   return protegendo(async () => {
-    const resultado = await enviarMudancasML(anuncioId, { ml: clienteML(), bling: clienteBling(), moverBling: moverBling === true });
+    const resultado = await enviarMudancasML(anuncioId, { ml: clienteML(), bling: clienteBling(), moverBling: moverBling === true, confirmarPromocao: confirmarPromocao === true });
     revalidatePath("/canais-de-venda/mercado-livre");
     return resultado;
   });

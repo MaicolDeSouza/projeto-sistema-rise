@@ -1,6 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { urlDe } from "@/lib/arquivos";
+import { precoEmVigor } from "@/lib/promocoes/regras";
 import { fotosDaProposta, urlDaFotoDoItem } from "@/lib/propostas/arquivos";
 import { garantirClienteDaProposta } from "@/lib/propostas/cliente";
 import { conferirProposta, conferirSituacao } from "@/lib/propostas/esquema";
@@ -245,6 +246,12 @@ export async function lerProposta(numeroDaProposta, opcoes = {}) {
   return proposta ? propostaParaTela(proposta, opcoes) : null;
 }
 
+/**
+ * A promocao da Loja e balcao em andamento do produto, para o preco SUGERIDO da proposta ser o em vigor (Central de promocoes):
+ * e o preco que a loja esta cobrando agora. So sugere: o operador edita o preco do item, e o custo e o cadastro nao mudam.
+ */
+const PROMOCAO_EM_VIGOR = { where: { grupo: "LOJA_BALCAO", situacao: "ATIVA" }, orderBy: { criadoEm: "desc" }, take: 1, select: { grupo: true, situacao: true, precoPromocional: true } };
+
 /** Os dados que o item copia do produto do Rise ao entrar: foto, codigo, nome, unidade, preco de venda e custo. */
 export async function produtoParaProposta(produtoId) {
   const produto = await prisma.produto.findUnique({
@@ -255,6 +262,7 @@ export async function produtoParaProposta(produtoId) {
       tituloBase: true,
       unidade: true,
       precoVenda: true,
+      promocoes: PROMOCAO_EM_VIGOR,
       custo: true,
       marca: true,
       modelo: true,
@@ -273,7 +281,7 @@ export async function produtoParaProposta(produtoId) {
     unidade: produto.unidade || "UN",
     marca: produto.marca ?? null,
     modelo: produto.modelo ?? null,
-    precoUnitario: numero(produto.precoVenda) ?? 0,
+    precoUnitario: numero(precoEmVigor(produto, produto.promocoes[0])) ?? 0,
     custoUnitario: numero(produto.custo),
   };
 }
@@ -292,6 +300,7 @@ export async function buscarProdutosParaProposta(texto) {
       sku: true,
       tituloBase: true,
       precoVenda: true,
+      promocoes: PROMOCAO_EM_VIGOR,
       estoque: true,
       ativo: true,
       arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } },
@@ -301,7 +310,7 @@ export async function buscarProdutosParaProposta(texto) {
     produtoId: p.id,
     sku: p.sku,
     nome: p.tituloBase,
-    preco: numero(p.precoVenda),
+    preco: numero(precoEmVigor(p, p.promocoes[0])),
     estoque: p.estoque ?? null,
     ativo: p.ativo,
     fotoUrl: p.arquivos[0] ? urlDe(p.sku, "IMAGEM", p.arquivos[0].arquivo) : null,

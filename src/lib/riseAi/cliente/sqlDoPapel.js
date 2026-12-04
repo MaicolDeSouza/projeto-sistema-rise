@@ -50,6 +50,8 @@ export const TABELAS_PROIBIDAS = [
   // O acompanhar pedido (fase 3): o envio e as tentativas so pela funcao `ia_situacao_do_pedido`.
   "Envio",
   "TentativaDePedidoIA",
+  // A promocao da Loja e balcao (Central de promocoes): o papel ve so o preco em vigor, pela visao `ia_produto_publico`.
+  "Promocao",
 ];
 
 /** Limites do acompanhar pedido DENTRO do banco (spec §8): valem mesmo com o servico invadido. */
@@ -179,6 +181,40 @@ GRANT SELECT, INSERT ON "MensagemIA" TO ${PAPEL};
 GRANT UPDATE ("avaliacao", "comentario", "avaliadoPor", "avaliadoEm") ON "MensagemIA" TO ${PAPEL};
 GRANT SELECT, INSERT ON "GastoIA" TO ${PAPEL};
 GRANT SELECT, INSERT, DELETE ON "ReservaDeGastoIA" TO ${PAPEL};
+`;
+}
+
+/**
+ * A migration `20261205b_preco_em_vigor_hobi` (Central de promocoes, Tarefa 9): o preco que o chat da loja diz ao cliente e o
+ * EM VIGOR. Durante uma promocao da Loja e balcao (grupo LOJA_BALCAO, situacao ATIVA) a loja cobra o preco da promocao, entao
+ * a coluna `preco` da visao passa a ser `COALESCE(<promocao ativa>, precoVenda)`; o resto da visao e igual a de
+ * `sqlDaMigration`. A promocao do ML nao entra (ela nao muda o preco da loja, regra de `precoEmVigor`). O papel continua sem
+ * concessao em `Promocao`: a visao roda com o dono, e so o numero da promocao sai dela.
+ *
+ * `CREATE OR REPLACE VIEW` aceita porque as colunas, a ordem e os tipos sao os mesmos (`numeric(12,2)` dos dois lados do
+ * COALESCE); o `teste:ia-isolamento` aplica a migration e confere o preco da promocao.
+ */
+export function sqlDaMigracaoDoPrecoEmVigor() {
+  return `-- Chat da loja (o Hobi): o preco da visao publica e o EM VIGOR, o da promocao da Loja e balcao quando ha uma ativa
+-- (Central de promocoes, Tarefa 9). GERADO por src/lib/riseAi/cliente/sqlDoPapel.js (\`sqlDaMigracaoDoPrecoEmVigor\`); o
+-- teste:ia-isolamento confere que este arquivo e igual a saida do gerador. O papel ${PAPEL} nao ganha concessao em "Promocao".
+CREATE OR REPLACE VIEW ia_produto_publico AS
+SELECT
+    p."sku" AS "sku",
+    p."tituloBase" AS "nome",
+    p."marca" AS "marca",
+    p."modelo" AS "modelo",
+    COALESCE((SELECT pr."precoPromocional" FROM "Promocao" pr WHERE pr."produtoId" = p."id" AND pr."grupo" = 'LOJA_BALCAO' AND pr."situacao" = 'ATIVA' ORDER BY pr."criadoEm" DESC LIMIT 1), p."precoVenda") AS "preco",
+    ${FAIXA} AS "faixa",
+    p."urlLojaIntegrada" AS "link",
+    (SELECT a."idExterno" FROM "Anuncio" a WHERE a."produtoId" = p."id" AND a."canal" = 'LOJA_INTEGRADA' AND a."idExterno" IS NOT NULL ORDER BY a."criadoEm" LIMIT 1) AS "liId",
+    (SELECT f."arquivo" FROM "ProdutoArquivo" f WHERE f."produtoId" = p."id" AND f."tipo" = 'IMAGEM' AND f."papel" = 'FOTO' ORDER BY f."principal" DESC, f."ordem", f."criadoEm" LIMIT 1) AS "foto",
+    p."descricaoBase" AS "descricao",
+    p."tipo"::text AS "tipo",
+    ${EXPRESSAO_BUSCA_PRODUTO} AS "busca",
+    ${EXPRESSAO_PUBLICA_PRODUTO} AS "buscaAmpla"
+FROM "Produto" p
+WHERE ${publicado("p")};
 `;
 }
 

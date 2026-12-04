@@ -471,7 +471,8 @@ async function gravarSincronizado(produto, campos, fornecedores, planoDasFotos =
     const fotos = fotosDoEnvio(produto, planoDasFotos);
     gravou = await gravarNoProduto(produto, {
       blingSincronizadoEm: new Date(),
-      blingAssinatura: assinaturaDoRise(campos, fornecedores),
+      // O preco de TABELA, nao o da promocao que `campos` pode carregar: a lista calcula a assinatura sem a promocao.
+      blingAssinatura: assinaturaDoRise({ ...campos, preco: normalizarDoRise(produto, { tabela: true }).preco }, fornecedores),
       ...(fotos === undefined ? {} : { blingFotos: fotos }),
     });
   } catch (erro) {

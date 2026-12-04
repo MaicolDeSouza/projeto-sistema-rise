@@ -8,6 +8,7 @@ import { negarSemAcesso, podeAgora, sessaoDeAcessos } from "@/lib/acessos/servid
 import { FornecedorDoProdutoSchema } from "@/lib/validacao";
 
 import { Prisma } from "@/generated/prisma/client";
+import { acompanharPrecoDeTabela } from "@/lib/promocoes/precoDuranteAPromocao";
 import { prisma } from "@/lib/db";
 import { RecusaDoInsumo, aplicarInsumoNoSalvar, conferirInsumoNoSalvar } from "@/lib/insumos/cadastro";
 import { estoqueDosFornecedores } from "@/lib/estoqueDoFornecedor";
@@ -1092,6 +1093,8 @@ export async function salvarProduto(id, _estadoAnterior, formData) {
       await gravarComposicaoDoCadastro(id, composicao, tx);
       if (pecasDoCadastro.gravar) await gravarPecasProprias(tx, id, pecasDoCadastro.gravar);
       await gravarInsumo(tx, id);
+      // Promocao da Loja e balcao no ar: a devolucao ao Bling manda o preco NOVO, nao o de antes da promocao.
+      await acompanharPrecoDeTabela(tx, id, salvo.precoVenda);
       // Peca que mudou de lugar (ou de codigo) leva junto os kits que a usam (no mesmo commit da peca).
       if (composicao.tipo !== "COMPOSICAO") await propagarLocalizacaoDaPeca(id, tx);
       return salvo;

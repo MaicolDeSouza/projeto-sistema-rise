@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { validarCnpj } from "@/lib/documentos";
 import { emCm, htmlParaTexto, unidadeDe } from "@/lib/integracoes/importarBling";
+import { precoEmVigor } from "@/lib/promocoes/regras";
 
 /**
  * Regras puras da sincronizacao Rise <-> Bling: o que se envia, como o Rise e o Bling
@@ -171,13 +172,18 @@ function descricaoDoRise(valor) {
 /**
  * O produto do Rise (a linha do Prisma) no formato comparavel: uma chave por campo de
  * `CAMPOS_DE_ENVIO`, vazio como null. Preco em 2 casas, peso em 3, medidas em 2.
+ *
+ * O preco e o EM VIGOR (Central de promocoes): com `produto.promocaoLojaAtiva` (a promocao LOJA_BALCAO ATIVA, que quem le o
+ * produto traz) o Bling esta no preco da promocao, que e o que o worker gravou la; comparar e enviar o preco de tabela
+ * acenderia um "!" falso e empurraria a tabela por cima da promocao. `tabela: true` ignora a promocao: a ASSINATURA do icone
+ * guarda sempre o preco de tabela, senao o fim da promocao acenderia o "!" sem ninguem ter mudado nada.
  */
-export function normalizarDoRise(produto) {
+export function normalizarDoRise(produto, { tabela = false } = {}) {
   const p = produto ?? {};
   return {
     nome: texto(p.tituloBase),
     descricao: descricaoDoRise(p.descricaoBase),
-    preco: positivoOuNull(p.precoVenda, 2),
+    preco: positivoOuNull(tabela ? p.precoVenda : precoEmVigor(p, p.promocaoLojaAtiva), 2),
     marca: maiusculas(p.marca),
     ean: texto(p.ean),
     // Unidade vazia fica vazia (nao vira "UN" por conta): quem decide e o cadastro.

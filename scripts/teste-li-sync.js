@@ -891,6 +891,19 @@ try {
     const putsP = liP.chamadas.filter((c) => c.metodo === "PUT").length;
     conferir("segunda sincronização não manda o preço de novo", [(await sincronizarProdutoLI(pp.id, liP)).alterados, liP.chamadas.filter((c) => c.metodo === "PUT").length], [[], putsP]);
 
+    // Central de promocoes (Tarefa 9): durante a promocao da Loja e balcao o `promocional` da LI e o da promocao e o `cheio` e o
+    // preco de tabela. O Sincronizar nao pode apagar o promocional, nem a comparacao do "!" olhar para ele.
+    {
+      const pr = await prisma.produto.create({ data: { ...MEDIDAS, sku: "ZZ-LI-20P", tituloBase: "Placa promo", ncm: "85364900", conferido: true, precoVenda: 20, seoTituloLI: "T", seoDescricaoLI: "D" } });
+      await prisma.promocao.create({ data: { produtoId: pr.id, grupo: "LOJA_BALCAO", precoPromocional: 12, precoAntes: { bling: 20, li: null }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), situacao: "ATIVA", origem: "RISE", passos: {} } });
+      const liPr = criarLojaIntegradaFalsa({ produtos: [{ id: 802, sku: "ZZ-LI-20P", nome: "Placa promo", apelido: "/placa-promo", ncm: "8536.49.00", peso: "0.200", altura: 1, largura: 2, profundidade: 3, seo: "/api/v1/seo/82", preco_cheio: "18.0000", preco_custo: "5.0000", preco_promocional: "12.0000", estoque_quantidade: 6 }], seos: { 82: { title: "T", description: "D" } } });
+      await lerParaPopupLI(pr.id, liPr);
+      const envioPr = await sincronizarProdutoLI(pr.id, liPr);
+      const naLIPr = liPr.produtos().find((p) => p.id === 802);
+      conferir("promocao ativa: o Sincronizar manda o cheio de tabela e NAO apaga o promocional", [envioPr.ok, Number(naLIPr.preco_cheio), Number(naLIPr.preco_promocional)], [true, 20, 12]);
+      conferir("promocao ativa: o promocional da LI nao acende o '!' do preco", [(await sincronizarProdutoLI(pr.id, liPr)).alterados], [[]]);
+    }
+
     // Falha no PUT do preço: etapa "preco", anúncio em ERRO, assinatura intacta.
     await prisma.produto.update({ where: { id: pp.id }, data: { precoVenda: 17 } });
     const hashAntes = (await anuncioLIDoProduto(pp.id)).hashConteudo;

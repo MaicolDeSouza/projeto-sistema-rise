@@ -27,13 +27,15 @@ if (process.env.RISE_PRODUCAO) {
   process.exit(2);
 }
 
-const { PAPEL, COLUNAS_DO_PRODUTO_PUBLICO, TABELAS_PROIBIDAS, sqlDaMigration, sqlDaMigracaoDoWhatsappDaEmpresa, sqlDaMigracaoDoPedido } = await import("../src/lib/riseAi/cliente/sqlDoPapel.js");
+const { PAPEL, COLUNAS_DO_PRODUTO_PUBLICO, TABELAS_PROIBIDAS, sqlDaMigration, sqlDaMigracaoDoWhatsappDaEmpresa, sqlDaMigracaoDoPedido, sqlDaMigracaoDoPrecoEmVigor } = await import("../src/lib/riseAi/cliente/sqlDoPapel.js");
 
 const MIGRATION = "prisma/migrations/20261120b_ia_papel_e_visoes/migration.sql";
 // 22/11/2026: a visao da configuracao passou a entregar os dois WhatsApp da empresa (e so eles).
 const MIGRATION_DO_WHATSAPP = "prisma/migrations/20261122_ia_whatsapp_da_empresa/migration.sql";
 // Fase 3 (22/11/2026): o acompanhar pedido, so pela funcao `ia_situacao_do_pedido`.
 const MIGRATION_DO_PEDIDO = "prisma/migrations/20261123_ia_situacao_do_pedido/migration.sql";
+// Central de promocoes (04/12/2026): o preco da visao publica e o em vigor (promocao da Loja e balcao ativa).
+const MIGRATION_DO_PRECO = "prisma/migrations/20261205b_preco_em_vigor_hobi/migration.sql";
 if (process.argv.includes("--gravar-migration")) {
   mkdirSync("prisma/migrations/20261120b_ia_papel_e_visoes", { recursive: true });
   writeFileSync(MIGRATION, sqlDaMigration());
@@ -41,7 +43,9 @@ if (process.argv.includes("--gravar-migration")) {
   writeFileSync(MIGRATION_DO_WHATSAPP, sqlDaMigracaoDoWhatsappDaEmpresa());
   mkdirSync("prisma/migrations/20261123_ia_situacao_do_pedido", { recursive: true });
   writeFileSync(MIGRATION_DO_PEDIDO, sqlDaMigracaoDoPedido());
-  console.log(`gravado: ${MIGRATION}, ${MIGRATION_DO_WHATSAPP} e ${MIGRATION_DO_PEDIDO}`);
+  mkdirSync("prisma/migrations/20261205b_preco_em_vigor_hobi", { recursive: true });
+  writeFileSync(MIGRATION_DO_PRECO, sqlDaMigracaoDoPrecoEmVigor());
+  console.log(`gravado: ${MIGRATION}, ${MIGRATION_DO_WHATSAPP}, ${MIGRATION_DO_PEDIDO} e ${MIGRATION_DO_PRECO}`);
   process.exit(0);
 }
 
@@ -112,6 +116,8 @@ try {
   conferir("a migration do WhatsApp da empresa e a saida do gerador", doWhatsapp === sqlDaMigracaoDoWhatsappDaEmpresa().trim(), true);
   const doPedido = existsSync(MIGRATION_DO_PEDIDO) ? readFileSync(MIGRATION_DO_PEDIDO, "utf8").replace(/\r\n/g, "\n").trim() : null;
   conferir("a migration do pedido e a saida do gerador", doPedido === sqlDaMigracaoDoPedido().trim(), true);
+  const doPreco = existsSync(MIGRATION_DO_PRECO) ? readFileSync(MIGRATION_DO_PRECO, "utf8").replace(/\r\n/g, "\n").trim() : null;
+  conferir("a migration do preco em vigor e a saida do gerador", doPreco === sqlDaMigracaoDoPrecoEmVigor().trim(), true);
 
   // ---------- O papel existe, sem superpoderes e com os tetos ----------
   const [papel] = (await dono.query(`SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls, rolconnlimit, rolconfig, rolcanlogin FROM pg_roles WHERE rolname = $1`, [PAPEL])).rows;
@@ -161,6 +167,21 @@ try {
   conferir("os dois WhatsApp chegam pela visao", await linhas(`SELECT "whatsappComercial", "whatsappTecnico" FROM ia_configuracao`), [{ whatsappComercial: daEmpresa.celular ?? null, whatsappTecnico: daEmpresa.whatsappTecnico ?? null }]);
   conferir("nem a chave Pix nem a conta pela visao", [await codigoSql(`SELECT "chavePix" FROM ia_configuracao`), await codigoSql(`SELECT "conta" FROM ia_configuracao`)], ["42703", "42703"]);
   conferir("o publicado aparece, so com a faixa", await linhas(`SELECT "sku", "preco"::float AS "preco", "faixa" FROM ia_produto_publico WHERE "sku" = 'ZZ-LOJA-PUB'`), [{ sku: "ZZ-LOJA-PUB", preco: 19.9, faixa: "poucas unidades" }]);
+  // O preco da visao e o EM VIGOR (Central de promocoes): a promocao ATIVA da Loja e balcao, senao o de tabela. A do ML nao entra.
+  {
+    const pub = await prisma.produto.findUnique({ where: { sku: "ZZ-LOJA-PUB" }, select: { id: true } });
+    const dadosDaPromocao = { produtoId: pub.id, precoAntes: { bling: 19.9 }, inicio: new Date(Date.now() - 3600000), fim: new Date(Date.now() + 86400000), origem: "RISE" };
+    const precoDaVisao = async () => (await linhas(`SELECT "preco"::float AS "preco" FROM ia_produto_publico WHERE "sku" = 'ZZ-LOJA-PUB'`))[0]?.preco;
+    const agendada = await prisma.promocao.create({ data: { ...dadosDaPromocao, grupo: "LOJA_BALCAO", precoPromocional: 15.5, situacao: "AGENDADA" } });
+    conferir("preco em vigor: promocao agendada nao vale", await precoDaVisao(), 19.9);
+    await prisma.promocao.update({ where: { id: agendada.id }, data: { situacao: "ATIVA" } });
+    conferir("preco em vigor: promocao ativa da loja vira o preco da visao", await precoDaVisao(), 15.5);
+    conferir("preco em vigor: o papel continua sem ler a tabela de promocoes", await codigoSql(`SELECT 1 FROM "Promocao" LIMIT 1`), "42501");
+    await prisma.promocao.update({ where: { id: agendada.id }, data: { situacao: "ENCERRADA" } });
+    const doML = await prisma.promocao.create({ data: { ...dadosDaPromocao, grupo: "ML", precoPromocional: 10, situacao: "ATIVA", anuncioId: (await prisma.anuncio.create({ data: { produtoId: pub.id, canal: "MERCADO_LIVRE" } })).id, mlb: "MLBZZLOJA1", tipoML: "SELLER_CAMPAIGN" } });
+    conferir("preco em vigor: encerrada e promocao do ML nao mudam o preco", await precoDaVisao(), 19.9);
+    await prisma.promocao.delete({ where: { id: doML.id } });
+  }
   conferir("o que nao esta na loja nao aparece", (await linhas(`SELECT 1 FROM ia_produto_publico WHERE "sku" = 'ZZ-LOJA-OCULTO'`)).length, 0);
   conferir("o inativo nao aparece", (await linhas(`SELECT 1 FROM ia_produto_publico WHERE "sku" = 'ZZ-LOJA-INATIVO'`)).length, 0);
   conferir("a localizacao e o NCM nao estao no texto de busca", (await linhas(`SELECT 1 FROM ia_produto_publico WHERE "sku" = 'ZZ-LOJA-PUB' AND ("buscaAmpla" LIKE '%z9%' OR "buscaAmpla" LIKE '%85423190%')`)).length, 0);

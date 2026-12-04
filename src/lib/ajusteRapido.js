@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { ehKit, propagarLocalizacaoDaPeca, recalcularKitsDaPeca } from "@/lib/composicaoBanco";
+import { acompanharPrecoDeTabela } from "@/lib/promocoes/precoDuranteAPromocao";
 import { MAXIMO_ESTOQUE, MOTIVOS, MOTIVOS_DO_SISTEMA, novoSaldo, tipoValido } from "@/lib/estoque";
 
 /**
@@ -62,7 +63,11 @@ export async function gravarPrecoVenda(id, valor) {
   }
 
   try {
-    await prisma.produto.update({ where: { id }, data: { precoVenda: numero.toFixed(2) } });
+    // Na mesma transacao: durante uma promocao da Loja e balcao, a devolucao tem de mandar o preco novo (`precoAntes.bling`).
+    await prisma.$transaction(async (tx) => {
+      await tx.produto.update({ where: { id }, data: { precoVenda: numero.toFixed(2) } });
+      await acompanharPrecoDeTabela(tx, id, numero);
+    });
     return { ok: true };
   } catch (erro) {
     return falha(erro);

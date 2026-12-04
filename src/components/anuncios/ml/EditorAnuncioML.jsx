@@ -160,6 +160,9 @@ export default function EditorAnuncioML({
   // para bling"): o servidor nao devolve mais `pedeBling`. A caixa abaixo so aparece se um servidor antigo ainda pedir; os refs
   // seguram a resposta dela para o envio seguinte.
   const respondeuBling = useRef(false);
+  // "Subir o preco tira o anuncio da promocao ... Enviar assim?" (Central de promocoes): o texto que o servidor devolveu
+  // (`pedeConfirmacao`), ou `null` com a pergunta fechada. "Enviar assim" repete o envio com `confirmarPromocao`.
+  const [perguntaDaPromocao, setPerguntaDaPromocao] = useState(null);
   const moverEscolhido = useRef(false);
   // Id do anuncio novo salvo antes do Publicar: o `aoSalvar` (troca de endereco) espera a janela do Publicar fechar.
   const trocaPendente = useRef(null);
@@ -442,7 +445,7 @@ export default function EditorAnuncioML({
    * e a tela le pela rota (uma Server Action esperaria o envio acabar). So vale o andamento de numero maior que o de antes de
    * enviar. O fim vem depois da releitura do anuncio ("Conferir o resultado no ML"): o Fechar nao aparece com a tela velha.
    */
-  function enviarMudancas(moverBling = false) {
+  function enviarMudancas(moverBling = false, confirmarPromocao = false) {
     setErroDasMudancas(null);
     // O titulo so no anuncio reaproveitado (a impressao tem a chave) e o atacado so no que ja tem a base dele; o Bling so
     // com o vinculo ainda por mover.
@@ -463,11 +466,17 @@ export default function EditorAnuncioML({
       }, 400);
       let resultado;
       try {
-        resultado = await enviarMudancasMLAcao(idAtual, { moverBling: moverBling === true });
+        resultado = await enviarMudancasMLAcao(idAtual, { moverBling: moverBling === true, confirmarPromocao: confirmarPromocao === true });
       } catch {
         resultado = { ok: false, erro: "Não foi possível falar com o servidor." };
       } finally {
         clearInterval(relogio);
+      }
+      // Nada foi escrito no ML: o popup de etapas fecha e a pergunta abre no lugar dele.
+      if (resultado?.pedeConfirmacao) {
+        setAndamento(null);
+        setPerguntaDaPromocao(resultado.pedeConfirmacao);
+        return;
       }
       const final = await lerAndamentoNoServidor(ROTA_DO_ANDAMENTO, idAtual);
       setAndamento((atual) => {
@@ -913,6 +922,32 @@ export default function EditorAnuncioML({
     </div>
   );
 
+  // "Subir o preco tira o anuncio da promocao": pergunta antes de o envio escrever; Cancelar fecha sem enviar nada.
+  const caixaDaPromocao = perguntaDaPromocao && (
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/50 p-4 text-left font-normal normal-case" {...propsDoFundo(() => setPerguntaDaPromocao(null))}>
+      <section role="alertdialog" aria-modal="true" aria-labelledby="ml-promocao-titulo" className="w-full max-w-md rounded-lg border border-borda bg-superficie p-4 shadow-2xl">
+        <p id="ml-promocao-titulo" className="text-sm font-semibold">
+          {perguntaDaPromocao}
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" autoFocus onClick={() => setPerguntaDaPromocao(null)} className="rounded border border-borda px-3 py-1.5 text-sm hover:bg-fundo">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setPerguntaDaPromocao(null);
+              enviarMudancas(moverEscolhido.current, true);
+            }}
+            className="rounded bg-acento px-3 py-1.5 text-sm font-medium text-white hover:opacity-90"
+          >
+            Enviar assim
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+
   if (!janela) {
     return (
       <div className="space-y-4">
@@ -931,6 +966,7 @@ export default function EditorAnuncioML({
         {popupDasMudancas}
         {caixaDePergunta}
         {caixaDoBling}
+        {caixaDaPromocao}
       </div>
     );
   }
@@ -999,6 +1035,7 @@ export default function EditorAnuncioML({
       {popupDasMudancas}
       {caixaDePergunta}
       {caixaDoBling}
+      {caixaDaPromocao}
 
       {confirmandoSaida && (
         <div

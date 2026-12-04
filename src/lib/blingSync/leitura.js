@@ -162,9 +162,11 @@ export async function codigosDasPecasNoBling(cliente, bling) {
  */
 export async function lerProdutoDoRise(produtoId) {
   if (!produtoId) return null;
-  return prisma.produto.findUnique({
+  const produto = await prisma.produto.findUnique({
     where: { id: String(produtoId) },
     include: {
+      // A promocao da Loja e balcao em andamento: o Bling esta no preco dela, e `normalizarDoRise` compara e envia por ele.
+      promocoes: { where: { grupo: "LOJA_BALCAO", situacao: "ATIVA" }, orderBy: { criadoEm: "desc" }, take: 1 },
       fornecedores: {
         include: { fornecedor: { select: { cnpj: true, nome: true } } },
         orderBy: [{ padrao: "desc" }, { id: "asc" }],
@@ -186,6 +188,9 @@ export async function lerProdutoDoRise(produtoId) {
       },
     },
   });
+  if (!produto) return null;
+  const { promocoes, ...resto } = produto;
+  return { ...resto, promocaoLojaAtiva: promocoes[0] ?? null };
 }
 
 // ---------------------------------------------------------------------------

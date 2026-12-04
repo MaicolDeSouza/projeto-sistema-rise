@@ -13,6 +13,7 @@ import { bytesDaFoto, emAndamento, fiscalDoPrincipal, lerFotoDoDisco, tipoDaFoto
 import { FOTO_BANNER_KIT, ID_BANNER_KIT } from "./bannerDoKit";
 import { textoDaRecusaML } from "./respostas";
 import { reutilizadoPendente } from "./rotulos";
+import { prisma } from "@/lib/db";
 import { guardarContaDoEditorSemFalhar } from "@/lib/canaisDeVenda/ml/contaDoEditor";
 
 /**
@@ -68,14 +69,15 @@ const PARTES_DA_TELA = ["descricao", "fotos", "pacote", "preco", "ficha", "prazo
  * @returns {Promise<{ ok: boolean, enviadas: string[], avisos?: string[], erro?: string, parte?: string,
  *   pedeBling?: { de: string|null, codigo: string, itemId: string }, bling?: object }>}
  */
-export async function enviarMudancasML(anuncioId, { ml, bling = null, lerFoto = lerFotoDoDisco } = {}) {
+export async function enviarMudancasML(anuncioId, { ml, bling = null, lerFoto = lerFotoDoDisco, confirmarPromocao = false } = {}) {
   if (emAndamento.has(anuncioId)) return { ok: false, enviadas: [], erro: "Envio em andamento." };
   emAndamento.add(anuncioId);
   // O andamento do popup do editor (26/10/2026): cada etapa marcada aqui, lida pela rota `/api/mercado-livre/progresso`.
   const progresso = iniciarProgressoML(anuncioId);
   try {
-    const resultado = await enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso });
-    if (!resultado.ok) progresso.falhou(resultado.erro ?? "O envio não foi concluído.");
+    const resultado = await enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso, confirmarPromocao });
+    // A pergunta antes de escrever nao e falha: o popup de etapas nem chega a abrir (o editor mostra a pergunta).
+    if (!resultado.ok && !resultado.pedeConfirmacao) progresso.falhou(resultado.erro ?? "O envio não foi concluído.");
     return resultado;
   } catch (erro) {
     console.error("[ml atualizar]", erro);
@@ -87,7 +89,32 @@ export async function enviarMudancasML(anuncioId, { ml, bling = null, lerFoto = 
   }
 }
 
-async function enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso }) {
+/**
+ * O texto da pergunta quando o envio SOBE o preco de um anuncio com promocao do ML ativa (a do Rise ou a do painel), ou nulo
+ * quando nao ha o que perguntar. "Subir" e comparado com o preco que o ML tem AGORA (lido do item): o envio manda a tela
+ * inteira sempre, e o mesmo preco ou um menor nao tira o anuncio da promocao. O <nome> e o nome da campanha que o espelho leu
+ * (`dados.promocoes.ativas`, por id), senao o tipo dela (`tipoML`, ex.: SELLER_CAMPAIGN), senao "do ML". Item que nao se
+ * consegue ler nao pergunta: a escrita seguinte ja fala o erro do ML.
+ */
+async function perguntaDaPromocaoDoML(anuncioId, { ml, itemId, precoNovo }) {
+  if (!(precoNovo > 0)) return null;
+  const promocao = await prisma.promocao.findFirst({ where: { anuncioId, grupo: "ML", situacao: "ATIVA" }, orderBy: { criadoEm: "desc" } });
+  if (!promocao) return null;
+  let precoNoML = Number.NaN;
+  try {
+    const lido = await ml.get(`/items/${itemId}`);
+    if (lido?.ok) precoNoML = Number(lido.dados?.price);
+  } catch {
+    return null;
+  }
+  if (!(precoNovo > precoNoML)) return null;
+  const anuncio = await prisma.anuncio.findUnique({ where: { id: anuncioId }, select: { dados: true } });
+  const doEspelho = (anuncio?.dados?.promocoes?.ativas ?? []).find((item) => item?.id && String(item.id) === String(promocao.campanhaId ?? ""));
+  const nome = doEspelho?.nome || promocao.tipoML || "do ML";
+  return `Subir o preço tira o anúncio da promoção ${nome}. Enviar assim?`;
+}
+
+async function enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso, confirmarPromocao }) {
   const carregado = await carregarAnuncioML(anuncioId);
   if (!carregado.ok) return { ok: false, enviadas: [], erro: carregado.erro };
   const { rascunho, contexto, publicacao } = carregado;
@@ -109,6 +136,12 @@ async function enviarUmaVez(anuncioId, { ml, bling, lerFoto, progresso }) {
   const codigo = String(rascunho.composicao ? rascunho.composicao.codigo : principal?.sku ?? "").trim();
   const enviadas = [];
   const avisos = [];
+
+  // Central de promocoes: subir o preco de um anuncio em promocao do ML tira o anuncio dela. Pergunta ANTES de escrever.
+  if (partes.includes("preco") && !confirmarPromocao) {
+    const pergunta = await perguntaDaPromocaoDoML(anuncioId, { ml, itemId, precoNovo: Number(conteudo.preco) });
+    if (pergunta) return { ok: false, pedeConfirmacao: pergunta };
+  }
 
   if (partes.length === 0) {
     for (const etapa of ["permissao", "ler", ...PARTES_DO_ENVIO_ML]) progresso.feita(etapa, "nada a enviar");
