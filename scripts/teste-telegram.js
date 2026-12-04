@@ -50,7 +50,10 @@ async function limpar() {
   }
   // As vendas de teste (a nova venda com foto): os itens saem junto (Cascade), e antes dos produtos.
   await prisma.pedidoDeVenda.deleteMany({ where: { idExterno: { startsWith: "ZZ-TG-" } } });
+  // O pedido de compra do insumo de teste sai antes do produto e do fornecedor.
+  await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { startsWith: "ZZ-TG " } } } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-TG-" } } });
+  await prisma.fornecedor.deleteMany({ where: { nome: { startsWith: "ZZ-TG " } } });
   await prisma.gastoIA.deleteMany({ where: { referencia: { startsWith: "zz-tg-" } } });
   await prisma.job.deleteMany({ where: { payload: { path: ["zzTg"], equals: true } } });
   await prisma.auditoriaDeAcesso.deleteMany({ where: { quem: { startsWith: "zz-tg-" } } });
@@ -350,7 +353,7 @@ try {
     const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
     const { estadoDoTelegram } = await import("../src/lib/telegram/estado.js");
     const padrao = configuracaoPadrao("pc");
-    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true } });
+    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true } });
     conferir("os tipos de aviso tem rotulo", TIPOS_DE_AVISO.every((tipo) => typeof ROTULO_DO_AVISO[tipo] === "string" && ROTULO_DO_AVISO[tipo].length > 5), true);
     conferir("zod recusa aviso que nao e booleano", validarConfiguracao({ ...padrao, telegram: { ligado: true, avisos: { ...padrao.telegram.avisos, orcamento: "sim" } } }).ok, false);
     conferir("zod aceita o padrao", validarConfiguracao(padrao).ok, true);
@@ -401,7 +404,7 @@ try {
     await gravarConfiguracao({ telegram: { ligado: false } }, { usuario: "zz-tg-admin" });
     conferir("bot desligado nao faz nada", (await a.rodarAvisosDoTelegram({ agora: sp2030("2025-03-10"), ...soTeste })).motivo, "desligado");
     // A Saude do Rise fica desligada aqui: ela le o estado real do PC (disco, banco) e e testada em teste:saude.
-    await gravarConfiguracao({ telegram: { ligado: true, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: false } } }, { usuario: "zz-tg-admin" });
+    await gravarConfiguracao({ telegram: { ligado: true, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: false, insumoMinimo: false } } }, { usuario: "zz-tg-admin" });
     await prisma.conexao.deleteMany({ where: { servico: "TELEGRAM" } });
     conferir("sem token nao faz nada", (await a.rodarAvisosDoTelegram({ agora: sp2030("2025-03-10"), ...soTeste })).motivo, "sem-token");
     await salvarConexao("TELEGRAM", { segredo: { token: TOKEN }, status: "CONECTADO", conectadoEm: new Date() });
@@ -639,6 +642,52 @@ try {
     await a.rodarAvisosDoTelegram({ agora: agoraReal + 180000, ...comFoto, cliente: criarClienteTelegram({ token: TOKEN, requisitar: bloqV.requisitar }) });
     const linhaV5 = await prisma.avisoTelegram.findFirst({ where: { chatId: "zz-tg-chat-dono", texto: { contains: "Bloqueada" } } });
     conferir("bloqueado na foto: nao tenta o texto e nao insiste", [bloqV.mensagens.filter((m) => m.text.includes("Bloqueada")).length, linhaV5?.tentativas, linhaV5?.enviadoEm], [0, 3, null]);
+
+    // Insumo abaixo do minimo (04/12/2026): um aviso por queda, com o botao que abre a reposicao de Compras.
+    console.log("\nInsumo abaixo do minimo");
+    const { TIPOS_DE_AVISO: TODOS, ROTULO_DO_AVISO: ROTULOS, ROTULO_DO_BOTAO: BOTOES } = await import("../src/lib/telegram/avisosTipos.js");
+    const compras = await import("../src/lib/compras/banco.js");
+    conferir("tipo, rotulo e botao do insumo", [TODOS.includes("insumoMinimo"), ROTULOS.insumoMinimo, BOTOES.insumoMinimo, a.caminhoDoAviso("insumo-minimo:abc:55")], [true, "Insumo abaixo do mínimo", "Abrir reposição", "/compras/estoque-minimo"]);
+    // O que ficou pendente dos blocos de cima sai da frente (o teto e de 10 mensagens por volta).
+    await prisma.avisoTelegram.updateMany({ where: { chatId: { startsWith: "zz-tg-" }, enviadoEm: null }, data: { enviadoEm: new Date() } });
+    const soInsumo = (ligado) => ({ telegram: { ligado: true, avisos: Object.fromEntries(TODOS.map((tipo) => [tipo, ligado && tipo === "insumoMinimo"])) } });
+    await gravarConfiguracao(soInsumo(true), { usuario: "zz-tg-admin" });
+    const insumo = await prisma.produto.create({ data: { sku: "ZZ-TG-INS", tituloBase: "ZZ-TG Saquinho", insumo: true, insumoTipo: "SAQUINHO_ZIP", estoque: 180, estoqueMinimo: 200 } });
+    const falsoI = criarTelegramFalso();
+    const clienteI = criarClienteTelegram({ token: TOKEN, requisitar: falsoI.requisitar, urlPublica: "https://rise.4hobby.com.br" });
+    const doInsumo = () => falsoI.mensagens.filter((m) => m.text.includes("ZZ-TG-INS"));
+    let volta = 0;
+    const rodadaDoInsumo = async () => {
+      const antes = doInsumo().length;
+      await a.rodarAvisosDoTelegram({ agora: new Date("2025-03-20T12:00:00.000Z").getTime() + volta++ * 60000, cliente: clienteI, ...soTeste, ...semPausa });
+      return doInsumo().length - antes;
+    };
+    const estoqueDoInsumo = (estoque) => prisma.produto.update({ where: { id: insumo.id }, data: { estoque } });
+
+    conferir("avisa uma vez", [await rodadaDoInsumo(), await rodadaDoInsumo()], [1, 0]);
+    conferir("texto", doInsumo().at(-1).text.split("\n").slice(0, 3), ["Insumo abaixo do mínimo", "ZZ-TG Saquinho (ZZ-TG-INS)", "Estoque: 180 · mínimo: 200"]);
+    conferir("botao", doInsumo().at(-1).reply_markup.inline_keyboard[0][0], { text: "Abrir reposição", url: "https://rise.4hobby.com.br/compras/estoque-minimo" });
+    await estoqueDoInsumo(250);
+    const subiu = await rodadaDoInsumo();
+    await estoqueDoInsumo(150);
+    conferir("voltou e caiu de novo avisa de novo", [subiu, await rodadaDoInsumo(), doInsumo().at(-1).text.includes("Estoque: 150 · mínimo: 200")], [0, 1, true]);
+
+    // Pedido a caminho que cobre o minimo: sai da conta (e rearma); cancelado o pedido, avisa de novo.
+    const fornecedorI = await prisma.fornecedor.create({ data: { nome: "ZZ-TG Fornecedor", cnpj: null, prazoEntregaDias: 7 } });
+    const vinculoI = await prisma.produtoFornecedor.create({ data: { produtoId: insumo.id, fornecedorId: fornecedorI.id, codigo: "ZZTG-N2", descricao: "Saquinho pacote com 1000", precoFornecedor: 35, precoCusto: 0.035, fator: 1000, padrao: true } });
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: `insumo-minimo:${insumo.id}:` } } });
+    const pedidoI = await compras.adicionarAoPedido({ produtoId: insumo.id, vinculoId: vinculoI.id, quantidade: 1 });
+    await compras.mudarStatus(pedidoI.pedidoId, "ENVIADO");
+    conferir("com pedido a caminho nao avisa", await rodadaDoInsumo(), 0);
+    await prisma.pedidoDeCompra.deleteMany({ where: { id: pedidoI.pedidoId } });
+
+    await estoqueDoInsumo(0);
+    conferir("insumo zerado nao entra no produto que zerou", [(await a.avisosDevidos("produtoZerou", {})).some((aviso) => aviso.dados.sku === "ZZ-TG-INS"), (await a.avisosDevidos("insumoMinimo", {})).filter((aviso) => aviso.dados.sku === "ZZ-TG-INS").map((aviso) => [aviso.chave, aviso.dados.estoque, aviso.dados.minimo])], [false, [[`insumo-minimo:${insumo.id}`, 0, 200]]]);
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: `insumo-minimo:${insumo.id}:` } } });
+    await gravarConfiguracao(soInsumo(false), { usuario: "zz-tg-admin" });
+    conferir("tipo desmarcado nao avisa", await rodadaDoInsumo(), 0);
+    await prisma.produto.update({ where: { id: insumo.id }, data: { ativo: false } });
+    conferir("insumo inativo nao conta", (await a.avisosDevidos("insumoMinimo", {})).some((aviso) => aviso.dados.sku === "ZZ-TG-INS"), false);
   }
 
   {

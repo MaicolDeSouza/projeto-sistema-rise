@@ -13,6 +13,8 @@ import { limitesDoDia } from "@/lib/riseAi/revisao";
 import { coletarSaude, itensEmFalha } from "@/lib/saude/coletar";
 import { avisoDeCatalogoPendente, textoDoAvisoDeCatalogo } from "@/lib/canaisDeVenda/ml/estadoNoML";
 import { situacaoDoSaldo } from "@/lib/frete/saldo";
+import { aCaminhoDosProdutos } from "@/lib/compras/banco";
+import { entraNaListaDeMinimo } from "@/lib/compras/regras";
 
 import { ROTULO_DO_BOTAO, TIPOS_DE_AVISO } from "./avisosTipos";
 import { textoDoMotivo } from "@/lib/pedidos/reclamacoesTextos";
@@ -84,10 +86,11 @@ const minutosDesde = (data, agora) => {
 /**
  * Produto ativo com estoque zero. Na PRIMEIRA volta com o aviso ligado, os que ja estao zerados viram a linha de base
  * (gravados como "ja enviados", sem mensagem): senao o dono receberia o catalogo inteiro de uma vez. Produto que volta a
- * ter estoque perde as linhas dele, e o proximo zero avisa de novo.
+ * ter estoque perde as linhas dele, e o proximo zero avisa de novo. O insumo fica de fora: ele nao e mercadoria, e o
+ * aviso dele e o do minimo (`insumosAbaixoDoMinimo`).
  */
 async function produtosZerados() {
-  const zerados = await prisma.produto.findMany({ where: { ativo: true, estoque: { lte: 0 } }, select: { id: true, sku: true, tituloBase: true } });
+  const zerados = await prisma.produto.findMany({ where: { ativo: true, insumo: false, estoque: { lte: 0 } }, select: { id: true, sku: true, tituloBase: true } });
   const zeradoAgora = new Set(zerados.map((produto) => produto.id));
 
   // Rearma quem voltou a ter estoque: as linhas de produto-zerou de quem nao esta mais zerado saem.
@@ -239,7 +242,7 @@ async function zeradosDaJanela(naJanela) {
   const linhas = await prisma.avisoTelegram.findMany({ where: { tipo: "produtoZerou", chatId: { not: CHAT_DA_BASE }, criadoEm: naJanela }, select: { chave: true } });
   const ids = [...new Set(linhas.map((linha) => linha.chave.split(":")[1]))];
   if (ids.length === 0) return [];
-  const produtos = await prisma.produto.findMany({ where: { id: { in: ids }, ativo: true, estoque: { lte: 0 } }, select: { sku: true, tituloBase: true }, orderBy: { sku: "asc" } });
+  const produtos = await prisma.produto.findMany({ where: { id: { in: ids }, ativo: true, insumo: false, estoque: { lte: 0 } }, select: { sku: true, tituloBase: true }, orderBy: { sku: "asc" } });
   return produtos.map((produto) => ({ sku: produto.sku, nome: produto.tituloBase }));
 }
 
@@ -447,6 +450,32 @@ async function saldoDoFreteBaixo() {
   return [{ chave: `saldo-frete:${new Date(situacao.baixoDesde).toISOString()}`, dados: { saldo: situacao.saldo, limite: situacao.limite } }];
 }
 
+/**
+ * Insumo (saquinho, etiqueta, ribbon, caixa) abaixo do estoque minimo (04/12/2026): a mesma conta da reposicao de Compras
+ * (`entraNaListaDeMinimo`: estoque mais o que ja esta a caminho abaixo do minimo). UM aviso por queda: a linha fica
+ * enquanto ele esta abaixo, e sai quando volta ao minimo (ou ganha um pedido a caminho que cobre), para a proxima queda
+ * avisar de novo. Sem linha de base: sao poucos, e o que ja esta abaixo ao ligar o aviso e justamente o que comprar.
+ */
+async function insumosAbaixoDoMinimo() {
+  const candidatos = await prisma.produto.findMany({
+    where: { insumo: true, ativo: true, estoqueMinimo: { not: null }, estoque: { lt: prisma.produto.fields.estoqueMinimo } },
+    select: { id: true, sku: true, tituloBase: true, estoque: true, estoqueMinimo: true, insumo: true, conferido: true, ativo: true, tipo: true, pecasProprias: true },
+    orderBy: { sku: "asc" },
+  });
+  const caminhos = await aCaminhoDosProdutos(candidatos.map((produto) => produto.id));
+  const abaixo = candidatos.filter((produto) => entraNaListaDeMinimo(produto, caminhos.get(produto.id)));
+  const abaixoAgora = new Set(abaixo.map((produto) => produto.id));
+
+  const comAviso = await prisma.avisoTelegram.findMany({ where: { tipo: "insumoMinimo" }, select: { id: true, chave: true } });
+  const rearmar = comAviso.filter((linha) => !abaixoAgora.has(linha.chave.split(":")[1])).map((linha) => linha.id);
+  if (rearmar.length) await prisma.avisoTelegram.deleteMany({ where: { id: { in: rearmar } } });
+
+  return abaixo.map((produto) => ({
+    chave: `insumo-minimo:${produto.id}`,
+    dados: { id: produto.id, sku: produto.sku, nome: produto.tituloBase, estoque: produto.estoque, minimo: produto.estoqueMinimo },
+  }));
+}
+
 const CALCULO = {
   novaVenda: novasVendas,
   reclamacaoML: reclamacoesAbertas,
@@ -464,6 +493,7 @@ const CALCULO = {
   // so existe para o interruptor da aba Canais.
   perguntaML: () => [],
   mensagemML: () => [],
+  insumoMinimo: () => insumosAbaixoDoMinimo(),
 };
 
 /** Os avisos devidos de um tipo, ainda SEM o destinatario (a chave final e `<chave>:<chatId>`). */
@@ -481,6 +511,7 @@ export function caminhoDoAviso(chave) {
   if (fato === "resumo") return "/rise-ai/revisao";
   if (fato === "saude") return "/configuracoes/saude";
   if (fato === "saldo-frete") return "/envios/saldo";
+  if (fato === "insumo-minimo") return "/compras/estoque-minimo";
   if (fato === "catalogo-ml") return `/canais-de-venda/mercado-livre/${id}`;
   return null;
 }

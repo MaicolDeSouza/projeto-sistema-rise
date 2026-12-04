@@ -119,6 +119,11 @@ const TIPOS = {
     linhas: [`Produto zerou: ${sku}`, trechoSeguro(nome, 60)],
     caminho: `/produtos/${id}`,
   }),
+  // Insumo abaixo do minimo (04/12/2026): o botao "Abrir reposição" leva a lista de Compras, onde ele ja esta.
+  insumoMinimo: ({ sku, nome, estoque, minimo }) => ({
+    linhas: ["Insumo abaixo do mínimo", `${trechoSeguro(nome, 60)} (${trechoSeguro(sku, 40)})`, `Estoque: ${Number(estoque) || 0} · mínimo: ${Number(minimo) || 0}`],
+    caminho: "/compras/estoque-minimo",
+  }),
   orcamento: ({ escopo, estado, percentual, tetoBrl }) => ({
     linhas: [
       `IA: orçamento ${ESCOPO[escopo] ?? escopo} em ${Math.round(Number(percentual))}% do teto de R$${formatarReais(tetoBrl)}`,

@@ -4,7 +4,7 @@
  * `avisosDevidos` (avisos.js).
  */
 
-export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML"];
+export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo"];
 
 export const ROTULO_DO_AVISO = {
   resumoDoDia: "Resumo do dia às 20h",
@@ -25,10 +25,15 @@ export const ROTULO_DO_AVISO = {
   perguntaML: "Pergunta nova no Mercado Livre",
   // Fase 2 (pos-venda): a mensagem de quem ja comprou, com os mesmos botoes e pelo mesmo modulo.
   mensagemML: "Mensagem de comprador no Mercado Livre",
+  // Insumos (04/12/2026): saquinho, etiqueta, ribbon ou caixa que caiu abaixo do estoque minimo; um aviso por queda.
+  insumoMinimo: "Insumo abaixo do mínimo",
 };
 
-/** O texto do botao de cada aviso: "Abrir no Rise", menos o do saldo, que leva a recarga (pedido do dono em 23/11/2026). */
-export const ROTULO_DO_BOTAO = { saldoFrete: "Adicionar saldo" };
+/**
+ * O texto do botao de cada aviso: "Abrir no Rise", menos o do saldo, que leva a recarga (pedido do dono em 23/11/2026),
+ * e o do insumo, que leva a reposicao de Compras.
+ */
+export const ROTULO_DO_BOTAO = { saldoFrete: "Adicionar saldo", insumoMinimo: "Abrir reposição" };
 
 /** O que a configuracao de fabrica traz: bot desligado e todos os avisos marcados (ligar o bot ja manda tudo). */
 export function telegramPadrao() {
