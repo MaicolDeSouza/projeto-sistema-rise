@@ -5,6 +5,7 @@ import { useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Mail } from "lucide-react";
 
+import { reabrirPromocaoAcao } from "@/app/canais-de-venda/promocoes/acoes";
 import JanelaPromocao from "@/components/promocoes/JanelaPromocao";
 import JanelaSairDaPromocao from "@/components/promocoes/JanelaSairDaPromocao";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
@@ -28,12 +29,54 @@ function textoDoEstado(estado) {
       return "devolvendo…";
     case "FALHOU":
       return "falhou";
+    case "CANCELADA":
+      return "cancelada";
     default:
       return estado.situacao.toLowerCase();
   }
 }
 
-function Estado({ estado, prefixo = null }) {
+/**
+ * O desfazer do Sair de uma AGENDADA: reabre a cancelada como nova AGENDADA (o servidor confere o piso de novo). A recusa
+ * fica na propria celula, em vermelho, com o motivo (regra 8: resposta ao clique e estado).
+ */
+function Reabrir({ estado, podeEditar }) {
+  const router = useRouter();
+  const [ocupado, setOcupado] = useState(false);
+  const [erro, setErro] = useState(null);
+  async function reabrir() {
+    setOcupado(true);
+    setErro(null);
+    const resposta = await reabrirPromocaoAcao(estado.id);
+    setOcupado(false);
+    if (!resposta?.ok) setErro(resposta?.erro ?? "Não foi possível reabrir.");
+    else router.refresh();
+  }
+  return (
+    <span className="flex flex-col">
+      <span className="flex items-center gap-2 whitespace-nowrap text-suave" title={estado.prefixo ?? undefined}>
+        <span>cancelada</span>
+        <button
+          type="button"
+          onClick={reabrir}
+          disabled={!podeEditar || ocupado}
+          title={!podeEditar ? "Sem permissão para reabrir a promoção." : `Reabrir: ${emDinheiro(estado.preco)} até ${ultimoDiaDaPromocao(estado.fim)}`}
+          className="text-acento hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:no-underline"
+        >
+          {ocupado ? "Reabrindo…" : "Reabrir"}
+        </button>
+      </span>
+      {erro && (
+        <span className="max-w-56 truncate text-xs text-red-700" role="alert" title={erro}>
+          {erro}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function Estado({ estado, prefixo = null, podeEditar = false }) {
+  if (estado.reabrivel) return <Reabrir estado={{ ...estado, prefixo }} podeEditar={podeEditar} />;
   const falhou = estado.situacao === "FALHOU";
   const doPainel = estado.origem === "ML_PAINEL";
   const titulo = [prefixo, falhou ? estado.motivo : null, doPainel ? "Criada no painel do Mercado Livre: encerre por lá." : null].filter(Boolean).join("\n");
@@ -136,12 +179,12 @@ export default function TabelaDePromocoes({ linhas, ordenar, direcao, podeEditar
                   <td className="whitespace-nowrap px-3 py-2 text-right font-medium tabular-nums">
                     {linha.dinheiroParado > 0 ? emDinheiro(linha.dinheiroParado) : <span className="text-suave">—</span>}
                   </td>
-                  <td className="px-3 py-2">{linha.loja ? <Estado estado={linha.loja} /> : <span className="text-suave">—</span>}</td>
+                  <td className="px-3 py-2">{linha.loja ? <Estado estado={linha.loja} podeEditar={podeEditar} /> : <span className="text-suave">—</span>}</td>
                   <td className="px-3 py-2">
                     {linha.ml.promocoes.length > 0 ? (
                       <span className="flex flex-col gap-0.5">
                         {linha.ml.promocoes.map((estado) => (
-                          <Estado key={estado.id} estado={estado} prefixo={estado.titulo} />
+                          <Estado key={estado.id} estado={estado} prefixo={estado.titulo} podeEditar={podeEditar} />
                         ))}
                       </span>
                     ) : convite ? (

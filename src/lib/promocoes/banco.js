@@ -290,6 +290,48 @@ export async function sairDaPromocao(id, { login = null, agora = new Date() } = 
 }
 
 // ---------------------------------------------------------------------------
+// Reabrir a cancelada (desfazer do Sair)
+// ---------------------------------------------------------------------------
+
+/**
+ * Reabre a promocao CANCELADA (pedido do dono em 04/12/2026: "pode ter a opcao de reabrir"; o desfazer do Sair de uma
+ * AGENDADA). Cria uma NOVA AGENDADA pelo `criarPromocao`, com o preco, o fim e a campanha da cancelada, entao tudo vale de
+ * novo (piso com o custo de hoje, uma aberta por lugar, 14 dias); o inicio nunca volta ao passado (vira agora). A cancelada
+ * fica de historico, marcada com `passos.reabertaComo` (reabrir duas vezes recusa). So a do Rise: a CANCELADA nunca foi
+ * aplicada, e a ENCERRADA (Sair de uma ATIVA) nao reabre por aqui (o preco ja voltou; para outra, Promocao).
+ */
+export async function reabrirPromocao(id, { login = null, agora = new Date(), taxasLI, ml = null } = {}) {
+  const velha = await prisma.promocao.findUnique({ where: { id: String(id ?? "") } });
+  if (!velha) recusar("Não encontrei esta promoção.");
+  if (velha.origem !== "RISE") recusar("Promoção criada no painel do Mercado Livre: reabra por lá.");
+  if (velha.situacao !== "CANCELADA") recusar("Só promoção cancelada pode ser reaberta.");
+  if (velha.passos?.reabertaComo) recusar("Esta promoção já foi reaberta.");
+  if (velha.fim.getTime() <= new Date(agora).getTime()) recusar("Esta promoção já passou do fim: crie outra em Promoção.");
+
+  const inicio = velha.inicio.getTime() > new Date(agora).getTime() ? velha.inicio : new Date(agora);
+  const nova = await criarPromocao(
+    {
+      produtoId: velha.produtoId,
+      grupo: velha.grupo,
+      anuncioId: velha.anuncioId,
+      precoPromocional: Number(velha.precoPromocional),
+      inicio,
+      fim: velha.fim,
+      // Vem do banco (a cancelada foi validada ao nascer), nunca da tela.
+      tipoML: velha.tipoML,
+      campanhaId: velha.campanhaId,
+      mlBancaPercentual: velha.mlBancaPercentual === null ? null : Number(velha.mlBancaPercentual),
+    },
+    { login, agora, taxasLI, ml },
+  );
+  await prisma.promocao.update({
+    where: { id: velha.id },
+    data: { passos: { ...(velha.passos ?? {}), reabertaComo: nova.id, reabertaEm: new Date(agora).toISOString(), reabertaPor: login } },
+  });
+  return nova;
+}
+
+// ---------------------------------------------------------------------------
 // Pegar para o worker
 // ---------------------------------------------------------------------------
 

@@ -501,7 +501,7 @@ try {
 
 // ---- Registro, rotina do worker, conferencia diaria e Sair (Tarefa 6): Bling e LI falsos, sem rede ----
 {
-  const { criarPromocao, sairDaPromocao, pegarParaAplicar, pegarParaDevolver } = await import("../src/lib/promocoes/banco.js");
+  const { criarPromocao, sairDaPromocao, reabrirPromocao, pegarParaAplicar, pegarParaDevolver } = await import("../src/lib/promocoes/banco.js");
   const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
   // Segundo guarda (restricoes.md): a rotina so olha produtos ZZ-PROMO-*; e nao roda se ha promocao aberta de produto real.
   // Aberta, FALHOU ou ENCERRADA nos ultimos 7 dias (a conferencia diaria as leria): tudo isso e de produto real.
@@ -635,6 +635,45 @@ try {
     conferir("sair de ATIVA: DEVOLVENDO com fim = agora", [saindo.situacao, saindo.fim.toISOString(), saindo.encerradoPor], ["DEVOLVENDO", mais(agora, 30).toISOString(), "maicol"]);
     const dv = await rodar({ ...fh, agora: mais(agora, 31) });
     conferir("e a rotina devolve na volta seguinte", [dv.devolvidas, (await recarregar(ph.id)).situacao, await precoBling(fh.bling, h.blingId)], [1, "ENCERRADA", 100]);
+  }
+
+  // ---- Reabrir a CANCELADA (pedido do dono em 04/12/2026: "pode ter a opcao de reabrir") ----
+  {
+    await zerar();
+    const r = await novo();
+    const antes = new Date("2026-12-09T12:00:00Z");
+    // Criada na vespera para comecar hoje; cancelada; reaberta hoje no meio do dia: o inicio passa a ser agora (nao volta ao passado).
+    const pr = await criarPromocao(dadosDe(r), { ...opcoes, agora: antes });
+    await sairDaPromocao(pr.id, { login: "maicol", agora: antes });
+    const reaberta = await reabrirPromocao(pr.id, { ...opcoes, login: "maicol" });
+    conferir("reabrir: nova AGENDADA com o mesmo preco e fim, inicio = agora", [reaberta.situacao, Number(reaberta.precoPromocional), reaberta.fim.toISOString(), reaberta.inicio.toISOString(), reaberta.criadoPor], ["AGENDADA", 80, fim.toISOString(), agora.toISOString(), "maicol"]);
+    const velha = await recarregar(pr.id);
+    conferir("reabrir: a cancelada fica de historico, marcada com a nova", [velha.situacao, velha.passos?.reabertaComo], ["CANCELADA", reaberta.id]);
+    conferir("reabrir de novo recusa", /já foi reaberta/.test((await recusou(() => reabrirPromocao(pr.id, opcoes))) ?? ""), true);
+    conferir("reabrir AGENDADA recusa", /só promoção cancelada/i.test((await recusou(() => reabrirPromocao(reaberta.id, opcoes))) ?? ""), true);
+    const fr = falsos([r]);
+    await rodar({ ...fr, agora });
+    conferir("reabrir: a rotina aplica a reaberta", [(await recarregar(reaberta.id)).situacao, await precoBling(fr.bling, r.blingId)], ["ATIVA", 80]);
+    const { listarParaCentral: listaR } = await import("../src/lib/promocoes/lista.js");
+    const reabertaNaLista = (await listaR({ busca: r.sku, parados: false, agora })).linhas[0]?.loja ?? null;
+    conferir("lista: reaberta mostra a nova (ATIVA), nao a cancelada", [reabertaNaLista?.situacao, reabertaNaLista?.reabrivel], ["ATIVA", false]);
+
+    // Cancelada que ja passou do fim: nao ha o que reabrir.
+    await zerar();
+    const s = await novo();
+    const ps = await criarPromocao(dadosDe(s), opcoes);
+    await sairDaPromocao(ps.id, { login: "maicol", agora });
+    conferir("reabrir depois do fim recusa", /já passou do fim/.test((await recusou(() => reabrirPromocao(ps.id, { ...opcoes, agora: mais(fim, 1) }))) ?? ""), true);
+    // O piso vale de novo: custo que subiu acima do preco da promocao recusa (a regra e a do criar).
+    await prisma.produto.update({ where: { id: s.p.id }, data: { custo: 90 } });
+    conferir("reabrir confere o piso de novo", /Não dá para criar a promoção/.test((await recusou(() => reabrirPromocao(ps.id, opcoes))) ?? ""), true);
+    conferir("reabrir recusado nao marca a cancelada", (await recarregar(ps.id)).passos?.reabertaComo ?? null, null);
+    // A lista mostra a cancelada (com o Reabrir) enquanto nao passou do fim e nao foi reaberta; aberta do mesmo lugar ganha dela.
+    const { listarParaCentral: lista } = await import("../src/lib/promocoes/lista.js");
+    const celula = async (sku, quando) => (await lista({ busca: sku, parados: false, agora: quando })).linhas[0]?.loja ?? null;
+    const naLista = await celula(s.sku, agora);
+    conferir("lista: cancelada aparece com Reabrir", [naLista?.situacao, naLista?.reabrivel], ["CANCELADA", true]);
+    conferir("lista: cancelada depois do fim some", await celula(s.sku, mais(fim, 1)), null);
   }
 
   // ---- 3 falhas -> FALHOU e um aviso so ----

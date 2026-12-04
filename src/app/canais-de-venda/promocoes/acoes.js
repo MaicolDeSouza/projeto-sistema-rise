@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { executarComAcesso } from "@/lib/acessos/servidor";
-import { criarPromocao, entrarNaCampanha, sairDaPromocao } from "@/lib/promocoes/banco";
+import { criarPromocao, entrarNaCampanha, reabrirPromocao, sairDaPromocao } from "@/lib/promocoes/banco";
 import { lerParaCampanha } from "@/lib/promocoes/campanhas";
 import { lerParaPromocao } from "@/lib/promocoes/janela";
 import { entradaDaTela } from "@/lib/promocoes/regras";
@@ -56,6 +56,17 @@ export async function sairDaPromocaoAcao(id) {
       const promocao = await sairDaPromocao(String(id ?? ""), { login: quem(sessao) });
       revalidatePath(CAMINHO);
       return { id: promocao.id, situacao: promocao.situacao };
+    }),
+  );
+}
+
+/** Reabre a CANCELADA (o desfazer do Sair): nova AGENDADA pelo `criarPromocao`, com o preco e o fim dela. */
+export async function reabrirPromocaoAcao(id) {
+  return executarComAcesso(RECURSO, "editar", async (sessao) =>
+    comRecusa(async () => {
+      const nova = await reabrirPromocao(String(id ?? ""), { login: quem(sessao) });
+      revalidatePath(CAMINHO);
+      return { id: nova.id, situacao: nova.situacao };
     }),
   );
 }

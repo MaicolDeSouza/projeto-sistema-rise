@@ -221,11 +221,18 @@ function estadoDaPromocao(promocao, precoVolta = null) {
     saivel:
       promocao.origem === "RISE" &&
       (promocao.situacao === "AGENDADA" || promocao.situacao === "ATIVA" || (promocao.situacao === "FALHOU" && lugaresComPrecoDaPromocao(promocao).length > 0)),
+    // Reabrir (o desfazer do Sair de uma AGENDADA): a lista so mostra a CANCELADA que ainda da para reabrir (`visivel`).
+    reabrivel: promocao.situacao === "CANCELADA",
   };
 }
 
+/** CANCELADA do Rise que ainda nao passou do fim e nao foi reaberta: aparece com o Reabrir (pedido do dono em 04/12/2026). */
+const reabrivel = (promocao, agora) =>
+  promocao.situacao === "CANCELADA" && promocao.origem === "RISE" && !promocao.passos?.reabertaComo && new Date(promocao.fim).getTime() > agora.getTime();
+
 function visivel(promocao, agora) {
   if (ABERTAS.includes(promocao.situacao)) return true;
+  if (reabrivel(promocao, agora)) return true;
   if (promocao.situacao !== "FALHOU") return false;
   return lugaresComPrecoDaPromocao(promocao).length > 0 || agora.getTime() - new Date(promocao.atualizadoEm).getTime() < FALHA_VISIVEL_MS;
 }
@@ -240,7 +247,7 @@ async function montarLinhas(pagina, agora) {
       arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } },
       anuncios: { where: { canal: "MERCADO_LIVRE" }, select: { id: true, status: true, idExterno: true, titulo: true, dados: true } },
       promocoes: {
-        where: { situacao: { in: [...ABERTAS, "FALHOU"] } },
+        where: { situacao: { in: [...ABERTAS, "FALHOU", "CANCELADA"] } },
         orderBy: { criadoEm: "desc" },
         select: { id: true, grupo: true, situacao: true, origem: true, precoPromocional: true, inicio: true, fim: true, mlb: true, anuncioId: true, erro: true, passos: true, atualizadoEm: true },
       },
@@ -251,8 +258,9 @@ async function montarLinhas(pagina, agora) {
   return pagina.map((calc) => {
     const produto = porId.get(calc.id);
     const promocoes = produto.promocoes.filter((promocao) => visivel(promocao, agora));
-    // Aberta antes de falhada: a celula mostra o que esta valendo.
-    const primeiro = (lista) => lista.find((p) => ABERTAS.includes(p.situacao)) ?? lista[0] ?? null;
+    // Aberta antes de falhada, falhada antes de cancelada: a celula mostra o que esta valendo (ou o que pede atencao).
+    const primeiro = (lista) =>
+      lista.find((p) => ABERTAS.includes(p.situacao)) ?? lista.find((p) => p.situacao === "FALHOU") ?? lista[0] ?? null;
     const daLoja = primeiro(promocoes.filter((p) => p.grupo === "LOJA_BALCAO"));
     // No ML cada anuncio tem a sua: uma por anuncio (a aberta, ou a falhada).
     const doML = [];
