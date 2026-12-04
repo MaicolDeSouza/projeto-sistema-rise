@@ -1,9 +1,10 @@
-import { Boxes, Factory, Tags } from "lucide-react";
+import { Boxes, Factory, PackageOpen, Tags } from "lucide-react";
 import GradeDeCartoes from "@/components/ui/GradeDeCartoes";
 
 import CartaoDeAtalho from "@/components/ui/CartaoDeAtalho";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { contarInsumosAbaixoDoMinimo } from "@/lib/insumos/lista";
 import { contarPorSituacao } from "@/lib/producao/banco";
 
 export const metadata = { title: "Estoque | Sistema Rise" };
@@ -27,6 +28,17 @@ async function detalheDasOrdens() {
   }
 }
 
+/** Quantos insumos pedem compra; falha nao derruba a pagina (o cartao fica sem o detalhe). */
+async function detalheDosInsumos() {
+  try {
+    const abaixo = await contarInsumosAbaixoDoMinimo();
+    return abaixo === 0 ? "Nenhum abaixo do mínimo" : `${abaixo} abaixo do mínimo`;
+  } catch (erro) {
+    console.error("[estoque] detalhe dos insumos não lido:", erro?.message ?? erro);
+    return undefined;
+  }
+}
+
 /**
  * O bloco Estoque: uma grade de cartoes, como Compras. Hoje so as ordens de producao (26/10/2026); o resto do bloco
  * (saldo e movimentacoes) continua por fazer.
@@ -36,10 +48,11 @@ export default async function EstoquePage() {
   const veOrdens = acesso.pode("tela.estoque.producao", "ver");
   const veMapa = acesso.pode("tela.estoque.mapa", "ver");
   const veEtiquetas = acesso.pode("tela.estoque.etiquetas", "ver");
+  const veInsumos = acesso.pode("tela.estoque.insumos", "ver");
 
   return (
     <>
-      <PageHeader titulo="Estoque" descricao="Ordens de produção, o mapa das prateleiras e as etiquetas." />
+      <PageHeader titulo="Estoque" descricao="Ordens de produção, o mapa das prateleiras, as etiquetas e os insumos." />
       <GradeDeCartoes pagina="estoque" className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {veOrdens && (
           <CartaoDeAtalho
@@ -55,6 +68,15 @@ export default async function EstoquePage() {
         )}
         {veEtiquetas && (
           <CartaoDeAtalho href="/estoque/etiquetas" icone={Tags} titulo="Etiquetas" descricao="Etiquetar os saquinhos de cada lote, com código e QR." />
+        )}
+        {veInsumos && (
+          <CartaoDeAtalho
+            href="/estoque/insumos"
+            icone={PackageOpen}
+            titulo="Insumos"
+            descricao="Saquinhos, etiquetas, ribbon e caixas: o que está acabando."
+            detalhe={await detalheDosInsumos()}
+          />
         )}
       </GradeDeCartoes>
     </>

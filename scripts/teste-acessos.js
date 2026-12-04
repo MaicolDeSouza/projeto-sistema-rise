@@ -176,6 +176,7 @@ try {
       [],
     );
     conferir("recurso que nao existe", recursoPorId("tela.naoExiste"), null);
+    conferir("Estoque › Insumos e tela filha de Estoque", [recursoPorId("tela.estoque.insumos")?.rotulo, recursoPorId("tela.estoque.insumos")?.pai, recursoPorId("tela.estoque.insumos")?.tipo], ["Estoque › Insumos", "tela.estoque", "tela"]);
     // O id do antigo chat ficou de proposito (mudar o id apaga a permissao em silencio); o que mudou foi o que ele libera.
     conferir("riseAi.chat libera o acesso pelo Claude e ChatGPT", [recursoPorId("riseAi.chat").rotulo, recursoPorId("riseAi.chat").pai], ["Rise AI › Acesso pelo Claude e ChatGPT", "tela.riseAi"]);
     conferir(

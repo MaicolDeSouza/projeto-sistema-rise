@@ -78,6 +78,7 @@ import PainelDeImagens from "./PainelDeImagens";
 import BannerDeRascunho from "./BannerDeRascunho";
 import PropostaNoTopo, { DocumentosDaProposta, OlhoDaProposta } from "./QuadroDaProposta";
 import { listaComParametros, lerUltimaLista } from "@/lib/ultimaListaDeProdutos";
+import { lerListaDaTela } from "@/lib/ultimaListaDaTela";
 import { propostaNoFormulario } from "@/lib/proposta/aplicar";
 import { useRascunhoAutomatico } from "./useRascunhoAutomatico";
 import CategoriasDaLoja from "./CategoriasDaLoja";
@@ -2104,10 +2105,14 @@ export default function FormularioProduto({
   // A aba de abertura pelo link (`?aba=fornecedores`, 22/11/2026: o "Link Rise" das pecas do kit). So ids de ABAS valem.
   abaInicial = null,
   // Insumo (03/12/2026): as listas do campo Saquinho e do campo Caixa, o que impede este produto de virar insumo e, no
-  // "Novo insumo", a chave ja ligada (`comecarLigado`). Sem o prop, os campos de insumo nao aparecem.
+  // "Novo insumo", a chave ja ligada (`comecarLigado`). Sem o prop, os campos de insumo nao aparecem. `voltarPara` e a
+  // lista de Estoque > Insumos: o cadastro aberto por ela volta para ela no Salvar e no Cancelar (a lista de Produtos nao
+  // mostra insumo, e o recem-salvo sumiria da vista).
   insumo = null,
 }) {
   const router = useRouter();
+  // Para onde o Salvar e o Cancelar voltam: a lista de insumos quando o cadastro veio dela, senao a de Produtos.
+  const listaDeVolta = () => (insumo?.voltarPara ? lerListaDaTela(insumo.voltarPara) : lerUltimaLista());
   const somenteLeitura = !acessos.editar;
   const [aba, setAba] = useState(() => (ABAS.some((item) => item.id === abaInicial) ? abaInicial : "caracteristicas"));
   const [aberturaDocumentos, setAberturaDocumentos] = useState(0);
@@ -2814,17 +2819,19 @@ export default function FormularioProduto({
         // lista ordena pelo ultimo alterado, entao o novo vem no topo, destacado (`novo`). Os avisos de algo que nao
         // foi gravado vao na URL e aparecem na lista, senao a foto recusada sumiria em silencio.
         // A volta e para a lista como ela estava nesta aba (pesquisa, pagina, ordem: pedido do dono em 20/10/2026).
-        if (produto) router.push(lerUltimaLista());
+        if (produto) router.push(listaDeVolta());
         else if (resultado.id) {
-          router.replace(
-            listaComParametros(lerUltimaLista(), {
-              novo: resultado.id,
-              fotos: resultado.avisoImagens ? "falhou" : null,
-              documentos: resultado.avisoArquivos ? "falhou" : null,
-              fornecedores: resultado.avisoFornecedores ? "falhou" : null,
-              concorrentes: resultado.avisoConcorrentes ? "falhou" : null,
-            }),
-          );
+          const avisos = {
+            fotos: resultado.avisoImagens ? "falhou" : null,
+            documentos: resultado.avisoArquivos ? "falhou" : null,
+            fornecedores: resultado.avisoFornecedores ? "falhou" : null,
+            concorrentes: resultado.avisoConcorrentes ? "falhou" : null,
+          };
+          const comAviso = Object.entries(avisos).filter(([, valor]) => valor);
+          if (!insumo?.voltarPara) router.replace(listaComParametros(lerUltimaLista(), { novo: resultado.id, ...avisos }));
+          // Insumo novo: volta para a lista de insumos; com algo que nao foi gravado, abre o cadastro dele, que mostra o aviso.
+          else if (comAviso.length > 0) router.replace(`/produtos/${resultado.id}?${new URLSearchParams(comAviso)}`);
+          else router.replace(listaDeVolta());
         }
       }
 
@@ -3502,7 +3509,7 @@ export default function FormularioProduto({
     rascunho.encerrar();
     // O lote do painel (as fotos copiadas, as previas) nao serve mais.
     if (loteTemporario) tentar(() => descartarLoteDeArquivos(loteTemporario));
-    router.push(lerUltimaLista());
+    router.push(listaDeVolta());
   }
 
 

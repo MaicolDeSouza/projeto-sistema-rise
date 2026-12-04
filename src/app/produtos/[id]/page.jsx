@@ -10,6 +10,7 @@ import { lerCaixinhaDoProduto } from "@/lib/estoque3d/banco";
 import { caixasParaEscolha, impedimentosDoInsumo, saquinhosParaEscolha } from "@/lib/insumos/cadastro";
 import PageHeader from "@/components/ui/PageHeader";
 import { SetaParaListaDeProdutos } from "@/components/produtos/ListaDeProdutosNaAba";
+import { SetaParaLista } from "@/components/ui/ListaLembrada";
 import FormularioProduto from "@/components/produtos/FormularioProduto";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +38,8 @@ export default async function EditarProdutoPage({ params, searchParams }) {
     saquinhos: (await saquinhosParaEscolha()).filter((saquinho) => saquinho.id !== id),
     caixas: await caixasParaEscolha(id),
     impedimentos: registro.insumo ? [] : await impedimentosDoInsumo(id),
+    // O insumo e aberto por Estoque > Insumos: a seta, o Salvar e o Cancelar voltam para la.
+    voltarPara: registro.insumo ? "/estoque/insumos" : null,
   };
 
   const { integrados } = separarCanais(registro.anuncios);
@@ -47,7 +50,7 @@ export default async function EditarProdutoPage({ params, searchParams }) {
           porque traz o SKU e os canais integrados. */}
       <PageHeader
         titulo={registro.tituloBase}
-        voltar={<SetaParaListaDeProdutos />}
+        voltar={registro.insumo ? <SetaParaLista caminho="/estoque/insumos" rotulo="Voltar para insumos" /> : <SetaParaListaDeProdutos />}
         descricao={
           integrados.length
             ? `SKU ${registro.sku} · integrado com ${integrados.map((c) => c.nome).join(", ")}`

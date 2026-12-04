@@ -145,6 +145,8 @@ const LISTA = [
   sub("tela.estoque.mapa", "Estoque › Mapa do estoque", "tela.estoque"),
   // Etiquetas de estoque (spec 2026-12-02): ver = lotes e saquinhos; editar = criar lote e imprimir.
   sub("tela.estoque.etiquetas", "Estoque › Etiquetas", "tela.estoque"),
+  // Insumos (spec 2026-12-03): ver = a lista; editar = ajustar o estoque do insumo e registrar a troca do ribbon.
+  sub("tela.estoque.insumos", "Estoque › Insumos", "tela.estoque"),
   tela("tela.financeiro", "Financeiro", "/financeiro"),
   tela("tela.relatorios", "Relatórios", "/relatorios"),
 

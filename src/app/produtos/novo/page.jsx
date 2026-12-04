@@ -3,6 +3,7 @@ import { Copy } from "lucide-react";
 
 import PageHeader from "@/components/ui/PageHeader";
 import { SetaParaListaDeProdutos } from "@/components/produtos/ListaDeProdutosNaAba";
+import { SetaParaLista } from "@/components/ui/ListaLembrada";
 import FormularioProduto from "@/components/produtos/FormularioProduto";
 import { listarFornecedores } from "@/app/produtos/acoes";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
@@ -28,10 +29,14 @@ export default async function NovoProdutoPage({ searchParams }) {
     typeof clonar === "string" && clonar ? projetarParaAcessos(await carregarProdutoParaFormulario(clonar), acessos) : null;
   const clone = original ? dadosParaClone(original) : null;
   const catalogoFornecedores = clone ? await listarFornecedores() : [];
+  const novoInsumo = comoInsumo === "1" && !clone;
 
   return (
     <>
-      <PageHeader titulo="Novo produto" voltar={<SetaParaListaDeProdutos />} />
+      <PageHeader
+        titulo={novoInsumo ? "Novo insumo" : "Novo produto"}
+        voltar={novoInsumo ? <SetaParaLista caminho="/estoque/insumos" rotulo="Voltar para insumos" /> : <SetaParaListaDeProdutos />}
+      />
 
       {clone && (
         <p className="mb-4 flex flex-wrap items-center gap-1.5 rounded border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
@@ -53,7 +58,7 @@ export default async function NovoProdutoPage({ searchParams }) {
         clone={clone}
         catalogoFornecedores={catalogoFornecedores}
         acessos={acessos}
-        insumo={{ saquinhos: await saquinhosParaEscolha(), caixas: await caixasParaEscolha(), impedimentos: [], comecarLigado: comoInsumo === "1" && !clone }}
+        insumo={{ saquinhos: await saquinhosParaEscolha(), caixas: await caixasParaEscolha(), impedimentos: [], comecarLigado: novoInsumo, voltarPara: novoInsumo ? "/estoque/insumos" : null }}
       />
     </>
   );

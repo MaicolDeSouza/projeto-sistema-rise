@@ -272,7 +272,14 @@ function ajusteEmPalavras(tipo, quantidade) {
  * no Rise e envia na mesma hora (`lib/blingSync/ajusteComBling.js`). Ate ali o ajuste ficava so no Rise, pendente, e
  * dois esquecidos acenderam o "!" do Bling com 0 e 0 dos dois lados.
  */
-export function PopupEstoque({ produto, aoFechar }) {
+// As acoes de sempre do popup: o saldo lido no Bling e o ajuste que ja vai a ele.
+const ACOES_COM_BLING = { ler: lerSaldoDoAjuste, ajustar: ajustarEstoque };
+
+/**
+ * `acoes` e `soNoRise` (03/12/2026): Estoque > Insumos abre este mesmo popup com as acoes dele. Insumo so existe no
+ * Rise, entao o saldo vem do Rise, nada vai ao Bling e os textos nao falam dele.
+ */
+export function PopupEstoque({ produto, aoFechar, acoes = ACOES_COM_BLING, soNoRise = false }) {
   const router = useRouter();
   const [tipo, setTipo] = useState("ENTRADA");
   const [quantidade, setQuantidade] = useState("");
@@ -283,7 +290,7 @@ export function PopupEstoque({ produto, aoFechar }) {
   // O que o Confirmar devolveu quando o ajuste foi gravado: "enviado" abre o aviso com OK, "pendente" troca o
   // formulario pelo motivo. Fora do Bling fecha direto, como antes.
   const [resultado, setResultado] = useState(null);
-  const { pendente, erro, enviar, limparErro } = useEnvio(ajustarEstoque, (feito) => {
+  const { pendente, erro, enviar, limparErro } = useEnvio(acoes.ajustar, (feito) => {
     if (feito.bling === "enviado" || feito.bling === "pendente") setResultado(feito);
     else aoFechar();
   });
@@ -300,9 +307,9 @@ export function PopupEstoque({ produto, aoFechar }) {
   async function lerSaldo() {
     let lida;
     try {
-      lida = await lerSaldoDoAjuste(produto.id);
+      lida = await acoes.ler(produto.id);
     } catch {
-      lida = { ok: false, erro: "Não foi possível ler o saldo no Bling. Tente de novo." };
+      lida = { ok: false, erro: soNoRise ? "Não foi possível ler o saldo. Tente de novo." : "Não foi possível ler o saldo no Bling. Tente de novo." };
     }
     if (!montado.current) return;
     setLeitura(lida);
@@ -391,7 +398,10 @@ export function PopupEstoque({ produto, aoFechar }) {
     );
   }
 
-  const bloqueio = leitura === null ? "Lendo o saldo no Bling..." : leitura.ok ? null : "Sem o saldo do Bling não dá para ajustar.";
+  const bloqueio =
+    leitura === null
+      ? soNoRise ? "Lendo o saldo..." : "Lendo o saldo no Bling..."
+      : leitura.ok ? null : soNoRise ? "Sem o saldo não dá para ajustar." : "Sem o saldo do Bling não dá para ajustar.";
   const foraDoBling = leitura?.ok && !leitura.noBling;
 
   return (
@@ -413,7 +423,7 @@ export function PopupEstoque({ produto, aoFechar }) {
           {leitura === null ? (
             <span className="inline-flex items-center gap-1.5 py-1.5 text-sm text-suave">
               <Loader size={14} className="animate-spin" />
-              Lendo o Bling...
+              {soNoRise ? "Lendo o saldo..." : "Lendo o Bling..."}
             </span>
           ) : (
             <span className="flex items-baseline gap-3">
@@ -421,7 +431,7 @@ export function PopupEstoque({ produto, aoFechar }) {
                 <button
                   type="button"
                   onClick={zerar}
-                  title="Balanço com contagem 0: o saldo fica 0 no Rise e no Bling, qualquer que seja o saldo de agora"
+                  title={soNoRise ? "Balanço com contagem 0: o saldo fica 0, qualquer que seja o saldo de agora" : "Balanço com contagem 0: o saldo fica 0 no Rise e no Bling, qualquer que seja o saldo de agora"}
                   className="rounded border border-borda px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-50"
                 >
                   Zerar
@@ -445,7 +455,8 @@ export function PopupEstoque({ produto, aoFechar }) {
               : "lido agora no Bling"}
           </p>
         )}
-        {foraDoBling && <p className="text-right text-[11px] text-amber-800">Fora do Bling: o ajuste fica só no Rise.</p>}
+        {/* No insumo "so no Rise" e o estado normal, nao um aviso: nao aparece. */}
+        {foraDoBling && !soNoRise && <p className="text-right text-[11px] text-amber-800">Fora do Bling: o ajuste fica só no Rise.</p>}
         {leitura && !leitura.ok && (
           <p className="mt-1 flex items-start justify-between gap-2 text-xs text-red-700" role="alert">
             <span>{leitura.erro}</span>

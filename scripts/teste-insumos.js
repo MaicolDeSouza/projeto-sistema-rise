@@ -127,6 +127,8 @@ async function limpar() {
   // As pecas antes dos produtos: a peca de um kit nao se apaga enquanto o kit a usa.
   await prisma.produtoComponente.deleteMany({ where: { kit: { sku: { startsWith: "ZZ-INS" } } } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-INS" } } });
+  // Depois dos produtos: o vinculo com o fornecedor sai junto do produto, e so entao o fornecedor pode sair.
+  await prisma.fornecedor.deleteMany({ where: { nome: { startsWith: "ZZ-INS" } } });
 }
 
 // Os tipos unicos (etiqueta, ribbon, etiqueta de envio) tem UM insumo ativo so. Com os insumos de verdade ja cadastrados
@@ -304,6 +306,63 @@ try {
     await prisma.produto.delete({ where: { id: n2.id } });
     conferir("apagar o insumo solta o padrao", (await ler(comum.id)).saquinhoId, null);
     conferir("apagar o insumo mantem o historico", await prisma.consumoDeInsumo.count({ where: { sku: "ZZ-INS-N2", produtoId: null } }), 1);
+  }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 4: a lista de Estoque > Insumos e o "Troquei o ribbon"
+  // -------------------------------------------------------------------------
+  {
+    await limpar();
+    const { COLUNAS_DOS_INSUMOS, listarInsumos, contarInsumosAbaixoDoMinimo, trocarRibbon, desfazerTrocaDoRibbon } = await import("../src/lib/insumos/lista.js");
+
+    await criar("ZZ-INS-COMUM", "ZZ-INS produto comum", { estoque: 0, estoqueMinimo: 9 });
+    const rib = await criar("ZZ-INS-RIB", "ZZ-INS Ribbon", { insumo: true, insumoTipo: "RIBBON", insumoRendimento: 3900, insumoUsado: 1482, estoque: 2, estoqueMinimo: 1 });
+    const rib0 = await criar("ZZ-INS-RIB0", "ZZ-INS Ribbon zerado", { insumo: true, insumoTipo: "RIBBON", insumoRendimento: 3900, insumoUsado: 100, estoque: 0, estoqueMinimo: 1 });
+    // Inativo continua na lista (e por ela que se acha para reativar), mas nao pede compra.
+    await criar("ZZ-INS-XIS", "ZZ-INS Xis parado", { insumo: true, insumoTipo: "OUTRO", estoque: 0, estoqueMinimo: 5, ativo: false });
+    const saco = await criar("ZZ-INS-SACO", "ZZ-INS Saquinho", { insumo: true, insumoTipo: "SAQUINHO_ZIP", insumoLarguraCm: 6, insumoAlturaCm: 9, estoque: 500, estoqueMinimo: 200 });
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ-INS Fornecedor" } });
+    await prisma.produtoFornecedor.create({ data: { produtoId: saco.id, fornecedorId: fornecedor.id, padrao: true, link: "https://exemplo.test/saquinho" } });
+
+    const lista = async (opcoes = {}) => (await listarInsumos({ busca: "ZZ-INS", ...opcoes })).linhas;
+    const linhaDo = async (sku) => (await lista()).find((item) => item.sku === sku);
+
+    conferir("colunas que ordenam", COLUNAS_DOS_INSUMOS, ["nome", "codigo", "tipo", "estoque", "minimo"]);
+    conferir("lista so insumos", (await lista()).some((l) => l.sku === "ZZ-INS-COMUM"), false);
+    conferir("abaixo do minimo primeiro", [(await lista())[0].sku, (await lista())[0].abaixo], ["ZZ-INS-RIB0", true]);
+    conferir("depois pelo nome", (await lista()).map((l) => l.sku), ["ZZ-INS-RIB0", "ZZ-INS-RIB", "ZZ-INS-SACO", "ZZ-INS-XIS"]);
+    conferir("total da busca", (await listarInsumos({ busca: "ZZ-INS" })).total, 4);
+    conferir("inativo aparece sem pedir compra", [(await linhaDo("ZZ-INS-XIS")).ativo, (await linhaDo("ZZ-INS-XIS")).abaixo, (await linhaDo("ZZ-INS-RIB")).ativo], [false, false, true]);
+    conferir("conta os que pedem compra (o cartao do bloco)", await contarInsumosAbaixoDoMinimo({ busca: "ZZ-INS" }), 1);
+    conferir("ribbon mostra o resto", (await linhaDo("ZZ-INS-RIB")).resto, 62);
+    conferir("so o ribbon tem resto", (await linhaDo("ZZ-INS-SACO")).resto, null);
+    conferir("tipo e minimo na linha", [(await linhaDo("ZZ-INS-SACO")).tipo, (await linhaDo("ZZ-INS-SACO")).minimo, (await linhaDo("ZZ-INS-SACO")).abaixo], ["SAQUINHO_ZIP", 200, false]);
+    conferir("link do fornecedor padrao", [(await linhaDo("ZZ-INS-SACO")).link, (await linhaDo("ZZ-INS-RIB")).link], ["https://exemplo.test/saquinho", null]);
+    conferir("ordena pelo estoque", (await lista({ ordenar: "estoque", direcao: "desc" })).map((l) => l.estoque), [500, 2, 0, 0]);
+    conferir("ordena pelo codigo", (await lista({ ordenar: "codigo", direcao: "desc" })).map((l) => l.sku), ["ZZ-INS-XIS", "ZZ-INS-SACO", "ZZ-INS-RIB0", "ZZ-INS-RIB"]);
+    conferir("pagina", [(await lista({ porPagina: 2, pagina: 2 })).map((l) => l.sku), (await listarInsumos({ busca: "ZZ-INS", porPagina: 2, pagina: 2 })).total], [["ZZ-INS-SACO", "ZZ-INS-XIS"], 4]);
+    conferir("busca por palavras, sem diferenca de caixa", (await listarInsumos({ busca: "zz-ins saquinho" })).linhas.map((l) => l.sku), ["ZZ-INS-SACO"]);
+
+    conferir("troquei", [(await trocarRibbon(rib.id, "zz")).ok, (await ler(rib.id)).estoque, (await ler(rib.id)).insumoUsado], [true, 1, 0]);
+    const troca = await prisma.consumoDeInsumo.findFirst({ where: { produtoId: rib.id, origem: "troca-do-ribbon" } });
+    conferir("a troca fica registrada", [troca.chave.startsWith("ribbon-troca:"), troca.pedido, troca.baixado, troca.usadoAntes], [true, 1, 1, 1482]);
+    const saida = await prisma.movimentoEstoque.findUnique({ where: { id: troca.movimentoId } });
+    conferir("a troca e uma saida que nao espera o Bling", [saida.tipo, saida.quantidade, saida.enviadoAoBlingEm !== null], ["SAIDA", 1, true]);
+    conferir("desfazer devolve rolo e contador", [(await desfazerTrocaDoRibbon(rib.id)).ok, (await ler(rib.id)).estoque, (await ler(rib.id)).insumoUsado], [true, 2, 1482]);
+    conferir("desfazer sem troca", (await desfazerTrocaDoRibbon(rib.id)).ok, false);
+
+    // Entre o "Troquei" e o "Desfazer" a impressora continuou gastando: o contador de antes soma o de agora, sem passar do rolo.
+    await trocarRibbon(rib.id, "zz");
+    await prisma.produto.update({ where: { id: rib.id }, data: { insumoUsado: 10 } });
+    conferir("desfazer soma o que gastou depois", [(await desfazerTrocaDoRibbon(rib.id)).ok, (await ler(rib.id)).insumoUsado], [true, 1492]);
+    await trocarRibbon(rib.id, "zz");
+    await prisma.produto.update({ where: { id: rib.id }, data: { insumoUsado: 3000 } });
+    conferir("desfazer nunca passa do rolo", [(await desfazerTrocaDoRibbon(rib.id)).ok, (await ler(rib.id)).insumoUsado, (await ler(rib.id)).estoque], [true, 3899, 2]);
+
+    conferir("troquei com estoque 0 nao fica negativo", [(await trocarRibbon(rib0.id, "zz")).ok, (await ler(rib0.id)).estoque, (await ler(rib0.id)).insumoUsado], [true, 0, 0]);
+    conferir("desfazer a troca sem rolo devolve so o contador", [(await desfazerTrocaDoRibbon(rib0.id)).ok, (await ler(rib0.id)).estoque, (await ler(rib0.id)).insumoUsado], [true, 0, 100]);
+    conferir("troquei so vale para ribbon", [(await trocarRibbon(saco.id, "zz")).ok, (await ler(saco.id)).estoque], [false, 500]);
+    conferir("troquei em produto que nao existe", (await trocarRibbon("zz-nao-existe", "zz")).ok, false);
   }
 } finally {
   await limpar();
