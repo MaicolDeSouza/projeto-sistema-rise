@@ -5,7 +5,7 @@ import { emDinheiro } from "@/lib/dinheiro";
 import { lerTaxas } from "@/lib/pedidos/taxas";
 import { carregarAnuncioML } from "@/lib/canaisDeVenda/ml/banco";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
-import { custoDoAnuncioML, lerFaixasDoAnuncioML } from "@/lib/promocoes/ml";
+import { custoDoAnuncioML, lerFaixasDoAnuncioML, SITUACOES_VIVAS } from "@/lib/promocoes/ml";
 import { lugaresComPrecoDaPromocao } from "@/lib/promocoes/falha";
 import { fimDaPromocao, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
 
@@ -160,6 +160,70 @@ export async function criarPromocao(dados, { login = null, agora = new Date(), t
     }
     throw erro;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Entrar em campanha do ML (em lote)
+// ---------------------------------------------------------------------------
+
+/**
+ * Entra numa campanha (convite) do ML com varios anuncios de uma vez (spec 6, aba Campanhas do ML). Cada anuncio ganha a SUA
+ * Promocao AGENDADA, pelo mesmo `criarPromocao` (que recalcula o piso no servidor): o anuncio que daria prejuizo e recusado
+ * mesmo que o cliente o mande marcado, e a recusa de um nao desfaz os outros.
+ *
+ * Nada do que a tela manda alem do anuncio e do preco vale: o tipo, o id da campanha, o periodo e o % que o ML banca
+ * (`meli_percentage`) vem da `CampanhaML` gravada, e o anuncio precisa constar entre os candidatos dela.
+ *
+ * @param {string} campanhaId
+ * @param {{ anuncioId: string, preco: number|string }[]} anuncios
+ * @returns {Promise<{ anuncioId: string, ok: boolean, id?: string, situacao?: string, erro?: string }[]>} uma por anuncio, na ordem pedida
+ */
+export async function entrarNaCampanha(campanhaId, anuncios, { login = null, agora = new Date(), ml = null } = {}) {
+  const campanha = await prisma.campanhaML.findUnique({ where: { id: String(campanhaId ?? "") } });
+  if (!campanha) recusar("Não encontrei esta campanha.");
+  if (!SITUACOES_VIVAS.includes(campanha.situacao) || (campanha.fim && campanha.fim.getTime() <= new Date(agora).getTime())) recusar("Esta campanha já foi encerrada.");
+  if (!Array.isArray(anuncios) || anuncios.length === 0) recusar("Marque ao menos um anúncio.");
+
+  const candidatos = Array.isArray(campanha.candidatos) ? campanha.candidatos : [];
+  // O periodo e o da campanha, limitado aos 14 dias de toda promocao (`validarPromocao`).
+  const inicio = campanha.inicio && campanha.inicio.getTime() > new Date(agora).getTime() ? campanha.inicio : new Date(agora);
+  const limite = fimDaPromocao(inicio);
+  const fim = campanha.fim && campanha.fim.getTime() < limite.getTime() ? campanha.fim : limite;
+
+  const resultados = [];
+  for (const pedido of anuncios) {
+    const anuncioId = String(pedido?.anuncioId ?? "");
+    const candidato = candidatos.find((c) => c?.anuncioId === anuncioId);
+    try {
+      if (!candidato) recusar("Este anúncio não é candidato desta campanha.");
+      const preco = centavos(pedido?.preco);
+      const minimo = numero(candidato.precoMinimo);
+      const maximo = numero(candidato.precoMaximo);
+      if ((minimo !== null && preco < minimo) || (maximo !== null && preco > maximo)) {
+        recusar(`O preço está fora da faixa do convite (${emDinheiro(minimo ?? 0)} a ${emDinheiro(maximo ?? preco)}).`);
+      }
+      const criada = await criarPromocao(
+        {
+          produtoId: candidato.produtoId,
+          grupo: "ML",
+          anuncioId,
+          precoPromocional: preco,
+          inicio,
+          fim,
+          tipoML: campanha.tipo,
+          campanhaId: campanha.id,
+          mlBancaPercentual: numero(candidato.meli_percentage) ?? 0,
+        },
+        { login, agora, ml },
+      );
+      resultados.push({ anuncioId, ok: true, id: criada.id, situacao: criada.situacao });
+    } catch (erro) {
+      // Recusa de regra (Error simples, com o texto que a pessoa le); erro do banco ou inesperado segue para quem chamou.
+      if (erro instanceof Error && !erro.code && erro.constructor === Error) resultados.push({ anuncioId, ok: false, erro: erro.message });
+      else throw erro;
+    }
+  }
+  return resultados;
 }
 
 // ---------------------------------------------------------------------------

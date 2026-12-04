@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 
 import { executarComAcesso } from "@/lib/acessos/servidor";
-import { criarPromocao, sairDaPromocao } from "@/lib/promocoes/banco";
+import { criarPromocao, entrarNaCampanha, sairDaPromocao } from "@/lib/promocoes/banco";
+import { lerParaCampanha } from "@/lib/promocoes/campanhas";
 import { lerParaPromocao } from "@/lib/promocoes/janela";
 
 /**
@@ -67,6 +68,27 @@ export async function sairDaPromocaoAcao(id) {
       const promocao = await sairDaPromocao(String(id ?? ""), { login: quem(sessao) });
       revalidatePath(CAMINHO);
       return { id: promocao.id, situacao: promocao.situacao };
+    }),
+  );
+}
+
+/** Abre uma campanha do ML: os candidatos com o preco sugerido e as taxas para a janela contar o lucro (le o ML, so le). */
+export async function lerCampanhaAcao(campanhaId) {
+  return executarComAcesso(RECURSO, "editar", async () => lerParaCampanha(String(campanhaId ?? "")));
+}
+
+/**
+ * Entra numa campanha com os anuncios marcados (cada um vira a SUA promocao AGENDADA; o worker envia ao ML). O servidor
+ * confere de novo o candidato, a faixa e o lucro com o que o ML banca: o que a tela mandou marcado nao e prova de nada. So
+ * o anuncio e o preco atravessam; tipo, campanha, periodo e % que o ML banca vem da campanha gravada.
+ */
+export async function entrarNaCampanhaAcao(campanhaId, anuncios) {
+  return executarComAcesso(RECURSO, "editar", async (sessao) =>
+    comRecusa(async () => {
+      const pedidos = (Array.isArray(anuncios) ? anuncios : []).map((a) => ({ anuncioId: String(a?.anuncioId ?? ""), preco: a?.preco }));
+      const resultados = await entrarNaCampanha(String(campanhaId ?? ""), pedidos, { login: quem(sessao) });
+      revalidatePath(CAMINHO);
+      return { resultados };
     }),
   );
 }

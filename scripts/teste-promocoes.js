@@ -1494,6 +1494,81 @@ try {
     const pisoDoML = R.pisoML({ custo: 30, taxas: faixas.taxas, frete: faixas.frete, limite: 120 });
     conferir("Janela: lucro no ML no piso >= 0 e um centavo abaixo < 0", [R.lucroML({ preco: pisoDoML, custo: 30, ...faixas }) >= 0, R.lucroML({ preco: pisoDoML - 0.01, custo: 30, ...faixas }) < 0], [true, true]);
   }
+
+  // ---- Tarefa 11: entrar em campanha do ML em lote (cada anuncio com a sua Promocao; prejuizo recusado no servidor) ----
+  {
+    console.log("\nCampanhas do ML (Tarefa 11)");
+    const { entrarNaCampanha } = await import("../src/lib/promocoes/banco.js");
+    const { criarMLFalso } = await import("./lib/mlFalso.js");
+    const agora = new Date("2026-12-10T12:00:00Z");
+    const zerar = () => prisma.promocao.deleteMany({ where: { produto: { sku: { startsWith: "ZZ-PROMO-" } } } });
+    await zerar();
+    let seqC = 0;
+    const novoC = async ({ custo = 40, preco = 100 } = {}) => {
+      seqC += 1;
+      const sku = `ZZ-PROMO-C${seqC}`;
+      const mlb = `MLB78000${seqC}`;
+      const p = await prisma.produto.create({ data: { sku, tituloBase: `ZZ Campanha ${seqC}`, precoVenda: preco, custo, conferido: true, pesoKg: 0.1, alturaCm: 5, larguraCm: 10, comprimentoCm: 10 } });
+      const anuncio = await prisma.anuncio.create({
+        data: {
+          produtoId: p.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", idExterno: mlb, categoriaExternaId: "MLB99779",
+          dados: { preco, tipoAnuncio: "gold_special", envio: { pesoKg: 0.1, alturaCm: 5, larguraCm: 10, comprimentoCm: 10, logistica: "xd_drop_off", modo: "me2", freteGratis: false } },
+        },
+      });
+      return { p, sku, mlb, anuncio, preco };
+    };
+    const falso = (itens) => {
+      const ml = criarMLFalso();
+      for (const i of itens) ml.itens.set(i.mlb, { id: i.mlb, status: "active", price: i.preco, family_name: i.sku });
+      return ml;
+    };
+    const candidato = (i, extra = {}) => ({ mlb: i.mlb, anuncioId: i.anuncio.id, produtoId: i.p.id, status: "candidate", precoSugerido: 95, precoMinimo: 85, precoMaximo: 99, meli_percentage: 0, seller_percentage: 0, precoDoAnuncio: i.preco, ...extra });
+    const recusouC = (fazer) => fazer().then(() => null, (e) => String(e?.message ?? e));
+
+    const bom1 = await novoC();
+    const bom2 = await novoC();
+    const perde = await novoC({ custo: 90 });
+    const salvoPeloML = await novoC({ custo: 90 });
+    const fora = await novoC();
+    const candidatos = [candidato(bom1), candidato(bom2, { meli_percentage: 3 }), candidato(perde), candidato(salvoPeloML, { meli_percentage: 30 })];
+    await prisma.campanhaML.deleteMany({ where: { id: "ZZ-CAMP-1" } });
+    await prisma.campanhaML.create({
+      data: { id: "ZZ-CAMP-1", tipo: "SELLER_CAMPAIGN", nome: "ZZ Campanha 1", inicio: new Date("2026-12-09T03:00:00Z"), fim: new Date("2026-12-20T03:00:00Z"), situacao: "started", candidatos },
+    });
+    const ml = falso([bom1, bom2, perde, salvoPeloML, fora]);
+    const todos = [bom1, bom2, perde, salvoPeloML];
+    // O cliente manda tudo marcado, ate o que da prejuizo, e ate um % de banca inventado: o servidor decide.
+    const pedido = [
+      { anuncioId: bom1.anuncio.id, preco: 95 },
+      { anuncioId: bom2.anuncio.id, preco: 95, mlBancaPercentual: 99 },
+      { anuncioId: perde.anuncio.id, preco: 95, mlBancaPercentual: 99 },
+      { anuncioId: salvoPeloML.anuncio.id, preco: 95 },
+    ];
+    const r = await entrarNaCampanha("ZZ-CAMP-1", pedido, { login: "teste", agora, ml });
+    const por = (i) => r.find((x) => x.anuncioId === i.anuncio.id);
+    conferir("Campanha: uma resposta por anuncio, na ordem pedida", r.map((x) => x.anuncioId), pedido.map((x) => x.anuncioId));
+    conferir("Campanha: o que da lucro vira AGENDADA", [por(bom1).ok, por(bom2).ok, por(salvoPeloML).ok], [true, true, true]);
+    conferir("Campanha: o que da prejuizo com o que o ML banca e recusado no servidor, mesmo marcado", [por(perde).ok, /prejuízo|piso/.test(por(perde).erro ?? "")], [false, true]);
+    const gravadas = await prisma.promocao.findMany({ where: { produtoId: { in: todos.map((i) => i.p.id) } } });
+    const deles = (i) => gravadas.find((g) => g.anuncioId === i.anuncio.id);
+    conferir("Campanha: cada anuncio tem a sua Promocao e o prejuizado nao tem", [gravadas.length, Boolean(deles(perde))], [3, false]);
+    conferir("Campanha: grava tipo, campanha, grupo, situacao e origem", [deles(bom1).tipoML, deles(bom1).campanhaId, deles(bom1).grupo, deles(bom1).situacao, deles(bom1).origem], ["SELLER_CAMPAIGN", "ZZ-CAMP-1", "ML", "AGENDADA", "RISE"]);
+    conferir("Campanha: o % que o ML banca vem da campanha, nao do cliente", [deles(bom1), deles(bom2), deles(salvoPeloML)].map((g) => Number(g.mlBancaPercentual)), [0, 3, 30]);
+    conferir("Campanha: preco da promocao e periodo da campanha", [Number(deles(bom1).precoPromocional), deles(bom1).inicio.toISOString(), deles(bom1).fim.toISOString()], [95, agora.toISOString(), "2026-12-20T03:00:00.000Z"]);
+    conferir("Campanha: so le o ML (nenhuma escrita)", ml.escritas.length, 0);
+
+    // Fora da lista de candidatos, ja aberto, preco fora da faixa, campanha que nao existe ou que acabou.
+    const r2 = await entrarNaCampanha("ZZ-CAMP-1", [{ anuncioId: fora.anuncio.id, preco: 95 }, { anuncioId: bom1.anuncio.id, preco: 95 }], { login: "teste", agora, ml });
+    conferir("Campanha: anuncio que nao e candidato recusa", [r2[0].ok, /candidato/.test(r2[0].erro ?? "")], [false, true]);
+    conferir("Campanha: anuncio que ja tem promocao aberta recusa", [r2[1].ok, /já tem/.test(r2[1].erro ?? "")], [false, true]);
+    const r3 = await entrarNaCampanha("ZZ-CAMP-1", [{ anuncioId: bom1.anuncio.id, preco: 70 }], { login: "teste", agora, ml });
+    conferir("Campanha: preco fora da faixa do convite recusa", [r3[0].ok, /faixa/.test(r3[0].erro ?? "")], [false, true]);
+    conferir("Campanha: campanha que nao existe recusa", /campanha/i.test((await recusouC(() => entrarNaCampanha("NAO-EXISTE", [{ anuncioId: bom1.anuncio.id, preco: 95 }], { agora, ml }))) ?? ""), true);
+    await prisma.campanhaML.update({ where: { id: "ZZ-CAMP-1" }, data: { situacao: "finished" } });
+    conferir("Campanha: campanha que acabou recusa", /encerrada/i.test((await recusouC(() => entrarNaCampanha("ZZ-CAMP-1", [{ anuncioId: fora.anuncio.id, preco: 95 }], { agora, ml }))) ?? ""), true);
+    await prisma.campanhaML.deleteMany({ where: { id: "ZZ-CAMP-1" } });
+    await zerar();
+  }
 } finally {
   await limpar();
   await prisma.$disconnect();
