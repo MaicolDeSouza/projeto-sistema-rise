@@ -21,6 +21,70 @@ function conferir(nome, obtido, esperado) {
   );
 }
 
+// ---- Regras puras (Tarefa 4), sem banco ----
+{
+  const R = await import("../src/lib/promocoes/regras.js");
+  const { custosDoAnuncio } = await import("../src/lib/canaisDeVenda/ml/custos.js");
+  const agora = new Date("2026-12-04T15:00:00Z");
+  const diasAtras = (n) => new Date(agora.getTime() - n * 86400000);
+  const base = { conferido: true, servico: false, insumo: false, estoque: 3 };
+
+  conferir("constantes", [R.DIAS_PARADO, R.DIAS_MAXIMOS, R.DESCONTO_MINIMO_ML], [90, 14, 0.05]);
+  conferir("parado: ultima venda ha 91 dias", R.ehParado({ ...base, ultimaVendaEm: diasAtras(91) }, agora), true);
+  conferir("parado: ha 90 dias nao", R.ehParado({ ...base, ultimaVendaEm: diasAtras(90) }, agora), false);
+  conferir("parado: sem venda nenhuma", R.ehParado({ ...base, ultimaVendaEm: null }, agora), true);
+  conferir("parado: estoque 0 nao", R.ehParado({ ...base, estoque: 0, ultimaVendaEm: null }, agora), false);
+  conferir("parado: servico nao", R.ehParado({ ...base, servico: true, ultimaVendaEm: null }, agora), false);
+  conferir("parado: insumo nao", R.ehParado({ ...base, insumo: true, ultimaVendaEm: null }, agora), false);
+  conferir("parado: nao conferido nao", R.ehParado({ ...base, conferido: false, ultimaVendaEm: null }, agora), false);
+  conferir("diasParado ha 142 dias", R.diasParado({ ultimaVendaEm: diasAtras(142) }, agora), 142);
+  conferir("diasParado sem venda e nulo", R.diasParado({ ultimaVendaEm: null }, agora), null);
+  conferir("dinheiroParado 18 x 22,90", R.dinheiroParado({ estoque: 18 }, 22.9), 412.2);
+  conferir("dinheiroParado sem custo", R.dinheiroParado({ estoque: 18 }, null), 0);
+
+  // Piso do ML: o preco cujo lucro da 0,00, conferido pelo custosDoAnuncio.
+  const ml = { custo: 10, percentual: 0.13, tarifaFixa: 6.25, frete: 0, imposto: 0.04 };
+  const piso = R.pisoML(ml);
+  conferir("pisoML nao da prejuizo", custosDoAnuncio({ preco: piso, ...ml }).lucro >= 0, true);
+  conferir("um centavo abaixo dava prejuizo", custosDoAnuncio({ preco: Math.round((piso - 0.01) * 100) / 100, ...ml }).lucro < 0, true);
+  conferir("pisoML 10 + 6,25 sobre 83%: o lucro dá 0,00", [piso, custosDoAnuncio({ preco: piso, ...ml }).lucro], [19.57, 0]);
+  const pisoBanca = R.pisoML({ ...ml, mlBancaPercentual: 10 });
+  conferir("com o ML bancando 10% o piso cai", pisoBanca < piso, true);
+  conferir("lucro no piso com banca nao e negativo", custosDoAnuncio({ preco: pisoBanca, ...ml }).lucro + Math.round(pisoBanca * 10) / 100 >= 0, true);
+  conferir("pisoML sem custo e nulo", R.pisoML({ ...ml, custo: 0 }), null);
+
+  // Piso da LI (o pior meio de pagamento) e do balcao.
+  const taxasLI = { pagamento: [{ tipo: "pix", percentual: 0.01, fixa: 0 }, { tipo: "cartao_credito", percentual: 0.05, fixa: 0.5 }], padrao: { percentual: 0, fixa: 0, frete: 0 } };
+  const pisos = R.pisoLojaBalcao({ custo: 10, taxasLI, imposto: 0.06 });
+  conferir("balcao: custo sobre 94%", pisos.balcao, 10.64);
+  conferir("LI usa o cartao, o mais caro: (10 + 0,50) / 0,89", pisos.li, 11.8);
+  conferir("LI sem taxas cadastradas e como o balcao", R.pisoLojaBalcao({ custo: 10, taxasLI: null, imposto: 0.06 }).li, 10.64);
+
+  // Validacao.
+  const ok = { grupo: "ML", precoPromocional: 37, precoAtual: 40, piso: 20, inicio: new Date("2026-12-05T03:00:00Z"), fim: new Date("2026-12-12T03:00:00Z"), agora };
+  conferir("valida ok", R.validarPromocao(ok), { ok: true });
+  conferir("ML com 4% de desconto recusa", R.validarPromocao({ ...ok, precoPromocional: 38.4 }), { ok: false, motivo: "o ML exige pelo menos 5% abaixo de R$40,00" });
+  conferir("ML com 5% exatos passa", R.validarPromocao({ ...ok, precoPromocional: 38 }), { ok: true });
+  conferir("abaixo do piso recusa com o valor", R.validarPromocao({ ...ok, precoPromocional: 18.8, lucroNoPreco: -1.2 }), { ok: false, motivo: "prejuízo de R$1,20 no ML" });
+  conferir("abaixo do piso sem lucro conhecido", R.validarPromocao({ ...ok, precoPromocional: 18.8 }).ok, false);
+  conferir("loja nao tem a regra dos 5%", R.validarPromocao({ ...ok, grupo: "LOJA_BALCAO", precoPromocional: 39 }), { ok: true });
+  conferir("mais de 14 dias recusa", R.validarPromocao({ ...ok, fim: new Date("2026-12-20T03:00:00Z") }), { ok: false, motivo: "dura mais de 14 dias" });
+  conferir("14 dias exatos passam", R.validarPromocao({ ...ok, fim: new Date("2026-12-19T03:00:00Z") }), { ok: true });
+  conferir("fim antes do inicio recusa", R.validarPromocao({ ...ok, fim: new Date("2026-12-04T03:00:00Z") }).ok, false);
+
+  // Foco 5: a virada do fuso.
+  conferir("fim: 00:00 de Sao Paulo do 15o dia", R.fimDaPromocao(new Date("2026-12-04T15:00:00-03:00")).toISOString(), "2026-12-19T03:00:00.000Z");
+  conferir("fim: inicio as 22h SP (01h UTC do dia seguinte) conta o dia de SP", R.fimDaPromocao(new Date("2026-12-04T22:00:00-03:00")).toISOString(), "2026-12-19T03:00:00.000Z");
+  conferir("fim: vira o mes", R.fimDaPromocao(new Date("2026-12-20T10:00:00-03:00")).toISOString(), "2027-01-04T03:00:00.000Z");
+
+  // Preco em vigor: so a promocao da loja ativa.
+  const prod = { precoVenda: 100 };
+  conferir("em vigor: sem promocao", R.precoEmVigor(prod, null), 100);
+  conferir("em vigor: loja ativa", R.precoEmVigor(prod, { grupo: "LOJA_BALCAO", situacao: "ATIVA", precoPromocional: 90 }), 90);
+  conferir("em vigor: agendada nao vale", R.precoEmVigor(prod, { grupo: "LOJA_BALCAO", situacao: "AGENDADA", precoPromocional: 90 }), 100);
+  conferir("em vigor: ML nao muda o preco do Rise", R.precoEmVigor(prod, { grupo: "ML", situacao: "ATIVA", precoPromocional: 90 }), 100);
+}
+
 const { prisma } = await import("../src/lib/db.js");
 
 async function limpar() {
