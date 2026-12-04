@@ -770,6 +770,33 @@ try {
     conferir("parar espera a rodada em curso terminar", terminou, true);
   }
 
+  // --- Pos-venda: bloco "Clientes com reclamacoes" do relatorio de domingo (texto puro, sem parse_mode) ---
+  {
+    const { blocoClientesComReclamacoes } = await import("../src/lib/clientes/blocoDoDomingo.js");
+    const base = "https://rise.exemplo.invalid";
+    const cli = (n, nome, motivoMaisComum = "Arrependimento", total = 2) => ({ id: n, nome, total, motivoMaisComum });
+
+    conferir("bloco do domingo: lista vazia = null", blocoClientesComReclamacoes([], { base }), null);
+    conferir("bloco do domingo: sem lista = null", blocoClientesComReclamacoes(undefined, { base }), null);
+
+    const um = blocoClientesComReclamacoes([cli(7, "Maria da Silva")], { base });
+    conferir("bloco do domingo: texto de um cliente", um.texto, "Clientes com 2 ou mais reclamações:\nMaria da Silva (2 · arrependimento)");
+    conferir("bloco do domingo: botao de um cliente", um.botoes, [
+      { texto: "Abrir cadastro: Maria", url: `${base}/cadastros/clientes/7?aba=reclamacoes` },
+    ]);
+
+    const seis = blocoClientesComReclamacoes([1, 2, 3, 4, 5, 6].map((n) => cli(n, `Cliente${n} Sobrenome`, "Produto com defeito", 3)), { base });
+    conferir("bloco do domingo: 6 clientes = 5 botoes", seis.botoes.length, 5);
+    conferir("bloco do domingo: o 6o vira link no texto", seis.texto.split("\n").pop(), `Cliente6 Sobrenome (3 · produto com defeito): ${base}/cadastros/clientes/6?aba=reclamacoes`);
+    conferir("bloco do domingo: os 5 primeiros nao levam link no texto", seis.texto.split("\n").slice(1, 6).some((l) => l.includes("://")), false);
+
+    // Sem parse_mode, `_ * [` seguem como vieram; o que se neutraliza e o `@` e o `://` do nome (mencao e link de terceiro).
+    const esc = blocoClientesComReclamacoes([cli(9, "Jo_ao *Silva* [x] @fulano http://mau.invalid", "Cobranca_indevida")], { base });
+    conferir("bloco do domingo: _ * [ ficam como vieram", esc.texto.includes("Jo_ao *Silva* [x]"), true);
+    conferir("bloco do domingo: @ e :// do nome neutralizados", /@|:\/\/mau/.test(esc.texto), false);
+    conferir("bloco do domingo: o primeiro nome do botao e a primeira palavra", esc.botoes[0].texto, "Abrir cadastro: Jo_ao");
+  }
+
   // MARCADOR: blocos novos entram acima desta linha.
 } finally {
   await limpar();
