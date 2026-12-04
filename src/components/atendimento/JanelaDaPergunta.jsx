@@ -12,6 +12,10 @@ import { formatoDeMoeda } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
 import { haQuanto, SITUACAO_DO_ATENDIMENTO, textoDoKit } from "./formatos";
+import LinhaDoTempo from "./LinhaDoTempo";
+
+// Reembolso e fala com o ML so existem no painel do ML (a API nao tem), entao os botoes ficam desabilitados com o motivo.
+const SO_NO_PAINEL = "Disponível só no painel do Mercado Livre.";
 
 const moeda = formatoDeMoeda();
 const BOTAO = "inline-flex h-10 items-center gap-1.5 rounded-md px-4 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-acento focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50";
@@ -270,13 +274,15 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
                   {detalhes.motivo.detalhe && <span className="text-suave"> ({detalhes.motivo.detalhe})</span>}
                 </p>
               )}
-              <Conversa mensagens={conversa} urlNoML={detalhes?.urlNoML} longa={Boolean(detalhes?.longa)} />
               {reclamacao && detalhes?.situacaoNoML && (
-                <p className="text-xs text-suave">
-                  Mercado Livre: {detalhes.situacaoNoML.titulo}
+                <p className="rounded border border-borda bg-superficie px-3 py-2 text-sm">
+                  <span className="font-medium">{detalhes.situacaoNoML.titulo}</span>
                   {detalhes.situacaoNoML.descricao ? `. ${detalhes.situacaoNoML.descricao}` : ""}
                 </p>
               )}
+              {reclamacao && <LinhaDoTempo itens={detalhes?.linhaDoTempo ?? []} />}
+              <Conversa mensagens={conversa} urlNoML={detalhes?.urlNoML} longa={Boolean(detalhes?.longa)} />
+              {/* Os botoes do ML moram no rodape; a situacao subiu para o topo da conversa. */}
             </>
           ) : (
             <div>
@@ -356,12 +362,6 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
             </div>
           )}
 
-          {reclamacao && aberta && (detalhes?.outrasAcoes ?? []).length > 0 && (
-            <p className="text-xs text-suave">
-              No Mercado Livre você também pode {new Intl.ListFormat("pt-BR", { style: "long", type: "disjunction" }).format(detalhes.outrasAcoes)}.
-            </p>
-          )}
-
           {(detalhes?.erroDoEnvio || erro) && (
             <p role="alert" className="text-sm text-red-600">
               {erro ?? `Último envio falhou: ${detalhes.erroDoEnvio}`}
@@ -385,6 +385,26 @@ export default function JanelaDaPergunta({ linha, aoFechar }) {
 
         <footer className="border-t border-borda px-5 py-4">
           {aberta && motivoDoEnvio && !bloqueio && <p className="mb-3 text-sm text-amber-700">{motivoDoEnvio}</p>}
+          {reclamacao && aberta && !confirmando && (
+            <div className="mb-3">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled title={SO_NO_PAINEL} className={`${BOTAO} border border-borda`}>
+                  Reembolsar o dinheiro
+                </button>
+                <button type="button" disabled title={SO_NO_PAINEL} className={`${BOTAO} border border-borda`}>
+                  Falar com o Mercado Livre
+                </button>
+              </div>
+              <p className="mt-1.5 text-xs text-suave">
+                {SO_NO_PAINEL}
+                {detalhes?.urlNoML && (
+                  <a href={detalhes.urlNoML} target="_blank" rel="noreferrer" className="ml-2 inline-flex items-center gap-1 text-acento hover:underline">
+                    Abrir reclamação no ML <ExternalLink size={12} aria-hidden="true" />
+                  </a>
+                )}
+              </p>
+            </div>
+          )}
           {confirmando ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm font-medium">Enviar ao Mercado Livre? Depois de enviada não dá para editar.</p>
