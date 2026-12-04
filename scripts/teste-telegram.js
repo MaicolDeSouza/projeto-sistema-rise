@@ -719,6 +719,7 @@ try {
     const spP = (dia, hora, minuto = 0) => new Date(`${dia}T${String(hora + 3).padStart(2, "0")}:${String(minuto).padStart(2, "0")}:00.000Z`).getTime();
     const devidoP = (agora, jaMandadoNoDomingo = false) => a.deveMandarParados({ agora, jaMandadoNoDomingo });
     conferir("parados: domingo 19:59 nao, 20:00 sim", [devidoP(spP("2026-12-06", 19, 59)), devidoP(spP("2026-12-06", 20))], [false, true]);
+    conferir("parados: segunda 07:59 nao, 08:00 sim", [devidoP(spP("2026-12-07", 7, 59)), devidoP(spP("2026-12-07", 8))], [false, true]);
     conferir("parados: ja mandado neste domingo nao", devidoP(spP("2026-12-06", 21), true), false);
     conferir("parados: segunda 08:00 sem ter mandado no domingo sim; mandado, nao", [devidoP(spP("2026-12-07", 8)), devidoP(spP("2026-12-07", 8), true)], [true, false]);
     conferir("parados: terca e sabado nao", [devidoP(spP("2026-12-08", 21)), devidoP(spP("2026-12-05", 21))], [false, false]);
@@ -766,12 +767,21 @@ try {
     await promoP(pE.id, 9, 2);
     await promoP(pF.id, 9, 2);
     await promoP(pG.id, 24, 10);
+    // H: fim no futuro (o espelho fechou antes), atualizadoEm novo (a conferencia diaria) e devolvido ha 10 dias: fora da semana.
+    // I: fim no futuro e devolvido ha 3 dias: dentro. Sao dois produtos sem venda, so o I entra.
+    const pH = await paradoP("ZZ-TG-PAR-H", { ultimaVendaEm: null, custo: 1 });
+    const pI = await paradoP("ZZ-TG-PAR-I", { ultimaVendaEm: null, custo: 1 });
+    const comDevolucao = (produtoId, devolvidoHa) => prisma.promocao.create({ data: { produtoId, grupo: "ML", precoPromocional: 10, precoAntes: {}, inicio: diasAtras(20), fim: new Date(agoraP + 5 * 86400000), situacao: "ENCERRADA", origem: "RISE", passos: { ml: { aplicadoEm: diasAtras(20).toISOString(), devolvidoEm: diasAtras(devolvidoHa).toISOString() } }, atualizadoEm: new Date(agoraP) } });
+    await comDevolucao(pH.id, 10);
+    await comDevolucao(pI.id, 3);
     const relP = await a.relatorioDeParados({ agora: agoraP });
-    conferir("parados: o total e o R$ parado sobem com os parados de teste (A, B, C, E, G; D e F venderam ha menos de 90 dias)", [relP.dados.total - antesP.dados.total, Math.round((relP.dados.dinheiro - antesP.dados.dinheiro) * 100) / 100], [5, 200000 * 1000 + 150000 * 1000 + 3 * 1000]);
+    conferir("parados: o total e o R$ parado sobem com os parados de teste (A, B, C, E, G, H, I; D e F venderam ha menos de 90 dias)", [relP.dados.total - antesP.dados.total, Math.round((relP.dados.dinheiro - antesP.dados.dinheiro) * 100) / 100], [7, 200000 * 1000 + 150000 * 1000 + 5 * 1000]);
     conferir("parados: so A passou dos 90 dias nesta semana", relP.dados.novos - antesP.dados.novos, 1);
     conferir("parados: os maiores sao A e B, o A com convite", relP.dados.principais.slice(0, 2).map((p) => [p.sku, p.dias, p.valor, p.convite]), [["ZZ-TG-PAR-A", 95, 200000000, true], ["ZZ-TG-PAR-B", null, 150000000, false]]);
     conferir("parados: sao no maximo 10", relP.dados.principais.length <= 10, true);
-    conferir("parados: terminou sem venda so o E", relP.dados.semVendaTotal - antesP.dados.semVendaTotal, 1);
+    conferir("parados: terminaram sem venda o E (fim) e o I (devolvido ha 3 dias); nao o H (devolvido ha 10 dias, atualizadoEm novo)", [relP.dados.semVendaTotal - antesP.dados.semVendaTotal, relP.dados.semVenda.some((p) => p.sku === "ZZ-TG-PAR-I"), relP.dados.semVenda.some((p) => p.sku === "ZZ-TG-PAR-H")], [2, true, false]);
+    const segundaP = await a.relatorioDeParados({ agora: spP("2026-12-07", 8) });
+    conferir("parados: o envio de segunda cobre a mesma semana do de domingo", [segundaP.dados.semVenda, segundaP.dados.semVendaTotal, segundaP.dados.dia], [relP.dados.semVenda, relP.dados.semVendaTotal, relP.dados.dia]);
     conferir("parados: o E esta na lista e nem F nem G", [relP.dados.semVenda.some((p) => p.sku === "ZZ-TG-PAR-E"), relP.dados.semVenda.some((p) => p.sku === "ZZ-TG-PAR-F" || p.sku === "ZZ-TG-PAR-G")], [true, false]);
     conferir("parados: texto e botao do relatorio", [relP.texto.includes("R$200.000.000,00") && relP.texto.includes("ZZ-TG-PAR-A"), relP.botao], [true, "/canais-de-venda/promocoes"]);
 

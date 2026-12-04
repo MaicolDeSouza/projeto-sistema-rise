@@ -58,6 +58,7 @@ export function deveMandarResumo({ agora, jaMandadoHoje }) {
 /// domingo. Se o worker estava parado as 20h, sai na primeira volta depois, ainda no domingo ou na segunda; na terca o
 /// domingo ja passou e nao sai atrasado.
 const HORA_DO_RELATORIO = 20;
+const HORA_DA_RECUPERACAO = 8;
 const diaDaSemana = (dia) => new Date(`${dia}T12:00:00Z`).getUTCDay();
 
 /** O domingo (AAAA-MM-DD, Sao Paulo) a que o relatorio de `agora` pertence: hoje, se domingo; ontem, se segunda; senao nenhum. Pura. */
@@ -73,7 +74,8 @@ export function domingoDoRelatorio(agora) {
 export function deveMandarParados({ agora, jaMandadoNoDomingo }) {
   if (jaMandadoNoDomingo) return false;
   const semana = diaDaSemana(hojeEmSaoPaulo(new Date(agora)));
-  if (semana === 1) return true;
+  // A segunda so recupera o domingo perdido a partir das 08h (decisao do plano), nao na madrugada.
+  if (semana === 1) return horaEmSaoPaulo(agora) >= HORA_DA_RECUPERACAO;
   return semana === 0 && horaEmSaoPaulo(agora) >= HORA_DO_RELATORIO;
 }
 
@@ -548,19 +550,27 @@ export async function relatorioDeParados({ agora = Date.now() } = {}) {
   const novos = await prisma.produto.count({
     where: { conferido: true, servico: false, insumo: false, estoque: { gt: 0 }, ultimaVendaEm: { gt: new Date(agora - SETE_DIAS_MS - corte), lte: new Date(agora - corte) } },
   });
-  // Terminou nos ultimos 7 dias (pelo fim previsto ou, se o dono tirou antes, pela hora em que saiu) e o produto nao vendeu
-  // desde que a promocao comecou.
+  // Terminou na semana do relatorio: a janela de 7 dias termina no domingo 20h de Sao Paulo (a hora do envio), e NAO em
+  // `agora`, entao o envio de domingo e o de segunda cobrem o mesmo intervalo e nada sai duas vezes. O fim efetivo e o `fim`
+  // (o Sair ja grava fim = agora); com `fim` no futuro (o espelho do ML fecha antes do prazo) vale o ultimo `devolvidoEm`.
+  // Nunca o `atualizadoEm`: a conferencia diaria o renova em toda ENCERRADA recente.
+  const fimDaJanela = new Date(`${domingo}T${HORA_DO_RELATORIO + 3}:00:00.000Z`);
+  const inicioDaJanela = new Date(fimDaJanela.getTime() - SETE_DIAS_MS);
   const encerradas = await prisma.promocao.findMany({
-    where: {
-      situacao: "ENCERRADA",
-      OR: [{ fim: { gte: new Date(agora - SETE_DIAS_MS), lte: instante } }, { fim: { gt: instante }, atualizadoEm: { gte: new Date(agora - SETE_DIAS_MS) } }],
-    },
-    orderBy: { fim: "desc" },
-    select: { inicio: true, produto: { select: { id: true, sku: true, tituloBase: true, ultimaVendaEm: true } } },
+    where: { situacao: "ENCERRADA", fim: { gte: inicioDaJanela } },
+    select: { fim: true, inicio: true, passos: true, produto: { select: { id: true, sku: true, tituloBase: true, ultimaVendaEm: true } } },
   });
+  const comFimEfetivo = encerradas
+    .map((promocao) => {
+      const devolvidos = Object.values(promocao.passos ?? {}).map((passo) => Date.parse(passo?.devolvidoEm)).filter(Number.isFinite);
+      const efetivo = promocao.fim.getTime() <= agora ? promocao.fim.getTime() : devolvidos.length > 0 ? Math.max(...devolvidos) : null;
+      return { ...promocao, efetivo };
+    })
+    .filter((promocao) => promocao.efetivo !== null && promocao.efetivo > inicioDaJanela.getTime() && promocao.efetivo <= fimDaJanela.getTime())
+    .sort((x, y) => y.efetivo - x.efetivo);
   const semVenda = [];
   const vistos = new Set();
-  for (const { inicio, produto } of encerradas) {
+  for (const { inicio, produto } of comFimEfetivo) {
     if (vistos.has(produto.id)) continue;
     vistos.add(produto.id);
     if (!produto.ultimaVendaEm || produto.ultimaVendaEm < inicio) semVenda.push({ sku: produto.sku, nome: produto.tituloBase });
