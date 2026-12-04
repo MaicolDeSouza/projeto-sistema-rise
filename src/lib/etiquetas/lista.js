@@ -47,7 +47,7 @@ export async function listarProdutosParaEtiquetas({ busca = "", ordenar = null, 
         (palavra) => Prisma.sql` OR lower(coalesce(p."localizacao", '')) LIKE ${padraoLike(palavra)}`,
       )}`
     : Prisma.empty;
-  const onde = Prisma.sql`WHERE p."estoque" > 0 AND NOT p."servico" ${condicaoDaBusca}`;
+  const onde = Prisma.sql`WHERE p."estoque" > 0 AND NOT p."servico" AND NOT p."insumo" ${condicaoDaBusca}`;
 
   const [{ total }] = await prisma.$queryRaw`SELECT count(*)::int AS "total" FROM "Produto" p ${onde}`;
   const tamanho = Math.max(1, Number(porPagina) || 25);

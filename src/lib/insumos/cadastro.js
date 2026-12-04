@@ -129,6 +129,8 @@ export async function conferirInsumoNoSalvar(tx, { produtoId = null, dados = {},
   // O contador do rolo so vale enquanto o insumo e ribbon; quem vira ribbon comeca um rolo novo.
   if (!(campos.insumoTipo === "RIBBON" && atual?.insumoTipo === "RIBBON")) gravar.insumoUsado = 0;
 
+  // Insumo nao tem pagina na loja: e pelo endereco dela que o chat da loja e o QR da etiqueta enxergam um produto.
+  if (campos.insumo) gravar.urlLojaIntegrada = null;
   if (campos.insumo) gravar.saquinhoId = null;
   else if (dados.saquinhoId !== undefined) {
     const id = String(dados.saquinhoId ?? "").trim() || null;

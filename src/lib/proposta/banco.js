@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { apagarPastaDaProposta, caminhoDaProposta, PASTA_PROPOSTA, pastaDoProduto, urlDaProposta, urlDe } from "@/lib/arquivos";
 import { prisma } from "@/lib/db";
+import { RECUSA_DO_INSUMO } from "@/lib/insumos/cadastro";
 import { gerarEanDoSku } from "@/lib/eanInterno";
 import { padronizarImagem } from "@/lib/imagens/padronizar";
 import { semAncestraisRedundantes } from "@/lib/canaisDeVenda/li/categorias";
@@ -103,6 +104,10 @@ async function nomeDoPromptPedido(pedido) {
  * @returns {Promise<{ ok: true, secoes: string[], aviso: string|null } | { ok: false, erro: string }>}
  */
 export async function gravarProposta(sku, plano, { bytes = new Map(), testarLink = null, arvoreDaLoja = null } = {}) {
+  // Insumo nao e mercadoria: nao tem proposta (preco, descricao, fotos de anuncio). Antes de tudo, para nada ser calculado.
+  const eInsumo = await prisma.produto.findUnique({ where: { sku: String(sku ?? "") }, select: { insumo: true } });
+  if (eInsumo?.insumo) return { ok: false, erro: RECUSA_DO_INSUMO };
+
   // Preco: quem calcula e o Rise (roteiro unico, 21/10/2026); da conversa so fica a observacao.
   if (plano?.secao === "preco") {
     const alvo = await prisma.produto.findUnique({ where: { sku: String(sku ?? "") }, select: { id: true } });

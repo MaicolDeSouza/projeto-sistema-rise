@@ -160,6 +160,7 @@ async function fotografarProdutos(mes) {
       p."atualizadoEm", (NOW() AT TIME ZONE 'UTC')
     FROM "Produto" p
     LEFT JOIN "ProdutoFornecedor" pf ON pf."produtoId" = p."id" AND pf."padrao"
+    WHERE NOT p."insumo"
     ON CONFLICT ("produtoId", "mes") DO NOTHING`;
 }
 

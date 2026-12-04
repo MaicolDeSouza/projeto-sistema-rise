@@ -115,6 +115,8 @@ try {
   await prisma.produto.create({
     data: { sku: "ZZ-FOTO-4", tituloBase: "Produto foto 4", estoque: 1, fornecedorRascunho: { precoCusto: "abc" } },
   });
+  // Insumo (saquinho, etiqueta, caixa) nao e produto da loja: fica fora da foto (04/12/2026).
+  await prisma.produto.create({ data: { sku: "ZZ-FOTO-INS", tituloBase: "Insumo foto", estoque: 9, insumo: true, insumoTipo: "OUTRO" } });
 
   // Concorrentes do ML pelo catalogo (spec 2026-10-21): o presente entra; o ausente antigo, fora da janela, nao; o ausente
   // lido na janela entra marcado como ausente.
@@ -167,7 +169,7 @@ try {
   const loja = new Map(
     (await prisma.fotoMensalProduto.findMany({ where: { sku: { startsWith: "ZZ-FOTO-" }, mes: MES1 } })).map((l) => [l.sku, l]),
   );
-  conferir("loja: 4 produtos", loja.size, 4);
+  conferir("loja: 4 produtos (o insumo fica fora)", [...loja.keys()].sort(), ["ZZ-FOTO-1", "ZZ-FOTO-2", "ZZ-FOTO-3", "ZZ-FOTO-4"]);
   const l1 = loja.get("ZZ-FOTO-1");
   conferir("loja: preco de venda e estoque", [Number(l1.precoVenda), l1.estoque, l1.ativo], [25.9, 7, true]);
   conferir("loja: custo do rascunho", [Number(l1.custo), l1.custoOrigem], [12.5, "rascunho do Bling"]);

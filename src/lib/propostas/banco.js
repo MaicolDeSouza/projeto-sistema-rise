@@ -283,7 +283,8 @@ export async function buscarProdutosParaProposta(texto) {
   const palavras = String(texto ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 6);
   if (!palavras.length || palavras.join("").length < 2) return [];
   const produtos = await prisma.produto.findMany({
-    where: { AND: palavras.map((p) => ({ OR: [{ sku: { contains: p, mode: "insensitive" } }, { tituloBase: { contains: p, mode: "insensitive" } }] })) },
+    // Insumo nao se vende: fica fora do "+ Adicionar item".
+    where: { insumo: false, AND: palavras.map((p) => ({ OR: [{ sku: { contains: p, mode: "insensitive" } }, { tituloBase: { contains: p, mode: "insensitive" } }] })) },
     orderBy: [{ ativo: "desc" }, { sku: "asc" }],
     take: 15,
     select: {

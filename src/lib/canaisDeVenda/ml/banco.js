@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { RECUSA_DO_INSUMO, ehInsumo } from "@/lib/insumos/cadastro";
 import { urlDe } from "@/lib/arquivos";
 import { codigoDaComposicao, errosDaComposicao, estoqueDaComposicao, proximoCodigoDaFaixa } from "../composicao";
 import { mudancasDosKits } from "@/lib/composicaoBanco";
@@ -112,6 +113,7 @@ export async function buscarProdutoParaAnuncio(codigo) {
   const achado = await prisma.produto.findUnique({ where: { sku }, select: { id: true } });
   if (!achado) return { ok: false, erro: `Nenhum produto com o código ${sku}.` };
 
+  if (await ehInsumo(achado.id)) return { ok: false, erro: RECUSA_DO_INSUMO };
   const produto = (await contextoDosProdutos([achado.id]))[achado.id];
   if (!produto.conferido) return { ok: false, erro: aindaNaoConferido(produto.sku) };
   return { ok: true, produto };
@@ -125,6 +127,7 @@ export async function novoRascunhoML(produtoId, { composicao = null } = {}) {
   const produtos = await contextoDosProdutos([produtoId]);
   const principal = produtos[produtoId];
   if (!principal) return { ok: false, erro: "Produto não encontrado." };
+  if (await ehInsumo(produtoId)) return { ok: false, erro: RECUSA_DO_INSUMO };
   if (!principal.conferido) return { ok: false, erro: aindaNaoConferido(principal.sku) };
 
   // Os anuncios do produto que ja estao no ML: a previa da descricao do anuncio novo ja mostra o bloco dos kits.
@@ -545,10 +548,11 @@ export async function salvarRascunhoML(anuncioId, entrada) {
     }
 
     const ids = [...new Set([rascunho.produtoId, ...itens.map((item) => item.produtoId)].filter(Boolean))];
-    const encontrados = new Map((await prisma.produto.findMany({ where: { id: { in: ids } }, select: { id: true, sku: true, conferido: true, estoque: true, tituloBase: true, descricaoBase: true } })).map((p) => [p.id, p]));
+    const encontrados = new Map((await prisma.produto.findMany({ where: { id: { in: ids } }, select: { id: true, sku: true, conferido: true, insumo: true, estoque: true, tituloBase: true, descricaoBase: true } })).map((p) => [p.id, p]));
     for (const id of ids) {
       const produto = encontrados.get(id);
       if (!produto) return { ok: false, erro: rascunho.composicao ? "Um dos produtos da composição foi excluído." : "O produto do anúncio foi excluído." };
+      if (produto.insumo) return { ok: false, erro: RECUSA_DO_INSUMO };
       if (!produto.conferido) return { ok: false, erro: `O produto ${produto.sku} não está mais Conferido. Confira o cadastro antes de salvar o anúncio.` };
     }
 

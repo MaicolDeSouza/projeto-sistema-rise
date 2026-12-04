@@ -66,7 +66,8 @@ export async function filtrarProdutos({ termos, filtros = [], marca, limite = 30
   const exato = pode("dado.estoqueExato", "ver");
   if (filtros.includes("abaixoDoMinimo") && !exato) throw new ErroDeFerramenta("Este login não pode filtrar pelo estoque mínimo (precisa do estoque exato).");
 
-  const condicoes = [{ ativo: !filtros.includes("inativos") }, ...filtros.filter((filtro) => filtro !== "inativos").map(condicaoDoFiltro)];
+  // Insumo nao e do catalogo (a lista dele e a ferramenta listarInsumos); consultarProduto pelo codigo continua respondendo.
+  const condicoes = [{ insumo: false }, { ativo: !filtros.includes("inativos") }, ...filtros.filter((filtro) => filtro !== "inativos").map(condicaoDoFiltro)];
   for (const palavra of palavrasDe(termos)) {
     condicoes.push({ OR: ["sku", "tituloBase", "marca", "modelo"].map((campo) => ({ [campo]: { contains: palavra, mode: "insensitive" } })) });
   }

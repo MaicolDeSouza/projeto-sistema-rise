@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { RECUSA_DO_INSUMO, ehInsumo } from "@/lib/insumos/cadastro";
 import { urlDe } from "@/lib/arquivos";
 import { config } from "@/lib/integracoes/config";
 import { RascunhoLISchema } from "./esquema";
@@ -183,6 +184,7 @@ async function contextoDoEditor(produto) {
 export async function novoRascunhoLI(produtoId) {
   const produto = await contextoDoProduto(produtoId);
   if (!produto) return { ok: false, erro: "Produto não encontrado." };
+  if (await ehInsumo(produtoId)) return { ok: false, erro: RECUSA_DO_INSUMO };
   if (!produto.conferido) return { ok: false, erro: aindaNaoConferido(produto.sku) };
   const contexto = await contextoDoEditor(produto);
   return { ok: true, rascunho: rascunhoInicialLI(produto, { fotos: contexto.fotos }), contexto };

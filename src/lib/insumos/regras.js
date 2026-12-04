@@ -25,6 +25,12 @@ export const ROTULO_CURTO_DO_TIPO = {
   OUTRO: "Outro",
 };
 
+/**
+ * Insumo nunca e tratado como mercadoria (spec, secao 9): toda consulta que LISTA ou CONTA produtos para vender, anunciar
+ * ou somar no estoque da loja espalha esta condicao no `where`. Uma constante so, para a guarda do teste achar quem usa.
+ */
+export const SO_MERCADORIA = Object.freeze({ insumo: false });
+
 // Tipos com UM insumo ativo so: a baixa automatica precisa saber de qual produto descontar sem perguntar a ninguem.
 export const TIPOS_UNICOS = ["ETIQUETA_DE_ESTOQUE", "RIBBON", "ETIQUETA_DE_ENVIO"];
 

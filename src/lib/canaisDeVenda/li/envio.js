@@ -1,6 +1,7 @@
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { lerSaldosDoBling } from "@/lib/blingSync/saldos";
 import { prisma } from "@/lib/db";
+import { RECUSA_DO_INSUMO, ehInsumo } from "@/lib/insumos/cadastro";
 import { ligarNoBlingLI } from "./blingLoja";
 import { corpoDoEstoqueInicialLI } from "./etapasCadastro";
 import {
@@ -332,6 +333,8 @@ export async function sincronizarProdutoLI(produtoId, cliente = clienteLI(), bli
     progresso.andando("permissao");
     const produto = await contextoDoProduto(produtoId);
     if (!produto) return recusa("Produto não encontrado.");
+    // Insumo nao vai para a loja: recusa antes de qualquer leitura ou escrita la.
+    if (await ehInsumo(produtoId)) return recusa(RECUSA_DO_INSUMO);
     if (!produto.conferido) return recusa(`O produto ${produto.sku} não está Conferido. Só produto Conferido vai para a Loja Integrada.`);
     const anuncio = await anuncioLIDoProduto(produtoId);
     if (!anuncio?.idExterno) {
@@ -471,6 +474,8 @@ export async function cadastrarNaLI(produtoId, cliente = clienteLI(), bling = cl
     progresso.andando("permissao");
     const produto = await contextoDoProduto(produtoId);
     if (!produto) return recusa("Produto não encontrado.");
+    // Insumo nao vai para a loja: recusa antes de qualquer leitura ou escrita la.
+    if (await ehInsumo(produtoId)) return recusa(RECUSA_DO_INSUMO);
     if (!produto.conferido) return recusa(`O produto ${produto.sku} não está Conferido. Só produto Conferido vai para a Loja Integrada.`);
     if (!String(produto.ncm ?? "").replace(/\D/g, "")) {
       return recusa("Sem NCM a Loja Integrada não emite NF-e: preencha o NCM no produto antes de cadastrar.");
@@ -566,6 +571,8 @@ export async function completarCadastroLI(produtoId, cliente = clienteLI(), blin
   return umPorVez(produtoId, recusa, async () => {
     const produto = await contextoDoProduto(produtoId);
     if (!produto) return recusa("Produto não encontrado.");
+    // Insumo nao vai para a loja: recusa antes de qualquer leitura ou escrita la.
+    if (await ehInsumo(produtoId)) return recusa(RECUSA_DO_INSUMO);
     if (!produto.conferido) return recusa(`O produto ${produto.sku} não está Conferido. Só produto Conferido vai para a Loja Integrada.`);
     const anuncio = await anuncioLIDoProduto(produtoId);
     if (!anuncio?.idExterno) return recusa("Este produto ainda não está na Loja Integrada: use Cadastrar na LI.");

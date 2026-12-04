@@ -4,6 +4,7 @@ import { enviarAjustesDeEstoque } from "@/lib/blingSync/envio";
 import { sincronizarEstoqueDoBling } from "@/lib/blingSync/saldos";
 import { recalcularKitsDaPeca } from "@/lib/composicaoBanco";
 import { prisma } from "@/lib/db";
+import { RECUSA_DO_INSUMO } from "@/lib/insumos/cadastro";
 
 /**
  * O "Ajustar estoque" da lista de Produtos JA sincronizando com o Bling (pedido do dono em 20/11/2026: "quero que
@@ -17,12 +18,14 @@ import { prisma } from "@/lib/db";
  */
 
 const NAO_ACHADO = { ok: false, erro: "Produto não encontrado. Ele pode ter sido excluído." };
+// Insumo so existe no Rise: o ajuste dele e o de Estoque > Insumos, que nao le nem escreve no Bling.
+const E_INSUMO = { ok: false, erro: RECUSA_DO_INSUMO };
 
 async function lerDoRise(produtoId) {
   if (typeof produtoId !== "string" || !produtoId) return null;
   return prisma.produto.findUnique({
     where: { id: produtoId },
-    select: { estoque: true, blingSaldo: true, _count: { select: { movimentosEstoque: { where: { enviadoAoBlingEm: null } } } } },
+    select: { estoque: true, blingSaldo: true, insumo: true, _count: { select: { movimentosEstoque: { where: { enviadoAoBlingEm: null } } } } },
   });
 }
 
@@ -37,7 +40,9 @@ async function lerDoRise(produtoId) {
  * @returns {Promise<{ok: true, noBling: boolean, estoque: number, blingSaldo: number|null, pendentes: number} | {ok: false, erro: string}>}
  */
 export async function lerSaldoParaAjuste(produtoId, cliente = clienteBling()) {
-  if (!(await lerDoRise(produtoId))) return NAO_ACHADO;
+  const antes = await lerDoRise(produtoId);
+  if (!antes) return NAO_ACHADO;
+  if (antes.insumo) return E_INSUMO;
 
   const lido = await sincronizarEstoqueDoBling(cliente, { produtoIds: [produtoId] });
   if (lido.falhas.length > 0) return { ok: false, erro: lido.falhas[0].erro };
@@ -94,7 +99,7 @@ async function igualarAoBling(produtoId) {
  */
 export async function ajustarESincronizar(produtoId, dados, cliente = clienteBling()) {
   const saldo = await lerSaldoParaAjuste(produtoId, cliente);
-  if (!saldo.ok) return saldo === NAO_ACHADO ? saldo : { ok: false, erro: `${saldo.erro} Nada foi alterado.` };
+  if (!saldo.ok) return saldo === NAO_ACHADO || saldo === E_INSUMO ? saldo : { ok: false, erro: `${saldo.erro} Nada foi alterado.` };
 
   const ajuste = await gravarAjusteDeEstoque(produtoId, dados);
   if (!ajuste.ok) return ajuste;

@@ -115,6 +115,8 @@ export async function criarLotesIniciais({ confirmar = false, skuComeca = null, 
     where: {
       estoque: { gt: 0 },
       servico: false,
+      // Insumo nao leva etiqueta de estoque (nao e mercadoria).
+      insumo: false,
       tipo: { not: "COMPOSICAO" },
       lotesDeEstoque: { none: {} },
       ...(skuComeca ? { sku: { startsWith: skuComeca } } : {}),

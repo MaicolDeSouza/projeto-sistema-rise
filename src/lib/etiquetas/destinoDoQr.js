@@ -27,7 +27,8 @@ export async function destinoDoQr(codigo) {
   const sku = String(codigo ?? "").trim();
   if (!CODIGO_VALIDO.test(sku) || sku === "." || sku === "..") return loja;
   const produto = await prisma.produto.findFirst({
-    where: { sku: { equals: sku, mode: "insensitive" } },
+    // Insumo nao tem pagina na loja: cai no destino de codigo que nao existe.
+    where: { sku: { equals: sku, mode: "insensitive" }, insumo: false },
     select: { urlLojaIntegrada: true },
   });
   const url = String(produto?.urlLojaIntegrada ?? "").trim();

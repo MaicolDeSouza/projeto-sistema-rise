@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Megaphone, Plus, TriangleAlert } from "lucide-react";
 
 import { prisma } from "@/lib/db";
+import { SO_MERCADORIA } from "@/lib/insumos/regras";
 import { canais, temAlteracoesNaoPublicadas } from "@/lib/anuncios/canais";
 import { anuncioPorCanal } from "@/lib/canais";
 import PageHeader from "@/components/ui/PageHeader";
@@ -28,6 +29,8 @@ export default async function AnunciosPage({ searchParams }) {
 
   try {
     produtos = await prisma.produto.findMany({
+      // Insumo nao tem anuncio.
+      where: SO_MERCADORIA,
       orderBy: { atualizadoEm: "desc" },
       // SO OS ANUNCIOS. A tabela mostra titulo, SKU, preco, estoque e a situacao
       // por canal — imagem nenhuma. As fotos vinham junto sem serem usadas, e o

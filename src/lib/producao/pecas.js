@@ -98,6 +98,8 @@ export async function buscarPecasProprias(texto, excluirIds = [], cliente = pris
   const produtos = await cliente.produto.findMany({
     where: {
       tipo: "SIMPLES",
+      // Insumo nao e peca de produto (spec dos insumos, secao 9).
+      insumo: false,
       id: { notIn: (Array.isArray(excluirIds) ? excluirIds : []).map(String).slice(0, 500) },
       OR: [{ sku: { contains: termo, mode: "insensitive" } }, { tituloBase: { contains: termo, mode: "insensitive" } }],
     },
@@ -132,10 +134,12 @@ export async function prepararPecasDoCadastro({ produtoId, tipo, campo }, client
   if (!conferida.ok) return conferida;
   const ids = conferida.pecas.map((peca) => peca.componenteId).filter(Boolean);
   if (ids.length > 0) {
-    const achados = await cliente.produto.findMany({ where: { id: { in: ids } }, select: { id: true, sku: true, tipo: true, unidade: true } });
+    const achados = await cliente.produto.findMany({ where: { id: { in: ids } }, select: { id: true, sku: true, tipo: true, unidade: true, insumo: true } });
     if (achados.length !== ids.length) return { ok: false, erro: "Uma peça foi excluída do Rise. Revise a lista personalizada." };
     const kit = achados.find((produto) => produto.tipo !== "SIMPLES");
     if (kit) return { ok: false, erro: `O kit ${kit.sku} não pode entrar na lista personalizada.` };
+    const insumo = achados.find((produto) => produto.insumo);
+    if (insumo) return { ok: false, erro: `${insumo.sku} é insumo e não entra na lista personalizada.` };
     // A unidade da peca decide as casas (27/10/2026): UN e KIT so inteiras, MT e HR ate 2 casas.
     for (const peca of conferida.pecas.filter((item) => item.componenteId)) {
       const produto = achados.find((achado) => achado.id === peca.componenteId);

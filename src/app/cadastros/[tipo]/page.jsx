@@ -5,6 +5,7 @@ import { ArrowRight, Package, Plus } from "lucide-react";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { projetarCliente } from "@/lib/acessos/projecoes";
 import { prisma } from "@/lib/db";
+import { SO_MERCADORIA } from "@/lib/insumos/regras";
 import { recursoDaSecao } from "@/lib/secoesDeCadastros";
 import { PARCEIROS } from "@/lib/cadastros";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
@@ -184,7 +185,7 @@ export default async function SecaoDeCadastrosPage({ params, searchParams }) {
         }),
       );
     } else {
-      totalProdutos = await prisma.produto.count();
+      totalProdutos = await prisma.produto.count({ where: SO_MERCADORIA });
     }
   } catch (excecao) {
     erro = excecao;

@@ -278,7 +278,8 @@ export async function sincronizarEstoqueDoBling(cliente = clienteBling(), opcoes
   let produtos;
   try {
     produtos = await prisma.produto.findMany({
-      where: ids ? { id: { in: ids.map(String) } } : {},
+      // Insumo so existe no Rise: o saldo do Bling nunca o regrava, nem quando o codigo existe la por acaso.
+      where: { insumo: false, ...(ids ? { id: { in: ids.map(String) } } : {}) },
       // `tipo`: o kit nao tem o estoque regravado pelo saldo, so o `blingSaldo` (ver gravarLote).
       select: { id: true, sku: true, tipo: true },
       orderBy: [{ sku: "asc" }, { id: "asc" }],

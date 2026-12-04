@@ -227,13 +227,15 @@ export async function pecasPermitidas(ids, tx = prisma) {
 
   const achados = await tx.produto.findMany({
     where: { id: { in: procurados } },
-    select: { id: true, sku: true, tipo: true, conferido: true, blingId: true },
+    select: { id: true, sku: true, tipo: true, conferido: true, blingId: true, insumo: true },
   });
   const porId = new Map(achados.map((produto) => [produto.id, produto]));
 
   for (const id of procurados) {
     const produto = porId.get(id);
     if (!produto) return { ok: false, erro: "Uma das peças não foi encontrada. Ela pode ter sido excluída; revise a composição." };
+    // Insumo nao e mercadoria: nao entra em kit (nem aparece na busca de pecas).
+    if (produto.insumo) return { ok: false, erro: `${produto.sku} é insumo e não pode ser peça de kit.` };
     if (produto.tipo !== "SIMPLES") {
       return { ok: false, erro: `${produto.sku} é um produto com composição e não pode ser peça de outro kit.` };
     }
@@ -417,6 +419,8 @@ export async function pecasParaKit(termo, excluir = [], tx = prisma) {
   const ignorar = (Array.isArray(excluir) ? excluir : []).map(String).slice(0, 500);
   const casa = {
     id: { notIn: ignorar },
+    // Insumo nao e oferecido nem como "barrado": nao ha o que corrigir nele para virar peca.
+    insumo: false,
     OR: [
       { sku: { contains: texto, mode: "insensitive" } },
       { tituloBase: { contains: texto, mode: "insensitive" } },

@@ -79,7 +79,8 @@ export function cartaoDoProduto(produto, { perfil = "admin", pode = () => true }
 }
 
 function filtros({ apenasComEstoque, precoMaximo, perfil }) {
-  const where = { ativo: true };
+  // Insumo (saquinho, etiqueta, caixa) nao e produto do catalogo: a busca e os parecidos nunca o trazem.
+  const where = { ativo: true, insumo: false };
   if (apenasComEstoque) where.estoque = { gt: 0 };
   // Produto sem preço nunca passa por "até R$ X": null não é menor que nada.
   if (precoMaximo !== null && precoMaximo !== undefined) where.precoVenda = { lte: precoMaximo };

@@ -20,6 +20,7 @@ import { ajusteLiquido } from "@/lib/blingSync/estoque";
 import { iniciarProgresso } from "@/lib/blingSync/progresso";
 import { lerSaldosDoBling } from "@/lib/blingSync/saldos";
 import { prisma } from "@/lib/db";
+import { RECUSA_DO_INSUMO } from "@/lib/insumos/cadastro";
 
 /**
  * O ENVIO do Rise para o Bling: os campos de um produto que ja exista la (`sincronizarProduto`), o
@@ -117,6 +118,8 @@ async function lerDoRise(produtoId) {
     throw new FalhaDoEnvio(`Não foi possível ler o produto no Rise: ${mensagemDe(erro)}`);
   }
   if (!produto) throw new FalhaDoEnvio("Produto não encontrado no Rise.");
+  // Insumo so existe no Rise: toda porta de escrita no Bling le o produto por aqui, antes da trava e da 1a chamada.
+  if (produto.insumo) throw new FalhaDoEnvio(RECUSA_DO_INSUMO);
   return produto;
 }
 

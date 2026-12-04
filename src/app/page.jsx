@@ -4,6 +4,7 @@ import { CircleAlert, CircleCheck, Lock, Megaphone, Package } from "lucide-react
 
 import { blocos, blocosDoMenu } from "@/lib/blocos";
 import { prisma } from "@/lib/db";
+import { SO_MERCADORIA } from "@/lib/insumos/regras";
 import { haAdministrador } from "@/lib/acessos/banco";
 import { avisoDoPainel, cartoesDoPainel } from "@/lib/acessos/painel";
 import { blocosOcultos } from "@/lib/acessos/resolucao";
@@ -21,8 +22,9 @@ export const dynamic = "force-dynamic";
 async function carregarIndicadores(cartoes) {
   const contar = (ligado, consulta) => (ligado ? consulta() : Promise.resolve(null));
   const [produtos, produtosAtivos, publicados, comErro] = await Promise.all([
-    contar(cartoes.produtos, () => prisma.produto.count()),
-    contar(cartoes.produtos, () => prisma.produto.count({ where: { ativo: true } })),
+    // Insumo nao conta como produto da loja.
+    contar(cartoes.produtos, () => prisma.produto.count({ where: SO_MERCADORIA })),
+    contar(cartoes.produtos, () => prisma.produto.count({ where: { ativo: true, ...SO_MERCADORIA } })),
     contar(cartoes.anunciosPublicados, () => prisma.anuncio.count({ where: { status: "PUBLICADO" } })),
     contar(cartoes.anunciosComErro, () => prisma.anuncio.count({ where: { status: "ERRO" } })),
   ]);

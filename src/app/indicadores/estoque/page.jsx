@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Lock, Wallet, TrendingUp } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { SO_MERCADORIA } from "@/lib/insumos/regras";
 import { calcularIndicadoresEstoque, custoDoCadastro, formatarReais } from "@/lib/indicadores/estoque";
 import PageHeader from "@/components/ui/PageHeader";
 import Card from "@/components/ui/Card";
@@ -22,6 +23,8 @@ export default async function IndicadoresEstoquePage() {
     // Todos os produtos, sem a paginacao ou os filtros da tela de Produtos. Sem cartao liberado nada e lido.
     if (liberados.algum) {
     const produtos = await prisma.produto.findMany({
+      // O valor em estoque e o da mercadoria: insumo (saquinho, etiqueta, caixa) fica fora das somas.
+      where: SO_MERCADORIA,
       select: {
         estoque: true,
         // O kit fica fora das somas (o estoque dele e o das pecas): ver `calcularIndicadoresEstoque`.

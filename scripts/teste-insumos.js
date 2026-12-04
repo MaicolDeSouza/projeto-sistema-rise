@@ -740,6 +740,109 @@ try {
     conferir("desfazer devolve sem Bling", [desfeito.ok, desfeito.bling, (await ler(n2.id)).estoque, blingFalso.chamadas.length], [true, { ok: true, insumo: true }, 180, 0]);
     conferir("movimento do desfazer nasce tratado", (await ultimoMovimento(n2.id)).enviadoAoBlingEm !== null, true);
   }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 10: insumo fora de onde e mercadoria
+  // -------------------------------------------------------------------------
+  {
+    await limpar();
+    const { readFileSync } = await import("node:fs");
+    const { listarProdutosParaEtiquetas } = await import("../src/lib/etiquetas/lista.js");
+    const { criarLotesIniciais } = await import("../src/lib/etiquetas/lotes.js");
+    const { destinoDoQr } = await import("../src/lib/etiquetas/destinoDoQr.js");
+    const { cadastrarNoBling, sincronizarProduto, enviarAjustesDeEstoque } = await import("../src/lib/blingSync/envio.js");
+    const { lerSaldoParaAjuste, ajustarESincronizar } = await import("../src/lib/blingSync/ajusteComBling.js");
+    const { sincronizarEstoqueDoBling } = await import("../src/lib/blingSync/saldos.js");
+    const { novoRascunhoML, buscarProdutoParaAnuncio, salvarRascunhoML } = await import("../src/lib/canaisDeVenda/ml/banco.js");
+    const { novoRascunhoLI } = await import("../src/lib/canaisDeVenda/li/banco.js");
+    const { sincronizarProdutoLI, cadastrarNaLI } = await import("../src/lib/canaisDeVenda/li/envio.js");
+    const { pecasParaKit, pecasPermitidas } = await import("../src/lib/composicaoBanco.js");
+    const { buscarPecasProprias, prepararPecasDoCadastro } = await import("../src/lib/producao/pecas.js");
+    const { buscarProdutosParaProposta } = await import("../src/lib/propostas/banco.js");
+    const { gravarProposta } = await import("../src/lib/proposta/banco.js");
+    const { filtrarProdutos } = await import("../src/lib/mcp/catalogo.js");
+    const { buscarProdutosNoCatalogo } = await import("../src/lib/riseAi/busca.js");
+    const { RECUSA_DO_INSUMO, conferirInsumoNoSalvar } = await import("../src/lib/insumos/cadastro.js");
+    const { SO_MERCADORIA } = await import("../src/lib/insumos/regras.js");
+    const { criarBlingFalso } = await import("./lib/blingFalso.js");
+
+    // Conferido, ativo, com preco, NCM e endereco da loja: tudo o que faria dele mercadoria, menos a chave Insumo.
+    const mercadoria = { conferido: true, ativo: true, precoVenda: 1.5, ncm: "39232190", estoque: 180 };
+    const n2 = await criar("ZZ-INS-N2", "ZZ-INS Saquinho N2 6x9", { ...mercadoria, insumo: true, insumoTipo: "SAQUINHO_ZIP", insumoLarguraCm: 6, insumoAlturaCm: 9, urlLojaIntegrada: "https://www.4hobby.com.br/zz-ins-n2" });
+    const comum = await criar("ZZ-INS-COMUM", "ZZ-INS Produto comum", { ...mercadoria });
+    const blingFalso = criarBlingFalso({ produtos: [], saldos: {}, codigosLiberados: ["ZZ-INS-N2", "ZZ-INS-COMUM"] });
+    const semCliente = { exigirEscrita() { throw new Error("o cliente nao devia ser chamado"); } };
+    const erroDe = async (acao) => {
+      try {
+        return (await acao())?.erro ?? null;
+      } catch (excecao) {
+        return `lancou: ${excecao.message}`;
+      }
+    };
+    const tudo = () => true;
+
+    conferir("a marca das consultas de mercadoria", SO_MERCADORIA, { insumo: false });
+
+    // Etiquetas de estoque e o QR publico.
+    conferir("etiquetas: o insumo fica fora e o comum entra", [(await listarProdutosParaEtiquetas({ busca: "ZZ-INS-N2" })).total, (await listarProdutosParaEtiquetas({ busca: "ZZ-INS-COMUM" })).total], [0, 1]);
+    conferir("lote inicial: so o comum", (await criarLotesIniciais({ skuComeca: "ZZ-INS" })).produtos.map((produto) => produto.sku), ["ZZ-INS-COMUM"]);
+    conferir("QR do insumo e o de codigo desconhecido", await destinoDoQr("ZZ-INS-N2"), await destinoDoQr("ZZ-INS-NAO-EXISTE"));
+
+    // Bling: toda porta recusa antes de chamar, e a leitura de saldos pula.
+    conferir("Bling recusa cadastrar", await erroDe(() => cadastrarNoBling(n2.id, blingFalso)), RECUSA_DO_INSUMO);
+    conferir("Bling recusa sincronizar", await erroDe(() => sincronizarProduto(n2.id, blingFalso)), RECUSA_DO_INSUMO);
+    conferir("Bling recusa enviar ajustes", await erroDe(() => enviarAjustesDeEstoque(n2.id, blingFalso)), RECUSA_DO_INSUMO);
+    conferir("o ajuste da lista de Produtos nao le o Bling", await erroDe(() => lerSaldoParaAjuste(n2.id, blingFalso)), RECUSA_DO_INSUMO);
+    conferir("nem ajusta por ali", [await erroDe(() => ajustarESincronizar(n2.id, { tipo: "ENTRADA", quantidade: 5, motivo: "Compra" }, blingFalso)), (await ler(n2.id)).estoque], [RECUSA_DO_INSUMO, 180]);
+    conferir("a leitura de saldos pula o insumo", await sincronizarEstoqueDoBling(blingFalso, { produtoIds: [n2.id] }), { atualizados: 0, semCodigoNoBling: 0, falhas: [] });
+    conferir("nenhuma chamada ao Bling", blingFalso.chamadas.length, 0);
+
+    // Canais de venda.
+    conferir("ML recusa o rascunho", await erroDe(() => novoRascunhoML(n2.id)), RECUSA_DO_INSUMO);
+    conferir("ML recusa o insumo como item de anuncio", await erroDe(() => buscarProdutoParaAnuncio("ZZ-INS-N2")), RECUSA_DO_INSUMO);
+    const doComum = await novoRascunhoML(comum.id);
+    conferir("ML: o comum segue abrindo rascunho", doComum.ok, true);
+    // O Salvar nao confia na tela: um rascunho que chega apontando para o insumo e recusado e nada e gravado.
+    conferir(
+      "ML: o Salvar recusa rascunho com o insumo",
+      [await erroDe(() => salvarRascunhoML(null, { ...doComum.rascunho, produtoId: n2.id })), await prisma.anuncio.count({ where: { produtoId: n2.id, canal: "MERCADO_LIVRE" } })],
+      [RECUSA_DO_INSUMO, 0],
+    );
+    conferir("LI recusa o rascunho", await erroDe(() => novoRascunhoLI(n2.id)), RECUSA_DO_INSUMO);
+    conferir("LI recusa sincronizar", await erroDe(() => sincronizarProdutoLI(n2.id, semCliente, semCliente)), RECUSA_DO_INSUMO);
+    conferir("LI recusa cadastrar", await erroDe(() => cadastrarNaLI(n2.id, semCliente, semCliente)), RECUSA_DO_INSUMO);
+
+    // Pecas de kit e de lista personalizada.
+    const paraKit = await pecasParaKit("ZZ-INS-N2");
+    conferir("nao e oferecido como peca de kit (nem como barrado)", [paraKit.itens.length, paraKit.barrados.length], [0, 0]);
+    conferir("o gravar do kit recusa", await erroDe(() => pecasPermitidas([n2.id])), "ZZ-INS-N2 é insumo e não pode ser peça de kit.");
+    conferir("nao e oferecido como peca propria", [(await buscarPecasProprias("ZZ-INS-N2")).length, (await buscarPecasProprias("ZZ-INS-COMUM")).length], [0, 1]);
+    conferir(
+      "o gravar da lista personalizada recusa",
+      await erroDe(() => prepararPecasDoCadastro({ produtoId: comum.id, tipo: "SIMPLES", campo: JSON.stringify({ ligado: true, pecas: [{ componenteId: n2.id, quantidade: 1 }] }) })),
+      "ZZ-INS-N2 é insumo e não entra na lista personalizada.",
+    );
+
+    // Propostas, MCP e Rise AI.
+    conferir("nao e oferecido na proposta para cliente", [(await buscarProdutosParaProposta("ZZ-INS-N2")).length, (await buscarProdutosParaProposta("ZZ-INS-COMUM")).length], [0, 1]);
+    conferir("a proposta de produto recusa", await erroDe(() => gravarProposta("ZZ-INS-N2", { secao: "preco", conteudo: {} })), RECUSA_DO_INSUMO);
+    const filtrado = await filtrarProdutos({ termos: "ZZ-INS-N2" }, { pode: tudo });
+    conferir("MCP filtrarProdutos nao traz", [filtrado.total, filtrado.produtos.length, (await filtrarProdutos({ termos: "ZZ-INS-COMUM" }, { pode: tudo })).total], [0, 0, 1]);
+    conferir("a busca do Rise AI nao traz", [(await buscarProdutosNoCatalogo("ZZ-INS-N2")).produtos.length, (await buscarProdutosNoCatalogo("ZZ-INS-COMUM")).produtos.length], [0, 1]);
+
+    // Virar insumo limpa o endereco da loja: e por ele que o chat da loja e o QR enxergam um produto.
+    const virou = await prisma.$transaction((tx) => conferirInsumoNoSalvar(tx, { produtoId: comum.id, dados: { insumo: true, insumoTipo: "OUTRO" } }));
+    conferir("virar insumo apaga o endereco da loja", [virou.ok, Object.hasOwn(virou.gravar ?? {}, "urlLojaIntegrada"), virou.gravar?.urlLojaIntegrada ?? null], [true, true, null]);
+
+    // As paginas nao se importam aqui (sao do Next): a guarda le o fonte e confere a marca em cada consulta de mercadoria.
+    const fonte = (caminho) => readFileSync(new URL(`../src/app/${caminho}`, import.meta.url), "utf8");
+    const usos = (caminho) => fonte(caminho).split("SO_MERCADORIA").length - 1;
+    conferir(
+      "as paginas que listam ou contam mercadoria usam a marca",
+      ["produtos/page.jsx", "anuncios/page.jsx", "page.jsx", "indicadores/estoque/page.jsx", "cadastros/[tipo]/page.jsx"].map((caminho) => usos(caminho) >= 2),
+      [true, true, true, true, true],
+    );
+  }
 } finally {
   await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-ins" } });
   if (configDeFreteDeAntes) {

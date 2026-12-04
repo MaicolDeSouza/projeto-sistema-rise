@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Plus } from "lucide-react";
 
 import { prisma } from "@/lib/db";
+import { SO_MERCADORIA } from "@/lib/insumos/regras";
 import { idsDaBuscaDeProdutos, ondeAchouNoProduto, palavrasDaBusca, textoDoSelo } from "@/lib/buscaAmpla";
 import { CANAIS, separarCanais } from "@/lib/canais";
 import { urlDe } from "@/lib/arquivos";
@@ -94,6 +95,8 @@ export default async function ProdutosPage({ searchParams }) {
       ? { OR: [{ tituloBase: { contains: busca, mode: "insensitive" } }, { sku: { contains: busca, mode: "insensitive" } }] }
       : undefined;
   }
+  // Insumo (saquinho, etiqueta, caixa) nao e mercadoria: mora em Estoque > Insumos e fica fora desta lista e das contagens.
+  where = { ...(where ?? {}), ...SO_MERCADORIA };
 
   // FILTRO DA COLUNA CANAIS (pedido do dono em 24/10/2026): vinculados ou nao, por canal, no banco e antes de paginar.
   const filtroCanais = filtroDeCanaisDaUrl(params);
@@ -154,7 +157,7 @@ export default async function ProdutosPage({ searchParams }) {
     total = await prisma.produto.count({ where });
     totalConferidos = await prisma.produto.count({ where: { ...where, conferido: true } });
     // A meta diaria usa o catalogo INTEIRO, sem busca nem filtro: produto novo entra na conta na hora (16/11/2026).
-    faltaVerificar = await prisma.produto.count({ where: { conferido: false } });
+    faltaVerificar = await prisma.produto.count({ where: { conferido: false, ...SO_MERCADORIA } });
 
     totalPaginas = Math.max(1, Math.ceil(total / porPagina));
     // Pagina fora do intervalo (link velho, ou lista que encolheu com a busca)
