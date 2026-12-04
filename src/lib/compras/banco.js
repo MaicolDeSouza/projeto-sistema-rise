@@ -83,7 +83,8 @@ export async function listarAbaixoDoMinimo({ busca, pagina = 1, porPagina = 25, 
   const palavras = String(busca ?? "").trim().split(/\s+/).filter(Boolean);
   const candidatos = await prisma.produto.findMany({
     where: {
-      conferido: true,
+      // O insumo entra sem ser conferido (ver `entraNaListaDeMinimo`).
+      OR: [{ conferido: true }, { insumo: true }],
       ativo: true,
       tipo: "SIMPLES",
       pecasProprias: false,
@@ -95,7 +96,7 @@ export async function listarAbaixoDoMinimo({ busca, pagina = 1, porPagina = 25, 
     },
     select: {
       id: true, sku: true, tituloBase: true, estoque: true, estoqueMinimo: true, estoqueMaximo: true,
-      conferido: true, ativo: true, tipo: true, pecasProprias: true,
+      conferido: true, insumo: true, ativo: true, tipo: true, pecasProprias: true,
       arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } },
     },
   });
@@ -117,6 +118,7 @@ export async function listarAbaixoDoMinimo({ busca, pagina = 1, porPagina = 25, 
         minimo: produto.estoqueMinimo,
         maximo: produto.estoqueMaximo,
         falta: produto.estoqueMinimo - produto.estoque - (caminhos.get(produto.id) ?? 0),
+        insumo: Boolean(produto.insumo),
         carrinho: carrinho ? { ...carrinho, pedidos: emPedidos } : null,
       };
     });

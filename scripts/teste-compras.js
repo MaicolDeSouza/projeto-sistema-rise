@@ -632,6 +632,25 @@ try {
     conferir("fator: lancar 2 cx quando falta 1 recusa", (await lancamento.lancarEstoqueDoItem(itemCaixa.id, 2, { cliente: falsoCaixa })).ok, false);
     resultado = await lancamento.desfazerUltimoLancamento(itemCaixa.id, { cliente: falsoCaixa });
     conferir("fator: desfazer tira 5000", [resultado.ok, await estoqueCaixa()], [true, 0]);
+
+    // INSUMO (04/12/2026): entra na reposicao sem ser conferido, e a chegada soma o estoque sem Bling e sem lote.
+    const insumo = await criarProduto("ZZ-COMPRA-INS", { conferido: false, insumo: true, insumoTipo: "OUTRO", estoque: 1, estoqueMinimo: 10, estoqueMaximo: 100 });
+    await criarProduto("ZZ-COMPRA-NAOCONF", { conferido: false, estoque: 1, estoqueMinimo: 10 });
+    await criarProduto("ZZ-COMPRA-CONF", { estoque: 1, estoqueMinimo: 10 });
+    const naLista = await banco.listarAbaixoDoMinimo({ busca: "ZZ-COMPRA-INS" });
+    conferir("insumo: nao conferido entra na lista do minimo; o comum nao", [naLista.total, naLista.linhas[0]?.insumo, (await banco.listarAbaixoDoMinimo({ busca: "ZZ-COMPRA-NAOCONF" })).total], [1, true, 0]);
+    conferir("insumo: a linha do produto comum diz insumo false", (await banco.listarAbaixoDoMinimo({ busca: "ZZ-COMPRA-CONF" })).linhas[0]?.insumo, false);
+    const vInsumo = await vincular(insumo, fornCaixa, { fator: 50, precoFornecedor: 20, precoCusto: 0.4 });
+    const pedidoInsumo = await banco.adicionarAoPedido({ produtoId: insumo.id, vinculoId: vInsumo.id, quantidade: 1 });
+    await banco.mudarStatus(pedidoInsumo.pedidoId, "ENVIADO");
+    const itemInsumo = await prisma.itemDoPedidoDeCompra.findFirst({ where: { pedidoId: pedidoInsumo.pedidoId, produtoId: insumo.id } });
+    const falsoInsumo = criarBlingFalso({ produtos: [], saldos: {}, codigosLiberados: ["ZZ-COMPRA-INS"] });
+    resultado = await lancamento.lancarEstoqueDoItem(itemInsumo.id, 1, { cliente: falsoInsumo });
+    conferir(
+      "insumo: chegada soma caixas x fator sem Bling e sem lote",
+      [resultado.ok, resultado.bling, (await prisma.produto.findUnique({ where: { id: insumo.id } })).estoque, falsoInsumo.chamadas.length, await prisma.loteDeEstoque.count({ where: { produtoId: insumo.id } })],
+      [true, { ok: true, insumo: true }, 51, 0, 0],
+    );
   }
 
   {

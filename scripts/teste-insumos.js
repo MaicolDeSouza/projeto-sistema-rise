@@ -126,6 +126,7 @@ async function limpar() {
   await prisma.envio.deleteMany({ where: { servicoNome: { startsWith: "ZZ-INS" } } });
   await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-INS" } } });
   await prisma.caixaDeEnvio.deleteMany({ where: { nome: { startsWith: "CX ZZ-INS" } } });
+  await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { startsWith: "ZZ-INS" } } } });
   // As pecas antes dos produtos: a peca de um kit nao se apaga enquanto o kit a usa.
   await prisma.produtoComponente.deleteMany({ where: { kit: { sku: { startsWith: "ZZ-INS" } } } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-INS" } } });
@@ -697,6 +698,47 @@ try {
 
     await prisma.produto.update({ where: { id: e10.id }, data: { ativo: false } });
     conferir("sem insumo 10x15 a leitura segue igual", [(await aplicarPedidoLido(pedidoML({ id: "H", envio: "shipped" }))).criado, await linha("pedido:zz-nao:etiqueta", ["baixado"])], [true, null]);
+  }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 8: reposicao e chegada (Compras)
+  // -------------------------------------------------------------------------
+  {
+    await limpar();
+    const { listarAbaixoDoMinimo, adicionarAoPedido, mudarStatus } = await import("../src/lib/compras/banco.js");
+    const { entraNaListaDeMinimo } = await import("../src/lib/compras/regras.js");
+    const { lancarEstoqueDoItem, desfazerUltimoLancamento } = await import("../src/lib/compras/lancamento.js");
+    const { criarBlingFalso } = await import("./lib/blingFalso.js");
+
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ-INS Fornecedor", cnpj: null, prazoEntregaDias: 7 } });
+    const n2 = await criar("ZZ-INS-N2", "ZZ-INS Saquinho N2 6x9", { insumo: true, insumoTipo: "SAQUINHO_ZIP", insumoLarguraCm: 6, insumoAlturaCm: 9, estoque: 180, estoqueMinimo: 200, estoqueMaximo: 2000 });
+    await criar("ZZ-INS-COMUM", "ZZ-INS Produto comum", { estoque: 1, estoqueMinimo: 5 });
+    const vinculo = await prisma.produtoFornecedor.create({
+      data: { produtoId: n2.id, fornecedorId: fornecedor.id, codigo: "ZZCF-N2", descricao: "Saquinho 6x9 pacote com 1000", precoFornecedor: 35, precoCusto: 0.035, fator: 1000, padrao: true },
+    });
+    const blingFalso = criarBlingFalso({ produtos: [], saldos: {}, codigosLiberados: ["ZZ-INS-N2"] });
+    const base = { ativo: true, tipo: "SIMPLES", pecasProprias: false, estoque: 180, estoqueMinimo: 200 };
+
+    conferir("regra: insumo nao conferido entra; comum nao conferido nao", [entraNaListaDeMinimo({ ...base, insumo: true, conferido: false }), entraNaListaDeMinimo({ ...base, insumo: false, conferido: false })], [true, false]);
+    const antes = await listarAbaixoDoMinimo({ busca: "ZZ-INS-N2" });
+    conferir("insumo nao conferido entra na reposicao", [antes.total, antes.linhas[0]?.insumo], [1, true]);
+    conferir("produto comum nao conferido continua fora", (await listarAbaixoDoMinimo({ busca: "ZZ-INS-COMUM" })).total, 0);
+
+    const novo = await adicionarAoPedido({ produtoId: n2.id, vinculoId: vinculo.id, quantidade: 2 });
+    await mudarStatus(novo.pedidoId, "ENVIADO");
+    const item = await prisma.itemDoPedidoDeCompra.findFirst({ where: { pedidoId: novo.pedidoId } });
+    conferir("o item pede pacotes com o fator do vinculo", [item.quantidade, item.fator], [2, 1000]);
+    conferir("com pedido a caminho sai da lista", (await listarAbaixoDoMinimo({ busca: "ZZ-INS-N2" })).total, 0);
+
+    const chegada = await lancarEstoqueDoItem(item.id, 1, { cliente: blingFalso });
+    conferir("1 pacote soma 1000", (await ler(n2.id)).estoque, 1180);
+    conferir("chegada do insumo nao chama o Bling", blingFalso.chamadas.length, 0);
+    conferir("chegada do insumo nao cria lote", await prisma.loteDeEstoque.count({ where: { produtoId: n2.id } }), 0);
+    conferir("retorno", [chegada.ok, chegada.bling, "virtual" in chegada, "insumo" in chegada, "loteId" in chegada], [true, { ok: true, insumo: true }, false, false, false]);
+    conferir("movimento da chegada nasce tratado", (await ultimoMovimento(n2.id)).enviadoAoBlingEm !== null, true);
+    const desfeito = await desfazerUltimoLancamento(item.id, { cliente: blingFalso });
+    conferir("desfazer devolve sem Bling", [desfeito.ok, desfeito.bling, (await ler(n2.id)).estoque, blingFalso.chamadas.length], [true, { ok: true, insumo: true }, 180, 0]);
+    conferir("movimento do desfazer nasce tratado", (await ultimoMovimento(n2.id)).enviadoAoBlingEm !== null, true);
   }
 } finally {
   await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-ins" } });

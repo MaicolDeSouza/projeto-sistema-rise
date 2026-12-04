@@ -121,10 +121,11 @@ export function aCaminho(itens = []) {
 
 /**
  * Entra na lista "abaixo do estoque minimo"? So produto conferido, ativo, simples (o estoque do kit e das pecas) e
- * com minimo cadastrado, cujo estoque mais o que ja esta a caminho fica abaixo do minimo.
+ * com minimo cadastrado, cujo estoque mais o que ja esta a caminho fica abaixo do minimo. O insumo (saquinho, etiqueta,
+ * caixa; 04/12/2026) entra sem ser conferido: "Conferido" e a revisao do cadastro de venda, que ele nao tem.
  */
 export function entraNaListaDeMinimo(produto, aCaminhoDoProduto = 0) {
-  if (!produto?.conferido || !produto.ativo || produto.tipo !== "SIMPLES") return false;
+  if (!(produto?.conferido || produto?.insumo) || !produto.ativo || produto.tipo !== "SIMPLES") return false;
   // Produto montado com pecas proprias (26/10/2026) se repoe produzindo, nao comprando; as pecas dele seguem na lista.
   if (produto.pecasProprias) return false;
   if (produto.estoqueMinimo === null || produto.estoqueMinimo === undefined) return false;

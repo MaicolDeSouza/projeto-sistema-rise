@@ -15,6 +15,11 @@ import { criarLoteNaTransacao, desfazerLoteDoLancamento } from "@/lib/etiquetas/
  * da trava; o segundo clique de um clique duplo espera o primeiro e encontra o item ja lancado. O Bling e chamado so
  * depois do commit: se ele recusar, a entrada fica no Rise como ajuste pendente (o "!" do Bling na lista de Produtos) e
  * nada repete sozinho.
+ *
+ * INSUMO (04/12/2026, spec 2026-12-03-insumos-design.md): saquinho, etiqueta, ribbon e caixa vivem so no Rise. A chegada
+ * soma o estoque (caixas x fator) e para ai: sem lote de etiquetas (insumo nao e guardado em saquinho numerado), sem
+ * Bling e sem deposito Virtual. O movimento ja nasce tratado (`ajustarEstoqueNaTransacao`), e o retorno diz
+ * `bling: { ok: true, insumo: true }` para a tela seguir o caminho do "deu certo".
  */
 
 async function travarItem(tx, itemId) {
@@ -25,6 +30,13 @@ async function travarItem(tx, itemId) {
     FOR UPDATE OF i, p`;
   return linha ?? null;
 }
+
+async function ehInsumo(tx, produtoId) {
+  const produto = produtoId ? await tx.produto.findUnique({ where: { id: produtoId }, select: { insumo: true } }) : null;
+  return Boolean(produto?.insumo);
+}
+
+const BLING_DO_INSUMO = { ok: true, insumo: true };
 
 /** Regrava a soma do item e a situacao do pedido (PARCIAL se algum item tem lancamento vivo, senao ENVIADO). */
 async function acertarItemEPedido(tx, itemId, pedidoId, status) {
@@ -77,26 +89,30 @@ export async function lancarEstoqueDoItem(itemId, quantidade, { cliente = client
         data: { itemId: String(itemId), quantidade: valida.quantidade, movimentoId: ajuste.movimentoId },
         select: { id: true },
       });
-      // Cada chegada e um lote do produto (etiquetas de estoque, decisao do dono em 02/12/2026), em pecas.
-      const lote = await criarLoteNaTransacao(tx, {
-        produtoId: item.produtoId,
-        origem: "COMPRA",
-        quantidade: unidadesNoRise(valida.quantidade, item),
-        lancamentoId: lancamento.id,
-      });
+      // Cada chegada e um lote do produto (etiquetas de estoque, decisao do dono em 02/12/2026), em pecas. Insumo nao tem lote.
+      const insumo = await ehInsumo(tx, item.produtoId);
+      const lote = insumo
+        ? null
+        : await criarLoteNaTransacao(tx, {
+            produtoId: item.produtoId,
+            origem: "COMPRA",
+            quantidade: unidadesNoRise(valida.quantidade, item),
+            lancamentoId: lancamento.id,
+          });
       const status = await acertarItemEPedido(tx, String(itemId), item.pedidoId, item.status);
-      return { ok: true, lancamentoId: lancamento.id, loteId: lote.id, saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(valida.quantidade, item) };
+      return { ok: true, lancamentoId: lancamento.id, ...(lote ? { loteId: lote.id } : {}), saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(valida.quantidade, item), insumo };
     });
   } catch (erro) {
     return { ok: false, erro: `Não foi possível lançar: ${erro.message}` };
   }
   if (!gravado.ok) return gravado;
 
-  const { produtoId, ...resto } = gravado;
+  const { produtoId, insumo, ...resto } = gravado;
+  delete resto.quantidade;
+  if (insumo) return { ...resto, bling: { ...BLING_DO_INSUMO } };
   const bling = await enviarAoBling(produtoId, cliente, depositoId);
   // Pedido do AliExpress: o que chegou sai do deposito Virtual do Bling (o Desfazer devolve). Pedido do Rise: nada.
   const virtual = await virtualNaChegada(itemId, gravado.quantidade, "saida", { cliente });
-  delete resto.quantidade;
   return { ...resto, bling, ...(virtual ? { virtual } : {}) };
 }
 
@@ -129,21 +145,23 @@ export async function desfazerUltimoLancamento(itemId, { cliente = clienteBling(
       }
 
       await tx.lancamentoDoItemDeCompra.update({ where: { id: ultimo.id }, data: { desfeitoEm: new Date() } });
-      // O lote da chegada fica desfeito (o numero nao volta) e as etiquetas dele deixam de valer.
-      await desfazerLoteDoLancamento(tx, ultimo.id);
+      // O lote da chegada fica desfeito (o numero nao volta) e as etiquetas dele deixam de valer. Insumo nao tem lote.
+      const insumo = await ehInsumo(tx, item.produtoId);
+      if (!insumo) await desfazerLoteDoLancamento(tx, ultimo.id);
       const status = await acertarItemEPedido(tx, String(itemId), item.pedidoId, item.status);
-      return { ok: true, lancamentoId: ultimo.id, saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(ultimo.quantidade, item) };
+      return { ok: true, lancamentoId: ultimo.id, saldoNovo: ajuste.saldoNovo, status, produtoId: item.produtoId, quantidade: unidadesNoRise(ultimo.quantidade, item), insumo };
     });
   } catch (erro) {
     return { ok: false, erro: `Não foi possível desfazer: ${erro.message}` };
   }
   if (!gravado.ok) return gravado;
 
-  const { produtoId, ...resto } = gravado;
+  const { produtoId, insumo, ...resto } = gravado;
+  delete resto.quantidade;
+  if (insumo) return { ...resto, bling: { ...BLING_DO_INSUMO } };
   const bling = await enviarAoBling(produtoId, cliente, depositoId);
   // Pedido do AliExpress: o que chegou sai do deposito Virtual do Bling (o Desfazer devolve). Pedido do Rise: nada.
   const virtual = await virtualNaChegada(itemId, gravado.quantidade, "entrada", { cliente });
-  delete resto.quantidade;
   return { ...resto, bling, ...(virtual ? { virtual } : {}) };
 }
 
