@@ -7,6 +7,7 @@ import FormularioProduto from "@/components/produtos/FormularioProduto";
 import { listarFornecedores } from "@/app/produtos/acoes";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { acessosDoCadastro } from "@/lib/acessos/produto";
+import { caixasParaEscolha, saquinhosParaEscolha } from "@/lib/insumos/cadastro";
 import { carregarProdutoParaFormulario, dadosParaClone, projetarParaAcessos } from "@/lib/produtoParaFormulario";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,8 @@ export const dynamic = "force-dynamic";
 // `?clonar=<id>` e o "Clonar" dos 3 pontinhos da lista (pedido do dono em 09/10/2026): o mesmo cadastro
 // novo, ja preenchido com o produto de origem (ver `dadosParaClone`). Id que nao existe abre o cadastro vazio.
 export default async function NovoProdutoPage({ searchParams }) {
-  const { clonar } = (await searchParams) ?? {};
+  // `?insumo=1` e o "Novo insumo" de Estoque › Insumos: o mesmo cadastro, ja com a chave Insumo ligada.
+  const { clonar, insumo: comoInsumo } = (await searchParams) ?? {};
   // Cadastrar um produto novo e editar: sem Produtos › cadastro em Editar a pagina nao existe para a pessoa (404). O
   // clone leva so o que ela pode ver (custo e concorrentes saem no servidor).
   const sessao = await exigirAcessoNaPagina("tela.produtos.cadastro", "editar");
@@ -51,6 +53,7 @@ export default async function NovoProdutoPage({ searchParams }) {
         clone={clone}
         catalogoFornecedores={catalogoFornecedores}
         acessos={acessos}
+        insumo={{ saquinhos: await saquinhosParaEscolha(), caixas: await caixasParaEscolha(), impedimentos: [], comecarLigado: comoInsumo === "1" && !clone }}
       />
     </>
   );

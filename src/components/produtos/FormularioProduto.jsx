@@ -37,6 +37,7 @@ import {
 } from "lucide-react";
 
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
+import CamposDoInsumo from "@/components/produtos/CamposDoInsumo";
 import GastoDaIA, { GastoDoProduto } from "@/components/ui/GastoDaIA";
 import { somarResumos } from "@/lib/ia/gasto";
 import { acompanharTituloNaDescricao } from "@/lib/ia/revisaoDescricao";
@@ -2102,6 +2103,9 @@ export default function FormularioProduto({
   caixinha = null,
   // A aba de abertura pelo link (`?aba=fornecedores`, 22/11/2026: o "Link Rise" das pecas do kit). So ids de ABAS valem.
   abaInicial = null,
+  // Insumo (03/12/2026): as listas do campo Saquinho e do campo Caixa, o que impede este produto de virar insumo e, no
+  // "Novo insumo", a chave ja ligada (`comecarLigado`). Sem o prop, os campos de insumo nao aparecem.
+  insumo = null,
 }) {
   const router = useRouter();
   const somenteLeitura = !acessos.editar;
@@ -3925,6 +3929,22 @@ export default function FormularioProduto({
                 textos={["Sim", "Não"]}
                 ajuda="Serviço (configuração, instalação, mão de obra) não entra em Aguardando peças e aparece em Serviços nas Métricas de faturamento."
               />
+              {/* Insumo (03/12/2026): a chave, o tipo e os campos do tipo; no produto comum, o Saquinho padrao. Kit e
+                  lista personalizada nao viram insumo: a chave fica travada com o motivo, e o servidor recusa igual. */}
+              {insumo && (
+                <CamposDoInsumo
+                  inicial={inicial ?? (insumo.comecarLigado ? { insumo: true } : null)}
+                  erros={erros}
+                  saquinhos={insumo.saquinhos}
+                  caixas={insumo.caixas}
+                  impedimentos={[
+                    ...(ehKit ? ["Kit não pode ser insumo."] : []),
+                    ...(pecasLigadas && !ehKit ? ["Produto com peças próprias não pode ser insumo."] : []),
+                    ...(insumo.impedimentos ?? []),
+                  ]}
+                  aoAlterar={() => marcarAlterado()}
+                />
+              )}
               {/* Tipo SO em produto novo ou clonado (pedido do dono em 10/10/2026): sem o campo no envio, o servidor
                   mantem o tipo gravado (`prepararComposicaoDoCadastro`), e um produto salvo nao vira kit nem volta a
                   simples pela tela. O caminho para um kit novo e o Clonar. */}

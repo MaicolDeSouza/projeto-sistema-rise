@@ -7,6 +7,7 @@ import { acessosDoCadastro } from "@/lib/acessos/produto";
 import { carregarProdutoParaFormulario, projetarParaAcessos } from "@/lib/produtoParaFormulario";
 import { listarFornecedores } from "@/app/produtos/acoes";
 import { lerCaixinhaDoProduto } from "@/lib/estoque3d/banco";
+import { caixasParaEscolha, impedimentosDoInsumo, saquinhosParaEscolha } from "@/lib/insumos/cadastro";
 import PageHeader from "@/components/ui/PageHeader";
 import { SetaParaListaDeProdutos } from "@/components/produtos/ListaDeProdutosNaAba";
 import FormularioProduto from "@/components/produtos/FormularioProduto";
@@ -30,6 +31,13 @@ export default async function EditarProdutoPage({ params, searchParams }) {
   const catalogoFornecedores = await listarFornecedores();
   // Bloco "Caixinha do estoque" (Mapa do estoque): so para quem ve o mapa; grava a parte do Salvar do cadastro.
   const caixinha = sessao.pode("tela.estoque.mapa", "ver") ? { ...(await lerCaixinhaDoProduto(id)), podeEditar: sessao.pode("tela.estoque.mapa", "editar") } : null;
+
+  // Insumo: as listas dos campos Saquinho e Caixa, e o que impede este produto de virar insumo (a chave fica travada).
+  const insumo = {
+    saquinhos: (await saquinhosParaEscolha()).filter((saquinho) => saquinho.id !== id),
+    caixas: await caixasParaEscolha(id),
+    impedimentos: registro.insumo ? [] : await impedimentosDoInsumo(id),
+  };
 
   const { integrados } = separarCanais(registro.anuncios);
 
@@ -85,6 +93,7 @@ export default async function EditarProdutoPage({ params, searchParams }) {
         dominioLojaIntegrada={config.lojaIntegrada.dominio}
         acessos={acessos}
         caixinha={caixinha}
+        insumo={insumo}
         abaInicial={typeof busca?.aba === "string" ? busca.aba : null}
       />
     </>

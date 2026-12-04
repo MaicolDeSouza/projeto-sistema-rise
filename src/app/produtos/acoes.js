@@ -9,6 +9,7 @@ import { FornecedorDoProdutoSchema } from "@/lib/validacao";
 
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
+import { RecusaDoInsumo, aplicarInsumoNoSalvar, conferirInsumoNoSalvar } from "@/lib/insumos/cadastro";
 import { estoqueDosFornecedores } from "@/lib/estoqueDoFornecedor";
 import { buscarProdutoPorCodigo } from "@/lib/buscaPorCodigo";
 import { buscarReferencias } from "@/lib/buscaPorPalavras";
@@ -946,6 +947,38 @@ export async function salvarProduto(id, _estadoAnterior, formData) {
     });
     if (!pecasDoCadastro.ok) return { ok: false, erro: pecasDoCadastro.erro };
 
+    // Insumo (03/12/2026): a chave, o tipo e o saquinho padrao. Sem o campo `insumo` no envio (formulario aberto antes
+    // dele) nada muda: ausente nao e "desligar". Conferido AQUI, antes de a pasta mudar de nome, e de novo dentro da
+    // transacao, que e quem vale (dois Salvar ao mesmo tempo do mesmo tipo unico).
+    const pedidoDoInsumo =
+      formData.get("insumo") === null
+        ? null
+        : {
+            dados: {
+              insumo: bruto.insumo === "on",
+              insumoTipo: String(bruto.insumoTipo ?? "") || null,
+              insumoLarguraCm: bruto.insumoLarguraCm,
+              insumoAlturaCm: bruto.insumoAlturaCm,
+              insumoRendimento: bruto.insumoRendimento,
+              saquinhoId: formData.get("saquinhoId") === null ? undefined : String(bruto.saquinhoId),
+              tipo: composicao.tipo,
+              pecasProprias: pecasDoCadastro.gravar?.pecasProprias,
+              servico: dados.servico,
+              ativo: dados.ativo,
+            },
+            caixaDeEnvioId: String(bruto.caixaDeEnvioId ?? "") || null,
+          };
+    if (pedidoDoInsumo) {
+      const previa = await conferirInsumoNoSalvar(prisma, { produtoId: id, ...pedidoDoInsumo });
+      if (!previa.ok) return { ok: false, erros: previa.erros, erro: Object.values(previa.erros)[0] };
+    }
+    const gravarInsumo = async (tx, produtoId) => {
+      if (!pedidoDoInsumo) return;
+      const conferido = await conferirInsumoNoSalvar(tx, { produtoId, ...pedidoDoInsumo });
+      if (!conferido.ok) throw new RecusaDoInsumo(conferido.erros);
+      await aplicarInsumoNoSalvar(tx, produtoId, conferido);
+    };
+
     // Kit: a localizacao e automatica, a das pecas (pedido do dono em 10/10/2026). O campo vem travado na tela, mas
     // quem decide e o servidor, lendo as pecas agora. Produto simples grava o digitado.
     const localizacaoDoKit = await localizacaoDoKitNoSalvar(id, composicao);
@@ -963,6 +996,7 @@ export async function salvarProduto(id, _estadoAnterior, formData) {
         const criado = await tx.produto.create({ data: { ...dados, ...comGasto(null) } });
         await gravarComposicaoDoCadastro(criado.id, composicao, tx);
         if (pecasDoCadastro.gravar) await gravarPecasProprias(tx, criado.id, pecasDoCadastro.gravar);
+        await gravarInsumo(tx, criado.id);
         return criado;
       });
 
@@ -1057,6 +1091,7 @@ export async function salvarProduto(id, _estadoAnterior, formData) {
       const salvo = await tx.produto.update({ where: { id }, data: { ...dados, ...comGasto(guardado), ncmAviso: Prisma.DbNull } });
       await gravarComposicaoDoCadastro(id, composicao, tx);
       if (pecasDoCadastro.gravar) await gravarPecasProprias(tx, id, pecasDoCadastro.gravar);
+      await gravarInsumo(tx, id);
       // Peca que mudou de lugar (ou de codigo) leva junto os kits que a usam (no mesmo commit da peca).
       if (composicao.tipo !== "COMPOSICAO") await propagarLocalizacaoDaPeca(id, tx);
       return salvo;
@@ -1182,6 +1217,7 @@ export async function salvarProduto(id, _estadoAnterior, formData) {
     revalidatePath(`/produtos/${id}`);
     return { ok: true, id: produto.id, avisoFornecedores, avisoConcorrentes };
   } catch (erro) {
+    if (erro instanceof RecusaDoInsumo) return { ok: false, erros: erro.erros, erro: erro.message };
     // P2002 = violacao de unicidade; o unico campo unico aqui e o SKU.
     if (erro.code === "P2002") {
       return {

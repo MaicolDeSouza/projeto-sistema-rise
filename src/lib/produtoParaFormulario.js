@@ -39,6 +39,8 @@ export async function carregarProdutoParaFormulario(id) {
           idExterno: true,
         },
       },
+      // A caixa de envio de que este produto e o insumo (so no tipo Caixa de envio).
+      caixaDeEnvio: { select: { id: true } },
     },
   });
 
@@ -101,6 +103,14 @@ export async function carregarProdutoParaFormulario(id) {
     comprimentoCm: registro.comprimentoCm ? Number(registro.comprimentoCm) : "",
     ativo: registro.ativo,
     servico: registro.servico ?? false,
+    // Insumo (03/12/2026): a chave, o tipo e os campos do tipo; no produto comum, o saquinho padrao dele.
+    insumo: registro.insumo ?? false,
+    insumoTipo: registro.insumoTipo ?? "",
+    insumoLarguraCm: registro.insumoLarguraCm ? Number(registro.insumoLarguraCm) : "",
+    insumoAlturaCm: registro.insumoAlturaCm ? Number(registro.insumoAlturaCm) : "",
+    insumoRendimento: registro.insumoRendimento ?? "",
+    caixaDeEnvioId: registro.caixaDeEnvio?.id ?? "",
+    saquinhoId: registro.saquinhoId ?? "",
     // A proposta automatica da sessao do Claude (spec 2026-10-16), ate o Conferido. So leitura na tela: o quadro
     // "Proposta" so preenche o formulario, e o Salvar marca as secoes aplicadas.
     proposta: await propostaParaFormulario(registro.id),
@@ -287,7 +297,8 @@ export function dadosParaClone({ produto, fornecedores, concorrentes }) {
 
   return {
     origem: { id, sku: produto.sku, titulo: produto.tituloBase },
-    campos: { ...campos, sku: "", localizacao: "", urlLojaIntegrada: "", seoTituloLI: "", seoDescricaoLI: "" },
+    // A caixa de envio aceita um insumo so: o clone de um insumo de caixa nasce sem ela.
+    campos: { ...campos, sku: "", localizacao: "", urlLojaIntegrada: "", seoTituloLI: "", seoDescricaoLI: "", caixaDeEnvioId: "" },
     tipo,
     composicao,
     // As pecas proprias vao com o clone, sem o id da linha do original.
