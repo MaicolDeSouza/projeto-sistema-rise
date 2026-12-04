@@ -161,7 +161,7 @@ export function lucroML({ preco, custo, taxas, frete, imposto = IMPOSTO_PADRAO, 
  * LOJA_BALCAO, o maior entre LI e balcao, quem chama escolhe). `lucroNoPreco` e opcional: com ele o motivo diz o
  * prejuizo em reais; sem, diz o piso.
  */
-export function validarPromocao({ grupo, precoPromocional, precoAtual, piso, inicio, fim, agora = new Date(), lucroNoPreco = null }) {
+export function validarPromocao({ grupo, precoPromocional, precoAtual, piso, inicio, fim, agora = new Date(), lucroNoPreco = null, campanhaId = null }) {
   const preco = Number(precoPromocional);
   const onde = grupo === "ML" ? "no ML" : "na Loja e balcão";
   if (!(preco > 0)) return { ok: false, motivo: "informe o preço da promoção" };
@@ -176,7 +176,8 @@ export function validarPromocao({ grupo, precoPromocional, precoAtual, piso, ini
     };
   }
 
-  if (grupo === "ML" && Number(precoAtual) > 0 && centavos(preco) > centavos(Number(precoAtual) * (1 - DESCONTO_MINIMO_ML))) {
+  // Os 5% sao do desconto do vendedor (PRICE_DISCOUNT). No convite de campanha vale so a faixa do convite (conferida em `entrarNaCampanha`).
+  if (grupo === "ML" && !campanhaId && Number(precoAtual) > 0 && centavos(preco) > centavos(Number(precoAtual) * (1 - DESCONTO_MINIMO_ML))) {
     return { ok: false, motivo: `o ML exige pelo menos 5% abaixo de ${emDinheiro(precoAtual)}` };
   }
 

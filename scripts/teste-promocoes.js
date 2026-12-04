@@ -1568,6 +1568,32 @@ try {
     conferir("Campanha: campanha que acabou recusa", /encerrada/i.test((await recusouC(() => entrarNaCampanha("ZZ-CAMP-1", [{ anuncioId: fora.anuncio.id, preco: 95 }], { agora, ml }))) ?? ""), true);
     await prisma.campanhaML.deleteMany({ where: { id: "ZZ-CAMP-1" } });
     await zerar();
+
+    // Fix 1: o minimo de 5% e do desconto do vendedor; no convite so vale a faixa. Convite so com preco sugerido (SMART) = so ele.
+    const c97 = await novoC();
+    const smartOk = await novoC();
+    const smartOutro = await novoC();
+    const semBordas = { precoMinimo: null, precoMaximo: null };
+    await prisma.campanhaML.create({
+      data: {
+        id: "ZZ-CAMP-2", tipo: "SMART", nome: "ZZ Campanha 2", inicio: new Date("2026-12-09T03:00:00Z"), fim: new Date("2026-12-20T03:00:00Z"), situacao: "started",
+        candidatos: [candidato(c97, { precoSugerido: 97, precoMinimo: 90, precoMaximo: 99 }), candidato(smartOk, { precoSugerido: 97, ...semBordas }), candidato(smartOutro, { precoSugerido: 97, ...semBordas })],
+      },
+    });
+    const ml2 = falso([c97, smartOk, smartOutro]);
+    const rf = await entrarNaCampanha("ZZ-CAMP-2", [{ anuncioId: c97.anuncio.id, preco: 97 }, { anuncioId: smartOk.anuncio.id, preco: 97 }, { anuncioId: smartOutro.anuncio.id, preco: 96 }], { login: "teste", agora, ml: ml2 });
+    conferir("Campanha: preco 97 num anuncio de 100 (menos de 5%) entra, o 5% e so do desconto do vendedor", [rf[0].ok, rf[0].situacao], [true, "AGENDADA"]);
+    conferir("Campanha: convite so com preco sugerido aceita o sugerido", rf[1].ok, true);
+    conferir("Campanha: convite so com preco sugerido recusa outro preco", [rf[2].ok, /sugerido/.test(rf[2].erro ?? "")], [false, true]);
+    const semNada = await novoC();
+    await prisma.campanhaML.update({ where: { id: "ZZ-CAMP-2" }, data: { candidatos: [candidato(semNada, { precoSugerido: null, ...semBordas })] } });
+    const rn = await entrarNaCampanha("ZZ-CAMP-2", [{ anuncioId: semNada.anuncio.id, preco: 97 }], { agora, ml: falso([semNada]) });
+    conferir("Campanha: convite sem preco nenhum recusa", rn[0].ok, false);
+    const { validarPromocao } = await import("../src/lib/promocoes/regras.js");
+    const v = { grupo: "ML", precoPromocional: 97, precoAtual: 100, piso: 50, inicio: new Date("2026-12-10T03:00:00Z"), fim: new Date("2026-12-12T03:00:00Z"), agora };
+    conferir("Regra: sem campanha o 5% continua", [validarPromocao(v).ok, validarPromocao({ ...v, campanhaId: "X" }).ok], [false, true]);
+    await prisma.campanhaML.deleteMany({ where: { id: "ZZ-CAMP-2" } });
+    await zerar();
   }
 } finally {
   await limpar();

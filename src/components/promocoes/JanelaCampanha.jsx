@@ -11,7 +11,7 @@ import CabecalhoOrdenavel from "@/components/ui/CabecalhoOrdenavel";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { emDinheiro } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
-import { DESCONTO_MINIMO_ML, faixasDasAmostras, lucroML } from "@/lib/promocoes/regras";
+import { faixasDasAmostras, lucroML } from "@/lib/promocoes/regras";
 
 const centavos = (valor) => Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
 const lerPreco = (texto) => {
@@ -93,10 +93,10 @@ export default function JanelaCampanha({ campanha, aoFechar }) {
       else if (preco === null) motivo = "Informe o preço na campanha.";
       else if ((a.precoMinimo !== null && preco < a.precoMinimo) || (a.precoMaximo !== null && preco > a.precoMaximo)) {
         motivo = `Preço fora da faixa do convite (${emDinheiro(a.precoMinimo ?? 0)} a ${emDinheiro(a.precoMaximo ?? preco)}).`;
-      } else if (preco > centavos(a.preco * (1 - DESCONTO_MINIMO_ML))) motivo = `O ML exige pelo menos 5% abaixo de ${emDinheiro(a.preco)}.`;
-      else if (lucro === null) motivo = "Sem custo para conferir o lucro.";
+      } else if (lucro === null) motivo = "Sem custo para conferir o lucro.";
       else if (lucro < 0) motivo = `Prejuízo de ${emDinheiro(Math.abs(lucro))} no ML.`;
-      return { a, estado, preco, lucro, motivo, marcado: estado.marcado && !motivo && !estado.feito };
+      const travado = a.precoMinimo === null && a.precoMaximo === null && a.precoSugerido !== null;
+      return { a, estado, travado, preco, lucro, motivo, marcado: estado.marcado && !motivo && !estado.feito };
     });
     const chave = {
       anuncio: (l) => `${l.a.sku} ${String(l.a.unidades ?? 999).padStart(4, "0")} ${l.a.codigo}`,
@@ -243,13 +243,13 @@ export default function JanelaCampanha({ campanha, aoFechar }) {
                         <td className="px-2 py-2">
                           <span
                             className={`flex w-28 items-center rounded border focus-within:border-acento ${estado.marcado && l.motivo && !a.erro ? "border-red-400" : "border-borda"}`}
-                            title={a.precoMinimo !== null || a.precoMaximo !== null ? `Faixa do convite: ${emDinheiro(a.precoMinimo ?? 0)} a ${emDinheiro(a.precoMaximo ?? 0)}` : undefined}
+                            title={l.travado ? "Este convite só aceita o preço sugerido pelo ML." : a.precoMinimo !== null || a.precoMaximo !== null ? `Faixa do convite: ${emDinheiro(a.precoMinimo ?? 0)} a ${emDinheiro(a.precoMaximo ?? 0)}` : undefined}
                           >
                             <span className="pl-2 text-suave">R$</span>
                             <input
                               inputMode="decimal"
                               value={estado.preco}
-                              disabled={ocupado || Boolean(a.erro) || estado.feito}
+                              disabled={ocupado || Boolean(a.erro) || estado.feito || l.travado}
                               onChange={mexeu((evento) => setEstados((atual) => ({ ...atual, [a.anuncioId]: { ...estado, preco: evento.target.value } })))}
                               className="w-full rounded bg-transparent px-1.5 py-1 tabular-nums outline-none"
                               aria-label={`Preço na campanha de ${a.codigo}`}

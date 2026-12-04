@@ -130,7 +130,7 @@ export async function criarPromocao(dados, { login = null, agora = new Date(), t
     piso = pisoML({ custo, taxas: faixas.taxas, frete: faixas.frete, imposto: IMPOSTO_PADRAO, mlBancaPercentual: mlBancaPercentual ?? 0, limite: precoAtual });
   }
 
-  const conferido = validarPromocao({ grupo, precoPromocional, precoAtual, piso, inicio, fim, agora });
+  const conferido = validarPromocao({ grupo, precoPromocional, precoAtual, piso, inicio, fim, agora, campanhaId: grupo === "ML" ? (dados.campanhaId ?? null) : null });
   if (!conferido.ok) recusar(`Não dá para criar a promoção: ${conferido.motivo}.`);
 
   try {
@@ -199,6 +199,12 @@ export async function entrarNaCampanha(campanhaId, anuncios, { login = null, ago
       const preco = centavos(pedido?.preco);
       const minimo = numero(candidato.precoMinimo);
       const maximo = numero(candidato.precoMaximo);
+      // Convite so com o preco sugerido (SMART, PRICE_MATCHING): o ML so aceita esse preco; qualquer outro ele recusaria.
+      if (minimo === null && maximo === null) {
+        const sugerido = numero(candidato.precoSugerido);
+        if (sugerido === null) recusar("O convite não traz preço: não dá para entrar por aqui.");
+        if (preco !== centavos(sugerido)) recusar(`Este convite só aceita o preço sugerido pelo ML (${emDinheiro(sugerido)}).`);
+      }
       if ((minimo !== null && preco < minimo) || (maximo !== null && preco > maximo)) {
         recusar(`O preço está fora da faixa do convite (${emDinheiro(minimo ?? 0)} a ${emDinheiro(maximo ?? preco)}).`);
       }
