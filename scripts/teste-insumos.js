@@ -843,6 +843,52 @@ try {
       [true, true, true, true, true],
     );
   }
+
+  // -------------------------------------------------------------------------
+  // Tarefa 12: a carga inicial (os 7 insumos que o dono ja escolheu) e o formato da etiqueta de envio
+  // -------------------------------------------------------------------------
+  {
+    console.log("\nCarga inicial");
+    await limpar();
+    const { cargaInicialDeInsumos, marcarEnvioNaTermica } = await import("../src/lib/insumos/cargaInicial.js");
+    const P = "ZZ-INS-CARGA-";
+    const contar = (prefixo) => prisma.produto.count({ where: { sku: { startsWith: prefixo } } });
+    const porSku = (sku) => prisma.produto.findUnique({ where: { sku } });
+
+    conferir("simular nao grava", [(await cargaInicialDeInsumos({ prefixo: P })).criar.length, await contar(P)], [7, 0]);
+    const criada = await cargaInicialDeInsumos({ confirmar: true, prefixo: P });
+    conferir("confirmar cria os sete, na ordem da lista", [criada.criar, criada.jaExistem, await contar(P)], [["N1", "N2", "N4", "N6", "ETQ-50X30", "RIBBON-110X65", "ETQ-10X15"].map((sku) => P + sku), [], 7]);
+    conferir("segunda vez nao cria", await cargaInicialDeInsumos({ confirmar: true, prefixo: P }).then((r) => [r.criar.length, r.jaExistem.length, r.jaExistem[0]]), [0, 7, `${P}N1`]);
+    const n4 = await porSku(`${P}N4`);
+    conferir("nasce insumo ativo, com estoque 0, sem minimo, fora do Bling e da loja", [n4.insumo, n4.ativo, n4.estoque, n4.estoqueMinimo, n4.blingId, n4.urlLojaIntegrada, n4.conferido], [true, true, 0, null, null, null, false]);
+    conferir("N4 com a medida do anuncio", [n4.tituloBase.endsWith("Saquinho zip N4 8,5×12"), n4.insumoTipo, Number(n4.insumoLarguraCm), Number(n4.insumoAlturaCm)], [true, "SAQUINHO_ZIP", 8.5, 12]);
+    conferir("N6 com a medida do anuncio", [Number((await porSku(`${P}N6`)).insumoLarguraCm), Number((await porSku(`${P}N6`)).insumoAlturaCm)], [12, 17.3]);
+    const rolo = await porSku(`${P}RIBBON-110X65`);
+    conferir("ribbon com rendimento e o rolo no comeco", [rolo.insumoTipo, rolo.insumoRendimento, rolo.insumoUsado], ["RIBBON", 3900, 0]);
+    conferir("etiqueta de estoque e a de envio com o tipo certo", [(await porSku(`${P}ETQ-50X30`)).insumoTipo, (await porSku(`${P}ETQ-10X15`)).insumoTipo], ["ETIQUETA_DE_ESTOQUE", "ETIQUETA_DE_ENVIO"]);
+    conferir("insumoDesde na etiqueta de envio", (await porSku(`${P}ETQ-10X15`)).insumoDesde !== null, true);
+
+    // Tipo unico que ja tem insumo ativo (o dono cadastrou a mao, com outro codigo): a carga nao cria um segundo.
+    await limpar();
+    await criar("ZZ-INS-RIB-DO-DONO", "ZZ-INS Ribbon do dono", { insumo: true, insumoTipo: "RIBBON", insumoRendimento: 1000 });
+    await criar(`${P}N2`, "ZZ-INS produto comum com o codigo N2");
+    const parcial = await cargaInicialDeInsumos({ confirmar: true, prefixo: P });
+    conferir(
+      "tipo unico ja cadastrado e codigo ja usado ficam como estao",
+      [parcial.jaExistem, parcial.criar.length, (await porSku(`${P}N2`)).insumo, await prisma.produto.count({ where: { insumo: true, insumoTipo: "RIBBON", ativo: true, sku: { startsWith: "ZZ-INS" } } })],
+      [[`${P}N2`, `${P}RIBBON-110X65`], 5, false, 1],
+    );
+
+    // O formato da etiqueta de envio: vazio vira termica (sem ele a 10x15 nunca descontaria no envio do Rise); o
+    // escolhido pelo dono fica.
+    const formato = (valor) => prisma.configDeFrete.upsert({ where: { id: "frete" }, update: { formatoDeImpressao: valor }, create: { id: "frete", formatoDeImpressao: valor } });
+    const formatoAgora = async () => (await prisma.configDeFrete.findUnique({ where: { id: "frete" } }))?.formatoDeImpressao ?? null;
+    await formato(null);
+    conferir("formato vazio: simular diz que marca e nao grava", [await marcarEnvioNaTermica(), await formatoAgora()], [{ marcar: true, atual: null }, null]);
+    conferir("formato vazio: confirmar grava termica", [await marcarEnvioNaTermica({ confirmar: true }), await formatoAgora()], [{ marcar: true, atual: null }, "TERMICA"]);
+    await formato("A4");
+    conferir("formato escolhido pelo dono fica", [await marcarEnvioNaTermica({ confirmar: true }), await formatoAgora()], [{ marcar: false, atual: "A4" }, "A4"]);
+  }
 } finally {
   await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-ins" } });
   if (configDeFreteDeAntes) {
