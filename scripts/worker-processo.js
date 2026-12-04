@@ -59,6 +59,7 @@ const { ativarAnunciosAguardandoEstoque } = await import("../src/lib/canaisDeVen
 const { relerEstadosML } = await import("../src/lib/canaisDeVenda/ml/relerEstadoML.js");
 const { relerMonitorLI } = await import("../src/lib/canaisDeVenda/li/monitor.js");
 const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
+const { rodarEspelhoDasPromocoes } = await import("../src/lib/promocoes/espelhoML.js");
 const { rodarAvisosDoTelegram, AVISOS_TELEGRAM_MS } = await import("../src/lib/telegram/avisos.js");
 const { registrarRotina, registrarMemoria } = await import("../src/lib/saude/registro.js");
 const { rodarLeituraDePedidos, processarNotificacoes } = await import("../src/lib/pedidos/leitura.js");
@@ -148,6 +149,11 @@ let estadoMLRelidoEm = 0;
 const RELER_MONITOR_LI_MS = INTERVALO_DOS_CANAIS_MS;
 let monitorLIRelidoEm = 0;
 let monitorLIEmCurso = false;
+/// O espelho das promocoes do ML (Central de promocoes): ~1 GET por anuncio Conferido, minutos por rodada. SEM `await` e uma por vez,
+/// como o monitorLI (deploy 168: rotina que leva minutos nao entra com `await` no laco).
+const ESPELHO_PROMOCOES_MS = INTERVALO_DOS_CANAIS_MS;
+let espelhoPromocoesRelidoEm = 0;
+let espelhoPromocoesEmCurso = false;
 
 /// A Central de promocoes (04/12/2026): aplica a AGENDADA que chegou, devolve a que passou do fim e confere uma vez por dia
 /// as encerradas. A cada 5 min, SEM `await` e uma por vez como o monitorLI: uma volta com muitas promocoes fala com o Bling
@@ -741,6 +747,20 @@ async function laco() {
           .catch((erro) => logErro(`loja integrada: ${mensagem(erro)}`))
           .finally(() => {
             monitorLIEmCurso = false;
+          });
+      }
+      // O espelho das promocoes do ML (so leitura), fora do `coletaPausada`. `rodarEspelhoDasPromocoes` nunca lanca.
+      if (!FONTES && !SO_NO_PC && !encerrando && !espelhoPromocoesEmCurso && Date.now() - espelhoPromocoesRelidoEm >= ESPELHO_PROMOCOES_MS) {
+        espelhoPromocoesRelidoEm = Date.now();
+        espelhoPromocoesEmCurso = true;
+        rodarRotina("promocoesML", ESPELHO_PROMOCOES_MS, () => rodarEspelhoDasPromocoes())
+          .then((espelho) => {
+            if (espelho.parou) logErro(`promocoes do ML: rodada parada (${espelho.parou}); tenta de novo na proxima rodada`);
+            else if (espelho.conferidos) log(`promocoes do ML: ${espelho.conferidos} conferido(s), ${espelho.mudaram} mudaram, ${espelho.falhas} falha(s), ${espelho.campanhas} campanha(s)`);
+          })
+          .catch((erro) => logErro(`promocoes do ML: ${mensagem(erro)}`))
+          .finally(() => {
+            espelhoPromocoesEmCurso = false;
           });
       }
       // A Central de promocoes (fora do `coletaPausada`). `rodarPromocoes` nunca lanca.

@@ -73,7 +73,9 @@ const ativa = (item, origem) => ({
 export function espelharPromocoesDoItem(anuncio, lidas, promocoesDoRise, { agora = new Date() } = {}) {
   const lista = (Array.isArray(lidas) ? lidas : []).filter((item) => item && typeof item === "object");
   const vivas = lista.filter((item) => SITUACOES_VIVAS.includes(item.status));
-  const convites = lista.filter((item) => item.status === "candidate");
+  // "candidate" do PRICE_DISCOUNT (medido na VPS em 04/12/2026, com price 0) e o espaco do desconto do proprio vendedor, nao
+  // um convite nem uma promocao viva: nunca vira linha nem convite.
+  const convites = lista.filter((item) => item.status === "candidate" && item.type !== "PRICE_DISCOUNT");
   const linhas = (promocoesDoRise ?? []).filter((p) => (p.grupo ?? "ML") === "ML" && ABERTAS.includes(p.situacao));
   const doRise = linhas.filter((p) => p.origem === "RISE");
   const doPainel = linhas.filter((p) => p.origem === "ML_PAINEL" && p.situacao === "ATIVA");
@@ -186,6 +188,57 @@ export async function lerPromocoesDoItemEstrito(ml, mlb) {
 
 // O JSONB do Postgres devolve as chaves em outra ordem: comparar com chaves ordenadas, senao toda leitura "mudou".
 const estavel = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
+const PARA_A_RODADA = new Set([401, 429]);
+const esperar = (ms) => (ms > 0 ? new Promise((resolver) => setTimeout(resolver, ms)) : Promise.resolve());
+
+/**
+ * O espelho de varios anuncios, um por vez, so os de produto Conferido (nem Servico nem Insumo). A falha de UM anuncio so vai
+ * para o log; 401 e 429 param a rodada. Nunca lanca por causa de um anuncio.
+ */
+export async function espelharPromocoesDosAnuncios(cliente, anuncios, { agora = new Date(), espera = 0 } = {}) {
+  const resultado = { conferidos: 0, mudaram: 0, falhas: 0 };
+  let primeira = true;
+  for (const anuncio of anuncios) {
+    const produto = anuncio.produto;
+    if (!produto?.conferido || produto.servico || produto.insumo) continue;
+    if (!primeira) await esperar(Math.min(espera, 200));
+    primeira = false;
+    resultado.conferidos += 1;
+    try {
+      const feito = await espelharPromocoesDoAnuncio(anuncio, { ml: cliente, agora });
+      if (feito.criadas || feito.encerradas || feito.gravou) resultado.mudaram += 1;
+      for (const motivo of feito.ignoradas) console.error("[ml promocoes] ", anuncio.idExterno, motivo);
+    } catch (erro) {
+      if (PARA_A_RODADA.has(erro?.status)) return { ...resultado, parou: `HTTP ${erro.status}` };
+      console.error("[ml promocoes] espelho", anuncio.idExterno, erro?.message ?? erro);
+      resultado.falhas += 1;
+    }
+  }
+  return resultado;
+}
+
+/**
+ * A rotina `promocoesML` do worker (de hora em hora, SEM `await` no laco): espelha todo anuncio publicado de produto Conferido e
+ * le as campanhas da conta. So GET. Nunca lanca.
+ */
+export async function rodarEspelhoDasPromocoes({ ml, agora = new Date(), espera = 500 } = {}) {
+  try {
+    const { clienteML } = await import("@/lib/canaisDeVenda/ml/cliente");
+    const cliente = ml ?? clienteML();
+    const anuncios = await prisma.anuncio.findMany({
+      where: { canal: "MERCADO_LIVRE", status: "PUBLICADO", idExterno: { not: null }, situacaoCanal: { not: "ENCERRADA" }, produto: { conferido: true, servico: false, insumo: false } },
+      select: { id: true, produtoId: true, idExterno: true, dados: true, produto: { select: { conferido: true, servico: true, insumo: true } } },
+      orderBy: { id: "asc" },
+    });
+    const espelho = await espelharPromocoesDosAnuncios(cliente, anuncios, { agora, espera });
+    const campanhas = espelho.parou ? 0 : await lerCampanhasDaConta({ ml: cliente, agora });
+    return { ...espelho, campanhas };
+  } catch (erro) {
+    console.error("[promocoes espelho] rodada:", erro?.message ?? erro);
+    return { conferidos: 0, mudaram: 0, falhas: 1, campanhas: 0, erro: erro?.message ?? String(erro) };
+  }
+}
+
 const mesmo = (a, b) => estavel(a) === estavel(b);
 
 /**
@@ -228,11 +281,14 @@ export async function espelharPromocoesDoAnuncio(anuncio, { ml, agora = new Date
   const vencido = !anterior || agora.getTime() - (instante(anterior.lidoEm) ?? 0) >= RENOVAR_LIDO_EM_MS;
   let gravou = false;
   if (mudou || vencido) {
+    // SQL cru, sem subir o `atualizadoEm`: a lista de anuncios do ML ordena por ele, e reescrever isto (a renovacao diaria, ou
+    // a primeira rodada depois do deploy) embaralharia a lista do dono.
     await prisma.$transaction(async (tx) => {
       const travado = await tx.$queryRaw`SELECT id FROM "Anuncio" WHERE id = ${anuncio.id} FOR UPDATE`;
       if (travado.length === 0) return;
       const { dados } = await tx.anuncio.findUnique({ where: { id: anuncio.id }, select: { dados: true } });
-      await tx.anuncio.update({ where: { id: anuncio.id }, data: { dados: { ...(dados ?? {}), promocoes: dadosPromocoes } } });
+      const novos = JSON.stringify({ ...(dados ?? {}), promocoes: dadosPromocoes });
+      await tx.$executeRaw`UPDATE "Anuncio" SET "dados" = ${novos}::jsonb WHERE id = ${anuncio.id}`;
     });
     gravou = true;
   }
@@ -260,7 +316,7 @@ async function candidatosDaCampanha(ml, campanha, doRise) {
       app_version: "v2",
       ...(depois ? { search_after: depois } : {}),
     });
-    if (!resposta?.ok) throw new Error(`HTTP ${resposta?.status ?? "?"} nos itens da campanha ${campanha.id}`);
+    if (!resposta?.ok) throw Object.assign(new Error(`HTTP ${resposta?.status ?? "?"} nos itens da campanha ${campanha.id}`), { status: resposta?.status ?? null });
     const itens = Array.isArray(resposta.dados) ? resposta.dados : Array.isArray(resposta.dados?.results) ? resposta.dados.results : null;
     if (!itens) throw new Error(`Resposta sem lista de itens na campanha ${campanha.id}`);
     for (const item of itens) {
@@ -324,6 +380,7 @@ export async function lerCampanhasDaConta({ ml, agora = new Date(), forcar = fal
         } catch (erro) {
           falhas += 1;
           console.error("[promocoes espelho] campanha", id, erro?.message ?? erro);
+          if (PARA_A_RODADA.has(erro?.status)) break; // 401/429: insistir nas outras so piora; a proxima rodada tenta de novo
           continue; // fica como estava
         }
       } else {

@@ -1129,6 +1129,10 @@ try {
     conferir("espelho puro: ML_PAINEL que sumiu do ML encerra", E.espelharPromocoesDoItem(anuncio, [], [painel], { agora }).encerrar.map((e) => e.id), ["L2"]);
     const r7 = E.espelharPromocoesDoItem(anuncio, [deal], [painel], { agora });
     conferir("espelho puro: ML_PAINEL que continua no ML fica e nao duplica", [r7.encerrar.length, r7.criar.length], [0, 0]);
+    // Forma medida na VPS (04/12/2026): PRICE_DISCOUNT "candidate" com price 0 e DEAL "candidate" com id P-MLB...
+    const candidatos = [{ type: "PRICE_DISCOUNT", status: "candidate", price: 0 }, { id: "P-MLB1", type: "DEAL", status: "candidate", name: "Oferta", meli_percentage: 5 }];
+    const rc = E.espelharPromocoesDoItem(anuncio, candidatos, [], { agora });
+    conferir("espelho puro: PRICE_DISCOUNT candidate com price 0 nao e promocao viva nem convite, e nao cria linha", [rc.criar.length, rc.dadosPromocoes.ativas.length, rc.dadosPromocoes.convites.map((c) => c.id)], [0, 0, ["P-MLB1"]]);
     conferir("espelho puro: DEAL com data ilegivel nao cria linha", E.espelharPromocoesDoItem(anuncio, [{ ...deal, start_date: "x" }], [], { agora }).criar.length, 0);
   }
 
@@ -1251,6 +1255,38 @@ try {
     conferir("releitura: nenhuma escrita no ML", semEscrita(ml), true);
   }
 
+  // Sem subir o atualizadoEm (a lista do ML ordena por ele), no 1o espelho e na renovacao diaria; so o candidate: nada nasce.
+  {
+    const m = await novoML();
+    const ml = falsoML([m]);
+    ml.promocoes.set(m.mlb, [{ type: "PRICE_DISCOUNT", status: "candidate", price: 0 }, { id: "P-MLB9", type: "DEAL", status: "candidate", meli_percentage: 5 }]);
+    const antes = (await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } })).atualizadoEm.getTime();
+    const r = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora });
+    const meio = await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } });
+    conferir("candidate (price 0 e DEAL): grava o convite, nenhuma linha nasce e o atualizadoEm nao sobe", [r.gravou, r.criadas, (await linhas(m)).length, meio.dados.promocoes.convites.length, meio.atualizadoEm.getTime() === antes], [true, 0, 0, 1, true]);
+    const r2 = await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora: new Date(agora.getTime() + 25 * 3600e3) });
+    const fim2 = await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } });
+    conferir("renovacao diaria do lidoEm nao sobe o atualizadoEm", [r2.gravou, fim2.dados.promocoes.lidoEm !== meio.dados.promocoes.lidoEm, fim2.atualizadoEm.getTime() === antes], [true, true, true]);
+    // A mudanca de verdade (nasce a linha do painel) tambem nao sobe.
+    ml.promocoes.set(m.mlb, [deal()]);
+    await E.espelharPromocoesDoAnuncio(await carregar(m), { ml, agora: maisMin(30 * 60) });
+    conferir("mudanca real tambem nao sobe o atualizadoEm", [(await linhas(m)).length, (await prisma.anuncio.findUnique({ where: { id: m.anuncio.id } })).atualizadoEm.getTime() === antes], [1, true]);
+  }
+
+  // A rodada de hora em hora (relerEstadosML sem anuncioIds) NAO espelha; quem espelha e a rotina propria promocoesML.
+  {
+    const m = await novoML();
+    const ml = falsoML([m]);
+    ml.promocoes.set(m.mlb, [deal()]);
+    const r = await relerEstadosML({ ml, agora, espera: 0, seguirCatalogo: false, bling: criarBlingFalso({ produtos: [] }) });
+    const gets = ml.chamadas.filter((x) => x.caminho.startsWith("/seller-promotions/")).length;
+    conferir("rodada de hora em hora do estado nao espelha nem le campanhas", [r.promocoes, r.campanhas, gets, (await linhas(m)).length], [undefined, undefined, 0, 0]);
+    const rot = await E.rodarEspelhoDasPromocoes({ ml, agora, espera: 0 });
+    const mine = ml.chamadas.filter((x) => x.caminho === `/seller-promotions/items/${m.mlb}`).length;
+    conferir("rotina promocoesML espelha o anuncio Conferido e le as campanhas, sem escrita", [(await linhas(m)).length, mine, typeof rot.campanhas, semEscrita(ml)], [1, 1, "number", true]);
+    await prisma.rotinaDoWorker.deleteMany({ where: { id: "promocoesCampanhasML" } });
+  }
+
   // ---- As campanhas da conta ----
   {
     const m = await novoML();
@@ -1293,6 +1329,9 @@ try {
       const mlG = criarMLFalso({ campanhas, candidatosDeCampanha: itens, falhas: [{ metodo: "GET", caminho: `/seller-promotions/promotions/${idsC[0]}/items`, status: 500 }] });
       const g = await E.lerCampanhasDaConta({ ml: mlG, agora: maisMin(131) });
       conferir("campanhas: falha nos itens de uma campanha deixa os candidatos dela como estavam", [g, (await prisma.campanhaML.findUnique({ where: { id: idsC[0] } })).candidatos.length], [2, 0]);
+      const mlH = criarMLFalso({ campanhas, candidatosDeCampanha: { ...itens, [idsC[1]]: [] }, falhas: [{ metodo: "GET", caminho: `/seller-promotions/promotions/${idsC[0]}/items`, status: 429 }] });
+      const gH = await E.lerCampanhasDaConta({ ml: mlH, agora: maisMin(131.5), forcar: true });
+      conferir("campanhas: 429 para o laco (as outras nao sao lidas nesta rodada)", [gH, mlH.chamadas.filter((x) => x.caminho.includes("/promotions/")).length], [0, 1]);
       conferir("campanhas: com falha parcial a hora nao e marcada (tenta na proxima rodada)", await E.lerCampanhasDaConta({ ml: criarMLFalso({ campanhas, candidatosDeCampanha: itens }), agora: maisMin(132) }), 3);
     } finally {
       await prisma.campanhaML.deleteMany({ where: { id: { in: idsC } } });

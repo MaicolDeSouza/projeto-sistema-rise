@@ -13,6 +13,7 @@ export const ROTINAS_DO_WORKER = [
   { id: "estadoML", rotulo: "Anúncios no Mercado Livre" },
   { id: "monitorLI", rotulo: "Anúncios na Loja Integrada" },
   { id: "promocoes", rotulo: "Promoções (aplicar e devolver)" },
+  { id: "promocoesML", rotulo: "Promoções no Mercado Livre (espelho)" },
   { id: "concorrentesML", rotulo: "Concorrentes do Mercado Livre" },
   { id: "aguardandoEstoque", rotulo: "Anúncios do ML sem estoque" },
   { id: "pedidos", rotulo: "Pedidos de venda" },

@@ -2,7 +2,7 @@ import { clienteBling } from "@/lib/blingSync/cliente";
 import { lerSaldosDoBling } from "@/lib/blingSync/saldos";
 import { prisma } from "@/lib/db";
 
-import { espelharPromocoesDoAnuncio, lerCampanhasDaConta } from "@/lib/promocoes/espelhoML";
+import { espelharPromocoesDosAnuncios } from "@/lib/promocoes/espelhoML";
 
 import { gravarPublicacao } from "./banco";
 import { clienteML } from "./cliente";
@@ -186,37 +186,11 @@ async function conferirFiscal(cliente, anuncios, { agora, espera }) {
 }
 
 
-/*
-  O ESPELHO DAS PROMOCOES DO ML (Central de promocoes, 04/12/2026): so anuncio de produto Conferido (nem Servico nem Insumo).
-  So GET no ML. A falha de UM anuncio so vai para o log: nada muda nele e a releitura segue; 401/429 param a rodada.
-*/
-async function espelharPromocoes(cliente, anuncios, { agora, espera }) {
-  const resultado = { conferidos: 0, mudaram: 0, falhas: 0 };
-  let primeira = true;
-  for (const anuncio of anuncios) {
-    const produto = anuncio.produto;
-    if (!produto?.conferido || produto.servico || produto.insumo) continue;
-    if (!primeira) await esperar(Math.min(espera, 200));
-    primeira = false;
-    resultado.conferidos += 1;
-    try {
-      const feito = await espelharPromocoesDoAnuncio(anuncio, { ml: cliente, agora });
-      if (feito.criadas || feito.encerradas || feito.gravou) resultado.mudaram += 1;
-      for (const motivo of feito.ignoradas) console.error("[ml promocoes] ", anuncio.idExterno, motivo);
-    } catch (erro) {
-      if (PARA_A_RODADA.has(erro?.status)) return { ...resultado, parou: `HTTP ${erro.status}` };
-      console.error("[ml promocoes] espelho", anuncio.idExterno, erro?.message ?? erro);
-      resultado.falhas += 1;
-    }
-  }
-  return resultado;
-}
-
 /**
  * @param {{ ml?, agora?: Date, anuncioIds?: string[], espera?: number }} [opcoes] `anuncioIds` limita a rodada (o teste).
  * @returns {Promise<{ conferidos: number, mudaram: number, falhas: number, parou?: string }>}
  */
-export async function relerEstadosML({ ml, bling, agora = new Date(), anuncioIds, espera = ESPERA_ENTRE_LOTES_MS, seguirCatalogo = true, espelharPromocoes: comEspelho = true } = {}) {
+export async function relerEstadosML({ ml, bling, agora = new Date(), anuncioIds, espera = ESPERA_ENTRE_LOTES_MS, seguirCatalogo = true, espelharPromocoes: comEspelho = Array.isArray(anuncioIds) } = {}) {
   const resultado = { conferidos: 0, mudaram: 0, falhas: 0 };
   let anuncios;
   try {
@@ -352,10 +326,11 @@ export async function relerEstadosML({ ml, bling, agora = new Date(), anuncioIds
   // `mudaram` continua sendo so o estado.
   resultado.faturamento = await conferirFaturamento(cliente, anuncios, { agora, espera }).catch((erro) => ({ conferidos: 0, mudaram: 0, falhas: 1, erro: erro?.message ?? String(erro) }));
   resultado.fiscal = await conferirFiscal(cliente, anuncios, { agora, espera }).catch((erro) => ({ conferidos: 0, mudaram: 0, falhas: 1, erro: erro?.message ?? String(erro) }));
-  // O espelho das promocoes (so leitura) e as campanhas da conta (uma vez por hora; releitura de um anuncio so nao as le).
+  // O espelho das promocoes (so leitura) SO na releitura de anuncios escolhidos (o editor aberto precisa do estado atual do ML).
+  // Na rodada de hora em hora do worker ele NAO roda aqui: sao ~1.000 GETs (minutos) e a rodada e aguardada pelo laco do worker;
+  // a rotina propria `promocoesML` (worker-processo.js) o faz sem `await`.
   if (comEspelho) {
-    resultado.promocoes = await espelharPromocoes(cliente, anuncios, { agora, espera }).catch((erro) => ({ conferidos: 0, mudaram: 0, falhas: 1, erro: erro?.message ?? String(erro) }));
-    if (!Array.isArray(anuncioIds)) resultado.campanhas = await lerCampanhasDaConta({ ml: cliente, agora }).catch(() => 0);
+    resultado.promocoes = await espelharPromocoesDosAnuncios(cliente, anuncios, { agora, espera }).catch((erro) => ({ conferidos: 0, mudaram: 0, falhas: 1, erro: erro?.message ?? String(erro) }));
   }
   return resultado;
 }
