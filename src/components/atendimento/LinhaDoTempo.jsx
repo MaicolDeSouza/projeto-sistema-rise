@@ -2,6 +2,8 @@
 
 import { Fragment } from "react";
 
+import { TEXTO_DA_RESOLUCAO } from "@/lib/pedidos/reclamacoesTextos";
+
 /**
  * A linha do tempo do pedido na janela da reclamacao (pos-venda, 04/12/2026): reclamacoes anteriores em cinza, a conversa
  * da venda e o marco de abertura da reclamacao atual (as mensagens dela ficam no componente Conversa da janela).
@@ -58,7 +60,7 @@ function Marco({ item, encerrada }) {
     return (
       <p className="rounded bg-fundo px-3 py-1.5 text-xs text-suave">
         Reclamação {item.reclamacaoId} encerrada {diaMes(item.em)}
-        {item.resolucao ? ` · ${item.resolucao}` : ""}
+        {` · ${TEXTO_DA_RESOLUCAO[item.resolucao] ?? "Encerrada"}`}
       </p>
     );
   }
