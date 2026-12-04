@@ -1,0 +1,539 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { Loader2, Mail, X } from "lucide-react";
+
+import { criarPromocaoAcao, lerParaPromocaoAcao } from "@/app/canais-de-venda/promocoes/acoes";
+import Pergunta from "@/components/compras/Pergunta";
+import { diaDeSP, fimDoUltimoDia, inicioDoDia, somarDias } from "@/components/promocoes/datas";
+import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
+import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
+import { emDinheiro } from "@/lib/dinheiro";
+import { propsDoFundo } from "@/lib/fundoDaJanela";
+import { DESCONTO_MINIMO_ML, DIAS_MAXIMOS, faixasDasAmostras, lucroLojaBalcao, lucroML, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
+
+const ATALHOS = [5, 10, 15, 20];
+const centavos = (valor) => Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
+/** O que se digita ("19,90" ou "19.90") como numero; vazio ou lixo = nulo. */
+const lerPreco = (texto) => {
+  const limpo = String(texto ?? "").trim().replace(/\./g, (m, i, s) => (s.includes(",") ? "" : m)).replace(",", ".");
+  const valor = Number(limpo);
+  return limpo !== "" && Number.isFinite(valor) ? valor : null;
+};
+const comoTexto = (valor) => (valor === null || valor === undefined ? "" : centavos(valor).toFixed(2).replace(".", ","));
+
+function Lucro({ rotulo, valor }) {
+  if (valor === null || valor === undefined) return null;
+  return (
+    <span className="whitespace-nowrap">
+      <span className="text-suave">{rotulo} </span>
+      <span className={`font-medium tabular-nums ${valor < 0 ? "text-red-700" : "text-emerald-800"}`}>{emDinheiro(valor)}</span>
+    </span>
+  );
+}
+
+function Periodo({ periodo, setPeriodo, hoje, ocupado }) {
+  const inicioDia = periodo.hoje ? hoje : periodo.inicioDia;
+  const maximo = somarDias(inicioDia, DIAS_MAXIMOS);
+  return (
+    <div className="flex flex-wrap items-end gap-4 text-sm">
+      <fieldset className="flex items-center gap-3" disabled={ocupado}>
+        <legend className="mb-1 text-xs text-suave">Início</legend>
+        <label className="inline-flex items-center gap-1.5">
+          <input type="radio" name="inicio" checked={periodo.hoje} onChange={() => setPeriodo((p) => ({ ...p, hoje: true, ultimoDia: somarDias(hoje, DIAS_MAXIMOS) }))} />
+          Hoje
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <input type="radio" name="inicio" checked={!periodo.hoje} onChange={() => setPeriodo((p) => ({ ...p, hoje: false }))} />
+          <input
+            type="date"
+            min={hoje}
+            value={periodo.inicioDia}
+            onChange={(evento) => {
+              const dia = evento.target.value || hoje;
+              setPeriodo((p) => ({ ...p, hoje: false, inicioDia: dia, ultimoDia: somarDias(dia, DIAS_MAXIMOS) }));
+            }}
+            className="rounded border border-borda px-2 py-1"
+            aria-label="Data de início"
+          />
+        </label>
+      </fieldset>
+      <label className="flex flex-col gap-1">
+        <span className="text-xs text-suave">Último dia</span>
+        <input
+          type="date"
+          min={inicioDia}
+          max={maximo}
+          value={periodo.ultimoDia}
+          disabled={ocupado}
+          onChange={(evento) => setPeriodo((p) => ({ ...p, ultimoDia: evento.target.value || maximo }))}
+          className="rounded border border-borda px-2 py-1"
+        />
+      </label>
+      <BolhaDeAjuda
+        variante="inline"
+        texto={
+          <>
+            <span className="block">A promoção dura até {DIAS_MAXIMOS} dias e o preço volta sozinho às 00:00 do dia seguinte ao último dia.</span>
+            <span className="block">O Rise aplica no início em até 5 minutos.</span>
+          </>
+        }
+      />
+    </div>
+  );
+}
+
+/**
+ * A janela "Promocao" de um produto (spec secao 6), com as abas Loja e balcao | Mercado Livre. O lucro e o piso sao
+ * contados aqui com as mesmas funcoes de `regras.js` que o servidor usa no `criarPromocao`; o Aplicar desabilitado diz o
+ * motivo no `title`, e o servidor recusa igual. No ML cada anuncio marcado vira a SUA promocao (uma chamada por anuncio).
+ */
+export default function JanelaPromocao({ linha, aoFechar }) {
+  const [dados, setDados] = useState(null);
+  const [erroAoLer, setErroAoLer] = useState(null);
+  const [aba, setAba] = useState("loja");
+  const hoje = diaDeSP();
+  const [periodo, setPeriodo] = useState({ hoje: true, inicioDia: hoje, ultimoDia: somarDias(hoje, DIAS_MAXIMOS) });
+  const [precoLoja, setPrecoLoja] = useState("");
+  const [percentualML, setPercentualML] = useState("");
+  const [anunciosML, setAnunciosML] = useState({});
+  const [alterado, setAlterado] = useState(false);
+  const [perguntando, setPerguntando] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [erros, setErros] = useState([]);
+  const [feito, setFeito] = useState(null);
+
+  useEffect(() => {
+    let vivo = true;
+    lerParaPromocaoAcao(linha.id).then((resposta) => {
+      if (!vivo) return;
+      if (!resposta?.ok) {
+        setErroAoLer(resposta?.erro ?? "Não consegui abrir a promoção deste produto.");
+        return;
+      }
+      setDados(resposta);
+      // Todos os anuncios marcados (pedido do dono): desmarcar e a excecao.
+      setAnunciosML(Object.fromEntries(resposta.ml.anuncios.map((a) => [a.id, { marcado: !a.erro, preco: "" }])));
+      // Abre na aba que pode aplicar: a Loja e balcao nao vale para kit, por exemplo.
+      if (resposta.loja.motivo && resposta.ml.anuncios.some((a) => !a.erro)) setAba("ml");
+    });
+    return () => {
+      vivo = false;
+    };
+  }, [linha.id]);
+
+  const mexeu = (fazer) => (...args) => {
+    setAlterado(true);
+    setErros([]);
+    fazer(...args);
+  };
+
+  // Algum anuncio ja agendado (Aplicar com parte recusada): fechar recarrega a lista para ele aparecer.
+  const algumAgendado = Object.values(anunciosML).some((a) => a.agendado);
+  const pedirFechar = () => {
+    if (ocupado) return;
+    if (alterado) setPerguntando(true);
+    else aoFechar(algumAgendado);
+  };
+
+  useEffect(() => {
+    function aoTeclar(evento) {
+      if (evento.key === "Escape" && !perguntando && !feito) pedirFechar();
+    }
+    document.addEventListener("keydown", aoTeclar);
+    return () => document.removeEventListener("keydown", aoTeclar);
+  });
+
+  const inicio = periodo.hoje ? new Date() : inicioDoDia(periodo.inicioDia);
+  const fim = fimDoUltimoDia(periodo.ultimoDia);
+
+  // ---- Loja e balcao ----
+  const loja = dados?.loja;
+  const imposto = dados?.imposto;
+  const pisoLoja = useMemo(() => {
+    if (!loja) return null;
+    const pisos = pisoLojaBalcao({ custo: loja.custo, taxasLI: loja.taxasLI, imposto });
+    // So os lugares onde a promocao vai ser aplicada contam (a mesma escolha do criarPromocao).
+    const aplicaveis = [loja.noBling ? pisos.balcao : undefined, loja.naLI ? pisos.li : undefined].filter((v) => v !== undefined);
+    return aplicaveis.length && aplicaveis.every((v) => v !== null) ? Math.max(...aplicaveis) : null;
+  }, [loja, imposto]);
+  const valorLoja = lerPreco(precoLoja);
+  const lucrosLoja = loja ? lucroLojaBalcao({ preco: valorLoja, custo: loja.custo, taxasLI: loja.taxasLI, imposto }) : { li: null, balcao: null };
+  const motivoLoja = (() => {
+    if (!loja) return "Carregando.";
+    if (loja.motivo) return loja.motivo;
+    if (valorLoja === null) return "Informe o preço da promoção.";
+    if (!(loja.precoTabela > 0) || valorLoja >= loja.precoTabela) return `O preço da promoção precisa ficar abaixo de ${emDinheiro(loja.precoTabela ?? 0)}.`;
+    const menor = [loja.naLI ? lucrosLoja.li : null, loja.noBling ? lucrosLoja.balcao : null].filter((v) => v !== null);
+    const r = validarPromocao({ grupo: "LOJA_BALCAO", precoPromocional: valorLoja, precoAtual: loja.precoTabela, piso: pisoLoja, inicio, fim, lucroNoPreco: menor.length ? Math.min(...menor) : null });
+    return r.ok ? null : `Não dá para aplicar: ${r.motivo}.`;
+  })();
+
+  // ---- Mercado Livre ----
+  const contasML = useMemo(() => {
+    const contas = {};
+    for (const anuncio of dados?.ml.anuncios ?? []) {
+      if (anuncio.erro || !anuncio.amostras) continue;
+      const faixas = faixasDasAmostras(anuncio.amostras);
+      contas[anuncio.id] = { faixas, piso: pisoML({ custo: anuncio.custo, taxas: faixas.taxas, frete: faixas.frete, imposto: dados.imposto, limite: anuncio.preco }) };
+    }
+    return contas;
+  }, [dados]);
+  const percentual = lerPreco(percentualML);
+  const precoDoAnuncioML = (anuncio) => {
+    const digitado = lerPreco(anuncioML(anuncio.id).preco);
+    if (digitado !== null) return digitado;
+    return percentual !== null && percentual > 0 ? centavos(anuncio.preco * (1 - percentual / 100)) : null;
+  };
+  const anuncioML = (id) => anunciosML[id] ?? { marcado: false, preco: "" };
+  const linhasML = (dados?.ml.anuncios ?? []).map((anuncio) => {
+    const preco = precoDoAnuncioML(anuncio);
+    const conta = contasML[anuncio.id];
+    const lucro = conta && preco !== null ? lucroML({ preco, custo: anuncio.custo, taxas: conta.faixas.taxas, frete: conta.faixas.frete, imposto: dados.imposto }) : null;
+    const validacao =
+      anuncio.erro || preco === null
+        ? null
+        : validarPromocao({ grupo: "ML", precoPromocional: preco, precoAtual: anuncio.preco, piso: conta?.piso ?? null, inicio, fim, lucroNoPreco: lucro });
+    const motivo = anuncio.erro ?? (preco === null ? "informe o preço da promoção" : validacao.ok ? null : validacao.motivo);
+    return { anuncio, preco, lucro, piso: conta?.piso ?? null, motivo, marcado: anuncioML(anuncio.id).marcado && !anuncio.erro };
+  });
+  const marcadosML = linhasML.filter((l) => l.marcado);
+  const motivoML = (() => {
+    if (!dados) return "Carregando.";
+    if (dados.ml.anuncios.length === 0) return "Este produto não tem anúncio publicado no Mercado Livre.";
+    if (marcadosML.length === 0) return "Marque ao menos um anúncio.";
+    const recusado = marcadosML.find((l) => l.motivo);
+    return recusado ? `${recusado.anuncio.codigo}: ${recusado.motivo}.` : null;
+  })();
+
+  const motivo = aba === "loja" ? motivoLoja : motivoML;
+
+  async function aplicar() {
+    setOcupado(true);
+    setErros([]);
+    const comum = { produtoId: linha.id, inicio: periodo.hoje ? null : inicio.toISOString(), fim: fim.toISOString() };
+    if (aba === "loja") {
+      const resposta = await criarPromocaoAcao({ ...comum, grupo: "LOJA_BALCAO", precoPromocional: valorLoja });
+      setOcupado(false);
+      if (!resposta?.ok) return setErros([resposta?.erro ?? "Não foi possível criar a promoção."]);
+      return setFeito([`Loja e balcão: ${emDinheiro(valorLoja)} de ${periodo.hoje ? "hoje" : periodo.inicioDia.split("-").reverse().join("/")} até ${periodo.ultimoDia.split("-").reverse().join("/")}.`]);
+    }
+    const feitos = [];
+    const falhas = [];
+    for (const l of marcadosML) {
+      const resposta = await criarPromocaoAcao({ ...comum, grupo: "ML", anuncioId: l.anuncio.id, precoPromocional: l.preco });
+      if (resposta?.ok) {
+        feitos.push(`${l.anuncio.codigo}: ${emDinheiro(l.preco)}.`);
+        // Agendado sai da lista marcada: repetir o Aplicar so tenta o que falhou.
+        setAnunciosML((atual) => ({ ...atual, [l.anuncio.id]: { ...atual[l.anuncio.id], marcado: false, agendado: true } }));
+      } else falhas.push(`${l.anuncio.codigo}: ${resposta?.erro ?? "não foi possível criar a promoção."}`);
+    }
+    setOcupado(false);
+    if (falhas.length) {
+      setErros(feitos.length ? [...falhas, `Agendados: ${feitos.join(" ")}`] : falhas);
+      return;
+    }
+    setFeito(feitos);
+  }
+
+  if (feito) {
+    return <ConclusaoDoEnvio titulo="Promoção agendada" mensagem="O Rise aplica no início, em até 5 minutos." linhas={feito} aoFechar={() => aoFechar(true)} />;
+  }
+
+  const abaBotao = (id, rotulo) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={aba === id}
+      onClick={() => {
+        setAba(id);
+        setErros([]);
+      }}
+      className={`-mb-px border-b-2 px-4 py-2.5 text-sm font-medium ${aba === id ? "border-acento text-texto" : "border-transparent text-suave hover:text-texto"}`}
+    >
+      {rotulo}
+    </button>
+  );
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" {...propsDoFundo(pedirFechar)}>
+      <section role="dialog" aria-modal="true" aria-labelledby="promocao-titulo" className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg border border-borda bg-superficie shadow-2xl">
+        <header className="flex items-start justify-between gap-4 px-5 pt-4">
+          <div className="min-w-0">
+            <h2 id="promocao-titulo" className="font-semibold">
+              Promoção
+            </h2>
+            <p className="truncate text-sm text-suave" title={linha.nome}>
+              <span className="font-mono text-xs">{linha.sku}</span> {linha.nome}
+            </p>
+          </div>
+          <button type="button" onClick={pedirFechar} aria-label="Fechar" className="rounded p-1 text-suave hover:bg-fundo hover:text-texto">
+            <X size={18} />
+          </button>
+        </header>
+
+        <div role="tablist" className="mt-3 flex border-b border-borda px-3">
+          {abaBotao("loja", "Loja e balcão")}
+          {abaBotao("ml", "Mercado Livre")}
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-5 py-4">
+          {erroAoLer ? (
+            <p className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+              {erroAoLer}
+            </p>
+          ) : !dados ? (
+            <p className="flex items-center gap-2 py-8 text-sm text-suave">
+              <Loader2 size={16} className="animate-spin" aria-hidden="true" /> Lendo preços e taxas…
+            </p>
+          ) : aba === "loja" ? (
+            <div className="space-y-4">
+              <dl className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                <div>
+                  <dt className="inline text-suave">Preço de tabela </dt>
+                  <dd className="inline font-medium tabular-nums">{loja.precoTabela ? emDinheiro(loja.precoTabela) : "—"}</dd>
+                </div>
+                <div>
+                  <dt className="inline text-suave">Custo </dt>
+                  <dd className="inline font-medium tabular-nums">{loja.custo ? emDinheiro(loja.custo) : "—"}</dd>
+                </div>
+                {pisoLoja !== null && (
+                  <div>
+                    <dt className="inline text-suave">Piso </dt>
+                    <dd className="inline font-medium tabular-nums">{emDinheiro(pisoLoja)}</dd>
+                  </div>
+                )}
+              </dl>
+
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="flex flex-col gap-1 text-sm">
+                  <span className="text-xs text-suave">Preço da promoção</span>
+                  <span className="flex items-center rounded border border-borda focus-within:border-acento">
+                    <span className="pl-2 text-suave">R$</span>
+                    <input
+                      inputMode="decimal"
+                      value={precoLoja}
+                      disabled={ocupado || Boolean(loja.motivo)}
+                      onChange={mexeu((evento) => setPrecoLoja(evento.target.value))}
+                      className="w-28 rounded px-1.5 py-1.5 tabular-nums outline-none"
+                      autoFocus
+                    />
+                  </span>
+                </label>
+                <div className="flex gap-1" role="group" aria-label="Atalhos de desconto">
+                  {ATALHOS.map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      disabled={ocupado || Boolean(loja.motivo) || !(loja.precoTabela > 0)}
+                      onClick={mexeu(() => setPrecoLoja(comoTexto(loja.precoTabela * (1 - p / 100))))}
+                      className="rounded border border-borda px-2 py-1.5 text-sm tabular-nums hover:bg-fundo disabled:opacity-50"
+                    >
+                      {p}%
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={ocupado || Boolean(loja.motivo) || pisoLoja === null}
+                    title={pisoLoja === null ? "Sem custo para calcular o piso." : `Lucro zero: ${emDinheiro(pisoLoja)}`}
+                    onClick={mexeu(() => setPrecoLoja(comoTexto(pisoLoja)))}
+                    className="rounded border border-borda px-2 py-1.5 text-sm hover:bg-fundo disabled:opacity-50"
+                  >
+                    no piso
+                  </button>
+                </div>
+              </div>
+
+              {valorLoja !== null && (
+                <p className="flex flex-wrap gap-x-5 text-sm">
+                  {loja.naLI && <Lucro rotulo="Lucro na Loja Integrada" valor={lucrosLoja.li} />}
+                  {loja.noBling && <Lucro rotulo="Lucro no balcão" valor={lucrosLoja.balcao} />}
+                </p>
+              )}
+
+              <Periodo periodo={periodo} setPeriodo={mexeu(setPeriodo)} hoje={hoje} ocupado={ocupado} />
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {dados.ml.anuncios.length === 0 ? (
+                <p className="py-6 text-sm text-suave">Este produto não tem anúncio publicado no Mercado Livre.</p>
+              ) : (
+                <>
+                  <div className="flex flex-wrap items-end gap-3">
+                    <label className="flex flex-col gap-1 text-sm">
+                      <span className="text-xs text-suave">Desconto para todos</span>
+                      <span className="flex items-center rounded border border-borda focus-within:border-acento">
+                        <input
+                          inputMode="decimal"
+                          value={percentualML}
+                          disabled={ocupado}
+                          onChange={mexeu((evento) => {
+                            setPercentualML(evento.target.value);
+                            // O % vale para todos: apaga o preco digitado um a um.
+                            setAnunciosML((atual) => Object.fromEntries(Object.entries(atual).map(([id, a]) => [id, { ...a, preco: "" }])));
+                          })}
+                          className="w-16 rounded px-1.5 py-1.5 text-right tabular-nums outline-none"
+                        />
+                        <span className="pr-2 text-suave">%</span>
+                      </span>
+                    </label>
+                    <div className="flex gap-1" role="group" aria-label="Atalhos de desconto">
+                      {ATALHOS.map((p) => (
+                        <button
+                          key={p}
+                          type="button"
+                          disabled={ocupado}
+                          onClick={mexeu(() => {
+                            setPercentualML(String(p));
+                            setAnunciosML((atual) => Object.fromEntries(Object.entries(atual).map(([id, a]) => [id, { ...a, preco: "" }])));
+                          })}
+                          className="rounded border border-borda px-2 py-1.5 text-sm tabular-nums hover:bg-fundo disabled:opacity-50"
+                        >
+                          {p}%
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={ocupado}
+                        title="Cada anúncio no próprio piso (lucro zero)"
+                        onClick={mexeu(() => {
+                          setPercentualML("");
+                          setAnunciosML((atual) =>
+                            Object.fromEntries(
+                              Object.entries(atual).map(([id, a]) => {
+                                const anuncio = dados.ml.anuncios.find((x) => x.id === id);
+                                const piso = contasML[id]?.piso ?? null;
+                                // No piso, mas nunca acima do maximo do ML (5% abaixo do preco do anuncio).
+                                const teto = anuncio?.preco ? Math.floor(anuncio.preco * (1 - DESCONTO_MINIMO_ML) * 100) / 100 : null;
+                                return [id, { ...a, preco: piso === null ? "" : comoTexto(teto !== null ? Math.min(piso, teto) : piso) }];
+                              }),
+                            ),
+                          );
+                        })}
+                        className="rounded border border-borda px-2 py-1.5 text-sm hover:bg-fundo disabled:opacity-50"
+                      >
+                        no piso
+                      </button>
+                    </div>
+                    <BolhaDeAjuda
+                      variante="inline"
+                      texto={
+                        <>
+                          <span className="block">Cada anúncio marcado ganha a sua promoção, com o desconto do vendedor.</span>
+                          <span className="block">O ML exige o preço pelo menos 5% abaixo do preço do anúncio.</span>
+                          <span className="block">O lucro já desconta a comissão, a tarifa e o frete do anúncio.</span>
+                        </>
+                      }
+                    />
+                  </div>
+
+                  <div className="overflow-x-auto rounded-md border border-borda">
+                    <table className="w-full text-sm">
+                      <thead className="bg-fundo text-left text-xs text-suave">
+                        <tr>
+                          <th className="w-8 px-2 py-2" aria-label="Marcar" />
+                          <th className="px-2 py-2 font-medium uppercase">Anúncio</th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium uppercase">Preço atual</th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium uppercase">Promoção</th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium uppercase">Lucro no ML</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-borda">
+                        {linhasML.map((l) => {
+                          const { anuncio } = l;
+                          const estado = anuncioML(anuncio.id);
+                          const convite = anuncio.convites[0];
+                          return (
+                            <tr key={anuncio.id} className={anuncio.erro || estado.agendado ? "text-suave" : ""} title={anuncio.erro ?? undefined}>
+                              <td className="px-2 py-2">
+                                <input
+                                  type="checkbox"
+                                  checked={l.marcado}
+                                  disabled={ocupado || Boolean(anuncio.erro) || estado.agendado}
+                                  title={anuncio.erro ?? (estado.agendado ? "Promoção agendada." : undefined)}
+                                  onChange={mexeu((evento) => setAnunciosML((atual) => ({ ...atual, [anuncio.id]: { ...estado, marcado: evento.target.checked } })))}
+                                  aria-label={`Incluir ${anuncio.codigo}`}
+                                />
+                              </td>
+                              <td className="max-w-0 px-2 py-2">
+                                <span className="block truncate" title={anuncio.titulo}>
+                                  {anuncio.titulo}
+                                </span>
+                                <span className="flex items-center gap-2 text-xs text-suave">
+                                  <span className="font-mono">{anuncio.codigo}</span>
+                                  {anuncio.unidades !== 1 && <span>{anuncio.unidades ? `Kit de ${anuncio.unidades}` : "Kit"}</span>}
+                                  {estado.agendado && <span className="text-emerald-800">agendada</span>}
+                                  {convite && (
+                                    <span className="inline-flex items-center gap-1 text-sky-800" title={anuncio.convites.map((c) => c.nome).join("\n")}>
+                                      <Mail size={12} aria-hidden="true" />
+                                      {convite.nome}
+                                      {convite.mlBancaPercentual ? ` (ML banca ${convite.mlBancaPercentual}%)` : ""}
+                                    </span>
+                                  )}
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{anuncio.preco ? emDinheiro(anuncio.preco) : "—"}</td>
+                              <td className="px-2 py-2">
+                                <span className={`flex w-28 items-center rounded border focus-within:border-acento ${l.marcado && l.motivo ? "border-red-400" : "border-borda"}`} title={l.marcado && l.motivo ? l.motivo : undefined}>
+                                  <span className="pl-2 text-suave">R$</span>
+                                  <input
+                                    inputMode="decimal"
+                                    value={estado.preco !== "" ? estado.preco : comoTexto(l.preco)}
+                                    disabled={ocupado || Boolean(anuncio.erro) || estado.agendado}
+                                    onChange={mexeu((evento) => setAnunciosML((atual) => ({ ...atual, [anuncio.id]: { ...estado, preco: evento.target.value } })))}
+                                    className="w-full rounded px-1.5 py-1 tabular-nums outline-none"
+                                    aria-label={`Preço da promoção de ${anuncio.codigo}`}
+                                  />
+                                </span>
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-2 text-right">
+                                {l.lucro !== null ? <Lucro rotulo="" valor={l.lucro} /> : <span className="text-suave">—</span>}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <Periodo periodo={periodo} setPeriodo={mexeu(setPeriodo)} hoje={hoje} ocupado={ocupado} />
+                </>
+              )}
+            </div>
+          )}
+
+          {erros.length > 0 && (
+            <ul className="mt-4 space-y-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">
+              {erros.map((erro) => (
+                <li key={erro}>{erro}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <footer className="flex items-center justify-end gap-3 border-t border-borda px-5 py-3">
+          {motivo && dados && <span className="mr-auto truncate text-sm text-suave" title={motivo}>{motivo}</span>}
+          <button type="button" onClick={pedirFechar} disabled={ocupado} className="rounded-md border border-borda px-3 py-2 text-sm hover:bg-fundo disabled:opacity-50">
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={aplicar}
+            disabled={ocupado || Boolean(motivo)}
+            title={motivo ?? undefined}
+            className="inline-flex items-center gap-1.5 rounded-md bg-acento px-4 py-2 text-sm font-semibold text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {ocupado && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
+            Aplicar
+          </button>
+        </footer>
+      </section>
+
+      {perguntando && (
+        <Pergunta titulo="Sair sem salvar?" confirmar="Sair sem salvar" recuar="Continuar editando" destrutiva aoConfirmar={() => aoFechar(algumAgendado)} aoRecuar={() => setPerguntando(false)}>
+          A promoção ainda não foi aplicada.
+        </Pergunta>
+      )}
+    </div>
+  );
+}

@@ -1,5 +1,5 @@
 import { emDinheiro } from "@/lib/dinheiro";
-import { custosDoAnuncio } from "@/lib/canaisDeVenda/ml/custos";
+import { custosDoAnuncio, LIMITE_DO_FRETE_GRATIS } from "@/lib/canaisDeVenda/ml/custos";
 import { IMPOSTO_PADRAO } from "@/lib/margem";
 
 /**
@@ -105,6 +105,55 @@ export function pisoML({ custo, taxas, frete, imposto = IMPOSTO_PADRAO, mlBancaP
     if (lucro(preco) >= 0) return preco;
   }
   return null;
+}
+
+/**
+ * As faixas do anuncio do ML (`taxas(p)` e `frete(p)`, o que o `pisoML` pede) a partir das leituras feitas em poucos precos
+ * (`lerAmostrasDoAnuncioML`). Pura, para a janela da Central contar igual ao servidor. Abaixo de R$79 a tarifa fixa e a
+ * MAIOR lida (degraus do ML); cada preco usa a amostra do mesmo lado dos R$79 com preco igual ou maior (passou da ultima,
+ * vale a ultima): o piso nunca fica menor que o real.
+ *
+ * @param {{ preco: number, percentual: number, tarifaFixa: number, frete: number }[]} amostras em ordem crescente de preco
+ */
+export function faixasDasAmostras(amostras) {
+  const lista = Array.isArray(amostras) ? amostras : [];
+  const abaixo = lista.filter((a) => a.preco < LIMITE_DO_FRETE_GRATIS);
+  const tarifaAbaixo = Math.max(0, ...abaixo.map((a) => a.tarifaFixa));
+  const seguinte = (preco) => lista.find((a) => a.preco >= preco && a.preco >= LIMITE_DO_FRETE_GRATIS === preco >= LIMITE_DO_FRETE_GRATIS) ?? lista.at(-1);
+  return {
+    taxas: (preco) => {
+      const amostra = seguinte(preco);
+      return { percentual: amostra?.percentual, tarifaFixa: preco >= LIMITE_DO_FRETE_GRATIS ? amostra?.tarifaFixa : tarifaAbaixo };
+    },
+    frete: (preco) => seguinte(preco)?.frete,
+  };
+}
+
+/**
+ * Lucro em R$ da Loja e balcao num preco (a mesma conta do `pisoLojaBalcao`): balcao = preco menos imposto e custo; LI =
+ * tambem a taxa do meio de pagamento MAIS CARO. Nulo sem custo.
+ */
+export function lucroLojaBalcao({ preco, custo, taxasLI, imposto = IMPOSTO_PADRAO }) {
+  const p = Number(preco);
+  const c = Number(custo);
+  if (!(c > 0) || !(p > 0)) return { li: null, balcao: null };
+  const balcao = centavos(p * (1 - imposto) - c);
+  const meios = Array.isArray(taxasLI?.pagamento) && taxasLI.pagamento.length ? taxasLI.pagamento : taxasLI?.padrao ? [taxasLI.padrao] : [];
+  let li = balcao;
+  for (const meio of meios) {
+    const lucro = centavos(p * (1 - imposto - numeroOuZero(meio.percentual)) - numeroOuZero(meio.fixa) - c);
+    if (lucro < li) li = lucro;
+  }
+  return { li, balcao };
+}
+
+/** Lucro em R$ no ML num preco, com a parte que o ML banca (a mesma conta do `pisoML`). Nulo sem custo. */
+export function lucroML({ preco, custo, taxas, frete, imposto = IMPOSTO_PADRAO, mlBancaPercentual = 0 }) {
+  const p = Number(preco);
+  if (!(Number(custo) > 0) || !(p > 0) || typeof taxas !== "function") return null;
+  const t = taxas(p) ?? {};
+  const custos = custosDoAnuncio({ preco: p, custo, percentual: t.percentual, tarifaFixa: t.tarifaFixa, frete: typeof frete === "function" ? frete(p) : frete, imposto });
+  return custos ? centavos(custos.lucro + centavos(p * (numeroOuZero(mlBancaPercentual) / 100))) : null;
 }
 
 /**

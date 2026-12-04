@@ -1429,6 +1429,71 @@ try {
   }
   await zerar();
 }
+
+  // ---- Tarefa 10: a lista da Central (filtro e ordem no banco antes de paginar) ----
+  {
+    console.log("\nLista da Central (Tarefa 10)");
+    const { listarParaCentral } = await import("../src/lib/promocoes/lista.js");
+    const agora = new Date("2026-12-04T15:00:00Z");
+    const diasAtras = (n) => new Date(agora.getTime() - n * 86400000);
+    const base = { conferido: true, precoVenda: 50 };
+    const criar = (sku, extra) => prisma.produto.create({ data: { sku, tituloBase: `ZZ Central ${sku}`, ...base, ...extra } });
+    // L1: nunca vendeu (10 x 5 = 50); L2: 200 dias (2 x 100 = 200); L3: vendeu ha 10 dias; L4: sem estoque;
+    // L5: custo pelo rascunho do Bling (4 x 7,5 = 30); L6: 91 dias = parado (borda); L7: 90 dias = ainda nao; L8: Servico.
+    const l1 = await criar("ZZ-PROMO-L1", { estoque: 10, custo: 5 });
+    const l2 = await criar("ZZ-PROMO-L2", { estoque: 2, custo: 100, ultimaVendaEm: diasAtras(200) });
+    const l3 = await criar("ZZ-PROMO-L3", { estoque: 5, custo: 10, ultimaVendaEm: diasAtras(10) });
+    await criar("ZZ-PROMO-L4", { estoque: 0, custo: 10 });
+    await criar("ZZ-PROMO-L5", { estoque: 4, fornecedorRascunho: { precoCusto: "7.5" } });
+    await criar("ZZ-PROMO-L6", { estoque: 1, custo: 1, ultimaVendaEm: diasAtras(91) });
+    await criar("ZZ-PROMO-L7", { estoque: 1, custo: 1, ultimaVendaEm: diasAtras(90) });
+    await criar("ZZ-PROMO-L8", { estoque: 3, custo: 3, servico: true });
+    const busca = "ZZ-PROMO-L";
+    const skus = (r) => r.linhas.map((l) => l.sku);
+
+    const padrao = await listarParaCentral({ busca, agora });
+    conferir("Central: filtro Parados ligado por padrao e ordem por Parado (R$) desc", skus(padrao), ["ZZ-PROMO-L2", "ZZ-PROMO-L1", "ZZ-PROMO-L5", "ZZ-PROMO-L6"]);
+    conferir("Central: 100 por pagina por padrao", [padrao.por, padrao.total, padrao.pagina], [100, 4, 1]);
+    conferir("Central: dinheiro parado da linha", padrao.linhas.map((l) => l.dinheiroParado), [200, 50, 30, 1]);
+    conferir("Central: resumo", padrao.resumo, { dinheiroParado: 281, parados: 4, emPromocao: 0, convites: 0 });
+
+    const pag2 = await listarParaCentral({ busca, agora, por: 2, pagina: 2 });
+    conferir("Central: paginada no banco (pagina 2 de 2)", [skus(pag2), pag2.total, pag2.pagina, pag2.totalPaginas], [["ZZ-PROMO-L5", "ZZ-PROMO-L6"], 4, 2, 2]);
+    const longe = await listarParaCentral({ busca, agora, por: 2, pagina: 9 });
+    conferir("Central: pagina alem do fim cai na ultima", longe.pagina, 2);
+
+    const todos = await listarParaCentral({ busca, agora, parados: false, ordenar: "estoque", direcao: "asc" });
+    conferir("Central: sem o filtro, todos os conferidos (fora o Servico), ordem por estoque", skus(todos), ["ZZ-PROMO-L4", "ZZ-PROMO-L6", "ZZ-PROMO-L7", "ZZ-PROMO-L2", "ZZ-PROMO-L5", "ZZ-PROMO-L3", "ZZ-PROMO-L1"]);
+    const porVenda = await listarParaCentral({ busca, agora, ordenar: "ultimaVenda", direcao: "asc" });
+    conferir("Central: ordem pela ultima venda (sem venda primeiro)", skus(porVenda), ["ZZ-PROMO-L1", "ZZ-PROMO-L5", "ZZ-PROMO-L2", "ZZ-PROMO-L6"]);
+
+    // Em promocao e com convite do ML.
+    await prisma.promocao.create({ data: { produtoId: l3.id, grupo: "LOJA_BALCAO", precoPromocional: 40, precoAntes: {}, inicio: diasAtras(-1), fim: diasAtras(-5), situacao: "AGENDADA", origem: "RISE" } });
+    await prisma.anuncio.create({ data: { produtoId: l1.id, canal: "MERCADO_LIVRE", status: "PUBLICADO", idExterno: "MLB-ZZ-L1", dados: { preco: 60, promocoes: { ativas: [], convites: [{ id: "C-1", tipo: "DEAL", nome: "12.12" }, { id: "C-2", tipo: "DEAL", nome: "Outra" }] } } } });
+    const emPromo = await listarParaCentral({ busca, agora, parados: false, emPromocao: true });
+    conferir("Central: filtro Em promocao", skus(emPromo), ["ZZ-PROMO-L3"]);
+    conferir("Central: celula Loja e balcao agendada", [emPromo.linhas[0].loja?.situacao, Number(emPromo.linhas[0].loja?.preco)], ["AGENDADA", 40]);
+    const comConvite = await listarParaCentral({ busca, agora, comConvite: true });
+    conferir("Central: filtro Com convite ML", [skus(comConvite), comConvite.linhas[0]?.ml?.convites?.map((c) => c.nome)], [["ZZ-PROMO-L1"], ["12.12", "Outra"]]);
+    conferir("Central: resumo conta promocao e convites", [comConvite.resumo.emPromocao, comConvite.resumo.convites], [1, 2]);
+    const buscaNome = await listarParaCentral({ busca: "central zz-promo-l2", agora });
+    conferir("Central: busca por palavras no nome e no codigo", skus(buscaNome), ["ZZ-PROMO-L2"]);
+    void l2;
+
+    // A janela conta o lucro com as mesmas regras do piso: no piso o lucro e >= 0, um centavo abaixo e < 0.
+    const R = await import("../src/lib/promocoes/regras.js");
+    const taxasLI = { pagamento: [{ percentual: 0.05, fixa: 0.5 }, { percentual: 0.02, fixa: 0 }] };
+    const pisos = R.pisoLojaBalcao({ custo: 40, taxasLI });
+    const noPiso = R.lucroLojaBalcao({ preco: pisos.li, custo: 40, taxasLI });
+    const abaixo = R.lucroLojaBalcao({ preco: pisos.li - 0.01, custo: 40, taxasLI });
+    conferir("Janela: lucro da LI no piso >= 0 e um centavo abaixo < 0", [noPiso.li >= 0, abaixo.li < 0], [true, true]);
+    conferir("Janela: lucro do balcao no piso >= 0", R.lucroLojaBalcao({ preco: pisos.balcao, custo: 40, taxasLI }).balcao >= 0, true);
+    const amostras = [{ preco: 40, percentual: 0.12, tarifaFixa: 6.5, frete: 0 }, { preco: 78.99, percentual: 0.12, tarifaFixa: 6.75, frete: 0 }, { preco: 79, percentual: 0.12, tarifaFixa: 0, frete: 20 }, { preco: 120, percentual: 0.13, tarifaFixa: 0, frete: 22 }];
+    const faixas = R.faixasDasAmostras(amostras);
+    conferir("Janela: faixas das amostras (abaixo de 79 a maior tarifa; acima, a amostra seguinte)", [faixas.taxas(50), faixas.frete(100), faixas.taxas(100).percentual], [{ percentual: 0.12, tarifaFixa: 6.75 }, 22, 0.13]);
+    const pisoDoML = R.pisoML({ custo: 30, taxas: faixas.taxas, frete: faixas.frete, limite: 120 });
+    conferir("Janela: lucro no ML no piso >= 0 e um centavo abaixo < 0", [R.lucroML({ preco: pisoDoML, custo: 30, ...faixas }) >= 0, R.lucroML({ preco: pisoDoML - 0.01, custo: 30, ...faixas }) < 0], [true, true]);
+  }
 } finally {
   await limpar();
   await prisma.$disconnect();

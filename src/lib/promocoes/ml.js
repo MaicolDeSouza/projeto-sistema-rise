@@ -2,6 +2,7 @@ import { emDinheiro } from "@/lib/dinheiro";
 import { custoDaComposicao } from "@/lib/canaisDeVenda/composicao";
 import { lerFreteDoVendedor, lerTaxas } from "@/lib/canaisDeVenda/ml/leitura";
 import { LIMITE_DO_FRETE_GRATIS } from "@/lib/canaisDeVenda/ml/custos";
+import { faixasDasAmostras } from "@/lib/promocoes/regras";
 
 /**
  * Aplica e devolve a promocao do grupo ML (spec 2026-12-04-central-de-promocoes, secoes 7.3 e 7.4) e le o que o ML cobra
@@ -299,6 +300,14 @@ const AMOSTRAS_ABAIXO_DE_79 = [10, 25, 40, 60, 78.99];
  * @returns {Promise<{ taxas: (preco: number) => { percentual: number, tarifaFixa: number }, frete: (preco: number) => number }>}
  */
 export async function lerFaixasDoAnuncioML(ml, rascunho, precoAtual) {
+  return faixasDasAmostras(await lerAmostrasDoAnuncioML(ml, rascunho, precoAtual));
+}
+
+/**
+ * As leituras do `lerFaixasDoAnuncioML`, como dado: `[{ preco, percentual, tarifaFixa, frete }]`. A janela da Central
+ * recebe isto (funcao nao atravessa do servidor para a tela) e monta as faixas com o `faixasDasAmostras`, a mesma conta.
+ */
+export async function lerAmostrasDoAnuncioML(ml, rascunho, precoAtual) {
   const categoriaId = String(rascunho?.categoriaId ?? "").trim();
   if (!categoriaId) throw new Error("O anúncio não tem categoria: abra o anúncio no editor do ML antes.");
   const envio = rascunho?.envio ?? {};
@@ -317,18 +326,7 @@ export async function lerFaixasDoAnuncioML(ml, rascunho, precoAtual) {
       return { preco, percentual: taxa.percentual, tarifaFixa: taxa.tarifaFixa, frete: frete.custo };
     }),
   );
-
-  const abaixo = amostras.filter((a) => a.preco < LIMITE_DO_FRETE_GRATIS);
-  const tarifaAbaixo = Math.max(0, ...abaixo.map((a) => a.tarifaFixa));
-  // A amostra do mesmo lado dos R$79 e de preco igual ou maior; passou da ultima, vale a ultima.
-  const seguinte = (preco) => amostras.find((a) => a.preco >= preco && a.preco >= LIMITE_DO_FRETE_GRATIS === preco >= LIMITE_DO_FRETE_GRATIS) ?? amostras.at(-1);
-  return {
-    taxas: (preco) => {
-      const amostra = seguinte(preco);
-      return { percentual: amostra.percentual, tarifaFixa: preco >= LIMITE_DO_FRETE_GRATIS ? amostra.tarifaFixa : tarifaAbaixo };
-    },
-    frete: (preco) => seguinte(preco).frete,
-  };
+  return amostras;
 }
 
 /**

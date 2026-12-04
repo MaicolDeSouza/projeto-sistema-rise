@@ -1,0 +1,72 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { executarComAcesso } from "@/lib/acessos/servidor";
+import { criarPromocao, sairDaPromocao } from "@/lib/promocoes/banco";
+import { lerParaPromocao } from "@/lib/promocoes/janela";
+
+/**
+ * As acoes da Central de promocoes (spec 2026-12-04, secoes 6 e 7.5). Gravar e sair pedem `editar` na tela; abrir a janela
+ * (que le o ML para contar o lucro) tambem, porque so serve a quem vai aplicar. A regra mora em `lib/promocoes/`; o
+ * servidor recalcula o piso no `criarPromocao`, entao o botao desabilitado da tela nunca e a unica defesa.
+ */
+
+const RECURSO = "tela.canaisDeVenda.promocoes";
+const CAMINHO = "/canais-de-venda/promocoes";
+const quem = (sessao) => (sessao?.login ? String(sessao.login) : "pc");
+
+/**
+ * As recusas de regra do `criarPromocao`/`sairDaPromocao` sao `Error` com o texto que a pessoa le; erro do banco (tem
+ * `code`) ou outro inesperado segue para o involucro, que mostra a mensagem generica e registra no log.
+ */
+async function comRecusa(fazer) {
+  try {
+    return await fazer();
+  } catch (erro) {
+    if (erro instanceof Error && !erro.code && erro.constructor === Error) return { ok: false, erro: erro.message };
+    throw erro;
+  }
+}
+
+export async function lerParaPromocaoAcao(produtoId) {
+  return executarComAcesso(RECURSO, "editar", async () => lerParaPromocao(String(produtoId ?? "")));
+}
+
+/**
+ * Uma promocao (Loja e balcao, ou UM anuncio do ML). A janela do ML chama uma vez por anuncio marcado: cada anuncio tem a
+ * sua promocao, e a recusa de um nao desfaz os outros (a tela mostra qual falhou).
+ */
+export async function criarPromocaoAcao(entrada) {
+  return executarComAcesso(RECURSO, "editar", async (sessao) =>
+    comRecusa(async () => {
+      const dados = entrada ?? {};
+      const criada = await criarPromocao(
+        {
+          produtoId: String(dados.produtoId ?? ""),
+          grupo: dados.grupo,
+          anuncioId: dados.anuncioId ?? undefined,
+          precoPromocional: dados.precoPromocional,
+          inicio: dados.inicio ?? undefined,
+          fim: dados.fim ?? undefined,
+          tipoML: dados.tipoML ?? undefined,
+          campanhaId: dados.campanhaId ?? undefined,
+          mlBancaPercentual: dados.mlBancaPercentual ?? undefined,
+        },
+        { login: quem(sessao) },
+      );
+      revalidatePath(CAMINHO);
+      return { id: criada.id, situacao: criada.situacao };
+    }),
+  );
+}
+
+export async function sairDaPromocaoAcao(id) {
+  return executarComAcesso(RECURSO, "editar", async (sessao) =>
+    comRecusa(async () => {
+      const promocao = await sairDaPromocao(String(id ?? ""), { login: quem(sessao) });
+      revalidatePath(CAMINHO);
+      return { id: promocao.id, situacao: promocao.situacao };
+    }),
+  );
+}
