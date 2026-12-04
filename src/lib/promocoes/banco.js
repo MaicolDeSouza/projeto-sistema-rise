@@ -3,6 +3,7 @@ import { custoDoProduto } from "@/lib/canaisDeVenda/custo";
 import { IMPOSTO_PADRAO } from "@/lib/margem";
 import { emDinheiro } from "@/lib/dinheiro";
 import { lerTaxas } from "@/lib/pedidos/taxas";
+import { lugaresComPrecoDaPromocao } from "@/lib/promocoes/falha";
 import { fimDaPromocao, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
 
 /**
@@ -98,6 +99,16 @@ export async function criarPromocao(dados, { login = null, agora = new Date(), t
     },
   });
   conferirProduto(produto);
+
+  // FALHOU e estado final, mas pode ter deixado o preco da promocao escrito num lugar. Criar outra agora leria esse preco como
+  // o "antes" e a devolucao "restauraria" a promocao (e a conferencia diaria aceitaria). So passa depois de conferir a mao
+  // ou de usar o "Sair da promocao" dela (que devolve).
+  const falhadas = await prisma.promocao.findMany({
+    where: { produtoId: produto.id, grupo, situacao: "FALHOU", ...(grupo === "ML" ? { anuncioId: String(dados.anuncioId ?? "") } : {}) },
+    select: { passos: true, precoPromocional: true },
+  });
+  const lugares = falhadas.flatMap((f) => lugaresComPrecoDaPromocao(f));
+  if (lugares.length) recusar(`Uma promoção anterior deste produto falhou e deixou o preço da promoção em: ${[...new Set(lugares)].join("; ")}. Confira à mão (ou use Sair da promoção nela) antes de criar outra.`);
 
   const inicio = dados.inicio ? new Date(dados.inicio) : new Date(agora);
   if (Number.isNaN(inicio.getTime())) recusar("Informe o início da promoção.");
@@ -210,8 +221,16 @@ export async function sairDaPromocao(id, { login = null, agora = new Date() } = 
     if (devolvendo.count === 1) return prisma.promocao.findUnique({ where: { id } });
   }
 
-  const lida = await prisma.promocao.findUnique({ where: { id }, select: { situacao: true } });
+  const lida = await prisma.promocao.findUnique({ where: { id }, select: { situacao: true, passos: true, precoPromocional: true } });
   if (!lida) recusar("Não encontrei esta promoção.");
+  // FALHOU com o preco da promocao ainda num lugar tem desfazer: volta a DEVOLVENDO (3 tentativas novas) e o erro fica de historico.
+  if (lida.situacao === "FALHOU" && lugaresComPrecoDaPromocao(lida).length) {
+    const refeita = await prisma.promocao.updateMany({
+      where: { id, situacao: "FALHOU" },
+      data: { situacao: "DEVOLVENDO", tentativas: 0, proximaTentativaEm: null, encerradoPor: login, atualizadoEm: agora },
+    });
+    if (refeita.count === 1) return prisma.promocao.findUnique({ where: { id } });
+  }
   const motivo = {
     APLICANDO: "Esta promoção está sendo aplicada agora. Tente sair dela em alguns minutos.",
     DEVOLVENDO: "Esta promoção já está sendo devolvida.",
@@ -249,10 +268,12 @@ function comNumeros(promocao) {
  * O grupo ML fica de fora ate a Tarefa 7 ligar o ML (decisao do gerente): sem isso a rotina tentaria aplicar com o
  * Bling e a LI um anuncio do ML.
  */
-async function pegar(agora, para) {
+async function pegar(agora, para, filtro = {}) {
   const quando = new Date(agora).toISOString();
   const locacao = new Date(new Date(agora).getTime() + ESPERA_ENTRE_TENTATIVAS_MS).toISOString();
   // A primeira pega sai de AGENDADA (ou ATIVA); a propria situacao de destino e a que volta para tentar de novo.
+  // O escopo (so o teste usa): sem ele a rotina olha toda promocao do banco, e o teste nao pode tocar numa real.
+  const escopo = filtro?.skuPrefixo ? `AND p."produtoId" IN (SELECT "id" FROM "Produto" WHERE "sku" LIKE $3)` : "";
   const filtroInicial = para === "APLICANDO" ? `p."situacao" = 'AGENDADA' AND p."inicio" <= $1::timestamp AND p."fim" > $1::timestamp` : `p."situacao" = 'ATIVA' AND p."fim" <= $1::timestamp`;
   const linhas = await prisma.$queryRawUnsafe(
     `UPDATE "Promocao" SET
@@ -263,6 +284,7 @@ async function pegar(agora, para) {
      WHERE "id" = (
        SELECT p."id" FROM "Promocao" p
         WHERE p."grupo" = 'LOJA_BALCAO'
+          ${escopo}
           AND (
             (${filtroInicial})
             OR (p."situacao" = '${para}' AND p."tentativas" < ${MAXIMO_DE_TENTATIVAS}
@@ -275,17 +297,18 @@ async function pegar(agora, para) {
      RETURNING "id"`,
     quando,
     locacao,
+    ...(filtro?.skuPrefixo ? [`${String(filtro.skuPrefixo).replace(/[\\%_]/g, (c) => "\\" + c)}%`] : []),
   );
   if (!linhas.length) return null;
   return comNumeros(await prisma.promocao.findUnique({ where: { id: linhas[0].id }, include: COM_O_PRODUTO }));
 }
 
 /** AGENDADA com inicio chegado (ou APLICANDO que ja pode tentar de novo) -> APLICANDO, so o grupo Loja e balcao. */
-export function pegarParaAplicar(agora = new Date()) {
-  return pegar(agora, "APLICANDO");
+export function pegarParaAplicar(agora = new Date(), filtro = {}) {
+  return pegar(agora, "APLICANDO", filtro);
 }
 
 /** ATIVA com fim passado (ou DEVOLVENDO que ja pode tentar de novo, como o "Sair") -> DEVOLVENDO, so Loja e balcao. */
-export function pegarParaDevolver(agora = new Date()) {
-  return pegar(agora, "DEVOLVENDO");
+export function pegarParaDevolver(agora = new Date(), filtro = {}) {
+  return pegar(agora, "DEVOLVENDO", filtro);
 }

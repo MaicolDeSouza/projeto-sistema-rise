@@ -23,9 +23,11 @@ const TETO_POR_VOLTA = 50;
 const mensagem = (erro) => String(erro?.message ?? erro);
 
 /** AGENDADA cujo fim ja passou antes de ser aplicada (o worker ficou parado): nao ha o que aplicar, vira CANCELADA. */
-async function expirarAgendadas(agora) {
+const doEscopo = (filtro) => (filtro?.skuPrefixo ? { produto: { sku: { startsWith: String(filtro.skuPrefixo) } } } : {});
+
+async function expirarAgendadas(agora, filtro) {
   await prisma.promocao.updateMany({
-    where: { grupo: "LOJA_BALCAO", situacao: "AGENDADA", fim: { lte: agora } },
+    where: { grupo: "LOJA_BALCAO", situacao: "AGENDADA", fim: { lte: agora }, ...doEscopo(filtro) },
     data: { situacao: "CANCELADA", erro: "Passou do fim sem chegar a ser aplicada.", atualizadoEm: agora },
   });
 }
@@ -34,9 +36,9 @@ async function expirarAgendadas(agora) {
  * APLICANDO ou DEVOLVENDO com as 3 tentativas gastas e a locacao vencida: a volta caiu no meio (a rotina nunca fecha a
  * tentativa sem gravar). Nao ha mais quem pegue, entao fecha como FALHOU para o aviso sair em vez de ficar preso.
  */
-async function fecharEsgotadas(agora) {
+async function fecharEsgotadas(agora, filtro) {
   const presas = await prisma.promocao.findMany({
-    where: { grupo: "LOJA_BALCAO", situacao: { in: ["APLICANDO", "DEVOLVENDO"] }, tentativas: { gte: MAXIMO_DE_TENTATIVAS }, proximaTentativaEm: { lte: agora } },
+    where: { grupo: "LOJA_BALCAO", situacao: { in: ["APLICANDO", "DEVOLVENDO"] }, tentativas: { gte: MAXIMO_DE_TENTATIVAS }, proximaTentativaEm: { lte: agora }, ...doEscopo(filtro) },
     select: { id: true, situacao: true },
   });
   let falhas = 0;
@@ -80,11 +82,12 @@ async function gravarResultado(promocao, resultado, { momento, agora }) {
 }
 
 /** A conferencia diaria: as ENCERRADA dos ultimos 7 dias estao com o preco de volta? */
-async function conferirEncerradas({ bling, li, agora }) {
+async function conferirEncerradas({ bling, li, agora, filtro }) {
   const candidatas = await prisma.promocao.findMany({
     where: {
       grupo: "LOJA_BALCAO",
       situacao: "ENCERRADA",
+      ...doEscopo(filtro),
       fim: { gte: new Date(agora.getTime() - JANELA_DA_CONFERENCIA_MS) },
       OR: [{ conferidaEm: null }, { conferidaEm: { lte: new Date(agora.getTime() - DIA_MS) } }],
     },
@@ -118,21 +121,23 @@ async function conferirEncerradas({ bling, li, agora }) {
 /**
  * Uma volta da rotina.
  *
- * @param {{ bling?, ml?, li?, agora?: Date }} [opcoes] os clientes sao os reais por padrao (os da escrita passam pelas
+ * @param {{ bling?, ml?, li?, agora?: Date, filtro?: { skuPrefixo: string } }} [opcoes] `filtro` limita a volta aos produtos cujo
+ *   SKU comeca assim (so o teste; o worker nao passa e a volta olha tudo).
+ *   Os clientes sao os reais por padrao (os da escrita passam pelas
  *   travas `exigirEscrita`); o teste passa os falsos. `ml` fica reservado para a Tarefa 7.
  * @returns {Promise<{ aplicadas: number, devolvidas: number, falhas: number, conferidas: number, motivo?: string, erro?: string }>}
  */
-export async function rodarPromocoes({ bling = null, ml = null, li = null, agora = new Date() } = {}) {
+export async function rodarPromocoes({ bling = null, ml = null, li = null, agora = new Date(), filtro = null } = {}) {
   void ml;
   const resultado = { aplicadas: 0, devolvidas: 0, falhas: 0, conferidas: 0 };
   try {
-    const clientes = { bling: bling ?? clienteBling(), li: li ?? clienteLI(), agora };
+    const clientes = { bling: bling ?? clienteBling(), li: li ?? clienteLI(), agora, filtro };
 
-    await expirarAgendadas(agora);
-    resultado.falhas += await fecharEsgotadas(agora);
+    await expirarAgendadas(agora, filtro);
+    resultado.falhas += await fecharEsgotadas(agora, filtro);
 
     for (let i = 0; i < TETO_POR_VOLTA; i++) {
-      const promocao = await pegarParaAplicar(agora);
+      const promocao = await pegarParaAplicar(agora, filtro);
       if (!promocao) break;
       const feito = await aplicarLojaBalcao(promocao, clientes);
       const destino = await gravarResultado(promocao, feito, { momento: "aplicar", agora });
@@ -141,7 +146,7 @@ export async function rodarPromocoes({ bling = null, ml = null, li = null, agora
     }
 
     for (let i = 0; i < TETO_POR_VOLTA; i++) {
-      const promocao = await pegarParaDevolver(agora);
+      const promocao = await pegarParaDevolver(agora, filtro);
       if (!promocao) break;
       const feito = await devolverLojaBalcao(promocao, clientes);
       const destino = await gravarResultado(promocao, feito, { momento: "devolver", agora });
