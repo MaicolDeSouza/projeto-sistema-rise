@@ -15,7 +15,9 @@ import { calcularCenario } from "@/lib/importacao/calculo";
 import { cenarioParaConta, cenarioParaEnvio, cenarioParaFormulario, emTexto, itemParaConta, itemParaEnvio, itemParaFormulario } from "@/lib/importacao/formulario";
 import { lerNumeroBrasileiro } from "@/lib/importacao/numeros";
 import { lerListaDaTela, pedirVoltaNaRolagem } from "@/lib/ultimaListaDaTela";
+import { regimeEmMinusculo } from "@/lib/importacao/comparativo";
 import AbaCenario from "./AbaCenario";
+import AbaComparativo from "./AbaComparativo";
 import AbaItens from "./AbaItens";
 
 const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
@@ -37,6 +39,7 @@ function formularioInicial(estudo, itens, cenarios) {
     cotacaoData: estudo.cotacaoData ?? null,
     embalagemUsd: Number(estudo.embalagemUsd) > 0 ? emTexto(estudo.embalagemUsd) : "",
     rateio: estudo.rateio,
+    regimeDaVisao: regimeEmMinusculo(estudo.regimeDaVisao),
     itens: itens.map(itemParaFormulario),
     cenarios: Object.fromEntries(TIPOS.map((tipo) => [tipo, cenarioParaFormulario(cenarios.find((c) => c.tipo === tipo) ?? { tipo })])),
   };
@@ -98,7 +101,7 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
     try {
       if (taxa === null) throw new Error("A cotação do dólar precisa ser um número, como 5,6065.");
       envio = {
-        cabecalho: { titulo: f.titulo, cotacao: taxa, cotacaoData: f.cotacaoData, embalagemUsd, rateio: f.rateio },
+        cabecalho: { titulo: f.titulo, cotacao: taxa, cotacaoData: f.cotacaoData, embalagemUsd, rateio: f.rateio, regimeDaVisao: f.regimeDaVisao.toUpperCase() },
         itens: f.itens.map(itemParaEnvio),
         cenarios: TIPOS.map((tipo) => cenarioParaEnvio(f.cenarios[tipo])),
       };
@@ -200,7 +203,14 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
             </Painel>
           ))}
           <Painel id="comparativo" aba={aba} somenteLeitura={somenteLeitura}>
-            <div data-comparativo />
+            <AbaComparativo
+              estudoId={estudo.id}
+              calculos={calculos}
+              itens={f.itens}
+              regime={f.regimeDaVisao}
+              aoMudarRegime={(regimeDaVisao) => mudar({ regimeDaVisao })}
+              alterado={alterado}
+            />
           </Painel>
         </div>
       </div>

@@ -315,6 +315,50 @@ try {
     conferir("cbw: 150 itens e so o aereo ligado", [lidoCbw.itens.length, lidoCbw.resultados.map((x) => x.tipo)], [150, ["AEREO"]]);
     conferir("cbw gravada e lida da o mesmo total", [lidoCbw.resultados[0].totais.simples, lidoCbw.resultados[0].totais.real].map(c2), [61487.53, 45618.75]);
 
+    console.log("Comparativo, Excel e PDF");
+    const Cmp = await import("../src/lib/importacao/comparativo.js");
+    conferir("regime do banco em minusculo, padrao Simples", [Cmp.regimeEmMinusculo("REAL"), Cmp.regimeEmMinusculo("PRESUMIDO"), Cmp.regimeEmMinusculo(undefined)], ["real", "presumido", "simples"]);
+    const doisCenarios = [
+      { tipo: "AEREO", totais: { simples: 100, presumido: 80, real: 0 } },
+      { tipo: "COURIER", totais: { simples: 90, presumido: 85, real: 0 } },
+    ];
+    conferir("menor total por regime (vazio nao conta)", Cmp.menorPorRegime(doisCenarios), { simples: "COURIER", presumido: "AEREO", real: null });
+    conferir("multiplicador em pt-BR", [Cmp.emMultiplicador(4.2637), Cmp.emMultiplicador(null)], ["×4,26", "—"]);
+
+    const { excelDoEstudo, pdfDoEstudo } = await import("../src/lib/importacao/exportar.js");
+    const ExcelJS = (await import("exceljs")).default;
+    const xlsxBuf = await excelDoEstudo(lidoCbw);
+    const pasta = new ExcelJS.Workbook();
+    await pasta.xlsx.load(xlsxBuf);
+    conferir("excel: abas Comparativo, Itens e uma por cenario ligado", pasta.worksheets.map((w) => w.name), ["Comparativo", "Itens", "Aéreo"]);
+    const planilhaComp = pasta.getWorksheet("Comparativo");
+    let linhaAereo = null;
+    planilhaComp.eachRow((linha) => {
+      if (linha.getCell(1).value === "Aéreo") linhaAereo = linha;
+    });
+    const celTotal = linhaAereo?.getCell(2);
+    conferir("excel: total Simples do aereo e NUMERO com formato R$", [typeof celTotal?.value, c2(celTotal?.value), celTotal?.numFmt], ["number", 61487.53, "R$#,##0.00"]);
+    conferir("excel: multiplicador e numero", [typeof linhaAereo?.getCell(3).value, c2(linhaAereo?.getCell(3).value)], ["number", 4.26]);
+    conferir("excel: presumido e real do aereo", [c2(linhaAereo?.getCell(4).value), c2(linhaAereo?.getCell(6).value)], [49473.92, 45618.75]);
+    const planilhaItens = pasta.getWorksheet("Itens");
+    conferir("excel itens: 150 linhas mais o cabecalho", planilhaItens.rowCount, 151);
+    const linha1 = planilhaItens.getRow(2);
+    conferir("excel itens: US$ unitario com 4 casas e custo por peca do aereo (simples)", [typeof linha1.getCell(4).value, linha1.getCell(4).numFmt, c2(linha1.getCell(6).value), linha1.getCell(6).numFmt], ["number", '"US$"#,##0.0000', 13.68, "R$#,##0.00"]);
+    const planilhaAereo = pasta.getWorksheet("Aéreo");
+    const despesasDaAba = [];
+    planilhaAereo.eachRow((linha) => {
+      if (linha.getCell(1).value === "Despachante CBW") despesasDaAba.push([linha.getCell(2).value, linha.getCell(3).value, linha.getCell(3).numFmt]);
+    });
+    conferir("excel do cenario: despesa em reais como numero", despesasDaAba, [["BRL", 2310, "R$#,##0.00"]]);
+
+    const pdfBuf = await pdfDoEstudo(lidoCbw);
+    conferir("pdf do estudo cbw: comeca com %PDF e tem varias paginas", [Buffer.isBuffer(pdfBuf), pdfBuf.subarray(0, 4).toString("latin1"), (pdfBuf.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length > 3], [true, "%PDF", true]);
+    if (process.env.IMPORTACAO_SAIDA) {
+      const { writeFileSync } = await import("node:fs");
+      writeFileSync(`${process.env.IMPORTACAO_SAIDA}/EI-cbw.xlsx`, xlsxBuf);
+      writeFileSync(`${process.env.IMPORTACAO_SAIDA}/EI-cbw.pdf`, pdfBuf);
+    }
+
     console.log("Excluir e desfazer, lista");
     const achar = async (busca) => (await banco.listarEstudos({ busca, porPagina: 100 })).linhas;
     conferir("lista traz a cbw com mercadoria e melhor cenario", await (async () => {
