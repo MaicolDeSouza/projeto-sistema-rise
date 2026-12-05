@@ -157,7 +157,7 @@ Estudos de viabilidade.
 - Entradas da planilha da CBW (150 itens, taxa 5,6065, frete US$3.244,08, seguro 35, despesas da aba Fretes,
   despachantes 3.998, câmbio 25): Simples **R$61.487,53**, Presumido e Real iguais às somas das colunas Z e AE da CBW
   (R$49.473,92 e R$45.618,75), e custo unitário do item 1 R$13,68.
-- O mesmo com 90 kg cobrados: **R$42.679,29**.
+- O mesmo com 90 kg cobrados: **R$42.272,31** (o IOF acompanha o frete; a CBW o deixava preso ao frete de 334 kg, o que daria R$42.679,29).
 - Aviso de peso cobrado por volume; AFRMM no marítimo; courier com o exemplo da Receita (R$500 + R$10 de frete:
   II R$306,00) e aviso dos US$3.000.
 - Rateio pelo peso só com peso em todos os itens.

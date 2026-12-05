@@ -96,7 +96,7 @@ Postgres, JavaScript sem TypeScript, `exceljs` e `pdfkit` (já no projeto), test
   - `cbw: totais por regime` → simples 61487.53, presumido 49473.92, real 45618.75
   - `cbw: multiplicador simples` → 4.26 (2 casas)
   - `cbw: item 1 unitário` → simples 13.68, presumido 10.45, real 9.62
-  - `cbw com 90 kg (volume 0,5)` → simples 42679.29, `porVolume` false, sem o aviso
+  - `cbw com 90 kg (volume 0,5)` → simples 42272.31 (IOF segue o frete), `porVolume` false, sem o aviso
   - `item sem aliquota nao da NaN` → item com `ii: null`: total finito e aviso `ITEM_SEM_ALIQUOTA`
   - `estudo vazio` → `itens: []`: simples = soma das despesas em R$, `multiplicador.simples` null
 
@@ -285,7 +285,7 @@ Postgres, JavaScript sem TypeScript, `exceljs` e `pdfkit` (já no projeto), test
   entra); "Aplicar modelo" e "Salvar como modelo"; ao lado, o peso cobrado com o aviso âmbar "Cobrado por volume:
   334 kg; a carga pesa 90 kg" e o resultado Simples/Presumido/Real (total e ×). Avisos do resultado em âmbar.
 - [ ] **Step 4:** conferir no navegador com o estudo CBW (gravar pelo `teste-importacao.js -- --manter` ou digitar):
-  aba Aéreo mostra R$61.487,53 e ×4,26; trocar m³ para 0,5 → R$42.679,29 sem salvar; Salvar e recarregar mantém.
+  aba Aéreo mostra R$61.487,53 e ×4,26; trocar m³ para 0,5 → R$42.272,31 sem salvar; Salvar e recarregar mantém.
 - [ ] **Step 5: Commit** — `feat(importacao): editor do estudo com itens e os tres cenarios`
 
 ### Task 8: Comparativo, PDF e Excel
