@@ -39,6 +39,10 @@ export default function JanelaConferencia({ aoFechar }) {
   const [ocupado, iniciar] = useTransition();
   const campoRef = useRef(null);
   const aceitarRef = useRef(null);
+  // O leitor bipa o saquinho seguinte antes de o servidor responder o anterior: os codigos esperam aqui, em ordem, e o
+  // campo ja fica livre. Sem a fila o 2o codigo ficava no campo e grudava no 3o.
+  const fila = useRef([]);
+  const trabalhando = useRef(false);
 
   // O foco volta ao campo depois de cada resposta e ao fechar a confirmacao; com ela aberta, fica no Aceitar.
   useEffect(() => {
@@ -73,14 +77,32 @@ export default function JanelaConferencia({ aoFechar }) {
   function enviar(evento) {
     evento.preventDefault();
     const texto = campo.trim();
-    if (!texto || ocupado) return;
+    if (!texto) return;
     setCampo("");
-    const abrir = !conferencia || tipoDoBipe(texto)?.tipo === "venda";
-    if (!abrir && conferencia.somenteLeitura) {
-      aplicar({ ok: false, erro: conferencia.motivo });
-      return;
-    }
-    iniciar(async () => aplicar(abrir ? await abrirConferenciaAcao(texto) : await biparAcao(conferencia.id, texto)));
+    fila.current.push(texto);
+    if (trabalhando.current) return;
+    trabalhando.current = true;
+    iniciar(async () => {
+      // A venda de cada bipe e a da resposta anterior (o estado da tela so muda depois desta volta).
+      let atual = conferencia;
+      try {
+        while (fila.current.length) {
+          const proximo = fila.current.shift();
+          const abrir = !atual || tipoDoBipe(proximo)?.tipo === "venda";
+          let resposta;
+          if (!abrir && atual.somenteLeitura) resposta = { ok: false, erro: atual.motivo };
+          else resposta = abrir ? await abrirConferenciaAcao(proximo) : await biparAcao(atual.id, proximo);
+          if (resposta?.conferencia) atual = resposta.conferencia;
+          aplicar(resposta);
+        }
+      } catch {
+        // Sem resposta do servidor (rede): o que estava na fila nao foi conferido e precisa ser bipado de novo.
+        aplicar({ ok: false, erro: "Não foi possível concluir. Bipe de novo." });
+      } finally {
+        fila.current = [];
+        trabalhando.current = false;
+      }
+    });
   }
 
   const agir = (acao, id) => iniciar(async () => aplicar(await acao(id)));
