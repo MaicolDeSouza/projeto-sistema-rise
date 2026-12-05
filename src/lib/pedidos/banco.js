@@ -28,7 +28,16 @@ const numero = (valor) => (valor === null || valor === undefined ? null : Number
 const jsonOuNulo = (valor) => (valor === null || valor === undefined ? Prisma.DbNull : valor);
 const dataOuNula = (valor) => (valor ? new Date(valor) : null);
 
-/** Uma transacao serializavel; o conflito de serializacao (P2034) e repetido uma vez. */
+/**
+ * O conflito de duas transacoes serializaveis no mesmo instante. Chega de dois jeitos: `P2034` quando o Prisma traduz, e
+ * `DriverAdapterError` com o codigo 40001 do Postgres quando ele estoura num SQL cru dentro da transacao (adaptador pg;
+ * visto em 05/12/2026 com duas vendas gravadas ao mesmo tempo, que derrubavam uma delas sem repetir).
+ */
+export function ehConflitoDeSerializacao(erro) {
+  return erro?.code === "P2034" || erro?.cause?.originalCode === "40001" || erro?.cause?.kind === "TransactionWriteConflict";
+}
+
+/** Uma transacao serializavel; o conflito de serializacao e repetido uma vez. */
 async function transacao(corpo) {
   for (let tentativa = 0; ; tentativa += 1) {
     try {
@@ -36,7 +45,7 @@ async function transacao(corpo) {
       // leitura do ML e do Mercado Pago fica FORA daqui (em `leitura.js`), para a rede nunca segurar a transacao.
       return await prisma.$transaction(corpo, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
     } catch (erro) {
-      if (erro?.code === "P2034" && tentativa === 0) continue;
+      if (ehConflitoDeSerializacao(erro) && tentativa === 0) continue;
       throw erro;
     }
   }

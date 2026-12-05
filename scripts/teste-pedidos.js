@@ -1867,6 +1867,10 @@ try {
     const [c, d] = await Promise.all([aplicarPedidoLido(pedidoZZ("ZZ-PED-F3"), {}), aplicarPedidoLido(pedidoZZ("ZZ-PED-F4"), {})]);
     const [nc, nd] = await numerosDe([c.id, d.id]);
     conferir("duas ao mesmo tempo: números diferentes", nc !== nd && nc > nb && nd > nb, true);
+    // Duas gravacoes ao mesmo tempo podem colidir (serializavel): com o adaptador pg o conflito chega como DriverAdapterError
+    // (40001), e nao como P2034; a transacao tem de reconhecer os dois para repetir (achado neste teste em 05/12/2026).
+    const { ehConflitoDeSerializacao } = await import("../src/lib/pedidos/banco.js");
+    conferir("conflito de serialização: o P2034 do Prisma e o 40001 do adaptador; outro erro não", [ehConflitoDeSerializacao({ code: "P2034" }), ehConflitoDeSerializacao({ name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } }), ehConflitoDeSerializacao({ code: "P2002" }), ehConflitoDeSerializacao(null)], [true, true, false, false]);
 
     const li = fx("li-pedido");
     li.cliente_obs = "  Entregar na portaria.  ";
@@ -1888,6 +1892,96 @@ try {
     await aplicarPedidoLido(nliSem, {});
     const relida = await prisma.pedidoDeVenda.findUnique({ where: { id: gravadaLI.id }, select: { observacaoDoCliente: true, observacoes: true } });
     conferir("releitura atualiza a do cliente e nunca apaga a do Rise", [relida.observacaoDoCliente, relida.observacoes], [null, "Frágil"]);
+  }
+
+  // -------------------------------------------------------------------------
+  // Folha de separacao: os dados (modulo puro, src/lib/pedidos/folha/dados.js)
+  // -------------------------------------------------------------------------
+  console.log("\nFolha: dados");
+  {
+    const { codigoDaVenda, linhasDaVenda, envioDaFolha, prazoDaFolha, observacoesDaFolha, montarFolha } = await import("../src/lib/pedidos/folha/dados.js");
+    const produto = (id, sku, tituloBase, localizacao, extra = {}) => ({ id, sku, tituloBase, localizacao, tipo: "SIMPLES", pecasProprias: false, servico: false, componentes: [], ...extra });
+    const produtos = new Map([
+      produto("p1", "900112", "LED difuso 5 mm vermelho", "A9"),
+      produto("c1", "100101", "Arduino UNO R3", "A10"),
+      produto("c2", "100102", "Cabo USB A-B", "B1"),
+      produto("k1", "258000", "Kit Arduino iniciante", null, { tipo: "COMPOSICAO", componentes: [{ componenteId: "c1", quantidade: 3 }, { componenteId: "c2", quantidade: 1 }] }),
+      produto("pp", "300500", "Placa montada 4hobby", "C2", { pecasProprias: true, pecasDoProduto: [{ componenteId: "c1", quantidade: 1 }] }),
+      produto("sv", "999906", "Gravação de firmware", null, { servico: true }),
+    ].map((x) => [x.id, x]));
+    const item = (produtoId, quantidade, extra = {}) => ({ produtoId, quantidade, quantidadeDoKit: 1, titulo: "Título do anúncio", codigoNaOrigem: "MLB-XYZ", ...extra });
+    const linhas = (itens, opcoes) => linhasDaVenda(itens, produtos, opcoes);
+    const resumo = (l) => `${l.codigo} x${l.quantidade}`;
+    const simples = [item("p1", 10)];
+    const kitDoAnuncio = [item("p1", 10, { quantidadeDoKit: 10 })];
+    const composicao2x = [item("k1", 2)];
+    const pecasProprias = [item("pp", 1)];
+    const doisItensDaMesmaPeca = [item("p1", 5), item("p1", 10, { quantidadeDoKit: 10 })];
+    const servico = [item("sv", 1)];
+    const foraDoRise = [item(null, 2)];
+    const misturado = [item("sv", 1), item(null, 1), item("c2", 1), item("c1", 1), item("p1", 1)];
+
+    conferir("código de barras", codigoDaVenda(311), "PV311");
+    conferir("produto simples", linhas(simples), [{ produtoId: "p1", codigo: "900112", titulo: "LED difuso 5 mm vermelho", localizacao: "A9", quantidade: 10, falta: 0, servico: false }]);
+    conferir("kit do anúncio sai pelo produto base, em peças", linhas(kitDoAnuncio).map(resumo), ["900112 x10"]);
+    conferir("kit de composição: uma linha por peça, peça × vendido", linhas(composicao2x).map(resumo), ["100101 x6", "100102 x2"]);
+    conferir("peças próprias: sai o produto pronto", linhas(pecasProprias).map(resumo), ["300500 x1"]);
+    conferir("a mesma peça de dois itens vira uma linha somada", linhas(doisItensDaMesmaPeca).map(resumo), ["900112 x15"]);
+    conferir("a peça do kit e a mesma peça avulsa viram uma linha", linhas([item("k1", 1), item("c1", 2)]).map(resumo), ["100101 x5", "100102 x1"]);
+    conferir("serviço: 'Serviço' no lugar da localização", [linhas(servico)[0].localizacao, linhas(servico)[0].servico], ["Serviço", true]);
+    conferir("fora do Rise: título e código da origem, sem localização", linhas(foraDoRise), [{ produtoId: null, codigo: "MLB-XYZ", titulo: "Título do anúncio", localizacao: "", quantidade: 2, falta: 0, servico: false }]);
+    conferir("ordem das linhas: A9, A10, B1, sem localização, serviço", linhas(misturado).map((l) => l.localizacao), ["A9", "A10", "B1", "", "Serviço"]);
+    conferir("falta de peça na linha", linhas(simples, { faltas: [{ produtoId: "p1", falta: 4 }] })[0].falta, 4);
+    conferir("lista vazia ou item sem quantidade não quebra", [linhas([]), linhas(null), linhas([item("p1", 0)])], [[], [], []]);
+
+    conferir("ML agência", envioDaFolha({ origem: "MERCADO_LIVRE", envio: { tipo: "xd_drop_off" } }), "Levar à agência");
+    conferir("ML: os outros tipos conhecidos", ["drop_off", "cross_docking", "self_service", "fulfillment"].map((tipo) => envioDaFolha({ origem: "MERCADO_LIVRE", envio: { tipo } })), ["Levar aos Correios", "Coleta do Mercado Livre", "Entrega Flex", "Full"]);
+    conferir("ML tipo desconhecido cai no serviço", envioDaFolha({ origem: "MERCADO_LIVRE", envio: { tipo: "novo_tipo", servico: "Expresso" } }), "Expresso");
+    conferir("LI: a forma de envio", envioDaFolha({ origem: "LOJA_INTEGRADA", envio: { servico: "Correios PAC" } }), "Correios PAC");
+    conferir("LI: o tipo da forma nunca vira nome do ML", envioDaFolha({ origem: "LOJA_INTEGRADA", envio: { tipo: "fulfillment", servico: "Motoboy" } }), "Motoboy");
+    conferir("Bling: etiqueta do Rise vence a transportadora", envioDaFolha({ origem: "BLING", envio: { transportadora: "Jadlog" } }, { servico: "SEDEX" }), "SEDEX");
+    conferir("Bling: sem etiqueta, a transportadora", envioDaFolha({ origem: "BLING", envio: { transportadora: "Jadlog" } }), "Jadlog");
+    conferir("Bling sem nada", envioDaFolha({ origem: "BLING", envio: {} }), "Envio não informado");
+
+    const agora = new Date("2026-12-05T18:00:00-03:00");
+    conferir("prazo hoje com hora", prazoDaFolha(new Date("2026-12-05T19:30:00-03:00"), agora), { texto: "até hoje 19:30", atrasado: false });
+    conferir("prazo hoje sem hora", prazoDaFolha(new Date("2026-12-05T23:59:00-03:00"), agora), { texto: "enviar hoje", atrasado: false });
+    conferir("prazo outro dia", prazoDaFolha(new Date("2026-12-08T23:59:00-03:00"), agora), { texto: "enviar até 08/12", atrasado: false });
+    conferir("atrasado", prazoDaFolha(new Date("2026-12-05T16:30:00-03:00"), agora), { texto: "Atrasado", atrasado: true });
+    conferir("sem prazo", prazoDaFolha(null, agora), { texto: "", atrasado: false });
+    conferir("prazo inválido não quebra", prazoDaFolha("isto não é data", agora), { texto: "", atrasado: false });
+
+    conferir("observação: nenhuma", observacoesDaFolha({}), []);
+    conferir("observação: só a do Rise", observacoesDaFolha({ observacoes: "Frágil" }), ["Frágil"]);
+    conferir("observação: só a do cliente", observacoesDaFolha({ observacaoDoCliente: "Entregar na portaria." }), ["Cliente: Entregar na portaria."]);
+    conferir("observação: as duas, a do cliente primeiro", observacoesDaFolha({ observacaoDoCliente: "Entregar na portaria.", observacoes: "Frágil" }), ["Cliente: Entregar na portaria.", "Frágil"]);
+    conferir("observação só de espaços não entra", observacoesDaFolha({ observacaoDoCliente: "   ", observacoes: "\n" }), []);
+
+    const endereco = { nome: "Thiago Souza", endereco: "Rua das Flores", numero: "120", complemento: "ap 32", bairro: "Centro", cidade: "Curitiba", uf: "PR", cep: "80010000", referencia: null };
+    const venda = (id, numeroDaVenda, canal, hora, extra = {}) => ({ id, numeroDaVenda, canal, origem: canal, dataDaVenda: new Date(`2026-12-05T${hora}:00-03:00`), despacharAte: null, enderecoDeEntrega: endereco, nomeDoComprador: "Comprador da nota", clienteId: null, documentoDoComprador: null, envio: {}, pecas: null, observacaoDoCliente: null, observacoes: null, itens: simples, ...extra });
+    const mlDas10h = venda("mlDas10h", 311, "MERCADO_LIVRE", "10:00", { envio: { tipo: "xd_drop_off" }, despacharAte: new Date("2026-12-05T19:30:00-03:00"), pecas: { pecas: [{ produtoId: "p1", falta: 3 }], falta: true } });
+    const blingDas15h = venda("blingDas15h", 309, "BLING", "15:00", { clienteId: "c9", observacoes: "Frágil" });
+    const liDas9h = venda("liDas9h", 310, "LOJA_INTEGRADA", "09:00", { observacaoDoCliente: "Entregar na portaria." });
+    const blingDas8h = venda("blingDas8h", 308, "BLING", "08:00", { clienteId: "c9" });
+    const folha = montarFolha([mlDas10h, blingDas15h, liDas9h, blingDas8h], produtos, { agora, enviosDoRise: new Map([["blingDas8h", { servico: "SEDEX" }]]) });
+    const [bling8, bling15, li, ml] = folha.blocos;
+    conferir("ordem dos blocos: Bling, LI, ML, e a mais antiga primeiro", folha.blocos.map((b) => b.id), ["blingDas8h", "blingDas15h", "liDas9h", "mlDas10h"]);
+    conferir("contador", folha.blocos.map((b) => b.contador), ["1 de 4", "2 de 4", "3 de 4", "4 de 4"]);
+    conferir("folha: total e a hora da impressão", [folha.total, folha.impressaEm.toISOString()], [4, agora.toISOString()]);
+    conferir("bloco: barras, data sem hora, destinatário e CEP", [ml.codigoDeBarras, ml.dataDaVenda, ml.destinatario, ml.cep], ["PV311", "05/12/2026", "Thiago Souza", "80010-000"]);
+    conferir("endereço numa linha", ml.endereco, "Rua das Flores, 120, ap 32 · Centro · Curitiba/PR");
+    conferir("bloco: canal, envio, prazo, linhas com a falta e observações", [ml.canal, ml.envio, ml.prazo, ml.linhas.map((l) => [l.codigo, l.quantidade, l.falta]), li.observacoes, bling15.observacoes], ["MERCADO_LIVRE", "Levar à agência", { texto: "até hoje 19:30", atrasado: false }, [["900112", 10, 3]], ["Cliente: Entregar na portaria."], ["Frágil"]]);
+    conferir("bloco do Bling usa o serviço da etiqueta do Rise", [bling8.envio, bling15.envio], ["SEDEX", "Envio não informado"]);
+    conferir("mesmo cliente com duas vendas na folha", [bling8.outrasVendasDoCliente, bling15.outrasVendasDoCliente, ml.outrasVendasDoCliente], [[bling15.numeroDaVenda], [bling8.numeroDaVenda], []]);
+    const porDocumento = montarFolha([venda("d1", 1, "BLING", "08:00", { documentoDoComprador: "123.456.789-09" }), venda("d2", 2, "MERCADO_LIVRE", "09:00", { documentoDoComprador: "12345678909" }), venda("d3", 3, "MERCADO_LIVRE", "10:00")], produtos, { agora });
+    conferir("sem cliente, o mesmo documento liga as vendas; sem os dois, nada", porDocumento.blocos.map((b) => b.outrasVendasDoCliente), [[2], [1], []]);
+    // Review Focus 2
+    const [semNumero] = montarFolha([venda("s1", 5, "BLING", "08:00", { enderecoDeEntrega: { ...endereco, nome: null, numero: null, complemento: "  ", cep: null } })], produtos, { agora }).blocos;
+    conferir("endereço sem número e sem CEP não quebra", [semNumero.endereco, semNumero.cep], ["Rua das Flores · Centro · Curitiba/PR", ""]);
+    conferir("sem nome na entrega, o destinatário é o comprador", semNumero.destinatario, "Comprador da nota");
+    const [semEndereco] = montarFolha([venda("s2", 6, "BLING", "08:00", { enderecoDeEntrega: null, nomeDoComprador: null })], produtos, { agora }).blocos;
+    conferir("venda sem endereço nenhum não quebra", [semEndereco.destinatario, semEndereco.endereco, semEndereco.cep], ["", "", ""]);
+    conferir("folha vazia", montarFolha([], produtos, { agora }).blocos, []);
   }
 
   // Marcador: os blocos seguintes entram acima desta linha.

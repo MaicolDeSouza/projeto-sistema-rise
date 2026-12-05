@@ -18,7 +18,8 @@ const DESLOCAMENTO = "-03:00";
 const HORA_PADRAO_DA_AGENCIA = "16:30";
 
 const diaEmSaoPaulo = (data) => new Date(data).toLocaleDateString("en-CA", { timeZone: FUSO });
-const horaEmSaoPaulo = (data) => new Date(data).toLocaleTimeString("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit" });
+/** "19:30" em Sao Paulo (a folha de separacao tambem le daqui). */
+export const horaEmSaoPaulo = (data) => new Date(data).toLocaleTimeString("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit" });
 const diaCurto = (data) => {
   const semana = new Date(data).toLocaleDateString("pt-BR", { timeZone: FUSO, weekday: "short" }).replace(".", "");
   const dia = new Date(data).toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" });
@@ -97,7 +98,7 @@ export function prazoDeUmDiaUtil(pagoEm) {
 }
 
 /** O prazo so do dia (Bling): a hora 23:59 nao vai para a tela. */
-const FIM_DO_DIA = "23:59";
+export const FIM_DO_DIA = "23:59";
 
 /**
  * Bling (pedido digitado la): a data prevista do proprio pedido de venda (`dataPrevista`; regra do dono em 08/11/2026: "se
