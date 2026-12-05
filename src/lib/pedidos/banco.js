@@ -541,6 +541,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
         // No "Enviar hoje" a linha mostra TODOS os produtos da venda (05/12/2026): e a lista de quem vai separar.
         itens: { orderBy: { ordem: "asc" }, ...(despacho === "hoje" ? {} : { take: 1 }), include: { produto: PRODUTO_DA_LINHA } },
         _count: { select: { itens: true } },
+        // O selo "Conferida" embaixo do numero da venda (conferencia de vendas, entrega 1).
+        conferencia: { select: { situacao: true } },
       },
     }),
   ]);
@@ -592,6 +594,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       quantidadeDeItens: p._count.itens,
       doRise: doRise.has(p.id),
       soServico: servicos.has(p.id),
+      conferida: p.conferencia?.situacao === "CONCLUIDA",
       item: primeiro ? itemDaLinha(primeiro) : null,
       ...(despacho === "hoje" ? { itens: p.itens.map(itemDaLinha) } : {}),
     };
@@ -807,6 +810,8 @@ export async function lerPedidoDeVenda(id) {
         },
       },
       itens: { orderBy: { ordem: "asc" }, include: { produto: PRODUTO_DA_LINHA } },
+      // A conferencia de vendas (entrega 1): so o que o selo "Conferida" mostra; null quando ninguem conferiu.
+      conferencia: { select: { situacao: true, concluidaPor: true, concluidaEm: true } },
     },
   });
   if (!p) return null;

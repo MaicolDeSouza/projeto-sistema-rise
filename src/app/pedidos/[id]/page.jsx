@@ -107,6 +107,14 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
               {TEXTO_DO_STATUS[pedido.status] ?? pedido.status}
               {pedido.statusDaOrigem && <BolhaDeAjuda variante="inline" texto={`No canal: ${pedido.statusDaOrigem}`} />}
             </span>
+            {/* Conferencia de vendas, entrega 1: quem fechou a conferencia e quando, na bolha. */}
+            {pedido.conferencia?.situacao === "CONCLUIDA" && (
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-600" />
+                Conferida
+                <BolhaDeAjuda variante="inline" texto={`Por ${pedido.conferencia.concluidaPor ?? "—"} em ${dataCompleta(pedido.conferencia.concluidaEm)}`} />
+              </span>
+            )}
             {pedido.blingNumero && <span>Bling {pedido.blingNumero}</span>}
             {/* De que proposta veio e a OC do cliente (30/11/2026). */}
             {pedido.proposta &&

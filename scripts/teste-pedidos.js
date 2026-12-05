@@ -2170,6 +2170,20 @@ try {
     conferir("500 exatos cabem", (await bancoF.salvarObservacoes(v.id, "x".repeat(500))).ok, true);
     conferir("venda que não existe", (await bancoF.salvarObservacoes("nao-existe", "a")).ok, false);
     conferir("texto que não é texto: recusado sem erro", (await bancoF.salvarObservacoes(v.id, { a: 1 })).ok, false);
+
+    // O selo "Conferida" (conferencia de vendas, entrega 1): a lista, a venda e o MCP dizem se a conferencia fechou.
+    const mcpConf = await import("../src/lib/mcp/pedidosDeVenda.js");
+    const concluidaEm = new Date("2026-12-05T17:30:00Z");
+    await prisma.conferenciaDeVenda.create({ data: { pedidoId: v.id, situacao: "CONCLUIDA", iniciadaPor: "zz-ped", concluidaPor: "zz-ped", concluidaEm } });
+    const numeroDe = async (pedido) => (await prisma.pedidoDeVenda.findUnique({ where: { id: pedido.id }, select: { numero: true } })).numero;
+    const linhaConferida = async (pedido) => (await listarPedidosDeVenda({ busca: await numeroDe(pedido), desde: new Date("2000-01-01"), ate: new Date("2100-01-01"), porPagina: 500 })).linhas.find((l) => l.id === pedido.id)?.conferida;
+    conferir("lista: a conferida vem marcada e a outra não", [await linhaConferida(v), await linhaConferida(paga)], [true, false]);
+    conferir("venda: situação, quem e quando", (await lerPedidoDeVenda(v.id)).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm });
+    conferir("venda sem conferência: null", (await lerPedidoDeVenda(paga.id)).conferencia, null);
+    conferir("MCP ler: a conferência da venda", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm: concluidaEm.toISOString() });
+    conferir("MCP ler sem conferência: null", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(paga) }, { pode: () => true })).conferencia, null);
+    await prisma.conferenciaDeVenda.update({ where: { pedidoId: v.id }, data: { situacao: "ABERTA", concluidaPor: null, concluidaEm: null } });
+    conferir("lista: conferência aberta não é conferida", await linhaConferida(v), false);
   }
 
   // Marcador: os blocos seguintes entram acima desta linha.

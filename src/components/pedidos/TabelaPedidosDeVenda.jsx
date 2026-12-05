@@ -392,7 +392,9 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   {horaDaVendaConhecida(linha) && <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>}
                 </td>
                 <td className="truncate px-2 py-2 font-semibold tabular-nums" title={linha.numeroDaVenda ? `Venda ${linha.numeroDaVenda} no Rise (o número da folha de separação)` : undefined}>
-                  {linha.numeroDaVenda ?? "—"}
+                  <span className="block">{linha.numeroDaVenda ?? "—"}</span>
+                  {/* Conferencia de vendas, entrega 1: a venda bipada e fechada na janela "Conferir vendas". */}
+                  {linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>}
                 </td>
                 <td className="truncate px-2 py-2 text-left font-mono text-xs font-semibold">
                   {noCanal ? (

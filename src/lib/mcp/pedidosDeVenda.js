@@ -211,6 +211,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
     statusTexto: TEXTO_DO_STATUS[p.status] ?? p.status,
     statusNaOrigem: p.statusDaOrigem,
     emSeparacao: p.emSeparacao,
+    conferencia: p.conferencia ? { situacao: p.conferencia.situacao, concluidaPor: p.conferencia.concluidaPor, concluidaEm: emTexto(p.conferencia.concluidaEm) } : null,
     itens: p.itens.map((item) => ({
       sku: item.produto?.sku ?? item.codigoNaOrigem ?? null,
       titulo: item.titulo,
