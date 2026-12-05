@@ -45,6 +45,7 @@ export function normalizarPedidoLI({ pedido, historico = [], etiquetas = [], nf 
     email: texto(cliente.email),
     telefone: telefone(cliente.telefone_celular) ?? telefone(cliente.telefone_principal),
   };
+  p.observacaoDoCliente = texto(pedido.cliente_obs);
   const endereco = pedido.endereco_entrega ?? null;
   if (endereco) {
     p.enderecoDeEntrega = {

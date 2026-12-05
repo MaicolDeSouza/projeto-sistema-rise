@@ -2930,6 +2930,14 @@ model PedidoDeVenda {
   idExterno String
   numero    String
 
+  /// O numero da venda do Rise (folha de separacao, 05/12/2026), unico entre os canais e mostrado como "PV311". Dado
+  /// pela sequencia do banco na criacao; nenhuma leitura o muda, e o carrinho juntado fica com o da linha que sobra.
+  numeroDaVenda       Int     @unique @default(autoincrement())
+  /// O que o cliente escreveu no pedido (Loja Integrada: `cliente_obs`; ML e Bling nao tem). Segue a origem a cada leitura.
+  observacaoDoCliente String?
+  /// Digitada na tela da venda do Rise e impressa na folha de separacao. A leitura da origem NUNCA toca neste campo.
+  observacoes         String?
+
   blingPedidoId     String?
   blingNumero       String?
   /// ML: carrinho; pedidos do mesmo pack aparecem ligados.

@@ -25,6 +25,8 @@ export function vazio() {
     comprador: { nome: null, documento: null, email: null, telefone: null },
     // O `order.buyer.id` do ML (so ML), para o cliente poder ser bloqueado la depois (Pos-venda, 04/12/2026).
     compradorMlId: null,
+    // O que o cliente escreveu no pedido (so a Loja Integrada tem; folha de separacao, 05/12/2026).
+    observacaoDoCliente: null,
     enderecoDeEntrega: {
       nome: null,
       endereco: null,

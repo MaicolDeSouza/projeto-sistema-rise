@@ -1824,12 +1824,15 @@ try {
     const antigaB = await aplicarPedidoLido(normalizar(B), {});
     conferir("antes: duas vendas do mesmo carrinho", (await prisma.pedidoDeVenda.count({ where: { origem: "MERCADO_LIVRE", packId: String(PACK) } })), 2);
     await prisma.pedidoDeVenda.update({ where: { id: antigaB.id }, data: { blingPedidoId: "ZZ-PED-BL-9", blingNumero: "18449", emSeparacao: true } });
+    const numerosDoCarrinho = Object.fromEntries((await prisma.pedidoDeVenda.findMany({ where: { id: { in: [antigaA.id, antigaB.id] } }, select: { id: true, numeroDaVenda: true } })).map((p) => [p.id, p.numeroDaVenda]));
     const gravado = await aplicarPedidoLido(lido, { cliente: ml });
     const linhas = await prisma.pedidoDeVenda.findMany({ where: { origem: "MERCADO_LIVRE", packId: String(PACK) }, include: { itens: true } });
     conferir("depois: uma venda só, a mais antiga, com o número do carrinho", [linhas.length, gravado.id, linhas[0]?.idExterno, linhas[0]?.numero, gravado.criado], [1, antigaA.id, String(PACK), String(PACK), false]);
     conferir("depois: os dois itens, o Bling e o em separação da linha absorvida", [linhas[0].itens.length, linhas[0].blingNumero, linhas[0].emSeparacao], [2, "18449", true]);
     conferir("depois: o frete do envio entra uma vez no real", [Number(linhas[0].real?.frete), Number(linhas[0].real?.comissao)], [18.12, 6.7]);
     conferir("depois: a linha absorvida saiu", await prisma.pedidoDeVenda.count({ where: { id: antigaB.id } }), 0);
+    // Folha de separacao (05/12/2026): o numero da venda e o da linha que fica; o da absorvida nao volta a ser usado.
+    conferir("carrinho juntado guarda o número da venda que fica", [linhas[0].numeroDaVenda, await prisma.pedidoDeVenda.count({ where: { numeroDaVenda: numerosDoCarrinho[antigaB.id] } })], [numerosDoCarrinho[antigaA.id], 0]);
     conferir("a venda é achada pelo número de qualquer pedido do carrinho", (await prisma.pedidoDeVenda.findFirst({ where: ondeEstaOPedidoML("2000000102"), select: { id: true } }))?.id, antigaA.id);
     const lista = await listarPedidosDeVenda({ busca: "2000000102", desde: new Date("2026-11-01T03:00:00Z") });
     conferir("a busca de Vendas acha pelo pedido do carrinho e conta os pedidos", [lista.linhas.map((l) => l.id), lista.linhas[0]?.pedidosNoCarrinho], [[antigaA.id], 2]);
@@ -1837,6 +1840,54 @@ try {
     conferir("a releitura pelo número do carrinho parte do 1º pedido dele", relido.idExterno, String(PACK));
     await aplicarPedidoLido(relido, { cliente: ml });
     conferir("reler o carrinho não duplica", await prisma.pedidoDeVenda.count({ where: { origem: "MERCADO_LIVRE", packId: String(PACK) } }), 1);
+  }
+
+  // -------------------------------------------------------------------------
+  // Folha de separacao (05/12/2026, spec 2026-12-05-folha-de-separacao-design.md): numero da venda e observacoes
+  // -------------------------------------------------------------------------
+  console.log("\nFolha: número da venda e observações");
+  {
+    // Um pedido do ML pago, minimo, sem documento (duas vendas ao mesmo tempo nao disputam o mesmo cliente).
+    const pedidoZZ = (idExterno) => {
+      const n = normalizarPedidoML({ order: fx("ml-order") });
+      n.idExterno = n.numero = idExterno;
+      n.comprador = { ...n.comprador, documento: null };
+      return n;
+    };
+    const numerosDe = async (ids) => {
+      const achados = await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids } }, select: { id: true, numeroDaVenda: true } });
+      return ids.map((id) => achados.find((p) => p.id === id)?.numeroDaVenda);
+    };
+    const a = await aplicarPedidoLido(pedidoZZ("ZZ-PED-F1"), {});
+    const b = await aplicarPedidoLido(pedidoZZ("ZZ-PED-F2"), {});
+    const [na, nb] = await numerosDe([a.id, b.id]);
+    conferir("venda nova recebe o próximo número", nb, na + 1);
+    await aplicarPedidoLido(pedidoZZ("ZZ-PED-F1"), {});
+    conferir("reler a venda não muda o número", (await numerosDe([a.id]))[0], na);
+    const [c, d] = await Promise.all([aplicarPedidoLido(pedidoZZ("ZZ-PED-F3"), {}), aplicarPedidoLido(pedidoZZ("ZZ-PED-F4"), {})]);
+    const [nc, nd] = await numerosDe([c.id, d.id]);
+    conferir("duas ao mesmo tempo: números diferentes", nc !== nd && nc > nb && nd > nb, true);
+
+    const li = fx("li-pedido");
+    li.cliente_obs = "  Entregar na portaria.  ";
+    conferir("LI: cliente_obs lido e aparado", normalizarPedidoLI({ pedido: li, historico: [], etiquetas: [] }).observacaoDoCliente, "Entregar na portaria.");
+    conferir("LI: sem observação é nulo", normalizarPedidoLI({ pedido: fx("li-pedido"), historico: [], etiquetas: [] }).observacaoDoCliente, null);
+    const doML = normalizarPedidoML({ order: fx("ml-order") });
+    const doBling = normalizarPedidoBling({ pedido: { ...fx("bling-pedido")[0], observacoes: "Obs da nota", observacoesInternas: "Obs interna" }, formas: [], situacoes: [], nfe: null });
+    conferir("ML e Bling nunca trazem observação do cliente", [doML.observacaoDoCliente, doBling.observacaoDoCliente], [null, null]);
+
+    // A observacao do cliente segue a origem; a do Rise (digitada na tela da venda) nenhuma leitura toca.
+    const nli = normalizarPedidoLI({ pedido: li, historico: [], etiquetas: [] });
+    nli.idExterno = nli.numero = "ZZ-PED-F5";
+    const gravadaLI = await aplicarPedidoLido(nli, {});
+    const comObs = await prisma.pedidoDeVenda.findUnique({ where: { id: gravadaLI.id }, select: { observacaoDoCliente: true, observacoes: true } });
+    conferir("LI gravada: a observação do cliente entra e a do Rise nasce vazia", [comObs.observacaoDoCliente, comObs.observacoes], ["Entregar na portaria.", null]);
+    await prisma.pedidoDeVenda.update({ where: { id: gravadaLI.id }, data: { observacoes: "Frágil" } });
+    const nliSem = normalizarPedidoLI({ pedido: fx("li-pedido"), historico: [], etiquetas: [] });
+    nliSem.idExterno = nliSem.numero = "ZZ-PED-F5";
+    await aplicarPedidoLido(nliSem, {});
+    const relida = await prisma.pedidoDeVenda.findUnique({ where: { id: gravadaLI.id }, select: { observacaoDoCliente: true, observacoes: true } });
+    conferir("releitura atualiza a do cliente e nunca apaga a do Rise", [relida.observacaoDoCliente, relida.observacoes], [null, "Frágil"]);
   }
 
   // Marcador: os blocos seguintes entram acima desta linha.

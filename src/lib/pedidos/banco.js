@@ -56,6 +56,8 @@ function cabecalhoDe(n) {
     documentoDoComprador: comprador.documento ?? null,
     emailDoComprador: comprador.email ?? null,
     telefoneDoComprador: comprador.telefone ?? null,
+    // Segue a origem (a LI pode apagar); `observacoes`, a do Rise, fica de fora de proposito: nenhuma leitura a toca.
+    observacaoDoCliente: n.observacaoDoCliente ?? null,
     enderecoDeEntrega: jsonOuNulo(n.enderecoDeEntrega),
     statusDaOrigem: n.statusDaOrigem ?? null,
     statusDaOrigemDetalhe: n.statusDaOrigemDetalhe ?? null,
