@@ -226,13 +226,14 @@ export default function JanelaConferencia({ aoFechar }) {
                   quando={quando}
                   aoEscolher={escolherEmbalagem}
                   aoTirar={() => agir(tirarEmbalagemAcao, conferencia.id)}
+                  aoVoltarAoBipe={() => campoRef.current?.focus()}
                   blocoRef={embalagemRef}
                 />
               </div>
             )}
 
             {conferencia.somenteLeitura && conferencia.embalagem && (
-              <div className="mx-5 mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 pb-2 text-sm text-emerald-900">
+              <div className="mx-5 mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
                 <BlocoDaEmbalagem conferencia={conferencia} ocupado quando={quando} aoEscolher={() => {}} aoTirar={() => {}} />
               </div>
             )}

@@ -23,7 +23,7 @@ function pesoPara(sugestao, embalagem) {
   return pesoDoPacote({ itens: [{ pesoKg: sugestao.pesoDosItensKg, quantidade: 1 }], caixa: { pesoVazioKg: embalagem.pesoVazioKg }, percentualDePesoExtra: sugestao.percentualDePesoExtra });
 }
 
-export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscolher, aoTirar, blocoRef }) {
+export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscolher, aoTirar, aoVoltarAoBipe, blocoRef }) {
   const { embalagem, sugestao, embalagens } = conferencia;
   const [trocando, setTrocando] = useState(false);
   const [escolhidaId, setEscolhidaId] = useState(() => embalagem?.id ?? sugestao?.embalagemId ?? "");
@@ -33,7 +33,7 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
 
   if (embalagem && !trocando) {
     return (
-      <div ref={blocoRef} className="flex items-center justify-between gap-3 border-t border-emerald-200 pt-2">
+      <div ref={blocoRef} className={`flex items-center justify-between gap-3 ${conferencia.somenteLeitura ? "" : "border-t border-emerald-200 pt-2"}`}>
         <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums">
           <Package size={16} aria-hidden="true" className="self-center" />
           <span className="font-semibold">
@@ -46,10 +46,10 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
         </p>
         {!conferencia.somenteLeitura && (
           <span className="flex shrink-0 gap-1">
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={() => setTrocando(true)} disabled={ocupado} className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={() => setTrocando(true)} disabled={ocupado} aria-label="Trocar a embalagem" className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
               Trocar
             </button>
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={aoTirar} disabled={ocupado} className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={aoTirar} disabled={ocupado} aria-label="Desfazer a embalagem" className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
               Desfazer
             </button>
           </span>
@@ -119,7 +119,15 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
           kg
         </label>
         {trocando && (
-          <button type="button" onClick={() => setTrocando(false)} className="rounded px-2 py-1.5 text-sm font-medium text-emerald-800 hover:bg-emerald-100">
+          <button
+            type="button"
+            onMouseDown={naoRoubarFoco}
+            onClick={() => {
+              // O formulario some e o foco iria para a pagina: o proximo bipe do leitor se perderia.
+              setTrocando(false);
+              aoVoltarAoBipe?.();
+            }}
+            className="rounded px-2 py-1.5 text-sm font-medium text-emerald-800 hover:bg-emerald-100">
             Cancelar
           </button>
         )}
