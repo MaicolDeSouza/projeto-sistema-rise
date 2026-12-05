@@ -32,6 +32,16 @@ function Lucro({ rotulo, valor }) {
   );
 }
 
+/** O lucro no preco de hoje, sem promocao, em cinza: o dono compara com o da promocao para ver quanto o desconto custa. */
+function LucroDeHoje({ valor, className = "" }) {
+  if (valor === null || valor === undefined) return null;
+  return (
+    <span className={`whitespace-nowrap text-xs tabular-nums text-suave ${className}`} title="Lucro no preço atual, sem promoção">
+      hoje {emDinheiro(valor)}
+    </span>
+  );
+}
+
 function Periodo({ periodo, setPeriodo, hoje, ocupado }) {
   const inicioDia = periodo.hoje ? hoje : periodo.inicioDia;
   const maximo = somarDias(inicioDia, DIAS_MAXIMOS);
@@ -159,6 +169,7 @@ export default function JanelaPromocao({ linha, aoFechar }) {
   }, [loja, imposto]);
   const valorLoja = lerPreco(precoLoja);
   const lucrosLoja = loja ? lucroLojaBalcao({ preco: valorLoja, custo: loja.custo, taxasLI: loja.taxasLI, imposto }) : { li: null, balcao: null };
+  const lucrosLojaHoje = loja && loja.precoTabela > 0 ? lucroLojaBalcao({ preco: loja.precoTabela, custo: loja.custo, taxasLI: loja.taxasLI, imposto }) : { li: null, balcao: null };
   const motivoLoja = (() => {
     if (!loja) return "Carregando.";
     if (loja.motivo) return loja.motivo;
@@ -190,12 +201,13 @@ export default function JanelaPromocao({ linha, aoFechar }) {
     const preco = precoDoAnuncioML(anuncio);
     const conta = contasML[anuncio.id];
     const lucro = conta && preco !== null ? lucroML({ preco, custo: anuncio.custo, taxas: conta.faixas.taxas, frete: conta.faixas.frete, imposto: dados.imposto }) : null;
+    const lucroHoje = conta && anuncio.preco > 0 ? lucroML({ preco: anuncio.preco, custo: anuncio.custo, taxas: conta.faixas.taxas, frete: conta.faixas.frete, imposto: dados.imposto }) : null;
     const validacao =
       anuncio.erro || preco === null
         ? null
         : validarPromocao({ grupo: "ML", precoPromocional: preco, precoAtual: anuncio.preco, piso: conta?.piso ?? null, inicio, fim, lucroNoPreco: lucro });
     const motivo = anuncio.erro ?? (preco === null ? "informe o preço da promoção" : validacao.ok ? null : validacao.motivo);
-    return { anuncio, preco, lucro, piso: conta?.piso ?? null, motivo, marcado: anuncioML(anuncio.id).marcado && !anuncio.erro };
+    return { anuncio, preco, lucro, lucroHoje, piso: conta?.piso ?? null, motivo, marcado: anuncioML(anuncio.id).marcado && !anuncio.erro };
   });
   const marcadosML = linhasML.filter((l) => l.marcado);
   const motivoML = (() => {
@@ -344,12 +356,20 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                 </div>
               </div>
 
-              {valorLoja !== null && (
-                <p className="flex flex-wrap gap-x-5 text-sm">
-                  {loja.naLI && <Lucro rotulo="Lucro na Loja Integrada" valor={lucrosLoja.li} />}
-                  {loja.noBling && <Lucro rotulo="Lucro no balcão" valor={lucrosLoja.balcao} />}
-                </p>
-              )}
+              <p className="flex flex-wrap gap-x-5 text-sm">
+                {loja.naLI && (
+                  <span className="flex flex-col">
+                    {valorLoja !== null ? <Lucro rotulo="Lucro na Loja Integrada" valor={lucrosLoja.li} /> : <span className="text-suave">Lucro na Loja Integrada</span>}
+                    <LucroDeHoje valor={lucrosLojaHoje.li} />
+                  </span>
+                )}
+                {loja.noBling && (
+                  <span className="flex flex-col">
+                    {valorLoja !== null ? <Lucro rotulo="Lucro no balcão" valor={lucrosLoja.balcao} /> : <span className="text-suave">Lucro no balcão</span>}
+                    <LucroDeHoje valor={lucrosLojaHoje.balcao} />
+                  </span>
+                )}
+              </p>
 
               <Periodo periodo={periodo} setPeriodo={mexeu(setPeriodo)} hoje={hoje} ocupado={ocupado} />
             </div>
@@ -487,7 +507,10 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                                 </span>
                               </td>
                               <td className="whitespace-nowrap px-2 py-2 text-right">
-                                {l.lucro !== null ? <Lucro rotulo="" valor={l.lucro} /> : <span className="text-suave">—</span>}
+                                <span className="flex flex-col items-end">
+                                  {l.lucro !== null ? <Lucro rotulo="" valor={l.lucro} /> : <span className="text-suave">—</span>}
+                                  <LucroDeHoje valor={l.lucroHoje} />
+                                </span>
                               </td>
                             </tr>
                           );

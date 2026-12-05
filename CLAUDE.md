@@ -9427,6 +9427,9 @@ Pedido do dono: achar os produtos parados há mais de 3 meses e usar promoções
   lugar, preço e fim (início = o antigo ou agora, o que for mais tarde), então o piso, os 14 dias e o kit são conferidos de novo; a
   cancelada fica como está, com `passos.reabertaComo`. Só a do Rise (a do painel do ML reabre lá), uma vez só, e antes do fim. Na
   tabela a célula mostra "cancelada" com o link Reabrir (recusa em vermelho na própria célula).
+- **Lucro de hoje na janela Promoção** (Opção 1 do dono em 04/12/2026): embaixo do lucro da promoção, em cinza, "hoje R$X" = o
+  lucro no preço atual sem promoção, pela mesma conta (`lucroML` no anúncio do ML, `lucroLojaBalcao` no preço de tabela na Loja
+  Integrada e no balcão; `LucroDeHoje` em `JanelaPromocao.jsx`). Aparece mesmo antes de digitar o preço.
 - **Enviar mudanças do ML que SOBE o preço** de um anúncio com promoção ativa **pergunta antes** ("Subir o preço tira o anúncio da
   promoção ..."), pelo `confirmarPromocao`; comparado com o `original_price` lido do item. Leitura que falha também pergunta.
 
