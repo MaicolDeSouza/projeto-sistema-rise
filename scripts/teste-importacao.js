@@ -351,6 +351,17 @@ try {
     });
     conferir("excel do cenario: despesa em reais como numero", despesasDaAba, [["BRL", 2310, "R$#,##0.00"]]);
 
+    await banco.salvarEstudo(cbw.id, { cabecalho: { observacao: "  ZZ obs do estudo  " } });
+    const comObs = await banco.lerEstudo(cbw.id);
+    conferir("observacao do estudo grava e le (aparada)", comObs.estudo.observacao, "ZZ obs do estudo");
+    const pastaObs = new ExcelJS.Workbook();
+    await pastaObs.xlsx.load(await excelDoEstudo(comObs));
+    const textosObs = [];
+    pastaObs.getWorksheet("Comparativo").eachRow((l) => textosObs.push(String(l.getCell(1).value ?? "")));
+    conferir("excel: observacao em uma linha so quando existe", [textosObs.includes("Observação: ZZ obs do estudo"), pasta.getWorksheet("Comparativo").getRow(3).getCell(1).value === null || !String(pasta.getWorksheet("Comparativo").getRow(3).getCell(1).value).startsWith("Observação")], [true, true]);
+    conferir("pdf com observacao continua valido", (await pdfDoEstudo(comObs)).subarray(0, 4).toString("latin1"), "%PDF");
+    await banco.salvarEstudo(cbw.id, { cabecalho: { observacao: "" } });
+
     const pdfBuf = await pdfDoEstudo(lidoCbw);
     conferir("pdf do estudo cbw: comeca com %PDF e tem varias paginas", [Buffer.isBuffer(pdfBuf), pdfBuf.subarray(0, 4).toString("latin1"), (pdfBuf.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length > 3], [true, "%PDF", true]);
     if (process.env.IMPORTACAO_SAIDA) {

@@ -39,6 +39,7 @@ const cabecalhoDoEstudo = ({ estudo }) => {
     fornecedor: estudo.fornecedor?.nome ?? "—",
     dolar: `${Number(estudo.cotacao).toLocaleString("pt-BR", { maximumFractionDigits: 6 })}${data ? ` (PTAX de ${data})` : ""}`,
     rateio: estudo.rateio === "PESO" ? "pelo peso" : "pelo valor",
+    observacao: String(estudo.observacao ?? "").trim(),
   };
 };
 
@@ -66,6 +67,7 @@ export async function excelDoEstudo(lido) {
   const comparativo = livro.addWorksheet("Comparativo");
   comparativo.addRow([cab.titulo]).font = { bold: true, size: 14 };
   comparativo.addRow([`Fornecedor: ${cab.fornecedor} · Dólar R$${cab.dolar} · Rateio ${cab.rateio}`]);
+  if (cab.observacao) comparativo.addRow([`Observação: ${cab.observacao}`]);
   comparativo.addRow([]);
   const topo = comparativo.addRow(["Cenário", ...REGIMES.flatMap(([, rotulo]) => [`${rotulo} · total`, `${rotulo} · ×`])]);
   estilizarCabecalho(topo);
@@ -238,6 +240,7 @@ export function pdfDoEstudo(lido) {
 
     doc.font("Helvetica-Bold").fontSize(16).fillColor(TEXTO).text(paraFonteDoPdf(cab.titulo), MARGEM, MARGEM, { width: largura });
     doc.font("Helvetica").fontSize(9).fillColor(CINZA).text(paraFonteDoPdf(`Fornecedor: ${cab.fornecedor}  ·  Dólar R$${cab.dolar}  ·  Rateio ${cab.rateio}`), { width: largura });
+    if (cab.observacao) doc.font("Helvetica").fontSize(9).fillColor(CINZA).text(paraFonteDoPdf(`Observação: ${cab.observacao}`), { width: largura });
 
     secao(doc, "Comparativo");
     const menores = menorPorRegime(resultados);

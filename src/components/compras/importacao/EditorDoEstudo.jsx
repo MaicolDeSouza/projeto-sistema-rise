@@ -38,6 +38,7 @@ function formularioInicial(estudo, itens, cenarios) {
     cotacao: emTexto(estudo.cotacao),
     cotacaoData: estudo.cotacaoData ?? null,
     embalagemUsd: Number(estudo.embalagemUsd) > 0 ? emTexto(estudo.embalagemUsd) : "",
+    observacao: estudo.observacao ?? "",
     rateio: estudo.rateio,
     regimeDaVisao: regimeEmMinusculo(estudo.regimeDaVisao),
     itens: itens.map(itemParaFormulario),
@@ -101,7 +102,7 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
     try {
       if (taxa === null) throw new Error("A cotação do dólar precisa ser um número, como 5,6065.");
       envio = {
-        cabecalho: { titulo: f.titulo, cotacao: taxa, cotacaoData: f.cotacaoData, embalagemUsd, rateio: f.rateio, regimeDaVisao: f.regimeDaVisao.toUpperCase() },
+        cabecalho: { titulo: f.titulo, cotacao: taxa, cotacaoData: f.cotacaoData, embalagemUsd, observacao: f.observacao, rateio: f.rateio, regimeDaVisao: f.regimeDaVisao.toUpperCase() },
         itens: f.itens.map(itemParaEnvio),
         cenarios: TIPOS.map((tipo) => cenarioParaEnvio(f.cenarios[tipo])),
       };

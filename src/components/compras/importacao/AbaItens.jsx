@@ -100,6 +100,8 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
             {f.itens.map((item) => {
               const origem = origemDasAliquotas(item, tabela);
               const totalDoItem = (lerNumeroBrasileiro(item.quantidade) ?? 0) * (lerNumeroBrasileiro(item.precoUsd) ?? 0);
+              // Preço 0 num item com descrição: no estudo do pedido é o item sem preço (a linha nova em branco não acende).
+              const semPreco = item.descricao.trim() !== "" && (lerNumeroBrasileiro(item.precoUsd) ?? 0) === 0;
               return (
                 <tr key={item.chave} className="border-b border-borda/60 align-top">
                   <td className="px-1 py-1">
@@ -111,8 +113,8 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
                   <td className="px-1 py-1">
                     <input value={item.quantidade} onChange={(e) => mudarItem(item.chave, { quantidade: e.target.value })} aria-label="Quantidade" inputMode="numeric" className={`${celula} text-right tabular-nums`} />
                   </td>
-                  <td className="px-1 py-1">
-                    <input value={item.precoUsd} onChange={(e) => mudarItem(item.chave, { precoUsd: e.target.value })} aria-label="Preço unitário em dólar" inputMode="decimal" className={`${celula} text-right tabular-nums`} />
+                  <td className="px-1 py-1" title={semPreco ? "Sem preço no pedido" : undefined}>
+                    <input value={item.precoUsd} onChange={(e) => mudarItem(item.chave, { precoUsd: e.target.value })} aria-label="Preço unitário em dólar" inputMode="decimal" className={`${celula} text-right tabular-nums${semPreco ? " !border-amber-500 bg-amber-50" : ""}`} />
                   </td>
                   <td className="whitespace-nowrap px-1 py-2 text-right tabular-nums">{dolar2.format(totalDoItem)}</td>
                   <td className="px-1 py-1">
@@ -188,6 +190,10 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
           <span className="font-medium">Embalagem (US$)</span>
           <input value={f.embalagemUsd} onChange={(e) => mudar({ embalagemUsd: e.target.value })} inputMode="decimal" className={`${celula} w-24 text-right tabular-nums`} />
           <BolhaDeAjuda variante="inline" texto="Custo de embalagem do pedido (Packaging cost da CBW), dividido entre os itens pelo valor e somado à mercadoria." />
+        </label>
+        <label className="flex min-w-64 flex-1 items-center gap-2">
+          <span className="font-medium">Observação</span>
+          <input value={f.observacao} onChange={(e) => mudar({ observacao: e.target.value })} aria-label="Observação do estudo" className={`${celula} w-full`} />
         </label>
       </div>
 

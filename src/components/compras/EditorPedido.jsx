@@ -48,6 +48,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   const [buscando, setBuscando] = useState(false);
   const [pergunta, setPergunta] = useState(null);
   const [menu, setMenu] = useState(false);
+  const [iniciandoEstudo, setIniciandoEstudo] = useState(false);
   const [ocupado, iniciar] = useTransition();
 
   const veCusto = !pedido.semPrecos;
@@ -109,9 +110,11 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   // "Iniciar estudo de importação": copia o pedido para um estudo novo e abre o estudo; o pedido não muda.
   const iniciarEstudo = () => {
     setMenu(false);
+    setIniciandoEstudo(true);
     iniciar(async () => {
       const resposta = await iniciarEstudoDoPedidoAcao(pedido.id);
       if (!resposta?.ok) {
+        setIniciandoEstudo(false);
         setErroGeral(resposta?.erro ?? "Não foi possível iniciar o estudo.");
         return;
       }
@@ -319,8 +322,9 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
           {(podeCancelar || podeIniciarEstudo) && (
           <div className="relative">
             <button type="button" onClick={() => setMenu((aberto) => !aberto)} aria-label="Mais ações" aria-expanded={menu} className="rounded-md p-2 text-suave hover:bg-superficie hover:text-texto">
-              <MoreVertical size={18} />
+              {iniciandoEstudo ? <Loader2 size={18} className="animate-spin" /> : <MoreVertical size={18} />}
             </button>
+            {iniciandoEstudo && <span className="ml-1 text-sm text-suave">Iniciando estudo…</span>}
             {menu && (
               <div className="absolute right-0 z-20 mt-1 w-56 rounded-md border border-borda bg-superficie py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
                 {podeVoltarARascunho && (
