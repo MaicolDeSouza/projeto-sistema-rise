@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { CircleCheck, Lock, ScanBarcode, Volume2, VolumeX, X } from "lucide-react";
 
-import { abrirConferenciaAcao, aceitarLinhaAcao, biparAcao, desfazerLinhaAcao, reabrirConferenciaAcao } from "@/app/pedidos/conferencia/acoes";
+import { abrirConferenciaAcao, aceitarLinhaAcao, biparAcao, desfazerLinhaAcao, escolherEmbalagemAcao, reabrirConferenciaAcao, tirarEmbalagemAcao } from "@/app/pedidos/conferencia/acoes";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { tipoDoBipe } from "@/lib/conferencia/regras";
 import { ligarSom, somLigado, tocar } from "@/lib/conferencia/sons";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
+import BlocoDaEmbalagem from "./BlocoDaEmbalagem";
 import { NOME_DO_CANAL } from "./formato";
 
 /**
@@ -39,15 +40,17 @@ export default function JanelaConferencia({ aoFechar }) {
   const [ocupado, iniciar] = useTransition();
   const campoRef = useRef(null);
   const aceitarRef = useRef(null);
+  const embalagemRef = useRef(null);
   // O leitor bipa o saquinho seguinte antes de o servidor responder o anterior: os codigos esperam aqui, em ordem, e o
   // campo ja fica livre. Sem a fila o 2o codigo ficava no campo e grudava no 3o.
   const fila = useRef([]);
   const trabalhando = useRef(false);
 
-  // O foco volta ao campo depois de cada resposta e ao fechar a confirmacao; com ela aberta, fica no Aceitar.
+  // O foco volta ao campo depois de cada resposta e ao fechar a confirmacao; com ela aberta, fica no Aceitar. Quem esta
+  // escolhendo a embalagem ou digitando o peso da balanca fica onde esta.
   useEffect(() => {
     if (confirmacao) aceitarRef.current?.focus();
-    else if (!ocupado) campoRef.current?.focus();
+    else if (!ocupado && !embalagemRef.current?.contains(document.activeElement)) campoRef.current?.focus();
   }, [confirmacao, conferencia, erro, ocupado]);
 
   useEffect(() => {
@@ -106,6 +109,7 @@ export default function JanelaConferencia({ aoFechar }) {
   }
 
   const agir = (acao, id) => iniciar(async () => aplicar(await acao(id)));
+  const escolherEmbalagem = (embalagemId, peso) => iniciar(async () => aplicar(await escolherEmbalagemAcao(conferencia.id, embalagemId, peso)));
 
   function aceitar() {
     const linha = confirmacao;
@@ -206,13 +210,30 @@ export default function JanelaConferencia({ aoFechar }) {
             )}
 
             {concluida && (
-              <div className="mx-5 mt-3 flex items-center justify-between gap-3 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900" role="status">
-                <span className="flex items-center gap-2 font-medium">
-                  <CircleCheck size={16} aria-hidden="true" /> Conferida{conferencia.concluidaPor ? ` por ${conferencia.concluidaPor}` : ""} em {quando(conferencia.concluidaEm)}
-                </span>
-                <button type="button" onMouseDown={naoRoubarFoco} onClick={() => agir(reabrirConferenciaAcao, conferencia.id)} disabled={ocupado} className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
-                  Reabrir conferência
-                </button>
+              <div className="mx-5 mt-3 space-y-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-900">
+                <div className="flex items-center justify-between gap-3" role="status">
+                  <span className="flex items-center gap-2 font-medium">
+                    <CircleCheck size={16} aria-hidden="true" /> Conferida{conferencia.concluidaPor ? ` por ${conferencia.concluidaPor}` : ""} em {quando(conferencia.concluidaEm)}
+                  </span>
+                  <button type="button" onMouseDown={naoRoubarFoco} onClick={() => agir(reabrirConferenciaAcao, conferencia.id)} disabled={ocupado} className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+                    Reabrir conferência
+                  </button>
+                </div>
+                <BlocoDaEmbalagem
+                  key={`${conferencia.id}:${conferencia.embalagem?.id ?? ""}:${conferencia.embalagem?.pesoKg ?? ""}`}
+                  conferencia={conferencia}
+                  ocupado={ocupado}
+                  quando={quando}
+                  aoEscolher={escolherEmbalagem}
+                  aoTirar={() => agir(tirarEmbalagemAcao, conferencia.id)}
+                  blocoRef={embalagemRef}
+                />
+              </div>
+            )}
+
+            {conferencia.somenteLeitura && conferencia.embalagem && (
+              <div className="mx-5 mt-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 pb-2 text-sm text-emerald-900">
+                <BlocoDaEmbalagem conferencia={conferencia} ocupado quando={quando} aoEscolher={() => {}} aoTirar={() => {}} />
               </div>
             )}
 

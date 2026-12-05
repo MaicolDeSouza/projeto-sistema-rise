@@ -115,6 +115,12 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
                 <BolhaDeAjuda variante="inline" texto={`Por ${pedido.conferencia.concluidaPor ?? "—"} em ${dataCompleta(pedido.conferencia.concluidaEm)}`} />
               </span>
             )}
+            {/* A embalagem escolhida na conferencia (entrega 2): o numero escrito na pilha. */}
+            {pedido.conferencia?.embalagem && (
+              <span title={`${pedido.conferencia.embalagem.nome} · ${String(pedido.conferencia.embalagem.pesoKg ?? "").replace(".", ",")} kg`}>
+                {pedido.conferencia.embalagem.tipo === "SAQUINHO" ? "Saquinho" : "Caixa"} <strong className="tabular-nums">{pedido.conferencia.embalagem.numero}</strong>
+              </span>
+            )}
             {pedido.blingNumero && <span>Bling {pedido.blingNumero}</span>}
             {/* De que proposta veio e a OC do cliente (30/11/2026). */}
             {pedido.proposta &&

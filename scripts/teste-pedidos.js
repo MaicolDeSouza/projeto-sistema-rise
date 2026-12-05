@@ -2178,10 +2178,20 @@ try {
     const numeroDe = async (pedido) => (await prisma.pedidoDeVenda.findUnique({ where: { id: pedido.id }, select: { numero: true } })).numero;
     const linhaConferida = async (pedido) => (await listarPedidosDeVenda({ busca: await numeroDe(pedido), desde: new Date("2000-01-01"), ate: new Date("2100-01-01"), porPagina: 500 })).linhas.find((l) => l.id === pedido.id)?.conferida;
     conferir("lista: a conferida vem marcada e a outra não", [await linhaConferida(v), await linhaConferida(paga)], [true, false]);
-    conferir("venda: situação, quem e quando", (await lerPedidoDeVenda(v.id)).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm });
+    conferir("venda: situação, quem e quando", (await lerPedidoDeVenda(v.id)).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm, embalagem: null });
     conferir("venda sem conferência: null", (await lerPedidoDeVenda(paga.id)).conferencia, null);
-    conferir("MCP ler: a conferência da venda", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm: concluidaEm.toISOString() });
+    conferir("MCP ler: a conferência da venda", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm: concluidaEm.toISOString(), embalagem: null });
     conferir("MCP ler sem conferência: null", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(paga) }, { pode: () => true })).conferencia, null);
+    // A embalagem (entrega 2): a venda e o MCP mostram o numero da caixa e o peso.
+    const caixaZZ = await prisma.caixaDeEnvio.create({ data: { numero: 971, nome: "CX ZZ-PED 30x20x10", comprimentoCm: 30, larguraCm: 20, alturaCm: 10, pesoVazioKg: 0.1 } });
+    try {
+      await prisma.conferenciaDeVenda.update({ where: { pedidoId: v.id }, data: { embalagemId: caixaZZ.id, pesoKg: 0.35 } });
+      conferir("venda: a embalagem", (await lerPedidoDeVenda(v.id)).conferencia.embalagem, { id: caixaZZ.id, numero: 971, tipo: "CAIXA", nome: "CX ZZ-PED 30x20x10", comprimentoCm: 30, larguraCm: 20, alturaCm: 10, pesoKg: 0.35 });
+      conferir("MCP ler: a embalagem", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia.embalagem, { numero: 971, tipo: "CAIXA", nome: "CX ZZ-PED 30x20x10", pesoKg: 0.35 });
+    } finally {
+      await prisma.conferenciaDeVenda.update({ where: { pedidoId: v.id }, data: { embalagemId: null, pesoKg: null } });
+      await prisma.caixaDeEnvio.delete({ where: { id: caixaZZ.id } });
+    }
     await prisma.conferenciaDeVenda.update({ where: { pedidoId: v.id }, data: { situacao: "ABERTA", concluidaPor: null, concluidaEm: null } });
     conferir("lista: conferência aberta não é conferida", await linhaConferida(v), false);
   }

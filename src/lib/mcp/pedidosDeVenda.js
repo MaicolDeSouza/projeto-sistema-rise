@@ -211,7 +211,17 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
     statusTexto: TEXTO_DO_STATUS[p.status] ?? p.status,
     statusNaOrigem: p.statusDaOrigem,
     emSeparacao: p.emSeparacao,
-    conferencia: p.conferencia ? { situacao: p.conferencia.situacao, concluidaPor: p.conferencia.concluidaPor, concluidaEm: emTexto(p.conferencia.concluidaEm) } : null,
+    conferencia: p.conferencia
+      ? {
+          situacao: p.conferencia.situacao,
+          concluidaPor: p.conferencia.concluidaPor,
+          concluidaEm: emTexto(p.conferencia.concluidaEm),
+          // A embalagem da conferencia (entrega 2): o numero escrito na pilha e o peso do pacote.
+          embalagem: p.conferencia.embalagem
+            ? { numero: p.conferencia.embalagem.numero, tipo: p.conferencia.embalagem.tipo, nome: p.conferencia.embalagem.nome, pesoKg: p.conferencia.embalagem.pesoKg }
+            : null,
+        }
+      : null,
     itens: p.itens.map((item) => ({
       sku: item.produto?.sku ?? item.codigoNaOrigem ?? null,
       titulo: item.titulo,

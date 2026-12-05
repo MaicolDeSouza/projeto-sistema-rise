@@ -792,6 +792,29 @@ function itemParaTela(item) {
   };
 }
 
+/** A conferencia da venda para a tela: o selo e, com a embalagem escolhida, o numero dela, as medidas e o peso do pacote. */
+function conferenciaParaTela(conferencia) {
+  if (!conferencia) return null;
+  const { situacao, concluidaPor, concluidaEm, embalagem, pesoKg } = conferencia;
+  return {
+    situacao,
+    concluidaPor,
+    concluidaEm,
+    embalagem: embalagem
+      ? {
+          id: embalagem.id,
+          numero: embalagem.numero,
+          tipo: embalagem.tipo,
+          nome: embalagem.nome,
+          comprimentoCm: numero(embalagem.comprimentoCm),
+          larguraCm: numero(embalagem.larguraCm),
+          alturaCm: numero(embalagem.alturaCm),
+          pesoKg: numero(pesoKg),
+        }
+      : null,
+  };
+}
+
 /** Um pedido inteiro para a tela (Decimal vira numero); null quando nao existe. */
 export async function lerPedidoDeVenda(id) {
   const p = await prisma.pedidoDeVenda.findUnique({
@@ -810,8 +833,17 @@ export async function lerPedidoDeVenda(id) {
         },
       },
       itens: { orderBy: { ordem: "asc" }, include: { produto: PRODUTO_DA_LINHA } },
-      // A conferencia de vendas (entrega 1): so o que o selo "Conferida" mostra; null quando ninguem conferiu.
-      conferencia: { select: { situacao: true, concluidaPor: true, concluidaEm: true } },
+      // A conferencia de vendas: o selo "Conferida" (entrega 1) e a embalagem com o peso (entrega 2); null quando ninguem
+      // conferiu.
+      conferencia: {
+        select: {
+          situacao: true,
+          concluidaPor: true,
+          concluidaEm: true,
+          pesoKg: true,
+          embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } },
+        },
+      },
     },
   });
   if (!p) return null;
@@ -846,6 +878,7 @@ export async function lerPedidoDeVenda(id) {
     lucroReal: numero(p.lucroReal),
     custoDoFreteManual: numero(p.custoDoFreteManual),
     itens: p.itens.map(itemParaTela),
+    conferencia: conferenciaParaTela(p.conferencia),
     doRise: p.itens.some((item) => item.anuncioId),
     // So servico (04/12/2026, pedido do dono): sem aba Envio, situacao Em aberto / Concluido.
     soServico: ehPedidoSoDeServico(p.itens),
