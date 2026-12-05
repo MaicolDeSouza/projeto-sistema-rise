@@ -78,8 +78,12 @@ export async function acharEnvio(referencia) {
   }
   if (pedidoId) {
     const doPedido = await lerEnvioDoPedido(pedidoId);
-    if (!doPedido) throw new ErroDeFerramenta(`O pedido ${texto} não tem envio pelo Rise.`);
-    return lerEnvio(doPedido.id);
+    if (doPedido) return lerEnvio(doPedido.id);
+    // Desde a folha de separacao (05/12/2026) o numero puro tambem acha a "Venda N" do Rise, que e pequeno como o do
+    // envio: a venda sem envio nao pode esconder o envio de mesmo numero.
+    const mesmoNumero = /^\d{1,9}$/.test(texto) ? await prisma.envio.findUnique({ where: { numero: Number(texto) }, select: { id: true } }) : null;
+    if (mesmoNumero) return lerEnvio(mesmoNumero.id);
+    throw new ErroDeFerramenta(`O pedido ${texto} não tem envio pelo Rise.`);
   }
   if (/^\d{1,9}$/.test(texto)) {
     const envio = await prisma.envio.findUnique({ where: { numero: Number(texto) }, select: { id: true } });
