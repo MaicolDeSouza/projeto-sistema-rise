@@ -65,6 +65,13 @@ export const FORNECEDORES = [
      * So aqui: na R&AC o arquivo e um orcamento com os itens pedidos, e o resto do catalogo nao esta esgotado.
      */
     foraDaListaEsgotado: true,
+
+    /**
+     * A "planilha" vem do PORTAL B2B desde 04/12/2026 (pedido do dono): a varredura entra com a senha de NIGHTECH_SENHA,
+     * baixa `/api/catalogo` (preco, estoque, a chegar com a data, NCM) e o guarda como a lista enviada. Ver
+     * portal-nightech.js. A planilha por e-mail deixa de ser preciso; o site (nightech.com.br) segue para foto e texto.
+     */
+    catalogoDoPortalNightech: true,
   },
   {
     id: "santana",

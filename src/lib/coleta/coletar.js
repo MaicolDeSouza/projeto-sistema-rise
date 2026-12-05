@@ -1,6 +1,7 @@
 import { guardarArquivosOriginais, lerArquivosOriginais } from "./arquivo";
 import { esgotarForaDaLista, juntarListas, lerArquivo } from "./arquivos";
 import { baixarListasDaBenser, PAGINAS_DA_BENSER } from "./benser-ao-vivo";
+import { baixarCatalogoDaNightech } from "./portal-nightech";
 import { prisma } from "@/lib/db";
 import {
   atualizarTotaisDasCategorias,
@@ -526,6 +527,18 @@ export async function varrerFonte(fonte, aoProgredir, { sinal = null, inicioDaVa
     }
     sinal?.throwIfAborted();
     const listaArquivos = await guardarArquivosOriginais(fonte.dominio, baixadas.arquivos);
+    const listaEnviadaEm = new Date();
+    await prisma.fonteColeta.update({ where: { id: fonte.id }, data: { listaArquivos, listaEnviadaEm } });
+    return reprocessarArquivos({ ...fonte, listaArquivos, listaEnviadaEm }, aoProgredir, sinal);
+  }
+
+  // Nightech (04/12/2026, pedido do dono): o catalogo vem do portal B2B, com a senha de NIGHTECH_SENHA, no lugar da
+  // planilha por e-mail. Mesmo molde da Fortek: guardado como lista enviada e reprocessado. Falha nao toca no gravado.
+  if (regras.catalogoDoPortalNightech && fonte.ativa) {
+    const baixado = await baixarCatalogoDaNightech({ senha: process.env.NIGHTECH_SENHA, sinal });
+    if (baixado.erro) return { total: 1, feitas: 0, produtos: 0, erro: baixado.erro };
+    sinal?.throwIfAborted();
+    const listaArquivos = await guardarArquivosOriginais(fonte.dominio, baixado.arquivos);
     const listaEnviadaEm = new Date();
     await prisma.fonteColeta.update({ where: { id: fonte.id }, data: { listaArquivos, listaEnviadaEm } });
     return reprocessarArquivos({ ...fonte, listaArquivos, listaEnviadaEm }, aoProgredir, sinal);

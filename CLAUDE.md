@@ -1791,6 +1791,24 @@ sem sessão (medido sem cookie: 1.997 na Pronta Entrega, 4 na Lista de Reserva, 
   `paresDaFuncao` lê condição com várias chaves (`if(k==='A-JANEIRO'||k==='JANEIRO')return '...'`), senão a carga aérea de
   janeiro ficava sem previsão. Medido nas páginas do dia: 2.339 produtos, 1.363 com estoque e 615 a chegar, todos com previsão
   (commit `fbb16bac`).
+
+**Nightech varrida pelo PORTAL B2B** (04/12/2026, pedido do dono: "ao invés de a Nightech receber os produtos por propostas, por
+Excel, acessar diretamente o site"). O portal `nightech-production.up.railway.app` é um Next.js com **uma senha só** (sem usuário):
+`GET /acesso` dá o cookie `nt_csrf`, `POST /api/acesso` com `{ senha, csrf }` dá a sessão (401 senha errada, 429 tentativas
+demais) e `GET /api/catalogo` devolve `{ produtos, indisponiveis, imports: { data1, data2 } }` (medido: 511 disponíveis, 404 com
+estoque, 107 só chegando, 606 indisponíveis; sku, descricao, preco, estoque, previsao1/2, ncm, categoria, imagem, peso_g). As fotos
+abrem sem sessão. Os códigos são os mesmos ROBxxxx da planilha (ROB0011 R$11,89 igual).
+- **Varredura:** regra `catalogoDoPortalNightech` em `fornecedores.js`; `varrerFonte` chama `baixarCatalogoDaNightech`
+  (`src/lib/coleta/portal-nightech.js`) com **`NIGHTECH_SENHA` do `.env`** (nunca no banco nem na tela), guarda o JSON como a
+  lista enviada (`nightech-portal.json`, baixável na tela) e segue pelo `reprocessarArquivos` (mescla com o site nightech.com.br,
+  "fora da lista = sem estoque", trava de queda). Falha (sem senha, senha recusada, menos de 100 disponíveis, JSON quebrado) é erro
+  da varredura sem tocar no gravado.
+- **Leitura:** `lerArquivo` reconhece o JSON (`ehCatalogoDaNightech`) e usa `brutosDaNightech`: disponíveis e indisponíveis
+  (estoque 0, com o preço de referência; o mesmo código nas duas fica com o disponível), `a_chegar` com a previsão em
+  `aChegarPrevisao` ("Chegada prevista 22/01: 500 un."; o `comoProduto` passou a aceitar a previsão pronta do leitor, só quando
+  há valor) e a foto com o endereço do portal.
+- **Conferir sem gravar:** `node scripts/nightech-portal-conferir.js` (no PC ou, pela entrada do comando, no `worker` da VPS):
+  baixa, lê e compara com o banco. Testes no `teste:extracao` (portal falso, sem rede).
 - **Em Montagem é a modalidade `MONTAGEM`** (`modalidadeDoArquivo`, título "Benser · Em Montagem"); lê o ao vivo da reserva
   (`/api/estoque-reserva`, o mesmo da página). Vai para colunas próprias: `emMontagem` e `precoMontagem` (migration
   `20261101_fortek_tres_listas`, também em `PrecoHistorico`). **Nunca** entra em `quantidade` (pronta entrega) nem em `aChegar`.

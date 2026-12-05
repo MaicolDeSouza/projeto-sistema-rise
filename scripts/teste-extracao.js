@@ -3747,6 +3747,103 @@ console.log("\n— Fortek: tres listas do portal —");
   conferir("fortek: 404 na Pronta Entrega derruba", pronta404.erro, "Pronta Entrega do portal Benser não baixou: HTTP 404");
 }
 
+// Nightech pelo PORTAL B2B (04/12/2026): senha, catalogo em JSON, disponiveis + indisponiveis e a data da carga.
+console.log("\n— Nightech: catalogo do portal —");
+{
+  const { baixarCatalogoDaNightech, ehCatalogoDaNightech, brutosDaNightech, ARQUIVO_DO_PORTAL_NIGHTECH } = await import("../src/lib/coleta/portal-nightech.js");
+  const { lerArquivo } = await import("../src/lib/coleta/arquivos.js");
+  const { regrasDoFornecedor } = await import("../src/lib/coleta/fornecedores.js");
+  const { linhaDoProduto, produtoDaLinha } = await import("../src/lib/coleta/linha.js");
+
+  // Os campos como /api/catalogo os devolveu em 04/12/2026 (valores sinteticos).
+  const item = (sku, extra = {}) => ({
+    sku, descricao: `Produto ${sku}.`, estoque: 0, previsao1: 0, previsao2: 0, previsao: 0, preco: 1.5,
+    categoria: "Modulos", novidade: false, imagem: `/produtos/${sku}.jpg`, ncm: "8473.30.49", peso_g: 10, ...extra,
+  });
+  const catalogo = {
+    produtos: [
+      item("ROB0002", { estoque: 3320, previsao1: 500, previsao: 500, preco: 3.25 }),
+      item("ROB0010", { estoque: 0, previsao1: 30, previsao: 30, preco: 7.89 }),
+      item("ROB0047", { estoque: 12092, preco: 1.05, ncm: "" }),
+    ],
+    indisponiveis: [item("ROB0003", { preco: 2.09, imagem: null }), item("ROB0002", { preco: 99 })],
+    imports: { data1: "22/01", data2: "" },
+    scarcityLimite: 20,
+  };
+  conferir("nightech: reconhece o catalogo do portal (e nao outro JSON)", [ehCatalogoDaNightech(catalogo), ehCatalogoDaNightech([{ sku: "A" }]), ehCatalogoDaNightech({ produtos: [] })], [true, false, false]);
+
+  const brutos = brutosDaNightech(catalogo);
+  conferir("nightech: disponiveis e indisponiveis, codigo repetido fica com o disponivel", brutos.map((b) => [b.sku, b.preco, b.estoque]), [
+    ["ROB0002", 3.25, 3320], ["ROB0010", 7.89, 0], ["ROB0047", 1.05, 12092], ["ROB0003", 2.09, 0],
+  ]);
+  conferir("nightech: a chegar com a data da carga", [brutos[0].a_chegar, brutos[0].aChegarPrevisao, brutos[2].a_chegar, brutos[2].aChegarPrevisao], [500, "Chegada prevista 22/01: 500 un.", null, null]);
+  conferir("nightech: foto com o endereco do portal; NCM vazio fica nulo", [brutos[0].imagens, brutos[3].imagens, brutos[2].ncm], [["https://nightech-production.up.railway.app/produtos/ROB0002.jpg"], [], null]);
+
+  const lido = await lerArquivo({ nome: ARQUIVO_DO_PORTAL_NIGHTECH, bytes: new TextEncoder().encode(JSON.stringify(catalogo)), fonte: { name: "Nightech", type: "FORNECEDOR" } });
+  const linha = (codigo) => {
+    const l = linhaDoProduto(lido.produtos.find((p) => p.code === codigo), { origem: "arquivo" });
+    return [l.quantidade, l.precoNormal, l.aChegar, l.aChegarPrevisao, l.estoqueStatus, l.ncm];
+  };
+  conferir("nightech: lido como catalogo do portal, 4 produtos", [lido.origem, lido.produtos.length], ["catálogo do portal Nightech", 4]);
+  conferir("nightech: em estoque e a chegar com previsao", linha("ROB0002"), [3320, 3.25, 500, "Chegada prevista 22/01: 500 un.", "IN_STOCK", "8473.30.49"]);
+  conferir("nightech: so chegando = pronta 0 e a chegar", linha("ROB0010"), [0, 7.89, 30, "Chegada prevista 22/01: 30 un.", "OUT_OF_STOCK", "8473.30.49"]);
+  conferir("nightech: indisponivel = 0, com o preco de referencia", linha("ROB0003"), [0, 2.09, null, undefined, "OUT_OF_STOCK", "8473.30.49"]);
+  const rob2 = linhaDoProduto(lido.produtos.find((p) => p.code === "ROB0002"), { origem: "arquivo" });
+  const relida = linhaDoProduto(produtoDaLinha({ ...rob2, precosPorQuantidade: null, multiploVenda: null }), { origem: "arquivo" });
+  conferir("nightech: assinatura igual depois de gravar e reler", relida.hashConteudo, rob2.hashConteudo);
+  conferir("nightech: regra liga o portal e mantem a mescla com o site", [regrasDoFornecedor({ url: "https://www.nightech.com.br/" }).catalogoDoPortalNightech, regrasDoFornecedor({ url: "https://www.nightech.com.br/" }).mesclarSiteComArquivo], [true, true]);
+
+  // Portal falso: o que cada pedido levou e o que voltou.
+  const muitos = { ...catalogo, produtos: Array.from({ length: 120 }, (_, i) => item(`ROB${String(i).padStart(4, "0")}`, { estoque: i })) };
+  const portalFalso = ({ senhaCerta = "certa", statusCatalogo = 200, corpo = muitos, csrf = "tok123" } = {}) => {
+    const pedidos = [];
+    const pedir = async (url, opcoes = {}) => {
+      pedidos.push({ url, metodo: opcoes.metodo ?? "GET", cookie: opcoes.cabecalhos?.Cookie ?? null, corpo: opcoes.corpo ?? null });
+      if (url.endsWith("/api/acesso")) {
+        const { senha } = JSON.parse(opcoes.corpo);
+        return senha === senhaCerta ? { status: 200, setCookie: ["nt_sessao=abc; Path=/; HttpOnly"] } : { status: 401, setCookie: [] };
+      }
+      if (url.endsWith("/acesso")) return { status: 200, setCookie: csrf ? [`nt_csrf=${csrf}; Path=/; Secure`] : [] };
+      if (url.endsWith("/api/catalogo")) {
+        const logado = String(opcoes.cabecalhos?.Cookie ?? "").includes("nt_sessao=abc");
+        if (!logado) return { status: 401, bytes: Buffer.from("{}") };
+        return { status: statusCatalogo, bytes: Buffer.from(typeof corpo === "string" ? corpo : JSON.stringify(corpo)), truncado: false };
+      }
+      return { status: 404 };
+    };
+    return { pedir, pedidos };
+  };
+  const certo = portalFalso();
+  const baixado = await baixarCatalogoDaNightech({ senha: "certa", pedir: certo.pedir, base: "https://portal.teste" });
+  conferir("nightech: entra com a senha e o csrf do cookie, e baixa o catalogo", [
+    certo.pedidos.map((p) => `${p.metodo} ${p.url}`),
+    JSON.parse(certo.pedidos[1].corpo),
+    certo.pedidos[2].cookie,
+    baixado.arquivos?.map((a) => a.nome),
+    baixado.total,
+  ], [
+    ["GET https://portal.teste/acesso", "POST https://portal.teste/api/acesso", "GET https://portal.teste/api/catalogo"],
+    { senha: "certa", csrf: "tok123" },
+    "nt_csrf=tok123; nt_sessao=abc",
+    ["nightech-portal.json"],
+    122,
+  ]);
+  const semSenha = await baixarCatalogoDaNightech({ senha: "", pedir: certo.pedir });
+  const errada = await baixarCatalogoDaNightech({ senha: "outra", pedir: portalFalso().pedir, base: "https://portal.teste" });
+  const curto = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ corpo: catalogo }).pedir, base: "https://portal.teste" });
+  const quebrado = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ corpo: "<html>" }).pedir, base: "https://portal.teste" });
+  const foraDoAr = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ statusCatalogo: 502 }).pedir, base: "https://portal.teste" });
+  const semCsrf = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ csrf: null }).pedir, base: "https://portal.teste" });
+  conferir("nightech: cada falha vira erro com a causa, sem arquivo", [semSenha, errada, curto, quebrado, foraDoAr, semCsrf].map((r) => [r.erro, r.arquivos]), [
+    ["senha do portal da Nightech não configurada (NIGHTECH_SENHA no .env)", undefined],
+    ["o portal da Nightech recusou a senha (NIGHTECH_SENHA)", undefined],
+    ["o portal da Nightech devolveu só 3 produto(s) disponíveis", undefined],
+    ["o catálogo do portal da Nightech não veio em JSON", undefined],
+    ["catálogo do portal da Nightech não baixou (HTTP 502)", undefined],
+    ["portal da Nightech não entregou o cookie de acesso (HTTP 200)", undefined],
+  ]);
+}
+
 // Magazord (Proesi, 04/11/2026): fotos, descricao com paragrafos, caracteristicas e estoque vem do JSON da pagina.
 console.log("\n— Magazord (Proesi) —");
 {

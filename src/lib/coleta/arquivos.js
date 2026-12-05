@@ -5,6 +5,7 @@ import { normalizarPagina } from "./normalizar";
 import { juntarComAPatolastore } from "./patolastore";
 import { estoqueAoVivoDaBenser, horaDaLeitura, previsoesDaBenser } from "./benser-ao-vivo";
 import { PAGINA_INICIAL_DA_TESPO, documentosDasEsteirasDoSite, juntarDocumentosDasEsteiras } from "./tespo";
+import { brutosDaNightech, ehCatalogoDaNightech } from "./portal-nightech";
 
 /**
  * Leitura de arquivo trazido do fornecedor.
@@ -258,7 +259,11 @@ function comoProduto(bruto, { fonte, origem, imagens, modalidade, previsoes }) {
             // A carga e a previsao que a pagina da reserva escreve para o `loc` do item.
             aChegarPrevisao: deReserva ? (previsoes?.get(String(bruto.loc ?? "").toUpperCase()) ?? null) : null,
           }
-        : {}),
+        : // A previsao que o leitor ja montou (portal da Nightech). So entra com valor: as outras listas nao ganham a
+          // chave e a assinatura delas nao muda.
+          typeof bruto.aChegarPrevisao === "string" && bruto.aChegarPrevisao
+          ? { aChegarPrevisao: bruto.aChegarPrevisao }
+          : {}),
     },
     description: comoTexto(valorDe(bruto, CAMPOS.descricao)) ?? nome,
     specifications: semImpostos(especificacoes),
@@ -1123,11 +1128,18 @@ export async function lerArquivo({ nome, bytes, fonte, cambio = null }) {
   } else if (formato === "json") {
     try {
       const dados = JSON.parse(new TextDecoder("utf-8").decode(bytes));
-      const lista = Array.isArray(dados)
-        ? dados
-        : Object.values(dados).find((v) => Array.isArray(v)) ?? [];
-      brutos = lista.map((item) => item?.Product ?? item);
-      origem = "arquivo JSON do fornecedor";
+      if (ehCatalogoDaNightech(dados)) {
+        // O catalogo do portal da Nightech (04/12/2026, ver portal-nightech.js): disponiveis E indisponiveis, com a data
+        // da carga a chegar. A leitura generica abaixo pegaria so a primeira lista e perderia a previsao.
+        brutos = brutosDaNightech(dados);
+        origem = "catálogo do portal Nightech";
+      } else {
+        const lista = Array.isArray(dados)
+          ? dados
+          : Object.values(dados).find((v) => Array.isArray(v)) ?? [];
+        brutos = lista.map((item) => item?.Product ?? item);
+        origem = "arquivo JSON do fornecedor";
+      }
     } catch {
       avisos.push("O arquivo não é JSON válido.");
     }
