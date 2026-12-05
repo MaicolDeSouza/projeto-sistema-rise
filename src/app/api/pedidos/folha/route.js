@@ -1,6 +1,6 @@
 import { recusarRota, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { lerVendasDaFolha } from "@/lib/pedidos/folha/banco";
-import { montarFolha } from "@/lib/pedidos/folha/dados";
+import { folhaPeloAcesso, montarFolha } from "@/lib/pedidos/folha/dados";
 import { pdfDaFolha } from "@/lib/pedidos/folha/pdf";
 
 // O PDF e montado a cada pedido, com o que o banco tem naquele instante.
@@ -19,13 +19,16 @@ function carimbo(agora) {
 /**
  * A folha de separacao em PDF das vendas pedidas em `?ids=a,b,c` (spec 2026-12-05-folha-de-separacao-design.md). SO LE:
  * abrir o mesmo endereco de novo nao marca nada; quem poe a venda "em separacao" e a acao do botao da lista. Venda que ja
- * saiu ou foi cancelada fica fora do papel.
+ * saiu ou foi cancelada fica fora do papel. O endereco do cliente e a prateleira so saem para quem os ve na tela
+ * (`dado.pessoalDoCliente` e `dado.localizacao`).
  */
 export async function GET(requisicao) {
   const sessao = await sessaoDeAcessos().catch(() => null);
   if (!sessao?.pode("tela.pedidos", "ver")) return recusarRota();
   const ids = (new URL(requisicao.url).searchParams.get("ids") ?? "").split(",");
-  const { pedidos, produtosPorId, enviosDoRise, fotos } = await lerVendasDaFolha(ids);
+  const lido = await lerVendasDaFolha(ids);
+  const { enviosDoRise, fotos } = lido;
+  const { pedidos, produtosPorId } = folhaPeloAcesso(lido, (recurso, nivel) => sessao.pode(recurso, nivel));
   if (!pedidos.length) return new Response("Nenhuma venda para imprimir.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" } });
 
   const agora = new Date();

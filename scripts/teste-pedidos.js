@@ -1994,6 +1994,19 @@ try {
     conferir("sem nome na entrega, o destinatário é o comprador", semNumero.destinatario, "Comprador da nota");
     const [semEndereco] = montarFolha([venda("s2", 6, "BLING", "08:00", { enderecoDeEntrega: null, nomeDoComprador: null })], produtos, { agora }).blocos;
     conferir("venda sem endereço nenhum não quebra", [semEndereco.destinatario, semEndereco.endereco, semEndereco.cep], ["", "", ""]);
+
+    // A rota do PDF corta o que quem imprime nao pode ver, como a tela corta (revisao final, 05/12/2026).
+    const { folhaPeloAcesso } = await import("../src/lib/pedidos/folha/dados.js");
+    const comServico = venda("ac1", 7, "MERCADO_LIVRE", "11:00", { itens: [item("p1", 1), item("sv", 1)] });
+    const blocoDe = (pode) => {
+      const cortada = folhaPeloAcesso({ pedidos: [comServico], produtosPorId: produtos }, pode);
+      return montarFolha(cortada.pedidos, cortada.produtosPorId, { agora }).blocos[0];
+    };
+    const resumoDoBloco = (b) => [b.destinatario, b.endereco, b.cep, b.linhas.map((l) => l.localizacao)];
+    conferir("com os dois acessos a folha sai inteira", resumoDoBloco(blocoDe(() => true)), ["Thiago Souza", "Rua das Flores, 120, ap 32 · Centro · Curitiba/PR", "80010-000", ["A9", "Serviço"]]);
+    conferir("sem dado.pessoalDoCliente: sem endereço nem CEP, só o nome do comprador", resumoDoBloco(blocoDe((id) => id !== "dado.pessoalDoCliente")), ["Comprador da nota", "", "", ["A9", "Serviço"]]);
+    conferir("sem dado.localizacao: nenhuma linha leva a prateleira, e o serviço continua marcado", resumoDoBloco(blocoDe((id) => id !== "dado.localizacao")), ["Thiago Souza", "Rua das Flores, 120, ap 32 · Centro · Curitiba/PR", "80010-000", ["", "Serviço"]]);
+    conferir("o corte não mexe no que foi lido do banco", [comServico.enderecoDeEntrega === endereco, produtos.get("p1").localizacao], [true, "A9"]);
     conferir("folha vazia", montarFolha([], produtos, { agora }).blocos, []);
   }
 

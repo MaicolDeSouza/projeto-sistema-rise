@@ -131,6 +131,22 @@ export function observacoesDaFolha({ observacaoDoCliente = null, observacoes = n
   return [doCliente ? `Cliente: ${doCliente}` : null, doRise].filter(Boolean);
 }
 
+/**
+ * O que foi lido do banco, sem o que quem imprime nao pode ver (a mesma regra da tela da venda): sem
+ * `dado.pessoalDoCliente` a folha sai sem o endereco de entrega (fica o nome do comprador, que a lista de Vendas ja
+ * mostra); sem `dado.localizacao`, sem a prateleira. Devolve copias: o lido nao muda.
+ * @param {{ pedidos: object[], produtosPorId: Map<string, object> }} lido
+ * @param {(recurso: string, nivel: string) => boolean} pode
+ */
+export function folhaPeloAcesso({ pedidos, produtosPorId }, pode) {
+  const vePessoal = pode("dado.pessoalDoCliente", "ver");
+  const veLocal = pode("dado.localizacao", "ver");
+  return {
+    pedidos: vePessoal ? pedidos : pedidos.map((pedido) => ({ ...pedido, enderecoDeEntrega: null })),
+    produtosPorId: veLocal ? produtosPorId : new Map([...produtosPorId].map(([id, produto]) => [id, { ...produto, localizacao: null }])),
+  };
+}
+
 /** "Rua das Flores, 120, ap 32 · Centro · Curitiba/PR"; cada parte que falta some sem deixar separador. */
 function enderecoNumaLinha(endereco) {
   const e = endereco && typeof endereco === "object" ? endereco : {};
