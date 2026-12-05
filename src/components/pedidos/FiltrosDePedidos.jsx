@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Truck } from "lucide-react";
+import { PackageCheck, Truck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import CampoBusca from "@/components/ui/CampoBusca";
@@ -28,9 +28,10 @@ function diasAntes(dia, n) {
 /**
  * Os filtros da lista de Pedidos de venda, todos na URL (sobrevivem a recarga e vao num link): busca (`q`), periodo
  * (`desde`/`ate`, padrao 1 mes, decidido pela pagina; atalhos Hoje e 7 dias), canais e status (parametro repetido; nenhum = todos) e "Só com
- * !" (`aviso=1`). Cada mudanca volta a pagina 1. `navegacao` e a paginacao do topo, posta no canto direito da 1a linha.
+ * !" (`aviso=1`). Cada mudanca volta a pagina 1. `navegacao` e a paginacao do topo, posta no canto direito da 1a linha;
+ * `acaoPrincipal` (o botao de imprimir a folha de separacao, quando ha venda marcada) vem logo antes dela.
  */
-export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, navegacao = null }) {
+export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, acaoPrincipal = null, navegacao = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -155,7 +156,7 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
             type="button"
             onClick={() => ir((params) => (enviarHoje.ativo ? params.delete("despacho") : params.set("despacho", "hoje")))}
             aria-pressed={enviarHoje.ativo}
-            title="Pedidos que precisam ser enviados até o fim de hoje (os atrasados entram): prazo do Mercado Livre, 24 h na Loja Integrada e a data prevista do pedido no Bling"
+            title="Vendas ainda não impressas na folha de separação que precisam ser enviadas até o fim de hoje (as atrasadas entram): prazo do Mercado Livre, 24 h na Loja Integrada e a data prevista do pedido no Bling"
             className={`inline-flex items-center gap-1.5 ${chip(enviarHoje.ativo)}`}
           >
             <Truck size={14} aria-hidden="true" />
@@ -164,7 +165,31 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
           </button>
         )}
 
-        {navegacao}
+        {/* "Em separação" (05/12/2026): as vendas impressas na folha, ate o canal avisar a postagem. Um desliga o outro
+            (o mesmo parametro). O numero fica vermelho quando alguma passou do prazo: o pacote separado e esquecido nao
+            pode sumir da tela. */}
+        {emSeparacao && (
+          <button
+            type="button"
+            onClick={() => ir((params) => (emSeparacao.ativo ? params.delete("despacho") : params.set("despacho", "separacao")))}
+            aria-pressed={emSeparacao.ativo}
+            title={emSeparacao.atrasadas > 0 ? `${emSeparacao.atrasadas} com o prazo vencido` : "Vendas impressas na folha de separação que ainda não foram enviadas"}
+            className={`inline-flex items-center gap-1.5 ${chip(emSeparacao.ativo)}`}
+          >
+            <PackageCheck size={14} aria-hidden="true" />
+            Em separação
+            {emSeparacao.total > 0 && (
+              <span className={`rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums ${emSeparacao.atrasadas > 0 ? "bg-red-600 text-white" : "bg-amber-400 text-amber-950"}`}>{emSeparacao.total}</span>
+            )}
+          </button>
+        )}
+
+        {(acaoPrincipal || navegacao) && (
+          <div className="ml-auto flex items-end gap-4">
+            {acaoPrincipal}
+            {navegacao}
+          </div>
+        )}
       </div>
 
       {/* O numero de cada situacao (pedido do dono em 12/11/2026, "como no Enviar hoje"): os pedidos da lista com os outros

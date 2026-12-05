@@ -14,6 +14,7 @@ import FiltroDaColuna from "./FiltroDaColuna";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
 import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, situacaoDoPedido } from "./textos";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
+import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 import { horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 
 // O prazo de envio (08/11/2026): vermelho atrasado, ambar hoje, o resto discreto.
@@ -83,6 +84,41 @@ function CelulaDoLucro({ linha }) {
   );
 }
 
+/**
+ * Um produto da venda na coluna Descricao: o nome (abre o pedido na aba Itens) e, embaixo, o codigo com o copiar e a
+ * localizacao. `maisQuantos` e o "e mais N" da linha que mostra so o 1o item.
+ */
+function ItemDaVenda({ item, href, maisQuantos = 0 }) {
+  return (
+    <>
+      {/* So o nome abre o pedido, na aba Itens (pedido do dono em 09/11/2026); clicar no codigo ou na linha nao
+          navega, para dar para selecionar e copiar. Codigo e localizacao embaixo do nome (duas colunas a menos). */}
+      <Link
+        href={`${href}?aba=itens`}
+        title="Abrir o pedido na aba Itens"
+        className="block truncate hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento"
+      >
+        {item?.titulo ?? "—"}
+      </Link>
+      <span className="flex h-5 min-w-0 items-center gap-1 text-xs text-suave">
+        {item?.sku ? (
+          <>
+            <span className="select-text font-mono">{item.sku}</span>
+            <CopiarCodigo codigo={item.sku} />
+          </>
+        ) : null}
+        {item?.localizacao && (
+          <span className="truncate" title="Localização no estoque">
+            {item?.sku ? "· " : ""}
+            <span className="font-mono">{item.localizacao}</span>
+          </span>
+        )}
+        {maisQuantos > 0 && <span className="whitespace-nowrap">· e mais {maisQuantos}</span>}
+      </span>
+    </>
+  );
+}
+
 // O numero do pedido e o "Bling N" abrem o pedido no sistema de origem, em outra aba (pedido do dono em 04/11/2026).
 const linkExterno = "rounded hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento";
 
@@ -102,8 +138,12 @@ const abreviarPedido = (numero) => {
  * pedido com varios itens mostra o 1o e "e mais N". Ordenam: data, total, lucro e pedido (no banco, antes de paginar).
  *
  * `ordenavel={false}` deixa os cabecalhos parados e sem filtro (a aba Pedidos do cadastro do cliente).
+ *
+ * Folha de separacao (05/12/2026): a coluna Venda (o numero da venda no Rise, o das barras da folha) antes de Pedido;
+ * com `selecao` ({ marcadas, aoAlternar, aoAlternarTodas }), a 1a coluna traz o quadradinho nas vendas que podem ir na
+ * folha; e a linha que traz `itens` (o filtro "Enviar hoje") mostra todos os produtos da venda, um por linha.
  */
-export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null }) {
+export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null, selecao = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -139,6 +179,10 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
   const comoOpcoes = (valores, textos = null, cores = null) => valores.map((valor) => ({ valor, texto: textos?.[valor] ?? valor, cor: cores?.[valor] }));
   // A opcao marcada que saiu da lista (outro filtro a escondeu) continua no menu, para poder desmarcar.
   const comAtuais = (valores, atuais) => [...valores, ...atuais.filter((valor) => !valores.includes(valor))];
+  // O quadradinho do cabecalho: todas as marcaveis DESTA pagina.
+  const marcaveis = selecao ? linhas.filter(vaiNaFolha).length : 0;
+  const todasMarcadas = marcaveis > 0 && selecao.marcadas.size === marcaveis;
+  const quadradinho = "h-4 w-4 cursor-pointer rounded border-borda accent-acento disabled:cursor-not-allowed disabled:opacity-40";
 
   return (
     <div className="overflow-x-auto rounded-lg border border-borda bg-superficie">
@@ -146,9 +190,11 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           Descricao ocupa o que sobra; o que nao cabe numa coluna e cortado com reticencias (`truncate`) e abre ao passar
           o mouse. */}
       {/* Largura minima: as colunas fixas somam ~56rem, e numa tela estreita a Descricao sumia (ficava com 0). Abaixo disso a
-          tabela rola de lado e a Descricao guarda ~10rem. */}
-      <table className="w-full min-w-[64rem] table-fixed text-sm">
+          tabela rola de lado e a Descricao guarda ~10rem. A coluna Venda (3.25rem) e o quadradinho (2rem) entram na soma; com
+          o quadradinho o minimo e o que cabe em 1366 px com o menu aberto (1060 px), para a lista de Vendas nao rolar de lado. */}
+      <table className={`w-full table-fixed text-sm ${selecao ? "min-w-[66.25rem]" : "min-w-[66rem]"}`}>
         <colgroup>
+          {selecao && <col style={{ width: "2rem" }} />}
           <col style={{ width: "3.25rem" }} />
           {/* Cliente logo depois da foto (pedido do dono em 09/11/2026); fora da aba Pedidos do proprio cliente. */}
           {comCliente && <col style={{ width: "9rem" }} />}
@@ -162,12 +208,30 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           <col style={{ width: "10.25rem" }} />
           {/* Data em cima e hora embaixo (09/11/2026). */}
           <col style={{ width: "4.5rem" }} />
+          {/* Venda: o numero da venda no Rise, em negrito (4 digitos cabem; o 5o corta e abre ao passar o mouse). */}
+          <col style={{ width: "3.25rem" }} />
           <col style={{ width: "5.75rem" }} />
           <col style={{ width: "3.25rem" }} />
         </colgroup>
         <thead className="border-b border-borda bg-fundo text-left text-xs tracking-wide text-suave uppercase">
           {/* Divisoria entre as colunas (pedido do dono em 04/11/2026: pareciam todas juntas). */}
           <tr className="divide-x divide-borda">
+            {selecao && (
+              <th className="px-1 py-2.5 text-center">
+                <input
+                  type="checkbox"
+                  aria-label="Marcar todas"
+                  title={marcaveis === 0 ? "Nenhuma venda desta página pode ir na folha de separação" : todasMarcadas ? "Desmarcar todas" : "Marcar todas as vendas desta página que podem ir na folha de separação"}
+                  checked={todasMarcadas}
+                  disabled={marcaveis === 0}
+                  ref={(caixa) => {
+                    if (caixa) caixa.indeterminate = selecao.marcadas.size > 0 && !todasMarcadas;
+                  }}
+                  onChange={selecao.aoAlternarTodas}
+                  className={`${quadradinho} align-middle`}
+                />
+              </th>
+            )}
             {fixo(<span className="sr-only">Foto</span>, "w-px")}
             {comCliente && fixo("Cliente")}
             {fixo("Qtd.", "w-px whitespace-nowrap text-right")}
@@ -185,6 +249,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
               fixo("Status", "w-px whitespace-nowrap")
             )}
             {cabecalho("data", "Data", "w-px whitespace-nowrap")}
+            {cabecalho("venda", "Venda", "w-px whitespace-nowrap")}
             {cabecalho("numero", "Pedido", "w-px whitespace-nowrap")}
             {fixo("Canal", "w-px")}
           </tr>
@@ -211,12 +276,31 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
             const noCanal = linkNoCanal(linha);
             const noBling = linha.origem !== "BLING" ? linkNoBling(linha) : null;
             const parar = (evento) => evento.stopPropagation();
+            // "Enviar hoje": todos os produtos da venda, um por linha, cada um com 2,5rem para a Qtd. ficar ao lado do seu.
+            const itens = Array.isArray(linha.itens) && linha.itens.length > 1 ? linha.itens : null;
+            const marcada = selecao?.marcadas.has(linha.id) ?? false;
             return (
               <tr
                 key={linha.id}
-                className={`group divide-x divide-borda transition-colors ${pedeAcao ? "bg-amber-50 hover:bg-amber-100/70" : "hover:bg-fundo/60"}`}
+                className={`group divide-x divide-borda transition-colors ${marcada ? "bg-acento/10" : pedeAcao ? "bg-amber-50 hover:bg-amber-100/70" : "hover:bg-fundo/60"}`}
               >
-                <td className="px-2 py-2">
+                {selecao && (
+                  <td className="px-1 py-2 text-center">
+                    {vaiNaFolha(linha) && (
+                      // O rotulo cobre a celula inteira: o alvo do clique e maior que o quadradinho.
+                      <label className="-mx-1 -my-2 flex cursor-pointer items-center justify-center px-1 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label={`Marcar a venda ${linha.numeroDaVenda} para a folha de separação`}
+                          checked={marcada}
+                          onChange={() => selecao.aoAlternar(linha.id)}
+                          className={quadradinho}
+                        />
+                      </label>
+                    )}
+                  </td>
+                )}
+                <td className={`px-2 py-2 ${itens ? "align-top" : ""}`}>
                   {linha.item?.foto ? (
                     <FotoComLupa src={linha.item.foto} alt={linha.item.titulo} className="h-9 w-9" />
                   ) : (
@@ -239,38 +323,37 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 )}
                 {/* "1x" e o kit vendido; as unidades do kit ficam so na dica (pedido do dono em 09/11/2026: o "20 un." embaixo
                     deixava confuso). */}
-                <td
-                  className="whitespace-nowrap px-2 py-2 text-right font-medium tabular-nums"
-                  title={linha.item?.unidadesPorKit > 1 ? `Kit de ${linha.item.unidadesPorKit} unidades` : undefined}
-                >
-                  {linha.item?.quantidade ? `${linha.item.quantidade}x` : "—"}
-                </td>
-                <td className="max-w-0 px-2 py-2">
-                  {/* So o nome abre o pedido, na aba Itens (pedido do dono em 09/11/2026); clicar no codigo ou na linha nao
-                      navega, para dar para selecionar e copiar. Codigo e localizacao embaixo do nome (duas colunas a menos). */}
-                  <Link
-                    href={`${href}?aba=itens`}
-                    title="Abrir o pedido na aba Itens"
-                    className="block truncate hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento"
-                  >
-                    {linha.item?.titulo ?? "—"}
-                  </Link>
-                  <span className="flex min-w-0 items-center gap-1 text-xs text-suave">
-                    {linha.item?.sku ? (
-                      <>
-                        <span className="select-text font-mono">{linha.item.sku}</span>
-                        <CopiarCodigo codigo={linha.item.sku} />
-                      </>
-                    ) : null}
-                    {linha.item?.localizacao && (
-                      <span className="truncate" title="Localização no estoque">
-                        {linha.item?.sku ? "· " : ""}
-                        <span className="font-mono">{linha.item.localizacao}</span>
-                      </span>
-                    )}
-                    {linha.quantidadeDeItens > 1 && <span className="whitespace-nowrap">· e mais {linha.quantidadeDeItens - 1}</span>}
-                  </span>
-                </td>
+                {itens ? (
+                  <>
+                    <td className="whitespace-nowrap px-2 py-2 text-right align-top font-medium tabular-nums">
+                      {itens.map((item, indice) => (
+                        <span key={indice} className="block h-10 leading-5" title={item.unidadesPorKit > 1 ? `Kit de ${item.unidadesPorKit} unidades` : undefined}>
+                          {item.quantidade ? `${item.quantidade}x` : "—"}
+                        </span>
+                      ))}
+                    </td>
+                    <td className="max-w-0 px-2 py-2 align-top">
+                      {itens.map((item, indice) => (
+                        <div key={indice} className="h-10">
+                          <ItemDaVenda item={item} href={href} />
+                        </div>
+                      ))}
+                    </td>
+                  </>
+                ) : (
+                  <>
+                    <td
+                      className="whitespace-nowrap px-2 py-2 text-right font-medium tabular-nums"
+                      title={linha.item?.unidadesPorKit > 1 ? `Kit de ${linha.item.unidadesPorKit} unidades` : undefined}
+                    >
+                      {linha.item?.quantidade ? `${linha.item.quantidade}x` : "—"}
+                    </td>
+                    <td className="max-w-0 px-2 py-2">
+                      {/* Com `itens` (o "Enviar hoje") a venda de um produto so nao tem "e mais N" a mostrar. */}
+                      <ItemDaVenda item={linha.item} href={href} maisQuantos={Array.isArray(linha.itens) ? 0 : linha.quantidadeDeItens - 1} />
+                    </td>
+                  </>
+                )}
                 {/* Em cima o valor do anuncio (os produtos); embaixo, so quando o cliente pagou frete, o total com o frete
                     (pedido do dono em 04/11/2026). A forma de pagamento fica na dica (tem aba propria no pedido). */}
                 <td className="whitespace-nowrap px-2 py-2 text-left tabular-nums" title={pagamento ? `Pagamento: ${pagamento}` : undefined}>
@@ -306,6 +389,9 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   <span className="block">{diaMes(linha.dataDaVenda) || "—"}</span>
                   {/* Pedido do Bling sem hora conhecida (o Bling so tem a data): sem a linha da hora. */}
                   {horaDaVendaConhecida(linha) && <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>}
+                </td>
+                <td className="truncate px-2 py-2 font-semibold tabular-nums" title={linha.numeroDaVenda ? `Venda ${linha.numeroDaVenda} no Rise (o número da folha de separação)` : undefined}>
+                  {linha.numeroDaVenda ?? "—"}
                 </td>
                 <td className="truncate px-2 py-2 text-left font-mono text-xs font-semibold">
                   {noCanal ? (

@@ -1,15 +1,14 @@
 import { fotoParaPdf, emParalelo } from "@/lib/compras/dadosDoPdf";
 import { prisma } from "@/lib/db";
 import { FOTO_PRINCIPAL } from "@/lib/pedidos/banco";
-import { linhasDaVenda } from "@/lib/pedidos/folha/dados";
+import { linhasDaVenda, STATUS_DA_FOLHA } from "@/lib/pedidos/folha/dados";
 
 /**
  * O que a folha de separacao le do banco (spec 2026-12-05-folha-de-separacao-design.md). SO LEITURA: abrir o PDF de
  * novo nunca marca venda nenhuma; quem marca "em separacao" e a acao do botao (`marcarParaAFolha`).
  */
 
-/** So a venda que ainda esta nas maos do operador sai no papel; a que ja foi enviada ou cancelada fica de fora. */
-export const STATUS_DA_FOLHA = ["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"];
+export { STATUS_DA_FOLHA };
 /** Teto de vendas numa impressao (50 paginas): a rota monta o PDF inteiro na memoria. */
 export const MAXIMO_DA_FOLHA = 200;
 

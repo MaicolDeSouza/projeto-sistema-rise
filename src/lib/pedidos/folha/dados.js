@@ -35,6 +35,11 @@ const dataValida = (valor) => {
 };
 const soDigitos = (valor) => String(valor ?? "").replace(/\D/g, "");
 
+/** So a venda que ainda esta nas maos do operador sai no papel; a que ja foi enviada ou cancelada fica de fora. */
+export const STATUS_DA_FOLHA = ["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"];
+/** A venda pode ser marcada para a folha? (a mesma regra na tela, que desenha o quadradinho, e no banco, que le) */
+export const vaiNaFolha = (venda) => STATUS_DA_FOLHA.includes(venda?.status);
+
 /** O que vai no codigo de barras e no rodape do bloco: "PV311". */
 export function codigoDaVenda(numero) {
   return `PV${numero}`;

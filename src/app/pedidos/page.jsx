@@ -1,9 +1,8 @@
 import Link from "next/link";
 import { MessageSquareWarning, ShoppingCart } from "lucide-react";
 
-import FiltrosDePedidos from "@/components/pedidos/FiltrosDePedidos";
 import { diaIso } from "@/components/pedidos/formato";
-import TabelaPedidosDeVenda from "@/components/pedidos/TabelaPedidosDeVenda";
+import VendasComSelecao from "@/components/pedidos/VendasComSelecao";
 import { SITUACOES, STATUS, TEXTO_DO_STATUS_DO_ENVIO } from "@/components/pedidos/textos";
 import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
 import { LembrarLista } from "@/components/ui/ListaLembrada";
@@ -13,7 +12,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import ResumoDosCanais from "@/components/pedidos/ResumoDosCanais";
-import { contarEnviosDeHoje, listarPedidosDeVenda, opcoesDasColunas } from "@/lib/pedidos/banco";
+import { contarEmSeparacao, contarEnviosDeHoje, listarPedidosDeVenda, opcoesDasColunas } from "@/lib/pedidos/banco";
 import { projetarLinhaDaLista } from "@/lib/pedidos/projecao";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 
@@ -21,7 +20,8 @@ export const metadata = { title: "Vendas | Sistema Rise" };
 export const dynamic = "force-dynamic";
 
 const CANAIS = ["BLING", "LOJA_INTEGRADA", "MERCADO_LIVRE"];
-const ORDENACOES = ["canal", "numero", "data", "cliente", "total", "status", "lucro"];
+const ORDENACOES = ["canal", "numero", "data", "cliente", "total", "status", "lucro", "venda"];
+const DESPACHOS = ["hoje", "separacao"];
 
 const lista = (valor) => [valor ?? []].flat().map(String);
 const umDe = (valor) => String((Array.isArray(valor) ? valor[0] : valor) ?? "").trim();
@@ -44,6 +44,9 @@ function umMesAntes(dia) {
  * Pedidos de venda (spec 5.10): os pedidos do ML, da LI e do Bling que o worker le a cada 5 minutos. Nesta tela o
  * operador ve primeiro os pedidos que pedem acao e a acao principal e abrir o pedido. Periodo padrao: os ultimos 30
  * dias (`desde`/`ate` na URL, dias de Sao Paulo). O lucro so aparece para quem ve custo (`dado.custo`).
+ *
+ * Folha de separacao (05/12/2026): o operador marca as vendas e imprime a folha (`VendasComSelecao`); o "Enviar hoje" lista
+ * so o que falta imprimir e o "Em separacao", o que ja foi impresso e ainda nao saiu.
  */
 export default async function PedidosDeVendaPage({ searchParams }) {
   const acesso = await exigirAcessoNaPagina("tela.pedidos", "ver");
@@ -63,19 +66,23 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   const codigos = lista(params?.codigo).map((v) => v.trim().slice(0, 100)).filter(Boolean).slice(0, 50);
   const locais = lista(params?.local).map((v) => v.trim().slice(0, 100)).filter(Boolean).slice(0, 50);
   const soComAviso = umDe(params?.aviso) === "1";
-  // "Enviar hoje" (08/11/2026): a postar ate o fim de hoje, atrasados juntos; ignora o periodo.
-  const despacho = umDe(params?.despacho) === "hoje" ? "hoje" : "";
+  // "Enviar hoje" (08/11/2026): a postar ate o fim de hoje, atrasados juntos; ignora o periodo. "Em separacao"
+  // (05/12/2026): as impressas na folha que ainda nao sairam.
+  const despacho = DESPACHOS.includes(umDe(params?.despacho)) ? umDe(params.despacho) : "";
   const agora = new Date();
   const ordenar = ORDENACOES.includes(umDe(params?.ordenar)) ? umDe(params.ordenar) : "";
   const direcao = umDe(params?.direcao) === "asc" ? "asc" : "desc";
   const porPagina = porPaginaDaUrl(umDe(params?.por));
   const paginaPedida = Math.max(1, Number.parseInt(umDe(params?.pagina), 10) || 1);
   const veLucro = acesso.pode("dado.custo", "ver");
+  // Imprimir a folha marca a venda em separacao: sem essa acao, nem quadradinho nem botao.
+  const podeImprimir = acesso.pode("acao.pedidos.marcarSeparacao", "executar");
 
   let resultado = null;
   // As opcoes do filtro de Status e Envio e as caixinhas dos canais saem do mesmo filtro da lista (sem a pagina).
   let opcoes = null;
   let enviosDeHoje = null;
+  let emSeparacao = null;
   let erro = null;
   try {
     const filtro = {
@@ -96,10 +103,11 @@ export default async function PedidosDeVendaPage({ searchParams }) {
       direcao,
       porPagina,
     };
-    [resultado, opcoes, enviosDeHoje] = await Promise.all([
+    [resultado, opcoes, enviosDeHoje, emSeparacao] = await Promise.all([
       listarPedidosDeVenda({ ...filtro, pagina: paginaPedida }),
       opcoesDasColunas(filtro),
       contarEnviosDeHoje(agora),
+      contarEmSeparacao(agora),
     ]);
     // Pagina alem do fim (link antigo, filtro que encolheu a lista): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(resultado.total / porPagina));
@@ -135,48 +143,41 @@ export default async function PedidosDeVendaPage({ searchParams }) {
       {/* As Metricas de faturamento (25/11/2026) tem o periodo delas, sem os filtros da lista; nascem no mes atual. */}
       <ResumoDosCanais hoje={hoje} />
 
-      <FiltrosDePedidos
-        busca={busca}
-        desde={desde}
-        ate={ate}
-        hoje={hoje}
-        canais={canais}
-        situacoes={situacoes}
-        soComAviso={soComAviso}
-        contagemDasSituacoes={opcoes?.contagemDasSituacoes ?? null}
-        enviarHoje={{ ativo: despacho === "hoje", total: enviosDeHoje }}
-        navegacao={
-          <div className="ml-auto flex items-end gap-6">
-            {/* O "Lucro no período" que morava aqui saiu em 12/11/2026: a caixinha Geral do ResumoDosCanais mostra o lucro. */}
-            <NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />
-          </div>
-        }
-      />
-
-      {!erro && linhas.length === 0 ? (
-        <EmptyState
-          icone={ShoppingCart}
-          titulo={filtrando ? "Nenhum pedido com esses filtros." : "Nenhum pedido lido ainda."}
-          descricao={filtrando ? "Mude o período ou tire um filtro." : "O worker lê o ML, a LI e o Bling a cada 5 minutos."}
-        />
-      ) : (
-        linhas.length > 0 && (
-          <>
-            <TabelaPedidosDeVenda linhas={linhas} ordenar={ordenar} direcao={direcao} veLucro={veLucro} opcoes={opcoes} filtros={{ situacoes, codigos, locais }} agora={agora.toISOString()} />
-            {totalPaginas > 1 && (
-              <div className="mt-4">
-                <Paginacao
-                  pagina={pagina}
-                  totalPaginas={totalPaginas}
-                  total={total}
-                  primeiro={(pagina - 1) * porPagina + 1}
-                  ultimo={(pagina - 1) * porPagina + linhas.length}
-                />
-              </div>
-            )}
-          </>
-        )
-      )}
+      <VendasComSelecao
+        // O endereco dos filtros: outro filtro, outra busca ou outra pagina zera a marcacao da folha.
+        chave={JSON.stringify(params ?? {})}
+        podeImprimir={podeImprimir}
+        filtros={{
+          busca,
+          desde,
+          ate,
+          hoje,
+          canais,
+          situacoes,
+          soComAviso,
+          contagemDasSituacoes: opcoes?.contagemDasSituacoes ?? null,
+          enviarHoje: { ativo: despacho === "hoje", total: enviosDeHoje },
+          emSeparacao: { ativo: despacho === "separacao", total: emSeparacao?.total ?? 0, atrasadas: emSeparacao?.atrasadas ?? 0 },
+        }}
+        // O "Lucro no período" que morava aqui saiu em 12/11/2026: a caixinha Geral do ResumoDosCanais mostra o lucro.
+        navegacao={<NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />}
+        tabela={linhas.length > 0 ? { linhas, ordenar, direcao, veLucro, opcoes, filtros: { situacoes, codigos, locais }, agora: agora.toISOString() } : null}
+      >
+        {!erro && linhas.length === 0 ? (
+          <EmptyState
+            icone={ShoppingCart}
+            titulo={filtrando ? "Nenhum pedido com esses filtros." : "Nenhum pedido lido ainda."}
+            descricao={filtrando ? "Mude o período ou tire um filtro." : "O worker lê o ML, a LI e o Bling a cada 5 minutos."}
+          />
+        ) : (
+          linhas.length > 0 &&
+          totalPaginas > 1 && (
+            <div className="mt-4">
+              <Paginacao pagina={pagina} totalPaginas={totalPaginas} total={total} primeiro={(pagina - 1) * porPagina + 1} ultimo={(pagina - 1) * porPagina + linhas.length} />
+            </div>
+          )
+        )}
+      </VendasComSelecao>
     </>
   );
 }
