@@ -9430,6 +9430,9 @@ Pedido do dono: achar os produtos parados há mais de 3 meses e usar promoções
 - **Lucro de hoje na janela Promoção** (Opção 1 do dono em 04/12/2026): embaixo do lucro da promoção, em cinza, "hoje R$X" = o
   lucro no preço atual sem promoção, pela mesma conta (`lucroML` no anúncio do ML, `lucroLojaBalcao` no preço de tabela na Loja
   Integrada e no balcão; `LucroDeHoje` em `JanelaPromocao.jsx`). Aparece mesmo antes de digitar o preço.
+- **Aba Mercado Livre da janela Promoção** (pedido do dono em 04/12/2026): janela mais larga (`max-w-5xl`), o título do anúncio e
+  o nome de cada campanha inteiros (sem cortar), o MLB ao lado do código e os botões **Ver no ML** e **Painel do ML** embaixo de
+  cada anúncio (`linkDoAnuncioML`/`linkDoPainelML` de `canaisDeVenda/ml/rotulos.js`).
 - **Enviar mudanças do ML que SOBE o preço** de um anúncio com promoção ativa **pergunta antes** ("Subir o preço tira o anúncio da
   promoção ..."), pelo `confirmarPromocao`; comparado com o `original_price` lido do item. Leitura que falha também pergunta.
 

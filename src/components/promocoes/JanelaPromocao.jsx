@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Loader2, Mail, X } from "lucide-react";
+import { ExternalLink, LayoutList, Loader2, Mail, X } from "lucide-react";
 
 import { criarPromocaoAcao, lerParaPromocaoAcao } from "@/app/canais-de-venda/promocoes/acoes";
 import Pergunta from "@/components/compras/Pergunta";
 import { diaDeSP, fimDoUltimoDia, inicioDoDia, somarDias } from "@/components/promocoes/datas";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
+import { linkDoAnuncioML, linkDoPainelML } from "@/lib/canaisDeVenda/ml/rotulos";
 import { emDinheiro } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 import { DESCONTO_MINIMO_ML, DIAS_MAXIMOS, faixasDasAmostras, lucroLojaBalcao, lucroML, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
@@ -269,7 +270,7 @@ export default function JanelaPromocao({ linha, aoFechar }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" {...propsDoFundo(pedirFechar)}>
-      <section role="dialog" aria-modal="true" aria-labelledby="promocao-titulo" className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-lg border border-borda bg-superficie shadow-2xl">
+      <section role="dialog" aria-modal="true" aria-labelledby="promocao-titulo" className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-lg border border-borda bg-superficie shadow-2xl">
         <header className="flex items-start justify-between gap-4 px-5 pt-4">
           <div className="min-w-0">
             <h2 id="promocao-titulo" className="font-semibold">
@@ -462,7 +463,6 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                         {linhasML.map((l) => {
                           const { anuncio } = l;
                           const estado = anuncioML(anuncio.id);
-                          const convite = anuncio.convites[0];
                           return (
                             <tr key={anuncio.id} className={anuncio.erro || estado.agendado ? "text-suave" : ""} title={anuncio.erro ?? undefined}>
                               <td className="px-2 py-2">
@@ -475,20 +475,34 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                                   aria-label={`Incluir ${anuncio.codigo}`}
                                 />
                               </td>
-                              <td className="max-w-0 px-2 py-2">
-                                <span className="block truncate" title={anuncio.titulo}>
-                                  {anuncio.titulo}
-                                </span>
-                                <span className="flex items-center gap-2 text-xs text-suave">
+                              <td className="px-2 py-2">
+                                {/* Nome e campanha inteiros (pedido do dono em 04/12/2026: o nome cortado nao dizia qual anuncio nem qual promocao). */}
+                                <span className="block font-medium">{anuncio.titulo}</span>
+                                <span className="flex flex-wrap items-center gap-x-2 text-xs text-suave">
                                   <span className="font-mono">{anuncio.codigo}</span>
+                                  {anuncio.mlb && <span className="font-mono">{anuncio.mlb}</span>}
                                   {anuncio.unidades !== 1 && <span>{anuncio.unidades ? `Kit de ${anuncio.unidades}` : "Kit"}</span>}
                                   {estado.agendado && <span className="text-emerald-800">agendada</span>}
-                                  {convite && (
-                                    <span className="inline-flex items-center gap-1 text-sky-800" title={anuncio.convites.map((c) => c.nome).join("\n")}>
-                                      <Mail size={12} aria-hidden="true" />
-                                      {convite.nome}
-                                      {convite.mlBancaPercentual ? ` (ML banca ${convite.mlBancaPercentual}%)` : ""}
-                                    </span>
+                                </span>
+                                {anuncio.convites.map((c) => (
+                                  <span key={c.id ?? c.nome} className="flex items-center gap-1 text-xs text-sky-800">
+                                    <Mail size={12} aria-hidden="true" className="shrink-0" />
+                                    {c.nome}
+                                    {c.mlBancaPercentual ? ` (ML banca ${c.mlBancaPercentual}%)` : ""}
+                                  </span>
+                                ))}
+                                <span className="mt-1 flex gap-2">
+                                  {linkDoAnuncioML(anuncio.mlb) && (
+                                    <a href={linkDoAnuncioML(anuncio.mlb)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-borda px-2 py-0.5 text-xs text-acento hover:bg-fundo">
+                                      <ExternalLink size={12} aria-hidden="true" />
+                                      Ver no ML
+                                    </a>
+                                  )}
+                                  {linkDoPainelML(anuncio.mlb) && (
+                                    <a href={linkDoPainelML(anuncio.mlb)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-borda px-2 py-0.5 text-xs text-acento hover:bg-fundo">
+                                      <LayoutList size={12} aria-hidden="true" />
+                                      Painel do ML
+                                    </a>
                                   )}
                                 </span>
                               </td>
