@@ -10,6 +10,9 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { linkDoAnuncioML, linkDoPainelML } from "@/lib/canaisDeVenda/ml/rotulos";
 import { emDinheiro } from "@/lib/dinheiro";
+
+// O mesmo botao de link do rodape do editor do ML (`EditorAnuncioML.jsx`), para as duas janelas parecerem iguais.
+const CLASSE_DO_LINK = "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-borda px-3.5 py-2 font-medium text-acento hover:bg-fundo";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 import { DESCONTO_MINIMO_ML, DIAS_MAXIMOS, faixasDasAmostras, lucroLojaBalcao, lucroML, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
 
@@ -220,6 +223,8 @@ export default function JanelaPromocao({ linha, aoFechar }) {
   })();
 
   const motivo = aba === "loja" ? motivoLoja : motivoML;
+  // Os links do anuncio no rodape, como no editor do ML: so na aba do ML e com um anuncio so (com varios, nao se saberia de qual).
+  const mlbDoRodape = aba === "ml" && dados?.ml.anuncios.length === 1 && linkDoAnuncioML(dados.ml.anuncios[0].mlb) ? dados.ml.anuncios[0].mlb : null;
 
   async function aplicar() {
     setOcupado(true);
@@ -491,6 +496,8 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                                     {c.mlBancaPercentual ? ` (ML banca ${c.mlBancaPercentual}%)` : ""}
                                   </span>
                                 ))}
+                                {/* Com um anuncio so, os links moram no rodape (pedido do dono em 04/12/2026, igual ao editor do ML); com varios, cada linha leva os seus. */}
+                                {dados.ml.anuncios.length > 1 && (
                                 <span className="mt-1 flex gap-2">
                                   {linkDoAnuncioML(anuncio.mlb) && (
                                     <a href={linkDoAnuncioML(anuncio.mlb)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded border border-borda px-2 py-0.5 text-xs text-acento hover:bg-fundo">
@@ -505,6 +512,7 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                                     </a>
                                   )}
                                 </span>
+                                )}
                               </td>
                               <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{anuncio.preco ? emDinheiro(anuncio.preco) : "—"}</td>
                               <td className="px-2 py-2">
@@ -549,7 +557,17 @@ export default function JanelaPromocao({ linha, aoFechar }) {
         </div>
 
         <footer className="flex items-center justify-end gap-3 border-t border-borda px-5 py-3">
-          {motivo && dados && <span className="mr-auto truncate text-sm text-suave" title={motivo}>{motivo}</span>}
+          {mlbDoRodape && (
+            <span className="flex shrink-0 gap-3 text-sm">
+              <a href={linkDoPainelML(mlbDoRodape)} target="_blank" rel="noreferrer" title={`Abre ${mlbDoRodape} na lista de anúncios do painel do Mercado Livre`} className={CLASSE_DO_LINK}>
+                Abrir no painel do ML <ExternalLink size={14} aria-hidden="true" />
+              </a>
+              <a href={linkDoAnuncioML(mlbDoRodape)} target="_blank" rel="noreferrer" title={`Abre a página do anúncio ${mlbDoRodape} no Mercado Livre`} className={CLASSE_DO_LINK}>
+                Abrir no ML <ExternalLink size={14} aria-hidden="true" />
+              </a>
+            </span>
+          )}
+          {motivo && dados ? <span className="mr-auto truncate text-sm text-suave" title={motivo}>{motivo}</span> : <span className="mr-auto" />}
           <button type="button" onClick={pedirFechar} disabled={ocupado} className="rounded-md border border-borda px-3 py-2 text-sm hover:bg-fundo disabled:opacity-50">
             Cancelar
           </button>
