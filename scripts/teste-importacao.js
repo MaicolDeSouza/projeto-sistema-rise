@@ -227,6 +227,11 @@ try {
   const NCM_ZZ = "0000.00.01"; // NCM de teste na tabela de aliquotas (apagado no fim)
   const NCM_INEXISTENTE = "9999.99.99";
   const limpar = async () => {
+    await prisma.estudoImportacao.deleteMany({ where: { pedidoDeCompraOrigem: { numero: 97000001 } } });
+    await prisma.pedidoDeCompra.deleteMany({ where: { numero: 97000001 } });
+    await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-IMP-" } } });
+    await prisma.fornecedor.deleteMany({ where: { nome: "ZZ IMP Fornecedor" } });
+    await prisma.fonteColeta.deleteMany({ where: { nome: "ZZ IMP Fonte" } });
     await prisma.estudoImportacao.deleteMany({ where: { titulo: { startsWith: "ZZ-IMP" } } });
     await prisma.modeloDespesasImportacao.deleteMany({ where: { nome: { startsWith: "ZZ-IMP" } } });
     await prisma.aliquotaNcm.deleteMany({ where: { ncm: { in: [NCM_ZZ, NCM_INEXISTENTE] } } });
@@ -328,6 +333,63 @@ try {
     conferir("aliquota lista pela busca, em numero", [achadas.length, achadas[0]?.ii], [1, 0.108]);
     await banco.excluirAliquota(NCM_ZZ);
     conferir("aliquota exclui", (await banco.listarAliquotas({ busca: NCM_ZZ })).length, 0);
+
+    console.log("Itens pela lista do fornecedor e pelo pedido de compra");
+    const cot5 = { valor: 5, data: "2026-12-05", origem: "teste" };
+    const fonteZz = await prisma.fonteColeta.create({ data: { nome: "ZZ IMP Fonte", dominio: "zz-imp.invalid", tipo: "FORNECEDOR" } });
+    const fornZz = await prisma.fornecedor.create({ data: { nome: "ZZ IMP Fornecedor", fonteId: fonteZz.id, moedaLista: "USD", fatorImportacao: 2.2 } });
+    const coletado = (codigo, nome, normal, usd) => ({
+      fonteId: fonteZz.id, chave: `codigo:${codigo}`, origem: "arquivo", codigo, nome, precoNormal: normal,
+      precoOriginal: { moeda: "USD", valor: usd, cotacao: 5, cotacaoData: "2026-12-05", cotacaoOrigem: "teste", fator: 2.2 },
+    });
+    const colA = await prisma.produtoColetado.create({ data: coletado("ZZ-IMP-A", "ZZ IMP Placa Arduino", 22, 2.5) });
+    await prisma.produtoColetado.create({ data: coletado("ZZ-IMP-B", "ZZ IMP Sensor", 11, 1.25) });
+    const prodA = await prisma.produto.create({ data: { sku: "ZZ-IMP-P1", tituloBase: "ZZ IMP P1", ncm: "8473.30.49", pesoKg: 0.1 } });
+    const prodB = await prisma.produto.create({ data: { sku: "ZZ-IMP-P2", tituloBase: "ZZ IMP P2", ncm: "9999.99.99", pesoKg: 0.05 } });
+    const vincA = await prisma.produtoFornecedor.create({ data: { produtoId: prodA.id, fornecedorId: fornZz.id, codigo: "ZZ-IMP-A", descricao: "ZZ IMP Placa Arduino", precoFornecedor: 22, precoCusto: 10 } });
+    await prisma.produtoFornecedor.create({ data: { produtoId: prodB.id, fornecedorId: fornZz.id, codigo: "ZZ-IMP-SEM", descricao: "ZZ IMP Sem lista", precoFornecedor: 22, precoCusto: 10 } });
+    const pedidoZz = await prisma.pedidoDeCompra.create({
+      data: {
+        numero: 97000001, fornecedorId: fornZz.id,
+        itens: { create: [
+          { produtoId: prodA.id, vinculoId: vincA.id, quantidade: 100, precoUnitario: 22, ordem: 0 },
+          { produtoId: prodB.id, quantidade: 50, precoUnitario: 22, ordem: 1 },
+        ] },
+      },
+      include: { itens: { orderBy: { ordem: "asc" } } },
+    });
+
+    const achados = await banco.buscarNaListaDoFornecedor({ fornecedorId: fornZz.id, busca: "arduino" });
+    conferir(
+      "busca na lista acha pelo nome e traz US$",
+      achados.map((x) => [x.nome, x.codigo, x.precoUsd, x.ncm, x.produtoId, x.pesoKg, x.produtoColetadoId]),
+      [["ZZ IMP Placa Arduino", "ZZ-IMP-A", 2.5, "8473.30.49", prodA.id, 0.1, colA.id]],
+    );
+    conferir("busca vazia traz a lista do fornecedor", (await banco.buscarNaListaDoFornecedor({ fornecedorId: fornZz.id })).length, 2);
+
+    const antes = JSON.stringify(await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoZz.id }, include: { itens: { orderBy: { ordem: "asc" } } } }));
+    const doPedido = await banco.criarEstudoDoPedido(pedidoZz.id, { usuario: "teste", cotacao: cot5 });
+    const e = await banco.lerEstudo(doPedido.id);
+    conferir("estudo do pedido: titulo, fornecedor e origem", [e.estudo.titulo, e.estudo.fornecedorId, e.estudo.pedidoDeCompraOrigemId, e.estudo.cotacao], ["Pedido PC-97000001", fornZz.id, pedidoZz.id, 5]);
+    conferir(
+      "pedido vira estudo com US$ da lista",
+      [e.itens[0].descricao, e.itens[0].quantidade, e.itens[0].precoUsd, e.itens[0].ncm, e.itens[0].pesoKg, e.itens[0].produtoId, e.itens[0].produtoColetadoId, e.itens[0].origemAliquotas, e.itens[0].ii],
+      ["ZZ IMP Placa Arduino", 100, 2.5, "8473.30.49", 0.1, prodA.id, colA.id, "TABELA", 0.108],
+    );
+    conferir(
+      "item sem lista usa o preço do pedido convertido",
+      [e.itens[1].quantidade, e.itens[1].precoUsd, e.itens[1].produtoColetadoId, e.itens[1].origemAliquotas, doPedido.origensDoPreco],
+      [50, 2, null, "SEM_NCM", ["LISTA", "PEDIDO_CONVERTIDO"]],
+    );
+    const depois = JSON.stringify(await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoZz.id }, include: { itens: { orderBy: { ordem: "asc" } } } }));
+    conferir("copiar nao altera o pedido", depois, antes);
+    let erroPedido = null;
+    try {
+      await banco.criarEstudoDoPedido("nao-existe", { usuario: "teste", cotacao: cot5 });
+    } catch (x) {
+      erroPedido = x.message;
+    }
+    conferir("pedido inexistente recusa", /pedido/i.test(erroPedido || ""), true);
   } finally {
     await limpar();
   }

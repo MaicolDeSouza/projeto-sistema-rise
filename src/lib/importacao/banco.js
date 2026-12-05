@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
+import { numeroDoPedido } from "@/lib/compras/regras";
 
 /**
  * Banco do Estudo de importacao (spec 2026-12-05-estudo-de-importacao-design.md). Sem conferencia de acesso: quem chama
@@ -451,4 +452,122 @@ export async function salvarAliquota({ ncm, ii = 0, ipi = 0, pis = 0, cofins = 0
 
 export async function excluirAliquota(ncm) {
   await prisma.aliquotaNcm.deleteMany({ where: { ncm } });
+}
+
+// ---------- itens pela lista do fornecedor e pelo pedido de compra ----------
+
+const semCodigo = (c) => !c || String(c).trim() === "" || String(c).trim().toUpperCase() === "N/A";
+
+/**
+ * O preco do coletado em dolar. Lista em dolar ja traz o valor original (`precoOriginal.valor`, o que a lista dizia);
+ * lista em reais divide pelo dolar. Regra do dono: preco NORMAL, o promocional so na falta dele (`normal ?? promocional`).
+ */
+function precoUsdDoColetado(c, cotacao) {
+  const original = c.precoOriginal;
+  if (original && original.moeda === "USD" && Number.isFinite(Number(original.valor))) return Number(original.valor);
+  const reais = num(c.precoNormal) ?? num(c.precoPromocional);
+  if (reais === null || !cotacao) return null;
+  return reais / cotacao;
+}
+
+/**
+ * Acha o coletado do vinculo, pela mesma regra do custo que segue a varredura (`atualizarCustosDosVinculos`): pelo codigo;
+ * vinculo sem codigo ("N/A" conta como sem) casa com o item sem codigo da fonte de mesmo nome. Nunca "N/A" com "N/A".
+ */
+function coletadoDoVinculo(vinculo, coletados) {
+  if (!vinculo) return null;
+  const achados = semCodigo(vinculo.codigo)
+    ? coletados.filter((c) => String(c.codigo ?? "").toUpperCase() === "N/A" && c.nome === vinculo.descricao)
+    : coletados.filter((c) => String(c.codigo ?? "").toLowerCase() === String(vinculo.codigo).toLowerCase());
+  return achados.sort((a, b) => b.vistoEm - a.vistoEm)[0] ?? null;
+}
+
+/**
+ * A busca da lista do fornecedor (os `ProdutoColetado` da fonte dele), para montar o estudo item a item. Traz o produto do
+ * Rise quando o vinculo do fornecedor aponta para o coletado (por codigo, ou pelo nome na lista sem codigo): dele vem o
+ * NCM e o peso. So le.
+ * `cotacao` (numero) e so para o teste; lista em reais sem ele busca o dolar do dia.
+ */
+export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 30, cotacao } = {}) {
+  const fornecedor = await prisma.fornecedor.findUnique({ where: { id: fornecedorId }, select: { fonteId: true } });
+  if (!fornecedor?.fonteId) return [];
+  const palavras = String(busca ?? "").trim().split(/\s+/).filter(Boolean);
+  const where = {
+    fonteId: fornecedor.fonteId,
+    AND: palavras.map((p) => ({ OR: [{ nome: { contains: p, mode: "insensitive" } }, { codigo: { contains: p, mode: "insensitive" } }] })),
+  };
+  const coletados = await prisma.produtoColetado.findMany({ where, orderBy: [{ nome: "asc" }, { id: "asc" }], take: Math.max(1, Number(limite) || 30) });
+  if (!coletados.length) return [];
+  const vinculos = await prisma.produtoFornecedor.findMany({
+    where: { fornecedorId },
+    include: { produto: { select: { id: true, ncm: true, pesoKg: true } } },
+    orderBy: { criadoEm: "asc" },
+  });
+  let dolar = cotacao ?? null;
+  if (!dolar && coletados.some((c) => c.precoOriginal?.moeda !== "USD")) dolar = (await garantirCotacaoDoDia()).valor;
+  return coletados.map((c) => {
+    const vinculo = vinculos.find((v) => coletadoDoVinculo(v, [c]));
+    return {
+      produtoColetadoId: c.id,
+      nome: c.nome,
+      codigo: c.codigo,
+      precoUsd: precoUsdDoColetado(c, dolar),
+      ncm: vinculo?.produto.ncm ?? c.ncm ?? null,
+      ...(vinculo ? { produtoId: vinculo.produto.id, pesoKg: num(vinculo.produto.pesoKg) } : {}),
+    };
+  });
+}
+
+/**
+ * Copia um pedido de compra para um estudo novo (so le o pedido). Cada item vem na ordem do pedido, na unidade do
+ * fornecedor. O preco em dolar e o da lista do fornecedor quando o vinculo acha o coletado; senao e o `precoUnitario` do
+ * pedido (que ja tem o fator da importacao dentro) em dolar: ÷ cotacao ÷ fator do fornecedor. Sem coluna para a origem do
+ * preco, ela volta no resultado (`origensDoPreco`: "LISTA" ou "PEDIDO_CONVERTIDO", um por item).
+ * @returns {Promise<{ id: string, numero: number, origensDoPreco: string[] }>}
+ */
+export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
+  const pedido = await prisma.pedidoDeCompra.findUnique({
+    where: { id: pedidoDeCompraId },
+    include: { fornecedor: true, itens: { orderBy: { ordem: "asc" }, include: { produto: { select: { id: true, tituloBase: true, ncm: true, pesoKg: true } } } } },
+  });
+  if (!pedido) throw erro("Pedido de compra não encontrado.");
+  const c = cotacao ?? (await garantirCotacaoDoDia());
+  if (!Number.isFinite(c.valor) || c.valor <= 0) throw erro("A cotação do dólar precisa ser maior que zero.");
+  const fator = num(pedido.fornecedor.fatorImportacao) ?? 1;
+
+  const coletados = pedido.fornecedor.fonteId ? await prisma.produtoColetado.findMany({ where: { fonteId: pedido.fornecedor.fonteId } }) : [];
+  const vinculos = await prisma.produtoFornecedor.findMany({
+    where: { fornecedorId: pedido.fornecedorId, produtoId: { in: pedido.itens.map((i) => i.produtoId) } },
+    orderBy: { criadoEm: "asc" },
+  });
+
+  const origensDoPreco = [];
+  const itens = pedido.itens.map((item) => {
+    const vinculo = vinculos.find((v) => v.id === item.vinculoId) ?? vinculos.find((v) => v.produtoId === item.produtoId);
+    const coletado = coletadoDoVinculo(vinculo, coletados);
+    const daLista = coletado ? precoUsdDoColetado(coletado, c.valor) : null;
+    const usd = daLista ?? (num(item.precoUnitario) ?? 0) / c.valor / fator;
+    origensDoPreco.push(daLista !== null ? "LISTA" : "PEDIDO_CONVERTIDO");
+    const nome = coletado?.nome ?? item.nomeNoFornecedor ?? vinculo?.descricao ?? null;
+    return {
+      descricao: nome || item.produto.tituloBase,
+      nomeNoFornecedor: nome,
+      produtoId: item.produtoId,
+      produtoColetadoId: coletado?.id ?? null,
+      ncm: item.produto.ncm,
+      quantidade: item.quantidade,
+      precoUsd: usd,
+      pesoKg: num(item.produto.pesoKg),
+    };
+  });
+
+  const estudo = await criarEstudo({ titulo: `Pedido ${numeroDoPedido(pedido.numero)}`, fornecedorId: pedido.fornecedorId, pedidoDeCompraOrigemId: pedido.id, cotacao: c });
+  try {
+    // Pelo mesmo caminho do Salvar: as aliquotas vem da tabela do NCM e a origem delas fica registrada.
+    await salvarEstudo(estudo.id, { itens });
+  } catch (e) {
+    await prisma.estudoImportacao.deleteMany({ where: { id: estudo.id } });
+    throw e;
+  }
+  return { ...estudo, origensDoPreco };
 }
