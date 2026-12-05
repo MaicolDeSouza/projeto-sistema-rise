@@ -3769,12 +3769,14 @@ console.log("\n— Nightech: catalogo do portal —");
     indisponiveis: [item("ROB0003", { preco: 2.09, imagem: null }), item("ROB0002", { preco: 99 })],
     imports: { data1: "22/01", data2: "" },
     scarcityLimite: 20,
+    // O que baixarCatalogoDaNightech junta de /api/promocoes: no catalogo o ROB0047 vem com o promocional (1,05).
+    promocoes: [{ sku: "ROB0047", descricao: "x", imagem: null, precoAntigo: 1.29, precoNovo: 1.05, desconto: 19 }],
   };
   conferir("nightech: reconhece o catalogo do portal (e nao outro JSON)", [ehCatalogoDaNightech(catalogo), ehCatalogoDaNightech([{ sku: "A" }]), ehCatalogoDaNightech({ produtos: [] })], [true, false, false]);
 
   const brutos = brutosDaNightech(catalogo);
-  conferir("nightech: disponiveis e indisponiveis, codigo repetido fica com o disponivel", brutos.map((b) => [b.sku, b.preco, b.estoque]), [
-    ["ROB0002", 3.25, 3320], ["ROB0010", 7.89, 0], ["ROB0047", 1.05, 12092], ["ROB0003", 2.09, 0],
+  conferir("nightech: disponiveis e indisponiveis, codigo repetido fica com o disponivel; promocao = normal do precoAntigo", brutos.map((b) => [b.sku, b.preco, b.precoPromocional, b.estoque]), [
+    ["ROB0002", 3.25, null, 3320], ["ROB0010", 7.89, null, 0], ["ROB0047", 1.29, 1.05, 12092], ["ROB0003", 2.09, null, 0],
   ]);
   conferir("nightech: a chegar com a data da carga", [brutos[0].a_chegar, brutos[0].aChegarPrevisao, brutos[2].a_chegar, brutos[2].aChegarPrevisao], [500, "Chegada prevista 22/01: 500 un.", null, null]);
   conferir("nightech: foto com o endereco do portal; NCM vazio fica nulo", [brutos[0].imagens, brutos[3].imagens, brutos[2].ncm], [["https://nightech-production.up.railway.app/produtos/ROB0002.jpg"], [], null]);
@@ -3788,6 +3790,9 @@ console.log("\n— Nightech: catalogo do portal —");
   conferir("nightech: em estoque e a chegar com previsao", linha("ROB0002"), [3320, 3.25, 500, "Chegada prevista 22/01: 500 un.", "IN_STOCK", "8473.30.49"]);
   conferir("nightech: so chegando = pronta 0 e a chegar", linha("ROB0010"), [0, 7.89, 30, "Chegada prevista 22/01: 30 un.", "OUT_OF_STOCK", "8473.30.49"]);
   conferir("nightech: indisponivel = 0, com o preco de referencia", linha("ROB0003"), [0, 2.09, null, undefined, "OUT_OF_STOCK", "8473.30.49"]);
+  const emPromocao = linhaDoProduto(lido.produtos.find((p) => p.code === "ROB0047"), { origem: "arquivo" });
+  const semPromocao = linhaDoProduto(lido.produtos.find((p) => p.code === "ROB0002"), { origem: "arquivo" });
+  conferir("nightech: em promocao grava o normal e o promocional separados", [emPromocao.precoNormal, emPromocao.precoPromocional, semPromocao.precoPromocional], [1.29, 1.05, null]);
   const rob2 = linhaDoProduto(lido.produtos.find((p) => p.code === "ROB0002"), { origem: "arquivo" });
   const relida = linhaDoProduto(produtoDaLinha({ ...rob2, precosPorQuantidade: null, multiploVenda: null }), { origem: "arquivo" });
   conferir("nightech: assinatura igual depois de gravar e reler", relida.hashConteudo, rob2.hashConteudo);
@@ -3795,7 +3800,7 @@ console.log("\n— Nightech: catalogo do portal —");
 
   // Portal falso: o que cada pedido levou e o que voltou.
   const muitos = { ...catalogo, produtos: Array.from({ length: 120 }, (_, i) => item(`ROB${String(i).padStart(4, "0")}`, { estoque: i })) };
-  const portalFalso = ({ senhaCerta = "certa", statusCatalogo = 200, corpo = muitos, csrf = "tok123" } = {}) => {
+  const portalFalso = ({ senhaCerta = "certa", statusCatalogo = 200, corpo = muitos, csrf = "tok123", statusPromocoes = 200 } = {}) => {
     const pedidos = [];
     const pedir = async (url, opcoes = {}) => {
       pedidos.push({ url, metodo: opcoes.metodo ?? "GET", cookie: opcoes.cabecalhos?.Cookie ?? null, corpo: opcoes.corpo ?? null });
@@ -3809,24 +3814,32 @@ console.log("\n— Nightech: catalogo do portal —");
         if (!logado) return { status: 401, bytes: Buffer.from("{}") };
         return { status: statusCatalogo, bytes: Buffer.from(typeof corpo === "string" ? corpo : JSON.stringify(corpo)), truncado: false };
       }
+      if (url.endsWith("/api/promocoes")) {
+        return { status: statusPromocoes, bytes: Buffer.from(JSON.stringify({ skus: ["ROB0001"], items: [{ sku: "ROB0001", precoAntigo: 2, precoNovo: 1 }] })) };
+      }
       return { status: 404 };
     };
     return { pedir, pedidos };
   };
   const certo = portalFalso();
   const baixado = await baixarCatalogoDaNightech({ senha: "certa", pedir: certo.pedir, base: "https://portal.teste" });
-  conferir("nightech: entra com a senha e o csrf do cookie, e baixa o catalogo", [
+  const guardado = JSON.parse(new TextDecoder().decode(baixado.arquivos[0].bytes));
+  conferir("nightech: entra com a senha e o csrf do cookie, e baixa o catalogo e as promocoes", [
     certo.pedidos.map((p) => `${p.metodo} ${p.url}`),
     JSON.parse(certo.pedidos[1].corpo),
     certo.pedidos[2].cookie,
     baixado.arquivos?.map((a) => a.nome),
     baixado.total,
+    guardado.promocoes,
+    brutosDaNightech(guardado).find((b) => b.sku === "ROB0001")?.preco,
   ], [
-    ["GET https://portal.teste/acesso", "POST https://portal.teste/api/acesso", "GET https://portal.teste/api/catalogo"],
+    ["GET https://portal.teste/acesso", "POST https://portal.teste/api/acesso", "GET https://portal.teste/api/catalogo", "GET https://portal.teste/api/promocoes"],
     { senha: "certa", csrf: "tok123" },
     "nt_csrf=tok123; nt_sessao=abc",
     ["nightech-portal.json"],
     122,
+    [{ sku: "ROB0001", precoAntigo: 2, precoNovo: 1 }],
+    2,
   ]);
   const semSenha = await baixarCatalogoDaNightech({ senha: "", pedir: certo.pedir });
   const errada = await baixarCatalogoDaNightech({ senha: "outra", pedir: portalFalso().pedir, base: "https://portal.teste" });
@@ -3834,13 +3847,15 @@ console.log("\n— Nightech: catalogo do portal —");
   const quebrado = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ corpo: "<html>" }).pedir, base: "https://portal.teste" });
   const foraDoAr = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ statusCatalogo: 502 }).pedir, base: "https://portal.teste" });
   const semCsrf = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ csrf: null }).pedir, base: "https://portal.teste" });
-  conferir("nightech: cada falha vira erro com a causa, sem arquivo", [semSenha, errada, curto, quebrado, foraDoAr, semCsrf].map((r) => [r.erro, r.arquivos]), [
+  const semPromocoes = await baixarCatalogoDaNightech({ senha: "certa", pedir: portalFalso({ statusPromocoes: 500 }).pedir, base: "https://portal.teste" });
+  conferir("nightech: cada falha vira erro com a causa, sem arquivo", [semSenha, errada, curto, quebrado, foraDoAr, semCsrf, semPromocoes].map((r) => [r.erro, r.arquivos]), [
     ["senha do portal da Nightech não configurada (NIGHTECH_SENHA no .env)", undefined],
     ["o portal da Nightech recusou a senha (NIGHTECH_SENHA)", undefined],
     ["o portal da Nightech devolveu só 3 produto(s) disponíveis", undefined],
     ["o catálogo do portal da Nightech não veio em JSON", undefined],
     ["catálogo do portal da Nightech não baixou (HTTP 502)", undefined],
     ["portal da Nightech não entregou o cookie de acesso (HTTP 200)", undefined],
+    ["promoções do portal da Nightech não lidas (HTTP 500): sem elas o preço normal dos itens em promoção ficaria errado", undefined],
   ]);
 }
 

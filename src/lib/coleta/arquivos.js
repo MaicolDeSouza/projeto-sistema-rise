@@ -225,7 +225,8 @@ function comoProduto(bruto, { fonte, origem, imagens, modalidade, previsoes }) {
       // Num arquivo que E a lista de reserva, o preco da linha e o de reserva:
       // nao ha preco de pronta entrega ali para guardar.
       normal: foraDaPronta ? null : preco,
-      promotional: null,
+      // So o leitor que sabe qual e o promocional o informa (portal da Nightech, 04/12/2026); os outros seguem sem.
+      promotional: !foraDaPronta && typeof bruto.precoPromocional === "number" ? bruto.precoPromocional : null,
       reserva: deReserva ? preco : deMontagem ? null : precoReserva,
       comImpostos: foraDaPronta ? null : precoComImpostos(preco, impostos),
       // So nas listas com modalidade (pagina do portal): a planilha comum nao ganha a chave, e a assinatura dos

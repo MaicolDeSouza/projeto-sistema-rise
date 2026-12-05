@@ -97,8 +97,31 @@ export async function baixarCatalogoDaNightech({ senha, pedir = obter, base = PO
     return { erro: `o portal da Nightech devolveu só ${dados.produtos.length} produto(s) disponíveis` };
   }
 
+  /*
+    PROMOCOES (medido em 04/12/2026, depois do primeiro deploy): o `preco` do catalogo e o PROMOCIONAL nos itens em
+    promocao (ROB0477: catalogo 7,89; `/api/promocoes` diz precoAntigo 9,89 e precoNovo 7,89). A regra do Rise e o preco
+    NORMAL (CLAUDE.md, "Preco: sempre o NORMAL"), entao a lista de promocoes e obrigatoria: sem ela os itens em promocao
+    gravariam o promocional como normal. Vai junto no arquivo guardado, na chave `promocoes`.
+  */
+  const promocoes = await pedir(`${base}/api/promocoes`, {
+    cabecalhos: { Accept: "application/json", Cookie: cabecalhoDeCookies(cookies) },
+    sinal: sinalDoPedido,
+    tetoDoCorpo: (status) => (status === 200 ? 5 * 1024 * 1024 : 4096),
+    mesmoDominio: true,
+  });
+  let itensEmPromocao;
+  try {
+    if (promocoes?.status !== 200 || !promocoes.bytes?.length) throw new Error(`HTTP ${promocoes?.status ?? "sem resposta"}`);
+    const lidas = JSON.parse(Buffer.from(promocoes.bytes).toString("utf-8"));
+    if (!Array.isArray(lidas?.items)) throw new Error("formato novo");
+    itensEmPromocao = lidas.items;
+  } catch (erro) {
+    return { erro: `promoções do portal da Nightech não lidas (${erro.message}): sem elas o preço normal dos itens em promoção ficaria errado` };
+  }
+
+  const guardado = { ...dados, promocoes: itensEmPromocao };
   return {
-    arquivos: [{ nome: ARQUIVO_DO_PORTAL_NIGHTECH, bytes: new Uint8Array(catalogo.bytes) }],
+    arquivos: [{ nome: ARQUIVO_DO_PORTAL_NIGHTECH, bytes: new TextEncoder().encode(JSON.stringify(guardado)) }],
     total: dados.produtos.length + (Array.isArray(dados.indisponiveis) ? dados.indisponiveis.length : 0),
   };
 }
@@ -139,6 +162,12 @@ function previsaoDoItem(item, imports) {
  */
 export function brutosDaNightech(dados, base = PORTAL_NIGHTECH) {
   const imports = dados?.imports ?? {};
+  // Item em promocao: o `preco` do catalogo e o promocional; o normal e o `precoAntigo` da lista de promocoes.
+  const emPromocao = new Map(
+    (Array.isArray(dados?.promocoes) ? dados.promocoes : [])
+      .filter((p) => typeof p?.sku === "string" && numero(p.precoAntigo) > 0)
+      .map((p) => [p.sku.trim(), p]),
+  );
   const vistos = new Set();
   const brutos = [];
   const listas = [
@@ -153,10 +182,12 @@ export function brutosDaNightech(dados, base = PORTAL_NIGHTECH) {
       const estoque = indisponivel ? 0 : Math.max(0, numero(item.estoque) ?? 0);
       const aChegar = numero(item.previsao) ?? (numero(item.previsao1) ?? 0) + (numero(item.previsao2) ?? 0);
       const imagem = typeof item.imagem === "string" && item.imagem.startsWith("/") ? `${base}${item.imagem}` : null;
+      const promocao = emPromocao.get(sku);
       brutos.push({
         sku,
         descricao: item.descricao,
-        preco: numero(item.preco),
+        preco: promocao ? numero(promocao.precoAntigo) : numero(item.preco),
+        precoPromocional: promocao ? (numero(promocao.precoNovo) ?? numero(item.preco)) : null,
         estoque,
         a_chegar: aChegar > 0 ? aChegar : null,
         ncm: typeof item.ncm === "string" && item.ncm.trim() ? item.ncm.trim() : null,
