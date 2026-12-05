@@ -39,10 +39,14 @@ export async function logoDaEmpresa() {
   return logoEmCache;
 }
 
-/** A foto em JPEG pequeno sobre branco: o pdfkit so desenha JPEG e PNG, e a lista traz WebP e fotos de 1 MB. */
-async function fotoParaPdf(endereco) {
+/**
+ * A foto em JPEG pequeno sobre branco: o pdfkit so desenha JPEG e PNG, e a lista traz WebP e fotos de 1 MB. `origem` e
+ * um endereco (a miniatura da coleta) ou a fonte de `bytesDe` (`{ tipo: "arquivo", sku, nome }`, a foto do proprio
+ * produto, que a folha de separacao usa). Foto que nao le vira `null`, nunca erro.
+ */
+export async function fotoParaPdf(origem) {
   try {
-    const bytes = await bytesDe({ tipo: "endereco", endereco });
+    const bytes = await bytesDe(typeof origem === "string" ? { tipo: "endereco", endereco: origem } : origem);
     return await sharp(bytes)
       .resize(LADO_DA_FOTO, LADO_DA_FOTO, { fit: "contain", background: "#ffffff" })
       .flatten({ background: "#ffffff" })
@@ -53,7 +57,7 @@ async function fotoParaPdf(endereco) {
   }
 }
 
-async function emParalelo(lista, tarefa) {
+export async function emParalelo(lista, tarefa) {
   const resultados = new Array(lista.length);
   let proximo = 0;
   const trabalhador = async () => {

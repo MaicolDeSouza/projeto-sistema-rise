@@ -1984,6 +1984,80 @@ try {
     conferir("folha vazia", montarFolha([], produtos, { agora }).blocos, []);
   }
 
+  // -------------------------------------------------------------------------
+  // Folha de separacao: o PDF (src/lib/pedidos/folha/pdf.js) e a leitura do banco (folha/banco.js)
+  // -------------------------------------------------------------------------
+  console.log("\nFolha: PDF");
+  {
+    const { montarFolha } = await import("../src/lib/pedidos/folha/dados.js");
+    const { planoDaFolha, pdfDaFolha, ALTURA_UTIL } = await import("../src/lib/pedidos/folha/pdf.js");
+    const { lerVendasDaFolha } = await import("../src/lib/pedidos/folha/banco.js");
+    const { fotoParaPdf } = await import("../src/lib/compras/dadosDoPdf.js");
+    const agora = new Date("2026-12-05T18:00:00-03:00");
+    const produtos = new Map(Array.from({ length: 60 }, (_, i) => ({ id: `p${i + 1}`, sku: String(900100 + i), tituloBase: `Produto de teste ${i + 1}`, localizacao: `A${i + 1}`, tipo: "SIMPLES", pecasProprias: false, servico: false, componentes: [] })).map((x) => [x.id, x]));
+    const endereco = { nome: "Thiago Souza", endereco: "Rua das Flores", numero: "120", complemento: "ap 32", bairro: "Centro", cidade: "Curitiba", uf: "PR", cep: "80010000", referencia: null };
+    const vendaZZ = (i, linhas, extra = {}) => ({ id: `v${i}`, numeroDaVenda: 300 + i, canal: "MERCADO_LIVRE", origem: "MERCADO_LIVRE", dataDaVenda: new Date(`2026-12-05T10:${String(i).padStart(2, "0")}:00-03:00`), despacharAte: new Date("2026-12-05T19:30:00-03:00"), enderecoDeEntrega: endereco, nomeDoComprador: "Thiago Souza", clienteId: null, documentoDoComprador: null, envio: { tipo: "xd_drop_off" }, pecas: null, observacaoDoCliente: null, observacoes: null, itens: Array.from({ length: linhas }, (_, k) => ({ produtoId: `p${k + 1}`, quantidade: k + 1, quantidadeDoKit: 1, titulo: "x", codigoNaOrigem: "x" })), ...extra });
+    const vendasZZ = (n, linhas) => Array.from({ length: n }, (_, i) => vendaZZ(i + 1, linhas));
+    const com = (n, linhasPorVenda = 2) => montarFolha(vendasZZ(n, linhasPorVenda), produtos, { agora });
+    const cabem = (paginas) => paginas.every((p) => p.every((b) => b.y + b.altura <= ALTURA_UTIL));
+    conferir("4 vendas de 2 produtos: uma página", planoDaFolha(com(4)).map((p) => p.length), [4]);
+    conferir("5 vendas: duas páginas, bloco inteiro na segunda", planoDaFolha(com(5)).map((p) => p.length), [4, 1]);
+    conferir("9 vendas: três páginas", planoDaFolha(com(9)).map((p) => p.length), [4, 4, 1]);
+    conferir("nenhum bloco passa do fim da página", [4, 5, 9].map((n) => cabem(planoDaFolha(com(n)))), [true, true, true]);
+    conferir("o plano segue a ordem da folha, com todas as linhas de cada venda", planoDaFolha(com(5)).flat().map((b) => [b.numeroDaVenda, b.continuacao, b.deLinha, b.ateLinha]), [301, 302, 303, 304, 305].map((n) => [n, false, 0, 1]));
+    conferir("os blocos da mesma página não se encostam (tracejado com 6 mm de cada lado)", planoDaFolha(com(4))[0].every((b, i, lista) => i === 0 || b.y - (lista[i - 1].y + lista[i - 1].altura) >= 34), true);
+    // Review Focus 3
+    const longa = planoDaFolha(com(1, 60));
+    conferir("venda de 60 linhas continua na página seguinte", [longa.length > 1, longa[1][0].continuacao, longa[0][0].ateLinha + 1 === longa[1][0].deLinha], [true, true, true]);
+    conferir("venda de 60 linhas: todas saem, nenhuma duas vezes, e nada passa da página", [longa.flat().reduce((soma, b) => soma + (b.ateLinha - b.deLinha + 1), 0), longa.flat().at(-1).ateLinha, cabem(longa)], [60, 59, true]);
+    conferir("venda longa depois de uma curta começa em página própria", planoDaFolha(montarFolha([vendaZZ(1, 2), vendaZZ(2, 60)], produtos, { agora })).map((p) => p.map((b) => b.numeroDaVenda))[0], [301]);
+    // Review Focus 2
+    const nomeDe120 = "Módulo relé de estado sólido com optoacoplador e borne de parafuso para automação residencial e industrial 5V 10A (emoji 😀)".padEnd(120, "!");
+    const dificeis = new Map([...produtos, ["px", { id: "px", sku: "ZZ-CODIGO-MUITO-LONGO-123456", tituloBase: nomeDe120, localizacao: "ARMARIO-12-GAVETA-B", tipo: "SIMPLES", pecasProprias: false, servico: false, componentes: [] }]]);
+    const vendaDificil = vendaZZ(1, 1, { itens: [{ produtoId: "px", quantidade: 12345, quantidadeDoKit: 1 }], pecas: { pecas: [{ produtoId: "px", falta: 99 }] }, observacaoDoCliente: `😀 Entregar na portaria 【bloco B】. ${"Texto longo do cliente. ".repeat(20)}`.slice(0, 500), observacoes: "Frágil ✂ 🎁", nomeDoComprador: "Nome 😀", enderecoDeEntrega: { ...endereco, nome: "Destinatário com um nome bem comprido que não cabe na linha do cabeçalho da folha 😀", endereco: "Comunidade Urbana Altos de Galópolis, estrada municipal que tem um nome muito grande mesmo", complemento: "galpão dos fundos, portão azul, tocar a campainha duas vezes" } });
+    const dificil = montarFolha([vendaDificil], dificeis, { agora });
+    conferir("texto longo e emoji não derrubam o PDF", (await pdfDaFolha(dificil)).subarray(0, 5).toString("latin1"), "%PDF-");
+    conferir("observação longa faz o bloco crescer", planoDaFolha(dificil)[0][0].altura > planoDaFolha(com(1, 1))[0][0].altura, true);
+    conferir("observação gigante (20 mil letras) não trava nem passa da página", cabem(planoDaFolha(montarFolha([vendaZZ(1, 3, { observacaoDoCliente: "palavra ".repeat(2500) })], produtos, { agora }))), true);
+    conferir("venda sem linha nenhuma e folha vazia não quebram", [(await pdfDaFolha(montarFolha([vendaZZ(1, 0)], produtos, { agora }))).subarray(0, 5).toString("latin1"), planoDaFolha(montarFolha([], produtos, { agora })), (await pdfDaFolha(montarFolha([], produtos, { agora }))).subarray(0, 5).toString("latin1")], ["%PDF-", [], "%PDF-"]);
+    const bytes = await pdfDaFolha(com(5));
+    conferir("PDF válido com 2 páginas", [bytes.subarray(0, 5).toString("latin1"), (bytes.toString("latin1").match(/\/Type \/Page\b/g) ?? []).length], ["%PDF-", 2]);
+    conferir("PDF da venda de 60 linhas tem as páginas do plano", ((await pdfDaFolha(com(1, 60))).toString("latin1").match(/\/Type \/Page\b/g) ?? []).length, longa.length);
+    conferir("foto que falha sai em branco", (await pdfDaFolha(com(1), { fotos: new Map([["p1", null], ["p2", Buffer.from("isto não é imagem")]]) })).length > 0, true);
+    conferir("foto do arquivo que não existe vira nulo, sem erro", await fotoParaPdf({ tipo: "arquivo", sku: "ZZ-PED-NAOEXISTE", nome: "0123456789abcdef0123456789abcdef.jpg" }), null);
+
+    // Review Focus 4, no banco: uma paga (kit de composicao), uma em separacao e uma que ja saiu.
+    const c1 = await prisma.produto.create({ data: { sku: "ZZ-PED-FC1", tituloBase: "ZZ Ped FC1", localizacao: "B2" } });
+    const c2 = await prisma.produto.create({ data: { sku: "ZZ-PED-FC2", tituloBase: "ZZ Ped FC2", localizacao: "A7" } });
+    const kit = await prisma.produto.create({ data: { sku: "ZZ-PED-FK", tituloBase: "ZZ Ped FK", tipo: "COMPOSICAO", componentes: { create: [{ componenteId: c1.id, quantidade: 3 }, { componenteId: c2.id, quantidade: 1 }] } } });
+    const gravar = async (idExterno, status, produtoId, quantidade) => {
+      const n = normalizarPedidoML({ order: fx("ml-order") });
+      n.idExterno = n.numero = idExterno;
+      n.comprador = { ...n.comprador, documento: null };
+      const g = await aplicarPedidoLido(n, {});
+      await prisma.pedidoDeVenda.update({ where: { id: g.id }, data: { status, emSeparacao: status === "EM_SEPARACAO" } });
+      await prisma.itemDoPedidoDeVenda.updateMany({ where: { pedidoId: g.id }, data: { produtoId, quantidade } });
+      return g;
+    };
+    const statusDe = async (ids) => {
+      const achados = await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
+      return ids.map((id) => achados.find((x) => x.id === id)?.status);
+    };
+    const paga = await gravar("ZZ-PED-G1", "PAGO", kit.id, 2);
+    const separando = await gravar("ZZ-PED-G2", "EM_SEPARACAO", c1.id, 1);
+    const enviada = await gravar("ZZ-PED-G3", "ENVIADO", c1.id, 1);
+    const lidas = await lerVendasDaFolha([paga.id, paga.id, separando.id, enviada.id, "nao-existe"]);
+    conferir("só as que ainda não saíram, uma vez cada", lidas.pedidos.map((x) => x.id).sort(), [paga.id, separando.id].sort());
+    conferir("nenhum id válido: lista vazia", (await lerVendasDaFolha(["nao-existe"])).pedidos.length, 0);
+    conferir("lista que não é lista: vazia, sem erro", [(await lerVendasDaFolha(null)).pedidos.length, (await lerVendasDaFolha([null, 7, ""])).pedidos.length], [0, 0]);
+    const folhaDoBanco = montarFolha(lidas.pedidos, lidas.produtosPorId, { agora, enviosDoRise: lidas.enviosDoRise });
+    conferir("as peças do kit de composição vêm do banco, na ordem da localização", folhaDoBanco.blocos.find((b) => b.id === paga.id).linhas.map((l) => `${l.localizacao} ${l.codigo} x${l.quantidade}`), ["A7 ZZ-PED-FC2 x2", "B2 ZZ-PED-FC1 x6"]);
+    conferir("as fotos vêm num mapa (produto sem foto fica de fora)", [lidas.fotos instanceof Map, lidas.fotos.size], [true, 0]);
+    // a rota só lê: ler e desenhar a folha de uma venda paga não a marca
+    await pdfDaFolha(folhaDoBanco, { fotos: lidas.fotos });
+    conferir("ler e desenhar não muda o status", await statusDe([paga.id, separando.id]), ["PAGO", "EM_SEPARACAO"]);
+  }
+
   // Marcador: os blocos seguintes entram acima desta linha.
 } finally {
   if (!manter) await limpar();

@@ -399,7 +399,7 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
 
 // ---- Leitura ----
 
-const FOTO_PRINCIPAL = { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } };
+export const FOTO_PRINCIPAL = { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } };
 const PRODUTO_DA_LINHA = { select: { id: true, sku: true, tituloBase: true, localizacao: true, servico: true, arquivos: FOTO_PRINCIPAL } };
 
 function fotoDe(produto) {
