@@ -6816,6 +6816,12 @@ cabe sem rolar; mais estreito rola de lado em vez de sumir com a Descrição). T
   da coluna e os chips usam `?situacao=` com `condicaoDaSituacao` (o `where` do Prisma da mesma regra; o teste confere as 72
   combinações). O status do pedido, o do envio com o serviço, o rastreio, as peças em falta e a situação do canal vão para a dica.
   `?status=`/`?envio=` continuam valendo para link antigo. As colunas gravadas não mudaram.
+- **Pedido só de serviço (04/12/2026, pedido do dono: "ou ele está aberto ou ele está fechado", commit `003806fe`):** quando TODOS
+  os itens são serviço (`custoOrigem` "servico" ou produto com a chave Serviço; `ONDE_SO_SERVICO` e `ehPedidoSoDeServico` em
+  `status.js`), a situação é **Em aberto** (aguardando pagamento) ou **Concluído** (pago em diante); cancelado e devolvido seguem
+  iguais. Detectado sozinho pelos itens, sem botão nem coluna (o dono recusou). Sai do "Enviar hoje", não mostra prazo de envio e a
+  tela do pedido fica sem a aba Envio. Pedido misto (produto + serviço) segue a regra de envio. O `teste:pedidos` confere as 288
+  combinações (com `soServico`).
 - **Prazo de envio embaixo do status** ("quero que mostre [na coluna] de status"), só para o pedido pago ainda não enviado
   (`situacaoDoDespacho` com o `status`): ML pelo `sla` (já existia, 56ddd72); **LI = 24 h depois do pagamento** (1ª situação paga do
   histórico; sem histórico, a data da venda, estimado; retirada e a combinar não têm; `prazoDeDespachoLI`); **Bling = a
