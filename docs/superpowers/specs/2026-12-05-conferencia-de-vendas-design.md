@@ -10,7 +10,8 @@ Depois que a folha foi impressa e as peças saíram do estoque, quem embala prec
 bancada é o que foi vendido, antes de fechar o pacote. Hoje o erro só aparece na reclamação do cliente. E hoje a nota
 fiscal e a etiqueta de envio são feitas em três lugares: no Mercado Livre, na Loja Integrada com o Enviali, e no Bling
 com o Superfrete. O dono quer um lugar só: bipar a venda, bipar as peças, ver qual embalagem usar, gerar a nota, gerar
-a etiqueta já com a chave da nota e imprimir. A nota em papel deixa de ir dentro do pacote.
+a etiqueta já com a chave da nota e imprimir. No Mercado Livre a nota em papel deixa de ir no pacote, porque a chave
+vai na etiqueta. No Bling e na Loja Integrada a nota continua indo impressa, e a chave vai na etiqueta também.
 
 ## Objetivos
 
@@ -146,14 +147,24 @@ Se alguém abre um saquinho de 20 e tira 5, a etiqueta continua dizendo 20. Nest
 
 ### Os passos no popup
 
-Com a venda conferida e a embalagem escolhida aparecem três passos. Cada um só acende quando o anterior terminou:
+Com a venda conferida e a embalagem escolhida aparecem os passos, em sequência. Cada um só acende quando o anterior
+terminou:
 
-1. **Gerar NF.** Mostra o total e os itens e pede confirmação. Depois de autorizada mostra número, série e o botão
-   **Imprimir NF** (abre o PDF).
-2. **Gerar etiqueta.** Usa a chave da nota. Onde gasta saldo, mostra o valor e o saldo antes e pede confirmação.
-3. **Imprimir etiqueta.**
+1. **Gerar NF.** Mostra o total e os itens e pede confirmação. Depois de autorizada mostra número e série.
+2. **Imprimir NF.** Abre o PDF da nota para imprimir.
+3. **Gerar etiqueta.** Usa a chave da nota. Onde gasta saldo, mostra o valor e o saldo antes e pede confirmação.
+4. **Imprimir etiqueta.**
 
-Venda sem transporte (retirada, motoboy) não tem os passos 2 e 3.
+**A nota impressa depende do canal** (decisão do dono em 05/12/2026):
+
+- **Bling e Loja Integrada:** toda venda vai com a **nota impressa** no pacote **e** com a chave na etiqueta. O passo 2
+  é obrigatório: a etiqueta só acende depois de a nota ter sido mandada imprimir, e a venda só aparece como pronta
+  com as duas impressões feitas. O Rise guarda quem mandou imprimir e quando; reimprimir fica sempre disponível.
+- **Mercado Livre:** vai só com a chave na etiqueta, sem nota impressa. O passo 2 não existe; fica um botão
+  **Imprimir NF** ao lado, para quando for preciso.
+
+Venda sem transporte (retirada, motoboy) não tem os passos de etiqueta; no Bling e na Loja Integrada a nota impressa
+continua obrigatória.
 
 ### Por canal
 
@@ -213,9 +224,10 @@ Venda sem transporte (retirada, motoboy) não tem os passos 2 e 3.
 
 ### A chave na etiqueta
 
-A etiqueta do Mercado Livre sai com os dados da nota. No Melhor Envio e no Enviali a chave é informada na compra, e
-como ela aparece impressa só se vê na primeira etiqueta real. Se não aparecer, o Rise passa a imprimir uma etiqueta
-pequena própria com a chave em código de barras. Isso só entra se for preciso.
+A chave vai na etiqueta nos três canais (decisão do dono). A etiqueta do Mercado Livre sai com os dados da nota. No
+Melhor Envio e no Enviali a chave é informada na compra, e como ela aparece impressa só se vê na primeira etiqueta
+real. Se não aparecer, a entrega só fecha com uma etiqueta pequena do próprio Rise, com a chave em código de barras,
+impressa junto com a de envio.
 
 ## Caminhos considerados
 
@@ -268,6 +280,7 @@ Se um item falhar, a entrega 3 daquele canal é redesenhada com o dono antes de 
 - Entrega 1: uma venda de 30 peças fecha com um saquinho de 20 e um de 10; um saquinho de outra venda é recusado; o
   OK numa linha incompleta pergunta antes; fechar e bipar de novo continua.
 - Entrega 2: a venda mostra o número da caixa; produto sem medida mostra o motivo.
-- Entrega 3: em cada canal, uma venda real conferida termina com nota autorizada, etiqueta impressa com a chave e,
+- Entrega 3: em cada canal, uma venda real conferida termina com nota autorizada, etiqueta impressa com a chave, nota
+  impressa no Bling e na Loja Integrada (no Mercado Livre não) e,
   no Bling e na Loja Integrada, o e-mail com PDF e XML recebido.
 - Tela conferida em 1366 px.
