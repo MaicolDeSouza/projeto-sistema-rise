@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2, Search, X } from "lucide-react";
+import { ImageOff, Loader2, Search, X } from "lucide-react";
 
 import { buscarNaListaAcao } from "@/app/compras/importacao/acoes";
 import Pergunta from "@/components/compras/Pergunta";
+import FotoComLupa from "@/components/ui/FotoComLupa";
 import { formatoDeMoeda } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
@@ -18,6 +19,7 @@ const dolar4 = formatoDeMoeda({ currency: "USD", minimumFractionDigits: 4, maxim
 export default function JanelaBuscaNaLista({ fornecedorId, aoAdicionar, aoFechar }) {
   const [busca, setBusca] = useState("");
   const [achados, setAchados] = useState([]);
+  const [rise, setRise] = useState({});
   const [marcados, setMarcados] = useState({});
   const [erro, setErro] = useState(null);
   const [buscando, setBuscando] = useState(true);
@@ -39,6 +41,7 @@ export default function JanelaBuscaNaLista({ fornecedorId, aoAdicionar, aoFechar
       }
       setErro(null);
       setAchados(resposta.itens);
+      setRise((atual) => ({ ...atual, ...(resposta.rise ?? {}) }));
     }, 300);
     return () => {
       vale = false;
@@ -94,8 +97,21 @@ export default function JanelaBuscaNaLista({ fornecedorId, aoAdicionar, aoFechar
               <li key={a.produtoColetadoId} className="border-b border-borda/60 last:border-b-0">
                 <label className="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm hover:bg-fundo">
                   <input type="checkbox" checked={Boolean(marcados[a.produtoColetadoId])} onChange={() => alternar(a)} />
+                  {/* A foto e um botao (a lupa): clicar nela amplia e nao marca a linha. */}
+                  {(rise[a.produtoId]?.fotoUrl ?? a.fotoUrl) ? (
+                    <FotoComLupa src={rise[a.produtoId]?.fotoUrl ?? a.fotoUrl} alt={a.nome} className="h-10 w-10" />
+                  ) : (
+                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-borda bg-fundo text-suave" aria-hidden="true">
+                      <ImageOff size={14} />
+                    </span>
+                  )}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate">{a.nome}</span>
+                    {rise[a.produtoId] && (
+                      <span className="block truncate text-xs text-suave" title={`${rise[a.produtoId].nome} · ${rise[a.produtoId].sku}`}>
+                        {rise[a.produtoId].nome} · {rise[a.produtoId].sku}
+                      </span>
+                    )}
                     <span className="text-xs text-suave">{[a.codigo && a.codigo !== "N/A" ? a.codigo : null, a.ncm ? `NCM ${a.ncm}` : null, a.pesoKg ? `${a.pesoKg} kg` : null].filter(Boolean).join(" · ")}</span>
                   </span>
                   <span className="whitespace-nowrap tabular-nums">{a.precoUsd === null ? "sem preço" : dolar4.format(a.precoUsd)}</span>
@@ -110,7 +126,7 @@ export default function JanelaBuscaNaLista({ fornecedorId, aoAdicionar, aoFechar
           </button>
           <button
             type="button"
-            onClick={() => aoAdicionar(Object.values(marcados))}
+            onClick={() => aoAdicionar(Object.values(marcados), rise)}
             disabled={!quantos}
             title={quantos ? undefined : "Marque ao menos um produto"}
             className="rounded-md bg-acento px-3 py-2 text-sm font-semibold text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:opacity-50"

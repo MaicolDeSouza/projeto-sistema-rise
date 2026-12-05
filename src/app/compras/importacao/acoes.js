@@ -2,7 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 
-import { negarSemAcesso, negarSemAcessos } from "@/lib/acessos/servidor";
+import { negarSemAcesso, negarSemAcessos, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { anexarAoEstudo, excluirAnexo } from "@/lib/importacao/anexos";
 import {
   buscarNaListaDoFornecedor,
   criarEstudo,
@@ -10,7 +11,10 @@ import {
   excluirAliquota,
   excluirEstudo,
   excluirModelo,
+  infoDosProdutos,
   restaurarEstudo,
+  salvarPadraoDasFixas,
+  tirarItensDoPedidoDeOrigem,
   salvarAliquota,
   salvarEstudo,
   salvarModelo,
@@ -150,7 +154,9 @@ export async function buscarNaListaAcao(fornecedorId, busca) {
   if (!fornecedorId) return { ok: true, itens: [] };
   try {
     const itens = await buscarNaListaDoFornecedor({ fornecedorId, busca, limite: 30 });
-    return { ok: true, itens: JSON.parse(JSON.stringify(itens)) };
+    // Nome e codigo no Rise, foto e custo do produto vinculado: so para a tela mostrar (a conta nao usa).
+    const rise = await infoDosProdutos(itens.map((i) => i.produtoId), fornecedorId);
+    return { ok: true, itens: JSON.parse(JSON.stringify(itens)), rise: JSON.parse(JSON.stringify(rise)) };
   } catch (erro) {
     console.error("[importacao] busca na lista do fornecedor falhou:", erro);
     return { ok: false, erro: "Não foi possível buscar na lista do fornecedor." };
@@ -179,5 +185,62 @@ export async function excluirModeloAcao(id) {
   } catch (erro) {
     console.error("[importacao] excluir modelo falhou:", erro);
     return { ok: false, erro: "Não foi possível excluir o modelo." };
+  }
+}
+
+/** "Salvar como padrão" das despesas fixas: os estudos NOVOS nascem com elas (os gravados não mudam). */
+export async function salvarPadraoDasFixasAcao(despesas) {
+  const negado = await negarSemAcessos([RECURSO, "editar"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  try {
+    const salvas = await salvarPadraoDasFixas(despesas);
+    return { ok: true, despesas: salvas };
+  } catch (erro) {
+    console.error("[importacao] padrão das fixas falhou:", erro);
+    return { ok: false, erro: mensagemDe(erro, "Não foi possível salvar o padrão.") };
+  }
+}
+
+/** "Tirar do pedido também": apaga do pedido de compra de origem (em Rascunho) os itens destes produtos. */
+export async function tirarItensDoPedidoAcao(estudoId, produtoIds) {
+  const negado = await negarSemAcessos([RECURSO, "editar"], ["tela.compras.pedidos", "editar"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  try {
+    const removidos = await tirarItensDoPedidoDeOrigem(String(estudoId ?? ""), produtoIds);
+    revalidatePath("/compras", "layout");
+    return { ok: true, removidos };
+  } catch (erro) {
+    console.error("[importacao] tirar itens do pedido falhou:", erro);
+    return { ok: false, erro: mensagemDe(erro, "Não foi possível tirar os itens do pedido.") };
+  }
+}
+
+async function quemEsta() {
+  const sessao = await sessaoDeAcessos().catch(() => null);
+  return sessao?.login ? String(sessao.login) : sessao?.ambiente === "pc" ? "pc" : null;
+}
+
+/** Anexa UM arquivo ao estudo (a tela manda um por vez). Quem vê o estudo pode anexar (pedido do dono). */
+export async function anexarAoEstudoAcao(formData) {
+  const negado = await negarSemAcessos([RECURSO, "ver"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  try {
+    const resultado = await anexarAoEstudo(String(formData?.get("estudoId") ?? ""), formData?.get("arquivo"), await quemEsta());
+    return JSON.parse(JSON.stringify(resultado));
+  } catch (erro) {
+    console.error("[importacao] anexo falhou:", erro);
+    return { ok: false, erro: "Não foi possível anexar o arquivo." };
+  }
+}
+
+/** Exclui um anexo (a tela confirma antes, com o nome). Só quem pode excluir na tela. */
+export async function excluirAnexoAcao(estudoId, anexoId) {
+  const negado = await negarSemAcessos([RECURSO, "excluir"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  try {
+    return JSON.parse(JSON.stringify(await excluirAnexo(String(estudoId ?? ""), String(anexoId ?? ""))));
+  } catch (erro) {
+    console.error("[importacao] excluir anexo falhou:", erro);
+    return { ok: false, erro: "Não foi possível excluir o anexo." };
   }
 }

@@ -113,7 +113,9 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
     for (const campo of ALIQUOTAS) taxaDoItem[campo] = aliquota(item, campo);
     // Courier ignora as aliquotas do item: II de 60% e ICMS da remessa valem para todos, sem IPI/PIS/COFINS.
     if (courier) Object.assign(taxaDoItem, { ii: II_COURIER, ipi: 0, pis: 0, cofins: 0, icms: icmsRemessa });
-    else if (ALIQUOTAS.some((campo) => !Number.isFinite(item[campo]))) semAliquota.push(item.id ?? item.descricao);
+    // Sem aliquota = NCM vazio ou fora da tabela (`semAliquota`, mesmo com 0 gravado) ou aliquota faltando. O 0% de
+    // proposito da tabela nao conta: ali o item tem NCM cadastrado.
+    else if (item.semAliquota || ALIQUOTAS.some((campo) => !Number.isFinite(item[campo]))) semAliquota.push(item.id ?? item.descricao);
 
     // A embalagem (Packaging cost da CBW) e rateada pelo valor e entra na mercadoria do item.
     const mercadoriaItem = (valoresUsd[n] + embalagemUsd * (mercadoriaUsd > 0 ? valoresUsd[n] / mercadoriaUsd : p)) * taxa;
@@ -135,7 +137,12 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
 
   // Um aviso so por cenario, citando os itens: num estudo de 150 linhas um por item inundaria a tela.
   if (semAliquota.length) {
-    avisos.push({ codigo: "ITEM_SEM_ALIQUOTA", texto: `Itens sem alguma alíquota (contada como 0%): ${semAliquota.join(", ")}.` });
+    const n = semAliquota.length;
+    avisos.push({
+      codigo: "ITEM_SEM_ALIQUOTA",
+      texto: `${n} ${n === 1 ? "item sem alíquota" : "itens sem alíquota"}: o custo está sem impostos.`,
+      itens: semAliquota,
+    });
   }
 
   const totalDe = (campo) => soma(linhas, (l) => l[campo]);

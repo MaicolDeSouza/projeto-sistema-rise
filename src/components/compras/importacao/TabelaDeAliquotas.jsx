@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 
@@ -25,17 +26,21 @@ const paraEdicao = (linha) => ({
   observacao: linha.observacao ?? "",
 });
 
+const soDigitos = (ncm) => String(ncm ?? "").replace(/\D/g, "");
+
 const entrada = "w-full rounded border border-borda bg-fundo px-2 py-1 text-sm outline-none focus:border-acento";
 
 /**
  * A tabela de aliquotas por NCM. A edicao e na propria linha (uma por vez): os percentuais sao digitados como "10,8" e
  * a acao grava a fracao. "Novo NCM" abre uma linha em branco no topo; excluir passa pelo popup com o NCM.
  */
-export default function TabelaDeAliquotas({ linhas, podeEditar = false, podeExcluir = false, busca = null }) {
+export default function TabelaDeAliquotas({ linhas, podeEditar = false, podeExcluir = false, busca = null, faltam = [], volta = null }) {
   const router = useRouter();
+  // NCMs do estudo que a tabela ainda nao tem ("Cadastrar NCMs que faltam"): o primeiro ja abre preenchido.
+  const pendentes = faltam.filter((ncm) => !linhas.some((l) => soDigitos(l.ncm) === soDigitos(ncm)));
   // `editando`: "novo" ou o NCM da linha aberta; `rascunho` guarda o que esta nos campos.
-  const [editando, setEditando] = useState(null);
-  const [rascunho, setRascunho] = useState(vazia);
+  const [editando, setEditando] = useState(() => (podeEditar && pendentes.length ? "novo" : null));
+  const [rascunho, setRascunho] = useState(() => (podeEditar && pendentes.length ? { ...vazia, ncm: pendentes[0] } : vazia));
   const [erro, setErro] = useState(null);
   const [excluindo, setExcluindo] = useState(null);
   const [ocupado, iniciar] = useTransition();
@@ -56,7 +61,10 @@ export default function TabelaDeAliquotas({ linhas, podeEditar = false, podeExcl
         setErro(resposta?.erro ?? "Não foi possível salvar o NCM.");
         return;
       }
-      setEditando(null);
+      // Veio do estudo: abre o proximo NCM que falta, ja preenchido.
+      const proximo = pendentes.find((ncm) => soDigitos(ncm) !== soDigitos(rascunho.ncm));
+      if (proximo) abrir("novo", { ...vazia, ncm: proximo });
+      else setEditando(null);
       router.refresh();
     });
   }
@@ -112,6 +120,35 @@ export default function TabelaDeAliquotas({ linhas, podeEditar = false, podeExcl
           </button>
         )}
       </div>
+      {faltam.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {pendentes.length ? (
+            <>
+              <span className="font-medium">
+                {pendentes.length === 1 ? "Falta 1 NCM do estudo:" : `Faltam ${pendentes.length} NCMs do estudo:`}
+              </span>
+              {pendentes.map((ncm) => (
+                <button
+                  key={ncm}
+                  type="button"
+                  disabled={!podeEditar}
+                  onClick={() => abrir("novo", { ...vazia, ncm })}
+                  className={`rounded border px-1.5 py-0.5 tabular-nums hover:bg-white disabled:opacity-60 ${editando === "novo" && soDigitos(rascunho.ncm) === soDigitos(ncm) ? "border-amber-500 bg-white" : "border-amber-300"}`}
+                >
+                  {ncm}
+                </button>
+              ))}
+            </>
+          ) : (
+            <span className="font-medium text-emerald-700">Todos os NCMs do estudo estão cadastrados.</span>
+          )}
+          {volta && (
+            <Link href={volta} className="ml-auto font-medium text-acento hover:underline">
+              Voltar ao estudo
+            </Link>
+          )}
+        </div>
+      )}
       {erro && (
         <p className="mb-3 text-sm text-rose-600" role="alert">
           {erro}

@@ -11,23 +11,30 @@ import Pergunta from "@/components/compras/Pergunta";
 import { marcarTelaIniciada } from "@/components/mercados/NavegacaoDoTopo";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
+import { PERCENTUAL_EMBALAGEM_PADRAO, pesoDosItens, volumeDosItens } from "@/lib/importacao/automaticos";
 import { calcularCenario } from "@/lib/importacao/calculo";
-import { cenarioParaConta, cenarioParaEnvio, cenarioParaFormulario, emTexto, itemParaConta, itemParaEnvio, itemParaFormulario } from "@/lib/importacao/formulario";
-import { lerNumeroBrasileiro } from "@/lib/importacao/numeros";
+import {
+  automaticosDoFormulario,
+  cenarioParaConta,
+  cenarioParaEnvio,
+  cenarioParaFormulario,
+  emPercentual,
+  emTexto,
+  fixaParaFormulario,
+  fixasParaEnvio,
+  itemParaConta,
+  itemParaEnvio,
+  itemParaFormulario,
+} from "@/lib/importacao/formulario";
+import { lerNumeroBrasileiro, percentualParaFracao } from "@/lib/importacao/numeros";
 import { lerListaDaTela, pedirVoltaNaRolagem } from "@/lib/ultimaListaDaTela";
 import { regimeEmMinusculo } from "@/lib/importacao/comparativo";
+import AbaAnexos from "./AbaAnexos";
 import AbaCenario from "./AbaCenario";
 import AbaComparativo from "./AbaComparativo";
 import AbaItens from "./AbaItens";
 
 const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
-const ABAS = [
-  { id: "itens", rotulo: "Itens" },
-  { id: "AEREO", rotulo: "Aéreo" },
-  { id: "MARITIMO", rotulo: "Marítimo" },
-  { id: "COURIER", rotulo: "Courier" },
-  { id: "comparativo", rotulo: "Comparativo" },
-];
 const rotuloDoNumero = (numero) => `EI-${String(numero).padStart(4, "0")}`;
 const dataCurta = (valor) => (valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null);
 const entrada = "rounded-md border border-borda bg-fundo px-2.5 py-1.5 text-sm outline-none focus:border-acento disabled:opacity-60";
@@ -41,9 +48,43 @@ function formularioInicial(estudo, itens, cenarios, tabela) {
     observacao: estudo.observacao ?? "",
     rateio: estudo.rateio,
     regimeDaVisao: regimeEmMinusculo(estudo.regimeDaVisao),
+    percentualEmbalagem: emPercentual(estudo.percentualEmbalagem ?? PERCENTUAL_EMBALAGEM_PADRAO),
+    fixas: (estudo.despesasFixas ?? []).map(fixaParaFormulario),
     itens: itens.map((i) => itemParaFormulario(i, tabela)),
     cenarios: Object.fromEntries(TIPOS.map((tipo) => [tipo, cenarioParaFormulario(cenarios.find((c) => c.tipo === tipo) ?? { tipo })])),
   };
+}
+
+const fracaoDoPercentual = (texto) => {
+  const p = lerNumeroBrasileiro(String(texto ?? "").replace("%", ""));
+  return p === null ? PERCENTUAL_EMBALAGEM_PADRAO : percentualParaFracao(p);
+};
+
+/**
+ * As contas de cada cenario ligado, separadas: um ICMS de 100% no courier nao pode esconder o aereo. `fora` (chaves) sao os
+ * itens que a simulacao tirou: saem da conta, e o peso bruto e o volume digitados perdem a parte deles (+ % de embalagem).
+ */
+function contar({ f, itensConta, taxa, embalagemUsd, fora = null }) {
+  const itens = fora ? itensConta.filter((i) => !fora.has(i.id)) : itensConta;
+  const automaticos = automaticosDoFormulario(itens, f.percentualEmbalagem);
+  const tirados = fora ? itensConta.filter((i) => fora.has(i.id)) : [];
+  const fator = 1 + fracaoDoPercentual(f.percentualEmbalagem);
+  const menosPeso = pesoDosItens(tirados) * fator;
+  const menosVolume = volumeDosItens(tirados) * fator;
+  const saida = {};
+  for (const tipo of TIPOS) {
+    const cenario = f.cenarios[tipo];
+    if (!cenario.ativo) continue;
+    try {
+      const conta = cenarioParaConta(cenario, { comuns: f.fixas, automaticos });
+      if (fora && cenario.pesoBrutoManual) conta.pesoBrutoKg = Math.max(0, conta.pesoBrutoKg - menosPeso);
+      if (fora && cenario.volumeManual) conta.volumeM3 = Math.max(0, conta.volumeM3 - menosVolume);
+      saida[tipo] = { resultado: calcularCenario({ taxa: taxa ?? 0, embalagemUsd, rateio: f.rateio, itens, cenario: conta }), volumeM3: conta.volumeM3, despesas: conta.despesas };
+    } catch (e) {
+      saida[tipo] = { erro: e.message };
+    }
+  }
+  return saida;
 }
 
 /**
@@ -52,15 +93,32 @@ function formularioInicial(estudo, itens, cenarios, tabela) {
  * a conta de `lerEstudo` é a mesma. O formulário guarda o texto digitado; a conversão para número brasileiro e para
  * fração fica em `lib/importacao/formulario.js`.
  */
-export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: modelosIniciais, tabela, podeEditar, podeExcluirModelo }) {
+export default function EditorDoEstudo({
+  estudo,
+  itens,
+  cenarios,
+  modelos: modelosIniciais,
+  tabela,
+  info: infoInicial,
+  anexos,
+  pedidoDeOrigem,
+  podeEditar,
+  podeExcluir,
+  podeEditarPedido,
+  podeExcluirModelo,
+}) {
   const router = useRouter();
   const [base, setBase] = useState(() => formularioInicial(estudo, itens, cenarios, tabela));
   const [f, setF] = useState(base);
   const [modelos, setModelos] = useState(modelosIniciais);
+  // Foto, nome e codigo no Rise e custo de hoje: por chave do item gravado, e por "produto:<id>" para o que a busca traz.
+  const [info, setInfo] = useState(infoInicial ?? {});
   const [aba, setAba] = useState("itens");
   const [erro, setErro] = useState(null);
   const [salvo, setSalvo] = useState(false);
   const [saindo, setSaindo] = useState(false);
+  const [simulados, setSimulados] = useState(() => new Set());
+  const [quantosAnexos, setQuantosAnexos] = useState(anexos.length);
   const [ocupado, iniciar] = useTransition();
   const alterado = useMemo(() => JSON.stringify(f) !== JSON.stringify(base), [f, base]);
   const somenteLeitura = !podeEditar;
@@ -76,36 +134,55 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
     setSalvo(false);
     setF((atual) => ({ ...atual, ...(typeof parcial === "function" ? parcial(atual) : parcial) }));
   };
-  const mudarCenario = (tipo, parcial) => mudar((atual) => ({ cenarios: { ...atual.cenarios, [tipo]: { ...atual.cenarios[tipo], ...parcial } } }));
+  const mudarCenario = (tipo, parcial) =>
+    mudar((atual) => ({ cenarios: { ...atual.cenarios, [tipo]: { ...atual.cenarios[tipo], ...(typeof parcial === "function" ? parcial(atual.cenarios[tipo]) : parcial) } } }));
 
-  // A conta de cada cenario ligado, separada: um ICMS de 100% no courier nao pode esconder o aereo.
   const taxa = lerNumeroBrasileiro(f.cotacao);
   const embalagemUsd = lerNumeroBrasileiro(f.embalagemUsd) ?? 0;
   const itensConta = useMemo(() => f.itens.map((item) => itemParaConta(item, tabela)), [f.itens, tabela]);
-  const calculos = useMemo(() => {
-    const saida = {};
-    for (const tipo of TIPOS) {
-      const cenario = f.cenarios[tipo];
-      if (!cenario.ativo) continue;
-      try {
-        saida[tipo] = { resultado: calcularCenario({ taxa: taxa ?? 0, embalagemUsd, rateio: f.rateio, itens: itensConta, cenario: cenarioParaConta(cenario) }) };
-      } catch (e) {
-        saida[tipo] = { erro: e.message };
-      }
-    }
-    return saida;
-  }, [f.cenarios, f.rateio, itensConta, taxa, embalagemUsd]);
+  const automaticos = useMemo(() => automaticosDoFormulario(itensConta, f.percentualEmbalagem), [itensConta, f.percentualEmbalagem]);
+  const calculos = useMemo(() => contar({ f, itensConta, taxa, embalagemUsd }), [f, itensConta, taxa, embalagemUsd]);
+  // Item que saiu da lista deixa de ser simulado.
+  const simuladosValidos = useMemo(() => new Set([...simulados].filter((chave) => f.itens.some((i) => i.chave === chave))), [simulados, f.itens]);
+  const simulacao = useMemo(
+    () => (simuladosValidos.size ? contar({ f, itensConta, taxa, embalagemUsd, fora: simuladosValidos }) : null),
+    [simuladosValidos, f, itensConta, taxa, embalagemUsd],
+  );
 
-  function salvar() {
+  // A informacao de tela de um item: a gravada (pela chave), a do produto que a busca trouxe, ou so a foto da lista.
+  const infoDoItem = (item) => info[item.chave] ?? (item.produtoId ? info[`produto:${item.produtoId}`] : null) ?? (item.fotoUrl ? { fotoUrl: item.fotoUrl } : null);
+
+  function montarEnvio(form) {
+    const t = lerNumeroBrasileiro(form.cotacao);
+    if (t === null) throw new Error("A cotação do dólar precisa ser um número, como 5,6065.");
+    const auto = automaticosDoFormulario(
+      form.itens.map((item) => itemParaConta(item, tabela)),
+      form.percentualEmbalagem,
+    );
+    return {
+      cabecalho: {
+        titulo: form.titulo,
+        cotacao: t,
+        cotacaoData: form.cotacaoData,
+        embalagemUsd: lerNumeroBrasileiro(form.embalagemUsd) ?? 0,
+        observacao: form.observacao,
+        rateio: form.rateio,
+        regimeDaVisao: form.regimeDaVisao.toUpperCase(),
+        percentualEmbalagem: fracaoDoPercentual(form.percentualEmbalagem),
+        despesasFixas: fixasParaEnvio(form.fixas),
+      },
+      itens: form.itens.map(itemParaEnvio),
+      cenarios: TIPOS.map((tipo) => cenarioParaEnvio(form.cenarios[tipo], auto)),
+    };
+  }
+
+  /** Salva o formulario (ou o `outro`, quando a acao ja mudou a lista: "Tirar do pedido também"). */
+  function salvar(outro = null) {
+    const form = outro ?? f;
     setErro(null);
     let envio;
     try {
-      if (taxa === null) throw new Error("A cotação do dólar precisa ser um número, como 5,6065.");
-      envio = {
-        cabecalho: { titulo: f.titulo, cotacao: taxa, cotacaoData: f.cotacaoData, embalagemUsd, observacao: f.observacao, rateio: f.rateio, regimeDaVisao: f.regimeDaVisao.toUpperCase() },
-        itens: f.itens.map(itemParaEnvio),
-        cenarios: TIPOS.map((tipo) => cenarioParaEnvio(f.cenarios[tipo])),
-      };
+      envio = montarEnvio(form);
     } catch (e) {
       setErro(e.message);
       return;
@@ -116,7 +193,8 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
         setErro(resposta?.erro ?? "Não foi possível salvar o estudo.");
         return;
       }
-      setBase(f);
+      setBase(form);
+      setF(form);
       setSalvo(true);
     });
   }
@@ -131,6 +209,15 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
   // A data so vale para a cotacao que veio do PTAX: digitada a mao, deixa de valer.
   const mudarCotacao = (texto) => mudar({ cotacao: texto, cotacaoData: texto === emTexto(estudo.cotacao) ? estudo.cotacaoData ?? null : null });
   const data = dataCurta(f.cotacaoData);
+
+  const abas = [
+    { id: "itens", rotulo: "Itens" },
+    { id: "AEREO", rotulo: "Aéreo" },
+    { id: "MARITIMO", rotulo: "Marítimo" },
+    { id: "COURIER", rotulo: "Courier" },
+    { id: "comparativo", rotulo: "Comparativo" },
+    { id: "anexos", rotulo: `Anexos (${quantosAnexos})` },
+  ];
 
   return (
     <>
@@ -168,7 +255,7 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
             </span>
           )}
           {podeEditar && (
-            <button type="button" onClick={salvar} disabled={ocupado} className="inline-flex items-center gap-1.5 rounded-md bg-acento px-4 py-2 text-sm font-semibold text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:opacity-50">
+            <button type="button" onClick={() => salvar()} disabled={ocupado} className="inline-flex items-center gap-1.5 rounded-md bg-acento px-4 py-2 text-sm font-semibold text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:opacity-50">
               {ocupado && <Loader2 size={14} className="animate-spin" aria-hidden="true" />}
               Salvar
             </button>
@@ -186,10 +273,21 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
       )}
 
       <div className="rounded-lg border border-borda bg-superficie">
-        <BarraDeAbas abas={ABAS} aba={aba} aoMudar={setAba} comErro={() => false} />
+        <BarraDeAbas abas={abas} aba={aba} aoMudar={setAba} comErro={() => false} />
         <div className="p-4">
           <Painel id="itens" aba={aba} somenteLeitura={somenteLeitura}>
-            <AbaItens f={f} mudar={mudar} tabela={tabela} taxa={taxa ?? 0} fornecedorId={estudo.fornecedor?.id ?? null} />
+            <AbaItens
+              f={f}
+              mudar={mudar}
+              tabela={tabela}
+              taxa={taxa ?? 0}
+              itensConta={itensConta}
+              fornecedorId={estudo.fornecedor?.id ?? null}
+              infoDoItem={infoDoItem}
+              aoTrazerInfo={(novas) => setInfo((atual) => ({ ...atual, ...novas }))}
+              estudoId={estudo.id}
+              alterado={alterado}
+            />
           </Painel>
           {TIPOS.map((tipo) => (
             <Painel key={tipo} id={tipo} aba={aba} somenteLeitura={somenteLeitura}>
@@ -200,6 +298,12 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
                 modelos={modelos.filter((m) => m.tipo === tipo)}
                 aoMudarModelos={setModelos}
                 podeExcluirModelo={podeExcluirModelo}
+                automaticos={automaticos}
+                percentualEmbalagem={f.percentualEmbalagem}
+                aoMudarPercentual={(percentualEmbalagem) => mudar({ percentualEmbalagem })}
+                fixas={f.fixas}
+                mudarFormulario={mudar}
+                taxa={taxa ?? 0}
               />
             </Painel>
           ))}
@@ -207,11 +311,29 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
             <AbaComparativo
               estudoId={estudo.id}
               calculos={calculos}
+              simulacao={simulacao}
               itens={f.itens}
+              itensConta={itensConta}
+              infoDoItem={infoDoItem}
+              taxa={taxa ?? 0}
               regime={f.regimeDaVisao}
               aoMudarRegime={(regimeDaVisao) => mudar({ regimeDaVisao })}
               alterado={alterado}
+              simulados={simuladosValidos}
+              aoMudarSimulados={setSimulados}
+              podeEditar={podeEditar}
+              pedidoDeOrigem={pedidoDeOrigem}
+              podeEditarPedido={podeEditarPedido}
+              aoTirarDoEstudo={(chaves, salvarJunto) => {
+                const novo = { ...f, itens: f.itens.filter((i) => !chaves.has(i.chave)) };
+                setSimulados(new Set());
+                if (salvarJunto) salvar(novo);
+                else mudar({ itens: novo.itens });
+              }}
             />
+          </Painel>
+          <Painel id="anexos" aba={aba} somenteLeitura={false}>
+            <AbaAnexos estudoId={estudo.id} anexosIniciais={anexos} podeExcluir={podeExcluir} aoMudarQuantos={setQuantosAnexos} />
           </Painel>
         </div>
       </div>

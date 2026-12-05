@@ -1,12 +1,15 @@
 "use client";
 
-import { cloneElement, useId, useState } from "react";
-import { AlertTriangle, Plus, Trash2 } from "lucide-react";
+import { cloneElement, useId, useState, useTransition } from "react";
+import { AlertTriangle, Check, Plus, RotateCcw, Trash2 } from "lucide-react";
 
+import { salvarPadraoDasFixasAcao } from "@/app/compras/importacao/acoes";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { emDinheiro } from "@/lib/dinheiro";
-import { despesaParaFormulario, NOME_DO_CENARIO } from "@/lib/importacao/formulario";
+import { fixasDoCenario, totalEmReais } from "@/lib/importacao/automaticos";
+import { despesaParaFormulario, emTexto, fixasParaEnvio, NOME_DO_CENARIO, novaChave, valorDaDespesa } from "@/lib/importacao/formulario";
 import { DIVISOR_PADRAO } from "@/lib/importacao/calculo";
+import { lerNumeroBrasileiro } from "@/lib/importacao/numeros";
 import { JanelaAplicarModelo, JanelaSalvarModelo } from "./JanelasDeModelo";
 
 const REGIMES = [
@@ -20,8 +23,16 @@ const ONDE_ENTRA = [
   ["OUTRAS", "Outras"],
 ];
 const campo = "w-full rounded-md border border-borda bg-fundo px-2.5 py-1.5 text-sm outline-none focus:border-acento disabled:opacity-60";
+// Ambar escuro (Opcao 1 do dono): o valor digitado a mao, diferente do calculado.
+const DIGITADO = "!text-amber-700 font-medium";
 const multiplicador = (valor) => (valor === null ? "—" : `×${Number(valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const LINHA = "grid grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_8rem_3.75rem] items-center gap-1.5";
+
+const AJUDA_TARIFA_AEREA =
+  'Preço por kg do frete internacional, da cotação do agente de carga. Frete = peso cobrado × tarifa. O peso cobrado é o maior entre o peso bruto e o cubado (volume × divisor). Taxas fixas do agente (combustível, AWB, coleta, manuseio) vão em Despesas, com o tipo "Frete". Ex.: CBW PR126-26: 334 kg × US$8,50 + US$405,08 de taxas = US$3.244,08.';
+const AJUDA_TARIFA_MARITIMA =
+  'Preço por m³ do frete marítimo, da cotação do agente de carga. Frete = quantidade cobrada × tarifa. Cobra-se o maior entre o volume e o peso em toneladas (1 m³ = 1 t). Taxas fixas (BL, THC, desconsolidação) vão em Despesas, com o tipo "Frete".';
 
 // A bolha fica FORA do <label> (ligado ao campo por htmlFor): dentro dele, clicar no rotulo acionava a bolha em vez de focar o campo.
 function Campo({ rotulo, ajuda, children, className = "" }) {
@@ -39,19 +50,122 @@ function Campo({ rotulo, ajuda, children, className = "" }) {
   );
 }
 
+/** Os campos de uma despesa (nome, moeda, valor, onde entra). `riscada` mostra a fixa tirada deste cenario. */
+function CamposDaDespesa({ d, aoMudar, riscada = false, cor = "" }) {
+  return (
+    <>
+      <input value={d.nome} onChange={(e) => aoMudar({ nome: e.target.value })} disabled={riscada} aria-label="Nome da despesa" placeholder="Nome" className={`${campo} ${cor} ${riscada ? "line-through" : ""}`} />
+      <select value={d.moeda} onChange={(e) => aoMudar({ moeda: e.target.value })} disabled={riscada} aria-label="Moeda" className={`${campo} ${cor}`}>
+        <option value="USD">US$</option>
+        <option value="BRL">R$</option>
+      </select>
+      <input value={d.valor} onChange={(e) => aoMudar({ valor: e.target.value })} disabled={riscada} aria-label="Valor da despesa" inputMode="decimal" className={`${campo} text-right tabular-nums ${cor} ${riscada ? "line-through" : ""}`} />
+      <select value={d.entra} onChange={(e) => aoMudar({ entra: e.target.value })} disabled={riscada} aria-label="Onde a despesa entra" className={`${campo} ${cor}`}>
+        {ONDE_ENTRA.map(([valor, rotulo]) => (
+          <option key={valor} value={valor}>
+            {rotulo}
+          </option>
+        ))}
+      </select>
+    </>
+  );
+}
+
+const textoDaComum = (c) => `Comum aos 3: ${c.nome || "sem nome"} · ${c.moeda === "USD" ? "US$" : "R$"}${c.valor || "0"} · ${ONDE_ENTRA.find(([v]) => v === c.entra)?.[1] ?? c.entra}`;
+
 /**
  * Um cenário (aéreo, marítimo ou courier: o mesmo componente). À esquerda o que se digita; à direita, ao vivo, o peso
- * cobrado e o custo final nos três regimes. O resultado vem pronto do editor (`calculo`: { resultado } ou { erro }, ou
- * nada com o cenário desligado).
+ * cobrado e o custo final nos três regimes. Peso bruto e volume seguem os itens (+ % de embalagem) até serem digitados.
+ * As despesas fixas (despachante, consultoria) são comuns aos 3 cenários; mudar uma aqui vale só para este cenário.
  */
-export default function AbaCenario({ cenario, mudar, calculo, modelos, aoMudarModelos, podeExcluirModelo }) {
+export default function AbaCenario({
+  cenario,
+  mudar,
+  calculo,
+  modelos,
+  aoMudarModelos,
+  podeExcluirModelo,
+  automaticos,
+  percentualEmbalagem,
+  aoMudarPercentual,
+  fixas,
+  mudarFormulario,
+  taxa,
+}) {
   const { tipo } = cenario;
   const maritimo = tipo === "MARITIMO";
   const courier = tipo === "COURIER";
   const [janela, setJanela] = useState(null);
+  const [padrao, setPadrao] = useState(null);
+  const [salvandoPadrao, iniciarPadrao] = useTransition();
 
   const mudarDespesa = (chave, parcial) => mudar({ despesas: cenario.despesas.map((d) => (d.chave === chave ? { ...d, ...parcial } : d)) });
   const resultado = calculo?.resultado;
+
+  // ---------- peso bruto e volume: automaticos ate serem digitados ----------
+  const pesoAuto = emTexto(automaticos.pesoBrutoKg, 3);
+  const volumeAuto = emTexto(automaticos.volumeM3, 4);
+  const percentual = percentualEmbalagem || "15";
+  const fatorEmbalagem = 1 + (lerNumeroBrasileiro(String(percentual).replace("%", "")) ?? 15) / 100;
+  const somaPeso = automaticos.pesoBrutoKg / fatorEmbalagem;
+  const somaVolume = automaticos.volumeM3 / fatorEmbalagem;
+  const digitarPeso = (texto) => mudar(texto.trim() === "" ? { pesoBrutoKg: "", pesoBrutoManual: false } : { pesoBrutoKg: texto, pesoBrutoManual: true });
+  const digitarVolume = (texto) => mudar(texto.trim() === "" ? { volumeM3: "", volumeManual: false } : { volumeM3: texto, volumeManual: true });
+  // Digitado igual ao calculado volta a ser automatico ao sair do campo.
+  const soltarPeso = () => {
+    const v = lerNumeroBrasileiro(cenario.pesoBrutoKg);
+    if (cenario.pesoBrutoManual && v !== null && Math.abs(v - automaticos.pesoBrutoKg) < 5e-4) mudar({ pesoBrutoKg: "", pesoBrutoManual: false });
+  };
+  const soltarVolume = () => {
+    const v = lerNumeroBrasileiro(cenario.volumeM3);
+    if (cenario.volumeManual && v !== null && Math.abs(v - automaticos.volumeM3) < 5e-5) mudar({ volumeM3: "", volumeManual: false });
+  };
+
+  // ---------- despesas fixas ----------
+  const vistas = fixasDoCenario(fixas, cenario.fixas, valorDaDespesa);
+  const semAMudanca = (id) => cenario.fixas.filter((m) => m.id !== id);
+  function editarFixa(f, parcial) {
+    if (f.estado === "EXTRA" || f.estado === "EDITADA") {
+      mudar({ fixas: cenario.fixas.map((m) => (m.id === f.id ? { ...m, ...parcial } : m)) });
+      return;
+    }
+    // Comum editada aqui vira mudanca deste cenario (ambar); os outros dois continuam com a comum.
+    mudar({ fixas: [...semAMudanca(f.id), { id: f.id, estado: "EDITADA", nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, ...parcial }] });
+  }
+  const voltarAoComum = (id) => mudar({ fixas: semAMudanca(id) });
+  const tirarFixa = (f) => mudar({ fixas: f.estado === "EXTRA" ? semAMudanca(f.id) : [...semAMudanca(f.id), { id: f.id, estado: "REMOVIDA" }] });
+  const adicionarFixa = () => mudar({ fixas: [...cenario.fixas, { id: novaChave(), estado: "EXTRA", nome: "", moeda: "BRL", valor: "", entra: "OUTRAS" }] });
+  // "Aplicar aos 3": o valor deste cenario vira o comum, e a mudanca sai de todos (a linha fica preta nos 3).
+  function aplicarAosTres(f) {
+    const linha = { id: f.id, nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra };
+    mudarFormulario((atual) => ({
+      fixas: atual.fixas.some((c) => c.id === f.id) ? atual.fixas.map((c) => (c.id === f.id ? { ...c, ...linha } : c)) : [...atual.fixas, { ...linha, chave: novaChave() }],
+      cenarios: Object.fromEntries(Object.entries(atual.cenarios).map(([t, c]) => [t, { ...c, fixas: c.fixas.filter((m) => m.id !== f.id) }])),
+    }));
+  }
+  function salvarComoPadrao() {
+    setPadrao(null);
+    let despesas;
+    try {
+      despesas = fixasParaEnvio(fixas);
+    } catch (e) {
+      setPadrao({ erro: e.message });
+      return;
+    }
+    iniciarPadrao(async () => {
+      const resposta = await salvarPadraoDasFixasAcao(despesas);
+      setPadrao(resposta?.ok ? { ok: true } : { erro: resposta?.erro ?? "Não foi possível salvar o padrão." });
+    });
+  }
+
+  const subtotalRota = totalEmReais(
+    cenario.despesas.map((d) => ({ ...d, valor: valorDaDespesa(d.valor) })),
+    taxa,
+  );
+  const subtotalFixas = totalEmReais(
+    vistas.filter((f) => f.estado !== "REMOVIDA").map((f) => ({ ...f, valor: valorDaDespesa(f.valor) })),
+    taxa,
+  );
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
@@ -62,24 +176,45 @@ export default function AbaCenario({ cenario, mudar, calculo, modelos, aoMudarMo
         </label>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Campo rotulo="Peso bruto (kg)">
-            <input value={cenario.pesoBrutoKg} onChange={(e) => mudar({ pesoBrutoKg: e.target.value })} inputMode="decimal" className={`${campo} text-right tabular-nums`} />
+          <Campo
+            rotulo="Peso bruto (kg)"
+            ajuda={cenario.pesoBrutoManual ? `Digitado. Soma dos itens: ${numeroCurto(somaPeso)} kg + ${percentual}% = ${numeroCurto(automaticos.pesoBrutoKg)} kg. Apague para voltar ao calculado.` : `Soma dos itens: ${numeroCurto(somaPeso)} kg + ${percentual}%.`}
+          >
+            <input
+              value={cenario.pesoBrutoManual ? cenario.pesoBrutoKg : pesoAuto}
+              onChange={(e) => digitarPeso(e.target.value)}
+              onBlur={soltarPeso}
+              inputMode="decimal"
+              className={`${campo} text-right tabular-nums ${cenario.pesoBrutoManual ? DIGITADO : ""}`}
+            />
           </Campo>
-          <Campo rotulo="Volume (m³)">
-            <input value={cenario.volumeM3} onChange={(e) => mudar({ volumeM3: e.target.value })} inputMode="decimal" className={`${campo} text-right tabular-nums`} />
+          <Campo
+            rotulo="Volume (m³)"
+            ajuda={cenario.volumeManual ? `Digitado. Soma dos itens: ${numeroCurto(somaVolume)} m³ + ${percentual}% = ${numeroCurto(automaticos.volumeM3)} m³. Apague para voltar ao calculado.` : `Soma da coluna m³ dos itens: ${numeroCurto(somaVolume)} m³ + ${percentual}%.`}
+          >
+            <input
+              value={cenario.volumeManual ? cenario.volumeM3 : volumeAuto}
+              onChange={(e) => digitarVolume(e.target.value)}
+              onBlur={soltarVolume}
+              inputMode="decimal"
+              className={`${campo} text-right tabular-nums ${cenario.volumeManual ? DIGITADO : ""}`}
+            />
+          </Campo>
+          <Campo rotulo="% emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso e o volume dos itens. Vale para os 3 cenários.">
+            <input value={percentualEmbalagem} onChange={(e) => aoMudarPercentual(e.target.value)} inputMode="decimal" placeholder="15" className={`${campo} text-right tabular-nums`} />
           </Campo>
           {!maritimo && (
             <Campo rotulo="Divisor" ajuda={`Peso volumétrico = m³ × divisor. Cobra-se o maior entre o peso bruto e o volumétrico. Padrão do ${NOME_DO_CENARIO[tipo]}: ${DIVISOR_PADRAO[tipo]}.`}>
               <input value={cenario.divisor} onChange={(e) => mudar({ divisor: e.target.value })} inputMode="numeric" placeholder={String(DIVISOR_PADRAO[tipo])} className={`${campo} text-right tabular-nums`} />
             </Campo>
           )}
-          <Campo rotulo={maritimo ? "Tarifa (US$/m³)" : "Tarifa (US$/kg)"} ajuda={maritimo ? "Cobra-se o maior entre o volume em m³ e o peso em toneladas (1 m³ = 1 t)." : undefined}>
+          <Campo rotulo={maritimo ? "Tarifa (US$/m³)" : "Tarifa (US$/kg)"} ajuda={maritimo ? AJUDA_TARIFA_MARITIMA : AJUDA_TARIFA_AEREA}>
             <input value={cenario.tarifaUsd} onChange={(e) => mudar({ tarifaUsd: e.target.value })} inputMode="decimal" className={`${campo} text-right tabular-nums`} />
           </Campo>
           <Campo rotulo="Seguro (US$)">
             <input value={cenario.seguroUsd} onChange={(e) => mudar({ seguroUsd: e.target.value })} inputMode="decimal" className={`${campo} text-right tabular-nums`} />
           </Campo>
-          <Campo rotulo="IOF (%)" ajuda="Incide sobre o frete, como na planilha da CBW. Marque a opção ao lado para incluir também a mercadoria.">
+          <Campo rotulo="IOF (%)" ajuda="Incide sobre o frete, como na planilha da CBW. Marque a opção abaixo para incluir também a mercadoria.">
             <input value={cenario.iofPercentual} onChange={(e) => mudar({ iofPercentual: e.target.value })} inputMode="decimal" className={`${campo} text-right tabular-nums`} />
           </Campo>
           {courier && (
@@ -93,13 +228,15 @@ export default function AbaCenario({ cenario, mudar, calculo, modelos, aoMudarMo
           IOF também sobre a mercadoria
         </label>
 
+        {/* ---------- Despesas da rota ---------- */}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <h3 className="mr-auto flex items-center gap-1.5 text-sm font-semibold">
-            Despesas
+            Despesas da rota
             <BolhaDeAjuda
               variante="inline"
               texto={
                 <>
+                  <span className="block">Só deste cenário (taxas do agente, armazenagem).</span>
                   <span className="block">Frete: soma ao frete e paga imposto.</span>
                   <span className="block">Base do ICMS: entra só na base do ICMS{courier ? " (no courier conta como custo)" : ""}.</span>
                   <span className="block">Outras: custo do estudo, sem imposto.</span>
@@ -126,32 +263,96 @@ export default function AbaCenario({ cenario, mudar, calculo, modelos, aoMudarMo
             Salvar como modelo
           </button>
         </div>
-
         <ul className="mt-2 space-y-1.5">
           {cenario.despesas.map((d) => (
-            <li key={d.chave} className="grid grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_8rem_2rem] items-center gap-1.5">
-              <input value={d.nome} onChange={(e) => mudarDespesa(d.chave, { nome: e.target.value })} aria-label="Nome da despesa" placeholder="Nome" className={campo} />
-              <select value={d.moeda} onChange={(e) => mudarDespesa(d.chave, { moeda: e.target.value })} aria-label="Moeda" className={campo}>
-                <option value="USD">US$</option>
-                <option value="BRL">R$</option>
-              </select>
-              <input value={d.valor} onChange={(e) => mudarDespesa(d.chave, { valor: e.target.value })} aria-label="Valor da despesa" inputMode="decimal" className={`${campo} text-right tabular-nums`} />
-              <select value={d.entra} onChange={(e) => mudarDespesa(d.chave, { entra: e.target.value })} aria-label="Onde a despesa entra" className={campo}>
-                {ONDE_ENTRA.map(([valor, rotulo]) => (
-                  <option key={valor} value={valor}>
-                    {rotulo}
-                  </option>
-                ))}
-              </select>
-              <button type="button" onClick={() => mudar({ despesas: cenario.despesas.filter((x) => x.chave !== d.chave) })} aria-label="Remover a despesa" title="Remover a despesa" className="rounded p-1 text-suave hover:bg-fundo hover:text-red-600">
+            <li key={d.chave} className={LINHA}>
+              <CamposDaDespesa d={d} aoMudar={(parcial) => mudarDespesa(d.chave, parcial)} />
+              <button type="button" onClick={() => mudar({ despesas: cenario.despesas.filter((x) => x.chave !== d.chave) })} aria-label="Remover a despesa" title="Remover a despesa" className="justify-self-start rounded p-1 text-suave hover:bg-fundo hover:text-red-600">
                 <Trash2 size={15} />
               </button>
             </li>
           ))}
         </ul>
-        <button type="button" onClick={() => mudar({ despesas: [...cenario.despesas, despesaParaFormulario({})] })} className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1 text-sm hover:bg-fundo">
-          <Plus size={14} aria-hidden="true" /> Adicionar despesa
-        </button>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <button type="button" onClick={() => mudar({ despesas: [...cenario.despesas, despesaParaFormulario({})] })} className="inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1 text-sm hover:bg-fundo">
+            <Plus size={14} aria-hidden="true" /> Adicionar despesa
+          </button>
+          <span className="text-sm text-suave">
+            Subtotal <span className="font-semibold tabular-nums text-texto">{emDinheiro(subtotalRota)}</span>
+          </span>
+        </div>
+
+        {/* ---------- Despesas fixas (comuns aos 3) ---------- */}
+        <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-borda pt-4">
+          <h3 className="mr-auto flex items-center gap-1.5 text-sm font-semibold">
+            Despesas fixas
+            <BolhaDeAjuda
+              variante="inline"
+              texto={
+                <>
+                  <span className="block">Iguais nos 3 cenários (despachante, consultoria): preto.</span>
+                  <span className="block">Mudada aqui: âmbar, vale só neste cenário. ↺ volta ao comum; ×3 aplica a mudança aos 3 cenários.</span>
+                  <span className="block">&quot;Salvar como padrão&quot; vale para os estudos novos.</span>
+                </>
+              }
+            />
+          </h3>
+          {padrao?.ok && (
+            <span className="inline-flex items-center gap-1 text-sm text-emerald-700">
+              <Check size={14} aria-hidden="true" /> Padrão salvo
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={salvarComoPadrao}
+            disabled={salvandoPadrao || fixas.length === 0}
+            title={fixas.length === 0 ? "Sem despesas fixas comuns para salvar" : "As despesas fixas comuns viram o padrão dos estudos novos"}
+            className="rounded-md border border-borda px-2.5 py-1 text-sm hover:bg-fundo disabled:opacity-50"
+          >
+            Salvar como padrão
+          </button>
+        </div>
+        {padrao?.erro && (
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            {padrao.erro}
+          </p>
+        )}
+        <ul className="mt-2 space-y-1.5">
+          {vistas.map((f) => {
+            const removida = f.estado === "REMOVIDA";
+            const ambar = f.estado === "EDITADA" || f.estado === "EXTRA";
+            return (
+              <li key={f.id} className={`${LINHA} ${removida ? "opacity-50" : ""}`} title={f.estado === "EDITADA" ? textoDaComum(f.comum) : f.estado === "EXTRA" ? "Só deste cenário" : removida ? "Tirada deste cenário" : undefined}>
+                <CamposDaDespesa d={f} aoMudar={(parcial) => editarFixa(f, parcial)} riscada={removida} cor={ambar ? `!border-amber-400 ${DIGITADO}` : ""} />
+                <div className="flex items-center">
+                  {(removida || f.estado === "EDITADA") && (
+                    <button type="button" onClick={() => voltarAoComum(f.id)} aria-label="Voltar ao comum" title={f.estado === "EDITADA" ? `Voltar ao comum (${textoDaComum(f.comum)})` : "Voltar ao comum"} className="rounded p-1 text-suave hover:bg-fundo hover:text-texto">
+                      <RotateCcw size={14} />
+                    </button>
+                  )}
+                  {ambar && (
+                    <button type="button" onClick={() => aplicarAosTres(f)} aria-label="Aplicar aos 3 cenários" title="Aplicar aos 3 cenários" className="rounded px-1 text-xs font-semibold text-acento hover:bg-fundo">
+                      ×3
+                    </button>
+                  )}
+                  {!removida && (
+                    <button type="button" onClick={() => tirarFixa(f)} aria-label="Tirar deste cenário" title={f.estado === "EXTRA" ? "Remover a despesa" : "Tirar deste cenário"} className="rounded p-1 text-suave hover:bg-fundo hover:text-red-600">
+                      <Trash2 size={15} />
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <button type="button" onClick={adicionarFixa} className="inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1 text-sm hover:bg-fundo">
+            <Plus size={14} aria-hidden="true" /> Adicionar despesa fixa
+          </button>
+          <span className="text-sm text-suave">
+            Subtotal <span className="font-semibold tabular-nums text-texto">{emDinheiro(subtotalFixas)}</span>
+          </span>
+        </div>
       </div>
 
       <div>

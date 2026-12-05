@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import EditorDoEstudo from "@/components/compras/importacao/EditorDoEstudo";
 import { exigirAcessoNaPagina, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { prisma } from "@/lib/db";
-import { lerEstudo, listarAliquotas, listarModelos } from "@/lib/importacao/banco";
+import { listarAnexos } from "@/lib/importacao/anexos";
+import { infoDosItens, lerEstudo, listarAliquotas, listarModelos } from "@/lib/importacao/banco";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,15 @@ export default async function EstudoDeImportacaoPage({ params }) {
   const { id } = await params;
   const lido = await lerEstudo(id);
   if (!lido) notFound();
-  const [modelos, aliquotas] = await Promise.all([listarModelos(), listarAliquotas()]);
+  const [modelos, aliquotas, info, anexos, pedido] = await Promise.all([
+    listarModelos(),
+    listarAliquotas(),
+    infoDosItens(id),
+    listarAnexos(id),
+    lido.estudo.pedidoDeCompraOrigemId
+      ? prisma.pedidoDeCompra.findUnique({ where: { id: lido.estudo.pedidoDeCompraOrigemId }, select: { id: true, numero: true, status: true } })
+      : null,
+  ]);
   // A tabela de NCM vai inteira (umas dezenas de linhas): o editor herda as alíquotas dela ao vivo, sem ir ao servidor.
   const tabela = Object.fromEntries(aliquotas.map((a) => [a.ncm, { ii: a.ii, ipi: a.ipi, pis: a.pis, cofins: a.cofins, icms: a.icms }]));
 
@@ -38,6 +47,11 @@ export default async function EstudoDeImportacaoPage({ params }) {
       cenarios={JSON.parse(JSON.stringify(lido.cenarios))}
       modelos={JSON.parse(JSON.stringify(modelos))}
       tabela={tabela}
+      info={JSON.parse(JSON.stringify(info))}
+      anexos={JSON.parse(JSON.stringify(anexos))}
+      pedidoDeOrigem={pedido ? { id: pedido.id, numero: pedido.numero, rascunho: pedido.status === "RASCUNHO" } : null}
+      podeExcluir={acesso.pode("tela.compras.importacao", "excluir")}
+      podeEditarPedido={acesso.pode("tela.compras.pedidos", "editar")}
       podeEditar={acesso.pode("tela.compras.importacao", "editar")}
       podeExcluirModelo={acesso.pode("tela.compras.importacao", "excluir")}
     />

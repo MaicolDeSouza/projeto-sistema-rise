@@ -1,4 +1,5 @@
 import { recusarRota, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { listarAnexos } from "@/lib/importacao/anexos";
 import { lerEstudo } from "@/lib/importacao/banco";
 import { pdfDoEstudo } from "@/lib/importacao/exportar";
 
@@ -14,7 +15,7 @@ export async function GET(_requisicao, { params }) {
   const { id } = await params;
   const lido = await lerEstudo(id);
   if (!lido) return new Response("Não encontrado", { status: 404 });
-  const bytes = await pdfDoEstudo(lido);
+  const bytes = await pdfDoEstudo(lido, { anexos: await listarAnexos(lido.estudo.id) });
   return new Response(bytes, {
     headers: {
       "Content-Type": "application/pdf",

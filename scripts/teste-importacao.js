@@ -95,7 +95,7 @@ conferir("cbw com 90 kg: sem o aviso de volume", r90.avisos.some((a) => a.codigo
 
 console.log("Casos de borda");
 const semAliquota = rodar(cenarioCbw(), [{ ...ITENS_CBW[0], ii: null }, ITENS_CBW[1]]);
-conferir("item sem aliquota nao da NaN", [Number.isFinite(semAliquota.totais.simples), semAliquota.avisos.some((a) => a.codigo === "ITEM_SEM_ALIQUOTA" && a.texto.includes(String(ITENS_CBW[0].id)))], [true, true]);
+conferir("item sem aliquota nao da NaN", [Number.isFinite(semAliquota.totais.simples), semAliquota.avisos.some((a) => a.codigo === "ITEM_SEM_ALIQUOTA" && a.itens.includes(ITENS_CBW[0].id))], [true, true]);
 
 const vazio = calcularCenario({
   taxa: 5.6065,
@@ -132,7 +132,11 @@ conferir("icmsRemessa 100% recusa", /ICMS/.test(falhaCom(() => rodar(cenarioCbw(
 console.log("Aviso de aliquota, um por cenario");
 const duasSemAliquota = rodar(cenarioCbw(), [{ ...ITENS_CBW[0], ii: null }, { ...ITENS_CBW[1], icms: null }, ITENS_CBW[2]]);
 const avisosAliq = duasSemAliquota.avisos.filter((a) => a.codigo === "ITEM_SEM_ALIQUOTA");
-conferir("um aviso so, citando os dois itens", [avisosAliq.length, /1/.test(avisosAliq[0].texto), /2/.test(avisosAliq[0].texto), /\b3\b/.test(avisosAliq[0].texto)], [1, true, true, false]);
+conferir("um aviso so, citando os dois itens", [avisosAliq.length, avisosAliq[0].itens.length, /^2 itens sem alíquota/.test(avisosAliq[0].texto)], [1, 2, true]);
+// NCM fora da tabela, com as aliquotas gravadas em 0 (SEM_NCM): conta como sem aliquota; o 0% da tabela nao.
+const semNcm = rodar(cenarioCbw(), [{ ...ITENS_CBW[0], ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0, semAliquota: true }, { ...ITENS_CBW[1], ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0 }]);
+const avisoSemNcm = semNcm.avisos.find((a) => a.codigo === "ITEM_SEM_ALIQUOTA");
+conferir("SEM_NCM com 0 gravado acende; 0% da tabela nao", [avisoSemNcm?.itens.length, avisoSemNcm?.itens[0]], [1, ITENS_CBW[0].id]);
 
 console.log("ICMS-ST e embalagem");
 const itemSt = (extra) => ({ id: "st", descricao: "item st", quantidade: 1, precoUsd: 100, ii: 0.1, ipi: 0, pis: 0, cofins: 0, icms: 0.18, st: true, mva: 0.4, ...extra });
@@ -247,6 +251,96 @@ conferir("numero brasileiro: milhar sem virgula e vazio", [lerNumeroBrasileiro("
 conferir("numero brasileiro: decimal com ponto e zero a esquerda", [lerNumeroBrasileiro("0.554"), lerNumeroBrasileiro("0.125"), lerNumeroBrasileiro("0.500"), lerNumeroBrasileiro("1.234,56")], [0.554, 0.125, 0.5, 1234.56]);
 conferir("numero brasileiro: vazio, espacos e null dao null", [lerNumeroBrasileiro("   "), lerNumeroBrasileiro(null), lerNumeroBrasileiro(undefined)], [null, null, null]);
 conferir("percentual para fracao", [percentualParaFracao(10.8), percentualParaFracao(9.65)], [0.108, 0.0965]);
+
+console.log("Automaticos: volume, peso bruto e despesas fixas");
+const A = await import("../src/lib/importacao/automaticos.js");
+const vols = A.volumesDosItens([
+  { quantidade: 10, pesoKg: 0.1, volumeM3: null, volumeSistemaM3: 0.0002 },
+  { quantidade: 2, pesoKg: 0.5, volumeM3: 0.05 },
+  { quantidade: 4, pesoKg: 0.25, volumeM3: null, volumeSistemaM3: null },
+  { quantidade: 3, pesoKg: null, volumeM3: null, volumeSistemaM3: null },
+]);
+conferir("volume: cadastro, digitado, estimado pelo peso e sem como estimar", vols.map((v) => [v.origem, v.valor === null ? null : Math.round(v.valor * 1e6) / 1e6]), [
+  ["CADASTRO", 0.002],
+  ["MANUAL", 0.05],
+  // razao = (0,002 + 0,05) / (1 + 1) kg = 0,026 m3/kg; 1 kg -> 0,026
+  ["ESTIMADO", 0.026],
+  [null, null],
+]);
+conferir("peso bruto e volume automaticos = soma + 15%", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }]), { pesoBrutoKg: 23, volumeM3: 0.0115 });
+conferir("percentual invalido cai no padrao", A.automaticosDosItens([{ quantidade: 1, pesoKg: 100 }], -1).pesoBrutoKg, 115);
+conferir(
+  "cenario: manual fica, automatico segue os itens",
+  [A.cenarioComAutomaticos({ pesoBrutoKg: 50, pesoBrutoManual: true, volumeM3: 9, volumeManual: false }, { pesoBrutoKg: 23, volumeM3: 1 })].map((c) => [c.pesoBrutoKg, c.volumeM3])[0],
+  [50, 1],
+);
+const comuns = [
+  { id: "d", nome: "Despachante", moeda: "BRL", valor: 1500, entra: "OUTRAS" },
+  { id: "c", nome: "Consultoria", moeda: "BRL", valor: 800, entra: "OUTRAS" },
+  { id: "x", nome: "Seguro extra", moeda: "USD", valor: 10, entra: "OUTRAS" },
+];
+const mudancas = [
+  { id: "d", estado: "EDITADA", nome: "Despachante", moeda: "BRL", valor: 1800, entra: "OUTRAS" },
+  { id: "c", estado: "EDITADA", nome: "Consultoria", moeda: "BRL", valor: 800, entra: "OUTRAS" },
+  { id: "x", estado: "REMOVIDA" },
+  { id: "e1", estado: "EXTRA", nome: "Frete interno", moeda: "BRL", valor: 300, entra: "OUTRAS" },
+  { id: "sumiu", estado: "EDITADA", nome: "Antiga", moeda: "BRL", valor: 1, entra: "OUTRAS" },
+];
+const vistasFixas = A.fixasDoCenario(comuns, mudancas);
+conferir(
+  "fixas: editada, editada igual vira comum, removida, extra; mudanca orfa sai",
+  vistasFixas.map((f) => [f.id, f.estado, f.valor]),
+  [
+    ["d", "EDITADA", 1800],
+    ["c", "COMUM", 800],
+    ["x", "REMOVIDA", 10],
+    ["e1", "EXTRA", 300],
+  ],
+);
+conferir("fixas: a editada guarda o valor comum", vistasFixas[0].comum.valor, 1500);
+conferir("fixas: mudancas de volta sem a comum", A.mudancasDasFixas(vistasFixas).map((m) => [m.id, m.estado]), [["d", "EDITADA"], ["x", "REMOVIDA"], ["e1", "EXTRA"]]);
+const daConta = A.despesasDaConta([{ nome: "Agente", moeda: "USD", valor: 100, entra: "FRETE" }], comuns, mudancas);
+conferir("conta: rota + fixas que valem, removida fora", daConta.map((d) => [d.grupo, d.nome, d.valor]), [
+  ["ROTA", "Agente", 100],
+  ["FIXA", "Despachante", 1800],
+  ["FIXA", "Consultoria", 800],
+  ["FIXA", "Frete interno", 300],
+]);
+conferir("total em reais com dolar pela taxa", A.totalEmReais(daConta, 5), 500 + 1800 + 800 + 300);
+// A conta da CBW com as despesas em reais como fixas comuns da o mesmo total: separar em dois grupos nao muda a soma.
+{
+  const emReais = DESPESAS_CBW.filter((d) => d.moeda === "BRL").map((d, n) => ({ ...d, id: `f${n}` }));
+  const naRota = DESPESAS_CBW.filter((d) => d.moeda !== "BRL");
+  const separado = rodar(cenarioCbw({ despesas: A.despesasDaConta(naRota, emReais, []) }));
+  conferir("cbw com rota + fixas separadas: R$61.487,53", c2(separado.totais.simples), 61487.53);
+}
+
+console.log("Anexos: formato pelos bytes");
+const { formatoDoAnexo } = await import("../src/lib/importacao/anexos.js");
+const bytesDe = (...b) => Buffer.from(b);
+conferir(
+  "anexo: PDF, PNG, JPG e WebP pelos bytes, nome nao importa",
+  [
+    formatoDoAnexo(Buffer.from("%PDF-1.7 ..."), "x.txt"),
+    formatoDoAnexo(bytesDe(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0), "foto.jpg"),
+    formatoDoAnexo(bytesDe(0xff, 0xd8, 0xff, 0xe0), "a.png"),
+    formatoDoAnexo(Buffer.from("RIFF0000WEBPVP8 "), "a"),
+  ],
+  [".pdf", ".png", ".jpg", ".webp"],
+);
+conferir(
+  "anexo: zip e OLE desempatam pelo nome; texto so csv/txt sem byte nulo",
+  [
+    formatoDoAnexo(bytesDe(0x50, 0x4b, 0x03, 0x04), "cbw.xlsx"),
+    formatoDoAnexo(bytesDe(0x50, 0x4b, 0x03, 0x04), "carta.docx"),
+    formatoDoAnexo(bytesDe(0x50, 0x4b, 0x03, 0x04), "x.zip"),
+    formatoDoAnexo(bytesDe(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1), "velha.xls"),
+    formatoDoAnexo(Buffer.from("a;b\n1;2"), "lista.csv"),
+    formatoDoAnexo(bytesDe(0x41, 0, 0x42), "binario.txt"),
+    formatoDoAnexo(Buffer.from("MZ\x90"), "programa.exe"),
+  ],
+  [".xlsx", ".docx", null, ".xls", ".csv", null, null],
+);
 
 console.log("Banco: NCMs e acesso");
 const { prisma } = await import("../src/lib/db.js");

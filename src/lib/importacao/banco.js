@@ -3,6 +3,8 @@ import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
 import { fatorDoItem, numeroDoPedido } from "@/lib/compras/regras";
 import { formatarNcm, ncmSoDigitos } from "@/lib/importacao/numeros";
+import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
+import { urlDe } from "@/lib/arquivos";
 
 /**
  * Banco do Estudo de importacao (spec 2026-12-05-estudo-de-importacao-design.md). Sem conferencia de acesso: quem chama
@@ -45,6 +47,27 @@ async function proximoNumero(tx) {
 
 // ---------- despesas ----------
 
+const ESTADOS_DA_FIXA = ["EDITADA", "REMOVIDA", "EXTRA"];
+
+/** As despesas fixas comuns: como as outras, mais um id (o cenario aponta para ele ao mudar so a dele). */
+function conferirFixas(fixas) {
+  if (!Array.isArray(fixas)) throw erro("As despesas fixas precisam ser uma lista.");
+  const conferidas = conferirDespesas(fixas);
+  return conferidas.map((d, n) => ({ id: String(fixas[n]?.id || `f${n + 1}`), ...d }));
+}
+
+/** O que um cenario muda nas fixas. A removida nao precisa de nome: guarda so o id. */
+function conferirMudancasDasFixas(mudancas) {
+  if (!Array.isArray(mudancas)) throw erro("As mudanças das despesas fixas precisam ser uma lista.");
+  return mudancas.map((m, n) => {
+    if (!ESTADOS_DA_FIXA.includes(m?.estado)) throw erro(`A despesa fixa ${n + 1} tem um estado desconhecido.`);
+    const id = String(m.id ?? "").trim();
+    if (!id) throw erro(`A despesa fixa ${n + 1} está sem identificação.`);
+    if (m.estado === "REMOVIDA") return { id, estado: "REMOVIDA" };
+    return { id, estado: m.estado, ...conferirDespesas([m])[0] };
+  });
+}
+
 function conferirDespesas(despesas) {
   if (!Array.isArray(despesas)) throw erro("As despesas precisam ser uma lista.");
   return despesas.map((d, n) => {
@@ -71,6 +94,8 @@ export async function criarEstudo({ titulo, fornecedorId = null, pedidoDeCompraO
   if (!nome) throw erro("Informe o título do estudo.");
   const c = cotacao ?? (await garantirCotacaoDoDia());
   if (!Number.isFinite(c.valor) || c.valor <= 0) throw erro("A cotação do dólar precisa ser maior que zero.");
+  // O estudo novo nasce com as despesas fixas padrao ("Salvar como padrao"); os gravados antes nao mudam.
+  const padrao = await lerPadraoDasFixas();
   return prisma.$transaction(async (tx) => {
     const numero = await proximoNumero(tx);
     const estudo = await tx.estudoImportacao.create({
@@ -82,6 +107,7 @@ export async function criarEstudo({ titulo, fornecedorId = null, pedidoDeCompraO
         cotacao: c.valor,
         cotacaoData: c.data ? new Date(`${String(c.data).slice(0, 10)}T12:00:00Z`) : null,
         cotacaoOrigem: c.origem ?? null,
+        despesasFixas: padrao,
         cenarios: {
           create: TIPOS.map((tipo) => ({
             tipo,
@@ -105,6 +131,8 @@ function itemParaConta(i) {
     quantidade: i.quantidade,
     precoUsd: num(i.precoUsd),
     pesoKg: num(i.pesoKg),
+    volumeM3: num(i.volumeM3),
+    volumeSistemaM3: num(i.volumeSistemaM3),
     ii: num(i.ii),
     ipi: num(i.ipi),
     pis: num(i.pis),
@@ -112,6 +140,8 @@ function itemParaConta(i) {
     icms: num(i.icms),
     st: i.st,
     mva: num(i.mva),
+    // NCM vazio ou fora da tabela quando o item foi gravado: as aliquotas sao 0 de mentira (aviso "sem aliquota").
+    semAliquota: i.origemAliquotas === "SEM_NCM",
   };
 }
 
@@ -130,7 +160,19 @@ function cenarioParaConta(c) {
     iofSobreMercadoria: c.iofSobreMercadoria,
     icmsRemessa: num(c.icmsRemessa),
     despesas: Array.isArray(c.despesas) ? c.despesas : [],
+    pesoBrutoManual: Boolean(c.pesoBrutoManual),
+    volumeManual: Boolean(c.volumeManual),
+    fixas: Array.isArray(c.fixas) ? c.fixas : [],
   };
+}
+
+/**
+ * Os cenarios como a conta os recebe: peso bruto e volume automaticos (soma dos itens + % de embalagem) quando nao foram
+ * digitados, e as despesas da rota mais as fixas do estudo que valem em cada um. O mesmo que o editor faz ao vivo.
+ */
+function cenariosDaConta(cenarios, itensConta, { percentualEmbalagem, despesasFixas }) {
+  const automaticos = automaticosDosItens(itensConta, percentualEmbalagem);
+  return cenarios.map((c) => ({ ...cenarioComAutomaticos(c, automaticos), despesas: despesasDaConta(c.despesas, despesasFixas, c.fixas) }));
 }
 
 /** O estudo como a tela e a conta querem (numeros, nao Decimal), com o resultado de cada cenario ligado. Excluido = null. */
@@ -149,12 +191,17 @@ export async function lerEstudo(id) {
     ...resto,
     cotacao: num(resto.cotacao),
     embalagemUsd: num(resto.embalagemUsd),
+    percentualEmbalagem: num(resto.percentualEmbalagem),
+    despesasFixas: Array.isArray(resto.despesasFixas) ? resto.despesasFixas : [],
     fornecedor,
   };
   const itens = itensBrutos.map((i) => ({
     ...i,
     precoUsd: num(i.precoUsd),
     pesoKg: num(i.pesoKg),
+    pesoSistemaKg: num(i.pesoSistemaKg),
+    volumeM3: num(i.volumeM3),
+    volumeSistemaM3: num(i.volumeSistemaM3),
     ii: num(i.ii),
     ipi: num(i.ipi),
     pis: num(i.pis),
@@ -163,17 +210,19 @@ export async function lerEstudo(id) {
     mva: num(i.mva),
   }));
   const cenarios = TIPOS.flatMap((tipo) => cenariosBrutos.filter((c) => c.tipo === tipo)).map(cenarioParaConta);
+  const itensConta = itens.map(itemParaConta);
+  const cenariosConta = cenariosDaConta(cenarios, itensConta, estudo);
   // Uma conta por cenario, como o editor faz: se um lancar (ICMS de 100% e afins) so ele carrega o erro e os outros calculam.
   const resultados = [];
   const errosDeCalculo = [];
-  for (const cenario of cenarios) {
+  for (const cenario of cenariosConta) {
     try {
       resultados.push(
         ...compararCenarios({
           taxa: estudo.cotacao,
           embalagemUsd: estudo.embalagemUsd,
           rateio: estudo.rateio,
-          itens: itens.map(itemParaConta),
+          itens: itensConta,
           cenarios: [cenario],
         }),
       );
@@ -182,7 +231,7 @@ export async function lerEstudo(id) {
     }
   }
   const erroDeCalculo = errosDeCalculo.length ? errosDeCalculo.map((e) => `${e.tipo}: ${e.erro}`).join(" | ") : null;
-  return { estudo, itens, cenarios, resultados, erroDeCalculo, errosDeCalculo };
+  return { estudo, itens, cenarios, cenariosConta, resultados, erroDeCalculo, errosDeCalculo };
 }
 
 /** Normaliza um item vindo da tela e decide a origem das aliquotas (TABELA, EDITADA ou SEM_NCM). */
@@ -195,6 +244,15 @@ function prepararItem(bruto, n, tabela) {
   if (!Number.isFinite(precoUsd) || precoUsd < 0) throw erro(`O preço do item ${n + 1} precisa ser um número igual ou maior que zero.`);
   const pesoKg = vazio(bruto.pesoKg) ? null : paraNumero(bruto.pesoKg);
   if (pesoKg !== null && (!Number.isFinite(pesoKg) || pesoKg < 0)) throw erro(`O peso do item ${n + 1} precisa ser um número igual ou maior que zero.`);
+  const opcional = (v, rotulo) => {
+    if (vazio(v)) return null;
+    const x = paraNumero(v);
+    if (!Number.isFinite(x) || x < 0) throw erro(`${rotulo} do item ${n + 1} precisa ser um número igual ou maior que zero.`);
+    return x;
+  };
+  const pesoSistemaKg = opcional(bruto.pesoSistemaKg, "O peso do sistema");
+  const volumeM3 = opcional(bruto.volumeM3, "O volume");
+  const volumeSistemaM3 = opcional(bruto.volumeSistemaM3, "O volume do sistema");
   const ncm = vazio(bruto.ncm) ? null : formatarNcm(bruto.ncm);
   const linha = ncm ? tabela.get(ncmSoDigitos(ncm)) ?? null : null;
 
@@ -232,6 +290,9 @@ function prepararItem(bruto, n, tabela) {
     quantidade,
     precoUsd,
     pesoKg,
+    pesoSistemaKg,
+    volumeM3,
+    volumeSistemaM3,
     ...dado,
     origemAliquotas,
     st: Boolean(bruto.st),
@@ -263,6 +324,10 @@ function prepararCenario(bruto) {
   dado.icmsRemessa = icms;
   dado.iofSobreMercadoria = Boolean(bruto.iofSobreMercadoria);
   dado.despesas = conferirDespesas(bruto.despesas ?? []);
+  dado.fixas = conferirMudancasDasFixas(bruto.fixas ?? []);
+  // Sem a marca (quem grava pelo codigo, como o teste e o MCP), peso e volume informados contam como digitados.
+  dado.pesoBrutoManual = bruto.pesoBrutoManual === undefined ? dado.pesoBrutoKg > 0 : Boolean(bruto.pesoBrutoManual);
+  dado.volumeManual = bruto.volumeManual === undefined ? dado.volumeM3 !== null : Boolean(bruto.volumeManual);
   return dado;
 }
 
@@ -300,6 +365,12 @@ export async function salvarEstudo(id, { cabecalho = {}, itens, cenarios } = {})
     dadoCabecalho.regimeDaVisao = cabecalho.regimeDaVisao;
   }
   if (cabecalho.observacao !== undefined) dadoCabecalho.observacao = String(cabecalho.observacao ?? "").trim() || null;
+  if (cabecalho.percentualEmbalagem !== undefined) {
+    const v = vazio(cabecalho.percentualEmbalagem) ? PERCENTUAL_EMBALAGEM_PADRAO : paraNumero(cabecalho.percentualEmbalagem);
+    if (!Number.isFinite(v) || v < 0 || v > 5) throw erro("O % de embalagem precisa estar entre 0 e 500%.");
+    dadoCabecalho.percentualEmbalagem = v;
+  }
+  if (cabecalho.despesasFixas !== undefined) dadoCabecalho.despesasFixas = conferirFixas(cabecalho.despesasFixas);
 
   let itensPreparados = null;
   if (itens !== undefined) {
@@ -361,7 +432,10 @@ export async function listarEstudos({ busca, ordenar, direcao, pagina = 1, porPa
         embalagemUsd: num(s.embalagemUsd),
         rateio: s.rateio,
         itens,
-        cenarios: s.cenarios.map(cenarioParaConta),
+        cenarios: cenariosDaConta(s.cenarios.map(cenarioParaConta), itens, {
+          percentualEmbalagem: num(s.percentualEmbalagem),
+          despesasFixas: Array.isArray(s.despesasFixas) ? s.despesasFixas : [],
+        }),
       });
       // So conta cenario com algum valor: um cenario ligado e vazio nao e "o melhor".
       for (const r of resultados) {
@@ -471,6 +545,15 @@ export async function excluirAliquota(ncm) {
  */
 const pesoPorUnidadeDoFornecedor = (pesoKg, item) => (pesoKg === null ? null : Math.round(pesoKg * fatorDoItem(item) * 1e6) / 1e6);
 
+/** Volume de uma unidade do fornecedor (m3) pelas medidas do cadastro (cm) x fator; sem as tres medidas, null. So le o Produto. */
+function volumePorUnidadeDoFornecedor(produto, item) {
+  const [a, l, c] = [num(produto?.alturaCm), num(produto?.larguraCm), num(produto?.comprimentoCm)];
+  if (!(a > 0 && l > 0 && c > 0)) return null;
+  return Math.round(((a * l * c) / 1e6) * fatorDoItem(item) * 1e10) / 1e10;
+}
+
+const MEDIDAS = { alturaCm: true, larguraCm: true, comprimentoCm: true };
+
 const semCodigo = (c) => !c || String(c).trim() === "" || String(c).trim().toUpperCase() === "N/A";
 
 /**
@@ -515,7 +598,7 @@ export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 
   if (!coletados.length) return [];
   const vinculos = await prisma.produtoFornecedor.findMany({
     where: { fornecedorId },
-    include: { produto: { select: { id: true, ncm: true, pesoKg: true } } },
+    include: { produto: { select: { id: true, ncm: true, pesoKg: true, ...MEDIDAS } } },
     orderBy: { criadoEm: "asc" },
   });
   let dolar = cotacao ?? null;
@@ -528,7 +611,14 @@ export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 
       codigo: c.codigo,
       precoUsd: precoUsdDoColetado(c, dolar),
       ncm: vinculo?.produto.ncm ?? c.ncm ?? null,
-      ...(vinculo ? { produtoId: vinculo.produto.id, pesoKg: pesoPorUnidadeDoFornecedor(num(vinculo.produto.pesoKg), vinculo) } : {}),
+      fotoUrl: c.miniatura ?? null,
+      ...(vinculo
+        ? {
+            produtoId: vinculo.produto.id,
+            pesoKg: pesoPorUnidadeDoFornecedor(num(vinculo.produto.pesoKg), vinculo),
+            volumeSistemaM3: volumePorUnidadeDoFornecedor(vinculo.produto, vinculo),
+          }
+        : {}),
     };
   });
 }
@@ -543,7 +633,7 @@ export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 
 export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
   const pedido = await prisma.pedidoDeCompra.findUnique({
     where: { id: pedidoDeCompraId },
-    include: { fornecedor: true, itens: { orderBy: { ordem: "asc" }, include: { produto: { select: { id: true, sku: true, tituloBase: true, ncm: true, pesoKg: true } } } } },
+    include: { fornecedor: true, itens: { orderBy: { ordem: "asc" }, include: { produto: { select: { id: true, sku: true, tituloBase: true, ncm: true, pesoKg: true, ...MEDIDAS } } } } },
   });
   if (!pedido) throw erro("Pedido de compra não encontrado.");
   const c = cotacao ?? (await garantirCotacaoDoDia());
@@ -576,6 +666,8 @@ export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
       quantidade: item.quantidade,
       precoUsd: usd,
       pesoKg: pesoPorUnidadeDoFornecedor(num(item.produto.pesoKg), item),
+      pesoSistemaKg: pesoPorUnidadeDoFornecedor(num(item.produto.pesoKg), item),
+      volumeSistemaM3: volumePorUnidadeDoFornecedor(item.produto, item),
     };
   });
 
@@ -596,4 +688,110 @@ export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
     throw e;
   }
   return { ...estudo, origensDoPreco };
+}
+
+// ---------- despesas fixas padrao ----------
+
+/** As despesas fixas que todo estudo novo traz (lista vazia enquanto o dono nao salvar um padrao). */
+export async function lerPadraoDasFixas() {
+  const linha = await prisma.padraoDespesasFixasImportacao.findUnique({ where: { id: "padrao" } });
+  return Array.isArray(linha?.despesas) ? linha.despesas : [];
+}
+
+/** "Salvar como padrao": as fixas comuns deste estudo viram as dos estudos NOVOS (os gravados nao mudam). */
+export async function salvarPadraoDasFixas(despesas) {
+  const conferidas = conferirFixas(despesas ?? []);
+  await prisma.padraoDespesasFixasImportacao.upsert({ where: { id: "padrao" }, create: { id: "padrao", despesas: conferidas }, update: { despesas: conferidas } });
+  return conferidas;
+}
+
+// ---------- o que a tela mostra de cada item ----------
+
+/**
+ * Foto, nome e codigo no Rise, custo de hoje e fator de cada item, so para a tela (nada disso entra na conta).
+ * Foto: a primeira do produto do Rise; sem vinculo, a miniatura do item na lista do fornecedor. O fator converte o custo
+ * do Rise (por unidade do Rise) para a unidade do fornecedor: o do item do pedido de origem, senao o do vinculo.
+ * @returns {Promise<{ [itemId: string]: { fotoUrl, sku, nome, custo, fator } }>}
+ */
+export async function infoDosItens(estudoId) {
+  const estudo = await prisma.estudoImportacao.findUnique({
+    where: { id: estudoId },
+    select: { fornecedorId: true, pedidoDeCompraOrigemId: true, itens: { select: { id: true, produtoId: true, produtoColetadoId: true } } },
+  });
+  if (!estudo) return {};
+  const idsProdutos = [...new Set(estudo.itens.map((i) => i.produtoId).filter(Boolean))];
+  const idsColetados = [...new Set(estudo.itens.map((i) => i.produtoColetadoId).filter(Boolean))];
+  const [produtos, coletados, doPedido, vinculos] = await Promise.all([
+    idsProdutos.length
+      ? prisma.produto.findMany({
+          where: { id: { in: idsProdutos } },
+          select: { id: true, sku: true, tituloBase: true, custo: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
+        })
+      : [],
+    idsColetados.length ? prisma.produtoColetado.findMany({ where: { id: { in: idsColetados } }, select: { id: true, miniatura: true } }) : [],
+    estudo.pedidoDeCompraOrigemId ? prisma.itemDoPedidoDeCompra.findMany({ where: { pedidoId: estudo.pedidoDeCompraOrigemId }, select: { produtoId: true, fator: true } }) : [],
+    estudo.fornecedorId && idsProdutos.length
+      ? prisma.produtoFornecedor.findMany({ where: { fornecedorId: estudo.fornecedorId, produtoId: { in: idsProdutos } }, select: { produtoId: true, fator: true }, orderBy: { criadoEm: "asc" } })
+      : [],
+  ]);
+  const produtoPorId = new Map(produtos.map((p) => [p.id, p]));
+  const miniaturaPorId = new Map(coletados.map((c) => [c.id, c.miniatura]));
+  return Object.fromEntries(
+    estudo.itens.map((i) => {
+      const p = i.produtoId ? produtoPorId.get(i.produtoId) : null;
+      const fator = fatorDoItem(doPedido.find((x) => x.produtoId === i.produtoId) ?? vinculos.find((x) => x.produtoId === i.produtoId));
+      return [
+        i.id,
+        {
+          fotoUrl: p?.arquivos[0] ? urlDe(p.sku, "IMAGEM", p.arquivos[0].arquivo) : miniaturaPorId.get(i.produtoColetadoId) ?? null,
+          sku: p?.sku ?? null,
+          nome: p?.tituloBase ?? null,
+          custo: num(p?.custo),
+          fator,
+        },
+      ];
+    }),
+  );
+}
+
+/** O mesmo, para os produtos que a busca na lista acabou de trazer (o item ainda nao foi gravado). */
+export async function infoDosProdutos(produtoIds, fornecedorId) {
+  const ids = [...new Set((produtoIds ?? []).filter(Boolean))];
+  if (!ids.length) return {};
+  const [produtos, vinculos] = await Promise.all([
+    prisma.produto.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, sku: true, tituloBase: true, custo: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
+    }),
+    fornecedorId ? prisma.produtoFornecedor.findMany({ where: { fornecedorId, produtoId: { in: ids } }, select: { produtoId: true, fator: true }, orderBy: { criadoEm: "asc" } }) : [],
+  ]);
+  return Object.fromEntries(
+    produtos.map((p) => [
+      p.id,
+      {
+        fotoUrl: p.arquivos[0] ? urlDe(p.sku, "IMAGEM", p.arquivos[0].arquivo) : null,
+        sku: p.sku,
+        nome: p.tituloBase,
+        custo: num(p.custo),
+        fator: fatorDoItem(vinculos.find((v) => v.produtoId === p.id)),
+      },
+    ]),
+  );
+}
+
+// ---------- tirar itens do pedido de compra de origem ----------
+
+/**
+ * "Tirar do pedido tambem" (Custo por peca): apaga do pedido de compra de origem os itens destes produtos. So com o pedido
+ * em Rascunho (enviado ao fornecedor nao muda pelo estudo). Devolve quantos sairam.
+ */
+export async function tirarItensDoPedidoDeOrigem(estudoId, produtoIds) {
+  const estudo = await prisma.estudoImportacao.findUnique({ where: { id: estudoId }, select: { pedidoDeCompraOrigem: { select: { id: true, status: true } } } });
+  const pedido = estudo?.pedidoDeCompraOrigem;
+  if (!pedido) throw erro("Este estudo não veio de um pedido de compra.");
+  if (pedido.status !== "RASCUNHO") throw erro("O pedido de compra não está em Rascunho; tire os itens nele.");
+  const ids = [...new Set((produtoIds ?? []).filter(Boolean).map(String))];
+  if (!ids.length) return 0;
+  const { count } = await prisma.itemDoPedidoDeCompra.deleteMany({ where: { pedidoId: pedido.id, produtoId: { in: ids }, quantidadeLancada: 0 } });
+  return count;
 }

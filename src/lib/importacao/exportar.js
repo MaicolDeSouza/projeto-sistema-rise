@@ -2,6 +2,7 @@ import PDFDocument from "pdfkit";
 
 import { paraFonteDoPdf } from "@/lib/compras/pdf";
 import { emDinheiro } from "@/lib/dinheiro";
+import { totalEmReais } from "@/lib/importacao/automaticos";
 import { emMultiplicador, menorPorRegime, regimeEmMinusculo, REGIMES } from "@/lib/importacao/comparativo";
 import { NOME_DO_CENARIO } from "@/lib/importacao/formulario";
 
@@ -43,6 +44,21 @@ const cabecalhoDoEstudo = ({ estudo }) => {
   };
 };
 
+/** "Anexos: estudo-cbw.pdf, cotacao.xlsx", ou null sem anexo. */
+const linhaDosAnexos = (anexos) => (anexos?.length ? `Anexos: ${anexos.map((a) => a.nomeOriginal).join(", ")}` : null);
+
+/** Subtotais das despesas do cenario por grupo (rota e fixas), em reais, das despesas que entraram na conta. */
+function despesasPorGrupo(lido, tipo) {
+  const despesas = (lido.cenariosConta ?? []).find((c) => c.tipo === tipo)?.despesas ?? [];
+  const taxa = Number(lido.estudo.cotacao) || 0;
+  return {
+    rota: despesas.filter((d) => d.grupo !== "FIXA"),
+    fixas: despesas.filter((d) => d.grupo === "FIXA"),
+    totalRota: totalEmReais(despesas.filter((d) => d.grupo !== "FIXA"), taxa),
+    totalFixas: totalEmReais(despesas.filter((d) => d.grupo === "FIXA"), taxa),
+  };
+}
+
 // ---------- Excel ----------
 
 function estilizarCabecalho(linha) {
@@ -55,7 +71,7 @@ function estilizarCabecalho(linha) {
 }
 
 /** @returns {Promise<Buffer>} */
-export async function excelDoEstudo(lido) {
+export async function excelDoEstudo(lido, { anexos = [] } = {}) {
   const ExcelJS = (await import("exceljs")).default;
   const { estudo, itens, cenarios, resultados } = lido;
   const cab = cabecalhoDoEstudo(lido);
@@ -68,6 +84,7 @@ export async function excelDoEstudo(lido) {
   comparativo.addRow([cab.titulo]).font = { bold: true, size: 14 };
   comparativo.addRow([`Fornecedor: ${cab.fornecedor} · Dólar R$${cab.dolar} · Rateio ${cab.rateio}`]);
   if (cab.observacao) comparativo.addRow([`Observação: ${cab.observacao}`]);
+  if (linhaDosAnexos(anexos)) comparativo.addRow([linhaDosAnexos(anexos)]);
   comparativo.addRow([]);
   const topo = comparativo.addRow(["Cenário", ...REGIMES.flatMap(([, rotulo]) => [`${rotulo} · total`, `${rotulo} · ×`])]);
   estilizarCabecalho(topo);
@@ -93,7 +110,8 @@ export async function excelDoEstudo(lido) {
   // --- Itens: o custo por peca de cada cenario x regime ---
   const aba = livro.addWorksheet("Itens");
   const cabecalhoItens = ["#", "Item", "Qtde", "Preço US$", "Peso kg"];
-  for (const r of resultados) for (const [, rotulo] of REGIMES) cabecalhoItens.push(`${NOME_DO_CENARIO[r.tipo]} · ${rotulo}`);
+  for (const r of resultados) for (const [, rotulo] of REGIMES) cabecalhoItens.push(`${NOME_DO_CENARIO[r.tipo]} · ${rotulo}`, `${NOME_DO_CENARIO[r.tipo]} · ${rotulo} (US$)`);
+  const taxa = Number(estudo.cotacao) || 0;
   estilizarCabecalho(aba.addRow(cabecalhoItens));
   itens.forEach((item, n) => {
     const linha = aba.addRow([n + 1, item.descricao, item.quantidade, item.precoUsd, item.pesoKg ?? null]);
@@ -102,19 +120,25 @@ export async function excelDoEstudo(lido) {
     for (const r of resultados) {
       const calculado = r.itens.find((i) => i.id === item.id);
       for (const [chave] of REGIMES) {
+        const valor = calculado?.unitario[chave] ?? null;
         const celula = linha.getCell(coluna++);
-        celula.value = calculado?.unitario[chave] ?? null;
+        celula.value = valor;
         celula.numFmt = BRL;
+        // O mesmo custo em dolar (pela cotacao do estudo), para comparar com o preco do fornecedor.
+        const emDolar = linha.getCell(coluna++);
+        emDolar.value = valor === null || !(taxa > 0) ? null : valor / taxa;
+        emDolar.numFmt = USD_UNITARIO;
       }
     }
   });
   aba.getColumn(2).width = 48;
-  for (let n = 3; n <= 5 + resultados.length * 3; n++) aba.getColumn(n).width = n === 3 ? 8 : 16;
+  for (let n = 3; n <= 5 + resultados.length * 6; n++) aba.getColumn(n).width = n === 3 ? 8 : 16;
   aba.views = [{ state: "frozen", xSplit: 2, ySplit: 1 }];
 
   // --- Uma aba por cenario ligado: parametros, despesas e composicao do total ---
   for (const r of resultados) {
-    const cenario = cenarios.find((c) => c.tipo === r.tipo);
+    const cenario = (lido.cenariosConta ?? []).find((c) => c.tipo === r.tipo) ?? cenarios.find((c) => c.tipo === r.tipo);
+    const grupos = despesasPorGrupo(lido, r.tipo);
     const planilha = livro.addWorksheet(NOME_DO_CENARIO[r.tipo]);
     planilha.addRow([`${cab.titulo} · ${NOME_DO_CENARIO[r.tipo]}`]).font = { bold: true, size: 14 };
     planilha.addRow([]);
@@ -131,10 +155,19 @@ export async function excelDoEstudo(lido) {
     parametro("IOF (%)", cenario?.iofPercentual ?? 0, "0.00");
     parametro("ICMS da remessa", cenario?.icmsRemessa ?? 0, "0.00%");
     planilha.addRow([]);
-    estilizarCabecalho(planilha.addRow(["Despesa", "Moeda", "Valor", "Entra em"]));
-    for (const d of cenario?.despesas ?? []) {
-      const linha = planilha.addRow([d.nome, d.moeda, Number(d.valor), ONDE_ENTRA[d.entra] ?? d.entra]);
-      linha.getCell(3).numFmt = d.moeda === "USD" ? USD : BRL;
+    for (const [titulo, lista, total] of [
+      ["Despesas da rota", grupos.rota, grupos.totalRota],
+      ["Despesas fixas", grupos.fixas, grupos.totalFixas],
+    ]) {
+      estilizarCabecalho(planilha.addRow([titulo, "Moeda", "Valor", "Entra em"]));
+      for (const d of lista) {
+        const linha = planilha.addRow([d.nome, d.moeda, Number(d.valor), ONDE_ENTRA[d.entra] ?? d.entra]);
+        linha.getCell(3).numFmt = d.moeda === "USD" ? USD : BRL;
+      }
+      const soma = planilha.addRow([`Subtotal ${titulo.toLowerCase()} (R$)`, "BRL", total]);
+      soma.font = { bold: true };
+      soma.getCell(3).numFmt = BRL;
+      planilha.addRow([]);
     }
     planilha.addRow([]);
     estilizarCabecalho(planilha.addRow(["Composição do custo", "Valor"]));
@@ -225,7 +258,7 @@ function secao(doc, texto) {
 }
 
 /** @returns {Promise<Buffer>} */
-export function pdfDoEstudo(lido) {
+export function pdfDoEstudo(lido, { anexos = [] } = {}) {
   const { estudo, itens, resultados } = lido;
   const cab = cabecalhoDoEstudo(lido);
   const regime = regimeEmMinusculo(estudo.regimeDaVisao);
@@ -241,6 +274,7 @@ export function pdfDoEstudo(lido) {
     doc.font("Helvetica-Bold").fontSize(16).fillColor(TEXTO).text(paraFonteDoPdf(cab.titulo), MARGEM, MARGEM, { width: largura });
     doc.font("Helvetica").fontSize(9).fillColor(CINZA).text(paraFonteDoPdf(`Fornecedor: ${cab.fornecedor}  ·  Dólar R$${cab.dolar}  ·  Rateio ${cab.rateio}`), { width: largura });
     if (cab.observacao) doc.font("Helvetica").fontSize(9).fillColor(CINZA).text(paraFonteDoPdf(`Observação: ${cab.observacao}`), { width: largura });
+    if (linhaDosAnexos(anexos)) doc.font("Helvetica").fontSize(9).fillColor(CINZA).text(paraFonteDoPdf(linhaDosAnexos(anexos)), { width: largura });
 
     secao(doc, "Comparativo");
     const menores = menorPorRegime(resultados);
@@ -266,6 +300,13 @@ export function pdfDoEstudo(lido) {
     desenharTabela(doc, colunasDoDetalhe, [
       ...COMPOSICAO.map(([chave, rotulo]) => [rotulo, ...resultados.map((r) => emDinheiro(r.totais[chave]))]),
       ...REGIMES.map(([chave, rotulo]) => ({ celulas: [`Total ${rotulo}`, ...resultados.map((r) => emDinheiro(r.totais[chave]))], destaque: [] })),
+    ]);
+
+    // As despesas em dois grupos (as da rota, so do cenario; as fixas, comuns aos 3), como a tela mostra.
+    secao(doc, "Despesas");
+    desenharTabela(doc, colunasDoDetalhe, [
+      ["Despesas da rota", ...resultados.map((r) => emDinheiro(despesasPorGrupo(lido, r.tipo).totalRota))],
+      ["Despesas fixas", ...resultados.map((r) => emDinheiro(despesasPorGrupo(lido, r.tipo).totalFixas))],
     ]);
 
     secao(doc, `Custo por peça · ${NOME_DO_REGIME[regime]}`);

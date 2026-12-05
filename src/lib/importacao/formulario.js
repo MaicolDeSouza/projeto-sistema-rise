@@ -1,3 +1,4 @@
+import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
 import { formatarNcm, lerNumeroBrasileiro, ncmSoDigitos, percentualParaFracao } from "@/lib/importacao/numeros";
 
 /**
@@ -54,6 +55,10 @@ export function itemParaFormulario(item, tabela) {
     quantidade: emTexto(item.quantidade),
     precoUsd: emTexto(item.precoUsd, 4),
     pesoKg: emTexto(item.pesoKg),
+    // O que veio do sistema (cadastro x fator): o peso digitado diferente dele fica ambar; o volume vazio e automatico.
+    pesoSistemaKg: item.pesoSistemaKg ?? null,
+    volume: emTexto(item.volumeM3),
+    volumeSistemaM3: item.volumeSistemaM3 ?? null,
     st: Boolean(item.st),
     mva: Number(item.mva) > 0 ? emPercentual(item.mva) : "",
     aliq: Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, gravadas ? emPercentual(item[campo]) : null])),
@@ -80,6 +85,14 @@ export function avisoDaTabela(item) {
 
 /** "Usar tabela atual": solta as cinco aliquotas (voltam a herdar da tabela de hoje) e apaga o aviso. Quem chama marca o formulario como alterado. */
 export const usarTabelaAtual = (item) => ({ ...item, aliq: Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, null])), tabelaMudou: null });
+
+/** Peso digitado (ambar): diferente do que veio do sistema, ou digitado num item sem peso do sistema. */
+export function pesoDigitado(item) {
+  const peso = lerNumeroBrasileiro(item.pesoKg);
+  if (embranco(item.pesoKg)) return false;
+  if (item.pesoSistemaKg === null || item.pesoSistemaKg === undefined) return true;
+  return peso === null || Math.abs(peso - Number(item.pesoSistemaKg)) > 1e-9;
+}
 
 export function itemEmBranco() {
   return itemParaFormulario({ id: null, quantidade: 1, origemAliquotas: "TABELA" });
@@ -147,6 +160,10 @@ export function itemParaConta(item, tabela) {
     quantidade: lerNumeroBrasileiro(item.quantidade) ?? 0,
     precoUsd: lerNumeroBrasileiro(item.precoUsd) ?? 0,
     pesoKg: lerNumeroBrasileiro(item.pesoKg),
+    volumeM3: embranco(item.volume) ? null : lerNumeroBrasileiro(item.volume),
+    volumeSistemaM3: item.volumeSistemaM3 ?? null,
+    // NCM vazio ou fora da tabela, sem aliquota digitada: o 0% nao e de verdade (aviso "sem aliquota").
+    semAliquota: origemDasAliquotas(item, tabela) === "SEM_NCM",
     ...Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, aliquotaEmFracao(item, campo, tabela)])),
     st: item.st,
     mva: mva === null ? 0 : percentualParaFracao(mva),
@@ -171,6 +188,9 @@ export function itemParaEnvio(item, indice) {
     quantidade: numeroObrigatorio(item.quantidade, `A quantidade do item ${n} precisa ser um número, como 10.`),
     precoUsd: numeroObrigatorio(item.precoUsd, `O preço do item ${n} precisa ser um número, como 1,2345.`),
     pesoKg: embranco(item.pesoKg) ? null : numeroObrigatorio(item.pesoKg, `O peso do item ${n} precisa ser um número, como 0,25.`),
+    pesoSistemaKg: item.pesoSistemaKg ?? null,
+    volumeM3: embranco(item.volume) ? null : numeroObrigatorio(item.volume, `O volume do item ${n} precisa ser um número, como 0,0125.`),
+    volumeSistemaM3: item.volumeSistemaM3 ?? null,
     st: item.st,
     mva: embranco(item.mva) ? 0 : percentualParaFracao(numeroObrigatorio(item.mva, `O MVA do item ${n} precisa ser um número, como 40.`)),
   };
@@ -186,6 +206,15 @@ export function despesaParaFormulario(d) {
   return { chave: novaChave(), nome: d.nome ?? "", moeda: d.moeda ?? "USD", valor: emTexto(d.valor), entra: d.entra ?? "OUTRAS" };
 }
 
+/** Despesa fixa comum do estudo na tela: como as outras, mais o id que liga os cenarios a ela. */
+export const fixaParaFormulario = (d) => ({ ...despesaParaFormulario(d), id: d.id ?? novaChave() });
+
+/** Mudanca de um cenario numa fixa (EDITADA, REMOVIDA, EXTRA), com o valor em texto. */
+export const mudancaParaFormulario = (m) => ({ id: m.id, estado: m.estado, nome: m.nome ?? "", moeda: m.moeda ?? "USD", valor: emTexto(m.valor), entra: m.entra ?? "OUTRAS" });
+
+/** Le o valor digitado de uma despesa (texto invalido conta 0: a conta nao quebra a cada tecla). */
+export const valorDaDespesa = (v) => (typeof v === "number" ? v : lerNumeroBrasileiro(v) ?? 0);
+
 export function cenarioParaFormulario(c) {
   return {
     tipo: c.tipo,
@@ -199,14 +228,20 @@ export function cenarioParaFormulario(c) {
     iofSobreMercadoria: Boolean(c.iofSobreMercadoria),
     icmsRemessa: emPercentual(c.icmsRemessa ?? ICMS_REMESSA_PADRAO),
     despesas: (c.despesas ?? []).map(despesaParaFormulario),
+    pesoBrutoManual: Boolean(c.pesoBrutoManual),
+    volumeManual: Boolean(c.volumeManual),
+    fixas: (c.fixas ?? []).map(mudancaParaFormulario),
   };
 }
 
-/** Em branco vale o mesmo padrao que o banco poe ao gravar (IOF 3,5%, ICMS da remessa 17%, divisor do tipo). */
-export function cenarioParaConta(f) {
+/**
+ * Em branco vale o mesmo padrao que o banco poe ao gravar (IOF 3,5%, ICMS da remessa 17%, divisor do tipo). Com `extra`
+ * ({ comuns, automaticos }) entram as despesas fixas do estudo e o peso bruto e o volume que seguem os itens.
+ */
+export function cenarioParaConta(f, extra = {}) {
   const numero = (texto, padrao) => lerNumeroBrasileiro(texto) ?? padrao;
   const icms = lerPercentual(f.icmsRemessa);
-  return {
+  const conta = {
     tipo: f.tipo,
     ativo: f.ativo,
     pesoBrutoKg: numero(f.pesoBrutoKg, 0),
@@ -217,8 +252,21 @@ export function cenarioParaConta(f) {
     iofPercentual: numero(f.iofPercentual, IOF_PADRAO),
     iofSobreMercadoria: f.iofSobreMercadoria,
     icmsRemessa: icms === null ? ICMS_REMESSA_PADRAO : percentualParaFracao(icms),
-    despesas: f.despesas.map((d) => ({ nome: d.nome, moeda: d.moeda, entra: d.entra, valor: lerNumeroBrasileiro(d.valor) ?? 0 })),
+    despesas: despesasDaConta(
+      f.despesas.map((d) => ({ nome: d.nome, moeda: d.moeda, entra: d.entra, valor: valorDaDespesa(d.valor) })),
+      (extra.comuns ?? []).map((d) => ({ ...d, valor: valorDaDespesa(d.valor) })),
+      (f.fixas ?? []).map((m) => ({ ...m, valor: valorDaDespesa(m.valor) })),
+    ),
+    pesoBrutoManual: f.pesoBrutoManual,
+    volumeManual: f.volumeManual,
   };
+  return extra.automaticos ? cenarioComAutomaticos(conta, extra.automaticos) : conta;
+}
+
+/** Peso bruto e volume automaticos dos itens do formulario (+ % de embalagem, digitado em %). */
+export function automaticosDoFormulario(itensConta, percentualTexto) {
+  const p = lerNumeroBrasileiro(String(percentualTexto ?? "").replace("%", ""));
+  return automaticosDosItens(itensConta, p === null ? PERCENTUAL_EMBALAGEM_PADRAO : percentualParaFracao(p));
 }
 
 export function despesasParaEnvio(despesas, rotulo) {
@@ -230,14 +278,15 @@ export function despesasParaEnvio(despesas, rotulo) {
   }));
 }
 
-export function cenarioParaEnvio(f) {
+/** O cenario para o Salvar. Peso bruto e volume automaticos vao com o valor de agora (`automaticos`), para o banco ficar igual a tela. */
+export function cenarioParaEnvio(f, automaticos = null) {
   const nome = NOME_DO_CENARIO[f.tipo];
   const opcional = (texto, mensagem) => (embranco(texto) ? null : numeroObrigatorio(texto, mensagem));
   return {
     tipo: f.tipo,
     ativo: f.ativo,
-    pesoBrutoKg: opcional(f.pesoBrutoKg, `O peso bruto do cenário ${nome} precisa ser um número, como 90.`),
-    volumeM3: opcional(f.volumeM3, `O volume do cenário ${nome} precisa ser um número, como 2,5.`),
+    pesoBrutoKg: !f.pesoBrutoManual && automaticos ? automaticos.pesoBrutoKg : opcional(f.pesoBrutoKg, `O peso bruto do cenário ${nome} precisa ser um número, como 90.`),
+    volumeM3: !f.volumeManual && automaticos ? automaticos.volumeM3 : opcional(f.volumeM3, `O volume do cenário ${nome} precisa ser um número, como 2,5.`),
     divisor: opcional(f.divisor, `O divisor do cenário ${nome} precisa ser um número inteiro, como 167.`),
     tarifaUsd: opcional(f.tarifaUsd, `A tarifa do cenário ${nome} precisa ser um número, como 8,5.`),
     seguroUsd: opcional(f.seguroUsd, `O seguro do cenário ${nome} precisa ser um número, como 35.`),
@@ -245,5 +294,15 @@ export function cenarioParaEnvio(f) {
     iofSobreMercadoria: f.iofSobreMercadoria,
     icmsRemessa: embranco(f.icmsRemessa) ? null : percentualParaFracao(numeroObrigatorio(String(f.icmsRemessa).replace("%", ""), `O ICMS da remessa do cenário ${nome} precisa ser um número, como 17.`)),
     despesas: despesasParaEnvio(f.despesas, nome),
+    pesoBrutoManual: f.pesoBrutoManual,
+    volumeManual: f.volumeManual,
+    fixas: (f.fixas ?? []).map((m, n) =>
+      m.estado === "REMOVIDA"
+        ? { id: m.id, estado: "REMOVIDA" }
+        : { id: m.id, estado: m.estado, nome: m.nome, moeda: m.moeda, entra: m.entra, valor: embranco(m.valor) ? 0 : numeroObrigatorio(m.valor, `O valor da despesa fixa ${n + 1} (${nome}) precisa ser um número, como 35,50.`) },
+    ),
   };
 }
+
+/** As fixas comuns do estudo para o Salvar (e para o "Salvar como padrão"). */
+export const fixasParaEnvio = (fixas) => despesasParaEnvio(fixas, "despesas fixas").map((d, n) => ({ id: fixas[n].id, ...d }));

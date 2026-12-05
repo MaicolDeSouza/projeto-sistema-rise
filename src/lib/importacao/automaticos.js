@@ -1,0 +1,109 @@
+/**
+ * O que o estudo calcula sozinho a partir dos itens (05/12/2026, pedido do dono): o volume de cada linha, o peso bruto e o
+ * volume dos cenarios, e as despesas fixas comuns aos 3 cenarios. Puro (sem banco): a tela usa ao vivo e o servidor
+ * (lerEstudo, PDF, Excel, lista) usa igual, para nunca divergirem.
+ */
+
+export const PERCENTUAL_EMBALAGEM_PADRAO = 0.15;
+
+const finito = (n) => typeof n === "number" && Number.isFinite(n);
+const arredondar = (n, casas) => Math.round(n * 10 ** casas) / 10 ** casas;
+
+/**
+ * O volume de cada linha (m3), na ordem dos itens: { valor, origem }.
+ * - MANUAL: digitado na linha (`volumeM3`).
+ * - CADASTRO: quantidade x volume por unidade das medidas do cadastro (`volumeSistemaM3`).
+ * - ESTIMADO: sem medidas, pelo peso da linha na mesma proporcao kg -> m3 das linhas que tem medida (o "~" da tela).
+ * - null: sem medida e sem como estimar.
+ * @param {Array<{ quantidade: number, pesoKg: number|null, volumeM3?: number|null, volumeSistemaM3?: number|null }>} itens
+ */
+export function volumesDosItens(itens) {
+  const conhecidos = itens.map((i) => {
+    if (finito(i.volumeM3)) return { valor: i.volumeM3, origem: "MANUAL" };
+    if (finito(i.volumeSistemaM3) && i.volumeSistemaM3 > 0) return { valor: (i.quantidade || 0) * i.volumeSistemaM3, origem: "CADASTRO" };
+    return null;
+  });
+  // Proporcao m3 por kg das linhas com volume conhecido E peso: a estimativa so vale para carga parecida.
+  let somaVolume = 0;
+  let somaPeso = 0;
+  itens.forEach((i, n) => {
+    const peso = finito(i.pesoKg) ? i.pesoKg * (i.quantidade || 0) : 0;
+    if (conhecidos[n] && peso > 0) {
+      somaVolume += conhecidos[n].valor;
+      somaPeso += peso;
+    }
+  });
+  const razao = somaPeso > 0 ? somaVolume / somaPeso : null;
+  return itens.map((i, n) => {
+    if (conhecidos[n]) return conhecidos[n];
+    const peso = finito(i.pesoKg) ? i.pesoKg * (i.quantidade || 0) : 0;
+    return razao !== null && peso > 0 ? { valor: peso * razao, origem: "ESTIMADO" } : { valor: null, origem: null };
+  });
+}
+
+/** Soma dos pesos das linhas (kg), sem o acrescimo de embalagem. */
+export const pesoDosItens = (itens) => itens.reduce((s, i) => s + (finito(i.pesoKg) ? i.pesoKg * (i.quantidade || 0) : 0), 0);
+
+/** Soma dos volumes das linhas (m3), com os estimados. */
+export const volumeDosItens = (itens) => volumesDosItens(itens).reduce((s, v) => s + (v.valor ?? 0), 0);
+
+/** Peso bruto e volume automaticos de um cenario: soma dos itens + % de embalagem (3 casas no peso, 4 no volume, as do banco). */
+export function automaticosDosItens(itens, percentual = PERCENTUAL_EMBALAGEM_PADRAO) {
+  const p = finito(percentual) && percentual >= 0 ? percentual : PERCENTUAL_EMBALAGEM_PADRAO;
+  return {
+    pesoBrutoKg: arredondar(pesoDosItens(itens) * (1 + p), 3),
+    volumeM3: arredondar(volumeDosItens(itens) * (1 + p), 4),
+  };
+}
+
+/** O cenario com peso bruto e volume automaticos no lugar dos gravados, quando nao foram digitados. */
+export function cenarioComAutomaticos(cenario, automaticos) {
+  return {
+    ...cenario,
+    pesoBrutoKg: cenario.pesoBrutoManual ? cenario.pesoBrutoKg : automaticos.pesoBrutoKg,
+    volumeM3: cenario.volumeManual ? cenario.volumeM3 : automaticos.volumeM3,
+  };
+}
+
+// ---------- despesas fixas ----------
+
+const mesmaDespesa = (a, b, valorDe) => a.nome === b.nome && a.moeda === b.moeda && a.entra === b.entra && valorDe(a.valor) === valorDe(b.valor);
+
+/**
+ * As despesas fixas como um cenario as ve: as comuns do estudo com o que o cenario mudou.
+ * Estado: COMUM (preto, igual nos 3), EDITADA (ambar, so neste cenario; `comum` guarda a do estudo), REMOVIDA (riscada,
+ * nao entra na conta), EXTRA (so deste cenario, ambar). Mudanca que aponta para fixa comum que nao existe mais sai.
+ * `valorDe` le o valor para comparar (a tela guarda o texto digitado, "35,5").
+ * @returns {Array<{ id, nome, moeda, valor, entra, estado, comum? }>}
+ */
+export function fixasDoCenario(comuns = [], mudancas = [], valorDe = Number) {
+  const porId = new Map(mudancas.filter((m) => m.estado !== "EXTRA").map((m) => [m.id, m]));
+  const lista = comuns.map((c) => {
+    const m = porId.get(c.id);
+    if (!m) return { ...c, estado: "COMUM" };
+    if (m.estado === "REMOVIDA") return { ...c, estado: "REMOVIDA" };
+    // Editada igual a comum volta a ser comum (quem desfaz a edicao digitando o mesmo valor).
+    if (mesmaDespesa(m, c, valorDe)) return { ...c, estado: "COMUM" };
+    return { id: c.id, nome: m.nome, moeda: m.moeda, valor: m.valor, entra: m.entra, estado: "EDITADA", comum: c };
+  });
+  return [...lista, ...mudancas.filter((m) => m.estado === "EXTRA").map((m) => ({ ...m, estado: "EXTRA" }))];
+}
+
+/** O que o cenario guarda de mudanca, a partir da lista vista (o inverso de fixasDoCenario). */
+export const mudancasDasFixas = (vistas) =>
+  vistas
+    .filter((f) => f.estado !== "COMUM")
+    .map((f) => ({ id: f.id, estado: f.estado, nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra }));
+
+/** As despesas que entram na conta do cenario: as da rota e as fixas que valem nele, cada uma com o grupo. */
+export function despesasDaConta(rota = [], comuns = [], mudancas = []) {
+  return [
+    ...rota.map((d) => ({ ...d, grupo: "ROTA" })),
+    ...fixasDoCenario(comuns, mudancas)
+      .filter((f) => f.estado !== "REMOVIDA")
+      .map((f) => ({ nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, grupo: "FIXA" })),
+  ];
+}
+
+/** Total em reais de uma lista de despesas (dolar pela taxa do estudo). */
+export const totalEmReais = (despesas, taxa) => despesas.reduce((s, d) => s + (Number(d.valor) || 0) * (d.moeda === "USD" ? taxa : 1), 0);

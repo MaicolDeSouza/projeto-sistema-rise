@@ -1,14 +1,26 @@
 "use client";
 
-import { AlertTriangle, FileSpreadsheet, FileText } from "lucide-react";
+import { useMemo, useState, useTransition } from "react";
+import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, FileText } from "lucide-react";
 
+import { tirarItensDoPedidoAcao } from "@/app/compras/importacao/acoes";
+import Pergunta from "@/components/compras/Pergunta";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
-import { emDinheiro } from "@/lib/dinheiro";
+import { numeroDoPedido } from "@/lib/compras/regras";
+import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
+import { totalEmReais, volumesDosItens } from "@/lib/importacao/automaticos";
 import { emMultiplicador, menorPorRegime, REGIMES } from "@/lib/importacao/comparativo";
 import { NOME_DO_CENARIO } from "@/lib/importacao/formulario";
+import { formatarNcm } from "@/lib/importacao/numeros";
+import { BotaoCadastrarNcms, FotoDoItem, NomeNoRise } from "./AbaItens";
 
 const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
+const dolar = formatoDeMoeda({ currency: "USD" });
 const botaoDeIcone = "inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1.5 text-sm hover:bg-fundo disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
+const porcento = (n) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: n < 0.1 ? 1 : 0 })}%`;
+const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const AJUDA_CUSTO_POR_PECA =
+  "Custo de cada peça já na loja, no regime escolhido acima. Soma o preço do fornecedor, a parte do frete e do seguro, os impostos da importação e as despesas (armazenagem, despachante, consultoria, transporte até a loja), dividido pela quantidade. No Lucro Presumido e no Real já descontados os créditos de impostos que o regime aproveita. Não inclui o frete até o cliente nem as taxas de venda.";
 
 function Exportar({ estudoId, alterado }) {
   const motivo = "Salve antes de exportar.";
@@ -33,18 +45,171 @@ function Exportar({ estudoId, alterado }) {
   );
 }
 
+/** Do que e feito o total de um cenario num regime: mercadoria, frete e seguro, impostos e despesas (fracoes do total). */
+function composicao(r, regime) {
+  const total = r.totais[regime];
+  if (!(total > 0)) return null;
+  const despesas = r.totais.acessorias + r.totais.outras;
+  const impostos = total - r.totais.mercadoria - r.totais.freteSeguro - despesas;
+  return { mercadoria: r.totais.mercadoria / total, frete: r.totais.freteSeguro / total, impostos: impostos / total, despesas: despesas / total };
+}
+
+/** Cabecalho que ordena: nada -> maior primeiro -> menor primeiro -> nada (o ranking quer o maior em cima). */
+function Ordenavel({ coluna, ordem, aoOrdenar, children, className = "" }) {
+  const ativa = ordem?.coluna === coluna;
+  const Icone = !ativa ? ArrowUpDown : ordem.direcao === "desc" ? ArrowDown : ArrowUp;
+  return (
+    <th className={`py-2 pl-3 text-right font-medium ${className}`} aria-sort={ativa ? (ordem.direcao === "desc" ? "descending" : "ascending") : "none"}>
+      <button type="button" onClick={() => aoOrdenar(coluna)} className={`inline-flex items-center gap-1 uppercase hover:text-texto ${ativa ? "text-texto" : ""}`}>
+        {children}
+        <Icone size={12} aria-hidden="true" className={ativa ? "" : "opacity-40"} />
+      </button>
+    </th>
+  );
+}
+
 /**
  * Comparativo dos cenarios ligados. Nesta tela o operador precisa ver primeiro qual cenario sai mais barato em cada
- * regime; a acao principal do estudo continua sendo Salvar (PDF e Excel sao secundarios). Usa os resultados AO VIVO do
- * editor, os mesmos das abas dos cenarios, para nunca divergir antes de salvar.
- * @param {{ [tipo: string]: { resultado?: object, erro?: string } }} calculos
- * @param {Array<{ chave: string, descricao: string, quantidade: string }>} itens o formulario dos itens (nome e quantidade)
+ * regime, e depois quais itens pesam no custo (para tirar e simular); a acao principal do estudo continua sendo Salvar.
+ * Usa os resultados AO VIVO do editor, os mesmos das abas dos cenarios, para nunca divergir antes de salvar.
  */
-export default function AbaComparativo({ estudoId, calculos, itens, regime, aoMudarRegime, alterado }) {
+export default function AbaComparativo({
+  estudoId,
+  calculos,
+  simulacao,
+  itens,
+  itensConta,
+  infoDoItem,
+  taxa,
+  regime,
+  aoMudarRegime,
+  alterado,
+  simulados,
+  aoMudarSimulados,
+  podeEditar,
+  pedidoDeOrigem,
+  podeEditarPedido,
+  aoTirarDoEstudo,
+}) {
   const ligados = TIPOS.filter((tipo) => calculos[tipo]);
   const resultados = ligados.map((tipo) => calculos[tipo].resultado).filter(Boolean);
   const menores = menorPorRegime(resultados);
   const comErro = ligados.filter((tipo) => calculos[tipo].erro);
+  const [escolhido, setEscolhido] = useState(null);
+  const [ordem, setOrdem] = useState(null);
+  const [pergunta, setPergunta] = useState(null);
+  const [erroAcao, setErroAcao] = useState(null);
+  const [ocupado, iniciar] = useTransition();
+
+  // O cenario de referencia do ranking: o escolhido, ou o mais barato no regime, ou o primeiro ligado.
+  const referencia = resultados.find((r) => r.tipo === escolhido) ?? resultados.find((r) => r.tipo === menores[regime]) ?? resultados[0] ?? null;
+
+  // Sem aliquota: um aviso so (os cenarios repetem o mesmo item), com os nomes ao passar o mouse.
+  const idsSemAliquota = new Set(resultados.flatMap((r) => r.avisos.filter((a) => a.codigo === "ITEM_SEM_ALIQUOTA").flatMap((a) => a.itens ?? [])));
+  const semAliquota = itens.filter((i) => idsSemAliquota.has(i.chave));
+  const faltam = [...new Set(semAliquota.filter((i) => i.ncm.trim()).map((i) => formatarNcm(i.ncm)))];
+
+  const volumes = useMemo(() => volumesDosItens(itensConta), [itensConta]);
+  const volumeTotal = volumes.reduce((s, v) => s + (v.valor ?? 0), 0);
+
+  // As linhas do Custo por peca com os numeros do ranking (cenario de referencia, regime escolhido).
+  const linhas = itens.map((item, n) => {
+    const conta = itensConta[n];
+    const doRef = referencia?.itens.find((i) => i.id === item.chave) ?? null;
+    const unitario = doRef?.unitario[regime] ?? null;
+    const precoReais = (conta?.precoUsd ?? 0) * taxa;
+    const info = infoDoItem(item);
+    const fator = info?.fator ?? 1;
+    const porUnidadeDoRise = unitario === null ? null : unitario / (fator > 0 ? fator : 1);
+    const custoHoje = info?.custo ?? null;
+    return {
+      item,
+      n,
+      info,
+      unitario,
+      vezes: unitario !== null && precoReais > 0 ? unitario / precoReais : null,
+      pesa: doRef ? doRef[regime] : null,
+      pesaParte: doRef && referencia.totais[regime] > 0 ? doRef[regime] / referencia.totais[regime] : null,
+      volumeParte: volumeTotal > 0 && volumes[n]?.valor !== null ? volumes[n].valor / volumeTotal : null,
+      porUnidadeDoRise,
+      custoHoje,
+      vale: porUnidadeDoRise === null || !(custoHoje > 0) ? null : porUnidadeDoRise < custoHoje - 0.005 ? "SIM" : porUnidadeDoRise > custoHoje + 0.005 ? "NAO" : null,
+    };
+  });
+  const valorDaOrdem = { preco: (l) => l.unitario, vezes: (l) => l.vezes, volume: (l) => l.volumeParte, pesa: (l) => l.pesa };
+  const ordenadas = ordem
+    ? [...linhas].sort((a, b) => {
+        const va = valorDaOrdem[ordem.coluna](a);
+        const vb = valorDaOrdem[ordem.coluna](b);
+        if (va === null && vb === null) return a.n - b.n;
+        if (va === null) return 1;
+        if (vb === null) return -1;
+        return ordem.direcao === "desc" ? vb - va : va - vb;
+      })
+    : linhas;
+  const ordenar = (coluna) =>
+    setOrdem((atual) => (atual?.coluna !== coluna ? { coluna, direcao: "desc" } : atual.direcao === "desc" ? { coluna, direcao: "asc" } : null));
+
+  const alternarSimulado = (chave) =>
+    aoMudarSimulados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(chave)) novo.delete(chave);
+      else novo.add(chave);
+      return novo;
+    });
+
+  // ---------- simulacao (cenario de referencia) ----------
+  const simuladosItens = itens.filter((i) => simulados.has(i.chave));
+  const refSim = referencia && simulacao?.[referencia.tipo];
+  const antes = referencia ? calculos[referencia.tipo] : null;
+  const depois = refSim?.resultado ?? null;
+  const unidadeCobrada = referencia?.tipo === "MARITIMO" ? "m³" : "kg";
+  const totalAntes = referencia?.totais[regime] ?? 0;
+  const totalDepois = depois?.totais[regime] ?? null;
+
+  const comProduto = simuladosItens.filter((i) => i.produtoId);
+  const motivoDoPedido = !pedidoDeOrigem
+    ? null
+    : !pedidoDeOrigem.rascunho
+      ? `O ${numeroDoPedido(pedidoDeOrigem.numero)} já saiu do Rascunho: o estudo não muda o pedido.`
+      : !podeEditarPedido
+        ? "Você não pode editar pedidos de compra."
+        : alterado
+          ? "Salve o estudo antes de tirar itens do pedido."
+          : comProduto.length === 0
+            ? "Nenhum item simulado está no pedido (sem produto do Rise)."
+            : null;
+
+  function tirarDoPedido() {
+    setErroAcao(null);
+    iniciar(async () => {
+      const resposta = await tirarItensDoPedidoAcao(
+        estudoId,
+        comProduto.map((i) => i.produtoId),
+      );
+      if (!resposta?.ok) {
+        setErroAcao(resposta?.erro ?? "Não foi possível tirar os itens do pedido.");
+        setPergunta(null);
+        return;
+      }
+      setPergunta(null);
+      aoTirarDoEstudo(new Set(simulados), true);
+    });
+  }
+
+  const listaDosSimulados = (
+    <ul className="mt-2 max-h-56 list-disc space-y-0.5 overflow-y-auto pl-5 text-texto">
+      {simuladosItens.map((i) => {
+        const info = infoDoItem(i);
+        return (
+          <li key={i.chave}>
+            {i.descricao || "Sem descrição"}
+            {info?.sku ? <span className="text-suave"> · {info.sku}</span> : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
 
   return (
     <div className="space-y-5">
@@ -62,52 +227,98 @@ export default function AbaComparativo({ estudoId, calculos, itens, regime, aoMu
         </p>
       ))}
 
+      {semAliquota.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5">
+            {semAliquota.length === 1 ? "1 item sem alíquota" : `${semAliquota.length} itens sem alíquota`}: o custo está sem impostos.
+            <BolhaDeAjuda
+              variante="inline"
+              texto={
+                <>
+                  {semAliquota.map((i) => (
+                    <span key={i.chave} className="block">
+                      {i.descricao || "Sem descrição"} · {i.ncm.trim() ? formatarNcm(i.ncm) : "sem NCM"}
+                    </span>
+                  ))}
+                </>
+              }
+            />
+          </span>
+          {faltam.length > 0 && <BotaoCadastrarNcms faltam={faltam} estudoId={estudoId} alterado={alterado} className="ml-auto bg-white" />}
+        </div>
+      )}
+
       {ligados.length === 0 ? (
         <p className="rounded-md border border-borda bg-fundo px-3 py-3 text-sm text-suave">Nenhum cenário ligado.</p>
       ) : (
         <>
-          <table className="w-full text-sm">
+          <table className="w-auto text-sm">
             <thead>
               <tr className="border-b border-borda text-xs uppercase tracking-wide text-suave">
-                <th className="py-2 text-left font-medium">Cenário</th>
+                <th className="py-2 pr-6 text-left font-medium">Cenário</th>
                 {REGIMES.map(([chave, rotulo]) => (
-                  <th key={chave} colSpan={2} className="py-2 text-center font-medium">
+                  <th key={chave} className="w-48 px-1 py-2 text-left font-medium">
                     {rotulo}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              {resultados.map((r) => (
-                <tr key={r.tipo} className="border-b border-borda/60">
-                  <td className="py-2 font-medium">{NOME_DO_CENARIO[r.tipo]}</td>
-                  {REGIMES.map(([chave]) => {
-                    const menor = menores[chave] === r.tipo;
-                    return [
-                      <td key={`${chave}t`} className={`py-2 text-right tabular-nums ${menor ? "bg-emerald-50 font-semibold text-emerald-700" : ""}`}>
-                        {emDinheiro(r.totais[chave])}
-                      </td>,
-                      <td key={`${chave}m`} className={`py-2 pr-3 text-right tabular-nums ${menor ? "bg-emerald-50 text-emerald-700" : "text-suave"}`}>
-                        {emMultiplicador(r.multiplicador[chave])}
-                      </td>,
-                    ];
-                  })}
-                </tr>
-              ))}
+              {resultados.map((r) => {
+                const partes = composicao(r, regime);
+                const doCenario = calculos[r.tipo].despesas ?? [];
+                const rota = totalEmReais(
+                  doCenario.filter((d) => d.grupo === "ROTA"),
+                  taxa,
+                );
+                const fixas = totalEmReais(
+                  doCenario.filter((d) => d.grupo === "FIXA"),
+                  taxa,
+                );
+                return (
+                  <tr key={r.tipo} className="border-b border-borda/60 align-top">
+                    <td className="py-2 pr-6">
+                      <span className="font-medium">{NOME_DO_CENARIO[r.tipo]}</span>
+                      {partes && (
+                        <span className="mt-0.5 block whitespace-nowrap text-xs text-suave" title={`No regime ${REGIMES.find(([c]) => c === regime)?.[1]}`}>
+                          Mercadoria {porcento(partes.mercadoria)} · Frete e seguro {porcento(partes.frete)} · Impostos {porcento(partes.impostos)} · Despesas {porcento(partes.despesas)}
+                        </span>
+                      )}
+                      <span className="mt-0.5 block whitespace-nowrap text-xs text-suave">
+                        Despesas da rota {emDinheiro(rota)} · fixas {emDinheiro(fixas)}
+                      </span>
+                    </td>
+                    {REGIMES.map(([chave]) => {
+                      const menor = menores[chave] === r.tipo;
+                      return (
+                        <td key={chave} className="px-1 py-1.5">
+                          <span className={`flex w-44 items-baseline gap-2 rounded-md px-2 py-1 ${menor ? "bg-emerald-50 text-emerald-700" : ""}`}>
+                            <span className={`tabular-nums ${menor ? "font-semibold" : ""}`}>{emDinheiro(r.totais[chave])}</span>
+                            <span className={`text-xs tabular-nums ${menor ? "" : "text-suave"}`}>{emMultiplicador(r.multiplicador[chave])}</span>
+                          </span>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
 
-          {resultados.some((r) => r.avisos.length > 0) && (
+          {resultados.some((r) => r.avisos.some((a) => a.codigo !== "ITEM_SEM_ALIQUOTA")) && (
             <ul className="space-y-1.5">
               {resultados.flatMap((r) =>
-                r.avisos.map((aviso) => (
-                  <li key={`${r.tipo}-${aviso.codigo}`} className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
-                    <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    <span>
-                      <strong className="font-medium">{NOME_DO_CENARIO[r.tipo]}:</strong> {aviso.texto}
-                    </span>
-                  </li>
-                )),
+                r.avisos
+                  .filter((a) => a.codigo !== "ITEM_SEM_ALIQUOTA")
+                  .map((aviso) => (
+                    <li key={`${r.tipo}-${aviso.codigo}`} className="flex items-start gap-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                      <AlertTriangle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+                      <span>
+                        <strong className="font-medium">{NOME_DO_CENARIO[r.tipo]}:</strong> {aviso.texto}
+                      </span>
+                    </li>
+                  )),
               )}
             </ul>
           )}
@@ -128,45 +339,215 @@ export default function AbaComparativo({ estudoId, calculos, itens, regime, aoMu
                   </button>
                 ))}
               </div>
+              {resultados.length > 1 && (
+                <label className="flex items-center gap-2 text-sm">
+                  <span className="text-suave">Ranking pelo</span>
+                  <select value={referencia?.tipo ?? ""} onChange={(e) => setEscolhido(e.target.value)} className="rounded-md border border-borda bg-fundo px-2 py-1 text-sm">
+                    {resultados.map((r) => (
+                      <option key={r.tipo} value={r.tipo}>
+                        {NOME_DO_CENARIO[r.tipo]}
+                      </option>
+                    ))}
+                  </select>
+                  <BolhaDeAjuda variante="inline" texto="As colunas ×, Pesa no total, Volume e Vale importar? e a simulação usam este cenário." />
+                </label>
+              )}
             </div>
+
+            {simuladosItens.length > 0 && referencia && (
+              <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-acento/40 bg-acento/5 px-3 py-2 text-sm">
+                <span>
+                  <strong className="font-medium">
+                    Simulando sem {simuladosItens.length === 1 ? "1 item" : `${simuladosItens.length} itens`} ({NOME_DO_CENARIO[referencia.tipo]}):
+                  </strong>{" "}
+                  {totalDepois === null ? (
+                    <span className="text-red-700">{refSim?.erro ?? "sem resultado"}</span>
+                  ) : (
+                    <>
+                      total <span className="tabular-nums">{emDinheiro(totalAntes)}</span> → <span className="font-semibold tabular-nums">{emDinheiro(totalDepois)}</span>{" "}
+                      <span className="tabular-nums text-emerald-700">
+                        (−{emDinheiro(totalAntes - totalDepois)}, −{porcento(totalAntes > 0 ? (totalAntes - totalDepois) / totalAntes : 0)})
+                      </span>
+                      {" · "}Volume <span className="tabular-nums">{numeroCurto(antes?.volumeM3 ?? 0)}</span> → <span className="tabular-nums">{numeroCurto(refSim.volumeM3 ?? 0)}</span> m³
+                      {" · "}cobrado <span className="tabular-nums">{numeroCurto(referencia.cobrado.quantidade)}</span> → <span className="tabular-nums">{numeroCurto(depois.cobrado.quantidade)}</span> {unidadeCobrada}
+                    </>
+                  )}
+                </span>
+                <span className="ml-auto flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => aoMudarSimulados(new Set())} className="rounded-md border border-borda bg-superficie px-2.5 py-1 hover:bg-fundo">
+                    Limpar simulação
+                  </button>
+                  {podeEditar && (
+                    <button type="button" onClick={() => setPergunta("estudo")} className="rounded-md border border-borda bg-superficie px-2.5 py-1 hover:bg-fundo">
+                      Tirar do estudo
+                    </button>
+                  )}
+                  {podeEditar && pedidoDeOrigem && (
+                    <button
+                      type="button"
+                      onClick={() => setPergunta("pedido")}
+                      disabled={Boolean(motivoDoPedido)}
+                      title={motivoDoPedido ?? `Tira do estudo e do ${numeroDoPedido(pedidoDeOrigem.numero)}`}
+                      className="rounded-md border border-red-200 bg-superficie px-2.5 py-1 text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      Tirar do pedido também
+                    </button>
+                  )}
+                </span>
+              </div>
+            )}
+            {erroAcao && (
+              <p role="alert" className="mb-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+                {erroAcao}
+              </p>
+            )}
+
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-borda text-xs uppercase tracking-wide text-suave">
-                    <th className="w-10 py-2 text-left font-medium">#</th>
+                    <th className="w-px py-2 pr-2 text-center font-medium" title="Simular sem o item">
+                      Sem
+                    </th>
+                    <th className="w-px py-2 pr-2 text-right font-medium">#</th>
+                    <th className="w-px py-2 pr-2 font-medium">
+                      <span className="sr-only">Foto</span>
+                    </th>
                     <th className="py-2 text-left font-medium">Item</th>
-                    <th className="py-2 text-right font-medium">Qtde</th>
-                    {resultados.map((r) => (
-                      <th key={r.tipo} className="py-2 pl-3 text-right font-medium">
-                        {NOME_DO_CENARIO[r.tipo]}
-                      </th>
-                    ))}
+                    <th className="w-px whitespace-nowrap py-2 pl-3 text-right font-medium">Qtde</th>
+                    {resultados.map((r) =>
+                      r === referencia ? (
+                        <Ordenavel key={r.tipo} coluna="preco" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1">
+                            {NOME_DO_CENARIO[r.tipo]}
+                            <BolhaDeAjuda variante="inline" texto={AJUDA_CUSTO_POR_PECA} />
+                          </span>
+                        </Ordenavel>
+                      ) : (
+                        <th key={r.tipo} className="w-px whitespace-nowrap py-2 pl-3 text-right font-medium">
+                          <span className="inline-flex items-center gap-1">
+                            {NOME_DO_CENARIO[r.tipo]}
+                            <BolhaDeAjuda variante="inline" texto={AJUDA_CUSTO_POR_PECA} />
+                          </span>
+                        </th>
+                      ),
+                    )}
+                    <Ordenavel coluna="vezes" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
+                      ×
+                    </Ordenavel>
+                    <Ordenavel coluna="pesa" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
+                      Pesa no total
+                    </Ordenavel>
+                    <Ordenavel coluna="volume" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
+                      Volume
+                    </Ordenavel>
+                    <th className="w-px whitespace-nowrap py-2 pl-3 text-center font-medium">
+                      <span className="inline-flex items-center gap-1">
+                        Vale importar?
+                        <BolhaDeAjuda variante="inline" texto="Custo importado por unidade do Rise (custo por peça ÷ fator) contra o custo de hoje no cadastro. ✓ verde: sai mais barato importando. ✗ vermelho: sai mais caro." />
+                      </span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
-                  {itens.map((item, n) => (
-                    <tr key={item.chave} className="border-b border-borda/60">
-                      <td className="py-1.5 text-suave tabular-nums">{n + 1}</td>
-                      <td className="max-w-0 truncate py-1.5 pr-3" title={item.descricao}>
-                        {item.descricao || "—"}
-                      </td>
-                      <td className="py-1.5 text-right tabular-nums">{item.quantidade}</td>
-                      {resultados.map((r) => {
-                        const linha = r.itens.find((i) => i.id === item.chave);
-                        const valor = linha?.unitario[regime];
-                        return (
-                          <td key={r.tipo} className="py-1.5 pl-3 text-right tabular-nums">
-                            {valor === null || valor === undefined ? "—" : emDinheiro(valor)}
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                  {ordenadas.map((l) => {
+                    const { item, n, info } = l;
+                    const simulado = simulados.has(item.chave);
+                    // Volume que pesa bem mais que o valor: candidato a sair do aereo (ou a ir de maritimo).
+                    const volumeAlto = l.volumeParte !== null && l.pesaParte !== null && l.volumeParte >= 0.05 && l.volumeParte > l.pesaParte * 2;
+                    return (
+                      <tr key={item.chave} className={`border-b border-borda/60 align-top ${simulado ? "bg-fundo text-suave" : ""}`}>
+                        <td className="py-1.5 pr-2 text-center">
+                          <input type="checkbox" checked={simulado} onChange={() => alternarSimulado(item.chave)} aria-label={`Simular sem ${item.descricao || `o item ${n + 1}`}`} title="Simular sem este item" />
+                        </td>
+                        <td className="py-1.5 pr-2 text-right text-suave tabular-nums">{n + 1}</td>
+                        <td className="py-1 pr-2">
+                          <FotoDoItem url={info?.fotoUrl} alt={item.descricao} tamanho="h-8 w-8" />
+                        </td>
+                        <td className={`min-w-56 py-1.5 pr-3 ${simulado ? "line-through" : ""}`}>
+                          <span className="block">{item.descricao || "—"}</span>
+                          <NomeNoRise info={info} produtoId={item.produtoId} />
+                        </td>
+                        <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">{item.quantidade}</td>
+                        {resultados.map((r) => {
+                          const linha = r.itens.find((i) => i.id === item.chave);
+                          const valor = linha?.unitario[regime];
+                          return (
+                            <td key={r.tipo} className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${simulado ? "line-through" : ""}`}>
+                              {valor === null || valor === undefined ? (
+                                "—"
+                              ) : (
+                                <>
+                                  <span className="block">{emDinheiro(valor)}</span>
+                                  {taxa > 0 && <span className="block text-xs text-suave">{dolar.format(valor / taxa)}</span>}
+                                </>
+                              )}
+                            </td>
+                          );
+                        })}
+                        <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">{l.vezes === null ? "—" : emMultiplicador(l.vezes)}</td>
+                        <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">
+                          {l.pesa === null ? (
+                            "—"
+                          ) : (
+                            <>
+                              <span className="block">{emDinheiro(l.pesa)}</span>
+                              <span className="block text-xs text-suave">{porcento(l.pesaParte ?? 0)}</span>
+                            </>
+                          )}
+                        </td>
+                        <td
+                          className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${volumeAlto ? "font-medium text-amber-700" : ""}`}
+                          title={volumeAlto ? `Ocupa ${porcento(l.volumeParte)} do volume e vale ${porcento(l.pesaParte)} do custo` : undefined}
+                        >
+                          {l.volumeParte === null ? "—" : porcento(l.volumeParte)}
+                        </td>
+                        <td
+                          className="whitespace-nowrap py-1.5 pl-3 text-center"
+                          title={l.vale ? `Importado: ${emDinheiro(l.porUnidadeDoRise)} por unidade do Rise · custo hoje ${emDinheiro(l.custoHoje)}` : undefined}
+                        >
+                          {l.vale === "SIM" && <span className="font-semibold text-emerald-700">✓</span>}
+                          {l.vale === "NAO" && <span className="font-semibold text-red-600">✗</span>}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           </div>
         </>
+      )}
+
+      {pergunta === "estudo" && (
+        <Pergunta
+          titulo={simuladosItens.length === 1 ? "Tirar 1 item do estudo?" : `Tirar ${simuladosItens.length} itens do estudo?`}
+          confirmar="Tirar do estudo"
+          destrutiva
+          aoRecuar={() => setPergunta(null)}
+          aoConfirmar={() => {
+            setPergunta(null);
+            aoTirarDoEstudo(new Set(simulados), false);
+          }}
+        >
+          Saem da lista de itens; o estudo só muda de verdade ao Salvar.
+          {listaDosSimulados}
+        </Pergunta>
+      )}
+      {pergunta === "pedido" && pedidoDeOrigem && (
+        <Pergunta
+          titulo={`Tirar do estudo e do ${numeroDoPedido(pedidoDeOrigem.numero)}?`}
+          confirmar="Tirar dos dois"
+          destrutiva
+          ocupado={ocupado}
+          aoRecuar={() => setPergunta(null)}
+          aoConfirmar={tirarDoPedido}
+        >
+          {comProduto.length === simuladosItens.length
+            ? `Os itens saem do pedido de compra (em Rascunho) e do estudo, que é salvo em seguida.`
+            : `${comProduto.length} de ${simuladosItens.length} estão no pedido; os outros saem só do estudo, que é salvo em seguida.`}
+          {listaDosSimulados}
+        </Pergunta>
       )}
     </div>
   );

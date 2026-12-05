@@ -4184,19 +4184,25 @@ model EstudoImportacao {
   pedidoDeCompraOrigemId String?
   pedidoDeCompraOrigem   PedidoDeCompra? @relation(fields: [pedidoDeCompraOrigemId], references: [id], onDelete: SetNull)
 
-  cotacao       Decimal          @db.Decimal(12, 6)
-  cotacaoData   DateTime?
-  cotacaoOrigem String?
-  embalagemUsd  Decimal          @default(0) @db.Decimal(12, 2)
-  rateio        RateioImportacao @default(VALOR)
-  regimeDaVisao String           @default("SIMPLES")
-  observacao    String?
-  excluidoEm    DateTime?
-  criadoEm      DateTime         @default(now())
-  atualizadoEm  DateTime         @updatedAt
+  cotacao             Decimal          @db.Decimal(12, 6)
+  cotacaoData         DateTime?
+  cotacaoOrigem       String?
+  embalagemUsd        Decimal          @default(0) @db.Decimal(12, 2)
+  rateio              RateioImportacao @default(VALOR)
+  regimeDaVisao       String           @default("SIMPLES")
+  observacao          String?
+  /// Acrescimo de embalagem sobre a soma dos pesos e volumes dos itens (fracao; 0.15 = 15%), para o peso bruto e o
+  /// volume automaticos dos cenarios (05/12/2026).
+  percentualEmbalagem Decimal          @default(0.15) @db.Decimal(7, 4)
+  /// Despesas fixas comuns aos 3 cenarios (despachante, consultoria): [{ id, nome, moeda, valor, entra }].
+  despesasFixas       Json             @default("[]")
+  excluidoEm          DateTime?
+  criadoEm            DateTime         @default(now())
+  atualizadoEm        DateTime         @updatedAt
 
   itens    ItemEstudoImportacao[]
   cenarios CenarioEstudoImportacao[]
+  anexos   AnexoEstudoImportacao[]
 }
 
 model ItemEstudoImportacao {
@@ -4213,6 +4219,12 @@ model ItemEstudoImportacao {
   quantidade        Int
   precoUsd          Decimal          @db.Decimal(12, 4)
   pesoKg            Decimal?         @db.Decimal(12, 6)
+  /// O peso que veio do sistema (cadastro x fator, por unidade do fornecedor). pesoKg diferente dele = digitado (ambar).
+  pesoSistemaKg     Decimal?         @db.Decimal(12, 6)
+  /// Volume da LINHA (m3) digitado a mao; nulo = automatico (quantidade x volumeSistemaM3, ou estimado pelo peso).
+  volumeM3          Decimal?         @db.Decimal(12, 6)
+  /// Volume por unidade do fornecedor tirado das medidas do cadastro (alt x larg x comp / 1e6 x fator). Nunca grava no Produto.
+  volumeSistemaM3   Decimal?         @db.Decimal(16, 10)
   /// Aliquotas em fracao (0.108 = 10,8%).
   ii                Decimal          @default(0) @db.Decimal(7, 4)
   ipi               Decimal          @default(0) @db.Decimal(7, 4)
@@ -4240,7 +4252,13 @@ model CenarioEstudoImportacao {
   iofPercentual      Decimal               @default(0) @db.Decimal(7, 4)
   iofSobreMercadoria Boolean               @default(false)
   icmsRemessa        Decimal               @default(0) @db.Decimal(7, 4)
+  /// Despesas da rota (agente de carga, terminal...).
   despesas           Json                  @default("[]")
+  /// Falso = peso bruto e volume seguem os itens (+ % de embalagem); verdadeiro = digitados neste cenario.
+  pesoBrutoManual    Boolean               @default(false)
+  volumeManual       Boolean               @default(false)
+  /// O que este cenario muda nas despesas fixas do estudo: [{ id, estado: EDITADA|REMOVIDA|EXTRA, nome, moeda, valor, entra }].
+  fixas              Json                  @default("[]")
 
   @@unique([estudoId, tipo])
 }
@@ -4251,6 +4269,27 @@ model ModeloDespesasImportacao {
   nome     String
   tipo     TipoCenarioImportacao
   despesas Json                  @default("[]")
+}
+
+/// As despesas fixas que todo estudo novo traz ("Salvar como padrao"). Uma linha so, id "padrao".
+model PadraoDespesasFixasImportacao {
+  id           String   @id @default("padrao")
+  despesas     Json     @default("[]")
+  atualizadoEm DateTime @default(now()) @updatedAt
+}
+
+/// Arquivo anexado ao estudo (a planilha da CBW, cotacoes). Em dados/importacao/<estudoId>/ com nome gerado.
+model AnexoEstudoImportacao {
+  id           String           @id @default(cuid())
+  estudoId     String
+  estudo       EstudoImportacao @relation(fields: [estudoId], references: [id], onDelete: Cascade)
+  arquivo      String
+  nomeOriginal String
+  tamanho      Int
+  enviadoPor   String?
+  enviadoEm    DateTime         @default(now())
+
+  @@index([estudoId])
 }
 
 /// Aliquotas por NCM (fracao). Semeada com as 50 NCMs da planilha da CBW.

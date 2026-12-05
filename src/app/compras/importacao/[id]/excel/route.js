@@ -1,4 +1,5 @@
 import { recusarRota, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { listarAnexos } from "@/lib/importacao/anexos";
 import { lerEstudo } from "@/lib/importacao/banco";
 import { excelDoEstudo } from "@/lib/importacao/exportar";
 
@@ -11,7 +12,7 @@ export async function GET(_requisicao, { params }) {
   const { id } = await params;
   const lido = await lerEstudo(id);
   if (!lido) return new Response("Não encontrado", { status: 404 });
-  const bytes = await excelDoEstudo(lido);
+  const bytes = await excelDoEstudo(lido, { anexos: await listarAnexos(lido.estudo.id) });
   return new Response(bytes, {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
