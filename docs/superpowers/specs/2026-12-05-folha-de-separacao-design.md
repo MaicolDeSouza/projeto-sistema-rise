@@ -56,7 +56,9 @@ O dono quer marcar as vendas na lista e imprimir uma folha A4 com um bloco por v
 - **"Enviar hoje" conta só o que falta imprimir** (decisão do dono em 05/12/2026): o número e a lista do botão
   passam a trazer só as vendas `PAGO` e `AGUARDANDO_PECAS` com prazo até o fim de hoje. A venda impressa
   (`EM_SEPARACAO`) sai dele. Hoje o filtro (`despacho === "hoje"` em `filtroDaLista`) inclui as três.
-- **As impressas ficam no botão "Em separação"**, que já existe com o número dele, até o canal avisar a postagem.
+- **As impressas ficam no botão "Em separação"**, com o número dele, até o canal avisar a postagem. (Correção de
+  05/12/2026, ao escrever o plano: esse botão ainda **não existe** em Vendas, onde a venda em separação cai em
+  "A enviar"; ele é criado nesta parte, ao lado do "Enviar hoje" e no mesmo molde.)
   Quando alguma venda em separação está com o prazo vencido, o número desse botão fica **vermelho** (o pacote
   separado e esquecido não pode sumir da tela). "Enviar hoje" zerado = tudo impresso; "Em separação" zerado =
   tudo saiu.
