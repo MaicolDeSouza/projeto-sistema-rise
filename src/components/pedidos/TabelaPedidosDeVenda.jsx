@@ -190,14 +190,15 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           Descricao ocupa o que sobra; o que nao cabe numa coluna e cortado com reticencias (`truncate`) e abre ao passar
           o mouse. */}
       {/* Largura minima: as colunas fixas somam ~56rem, e numa tela estreita a Descricao sumia (ficava com 0). Abaixo disso a
-          tabela rola de lado e a Descricao guarda ~10rem. A coluna Venda (3.25rem) e o quadradinho (2rem) entram na soma; com
-          o quadradinho o minimo e o que cabe em 1366 px com o menu aberto (1060 px), para a lista de Vendas nao rolar de lado. */}
+          tabela rola de lado e a Descricao guarda ~10rem. A coluna Venda (4.25rem) e o quadradinho (2rem) entraram em
+          05/12/2026; para a lista nao rolar de lado em 1366 px com o menu aberto (1060 px), o Cliente cedeu 1rem e a Data
+          0.5rem, e com o quadradinho a Descricao guarda 9rem. */}
       <table className={`w-full table-fixed text-sm ${selecao ? "min-w-[66.25rem]" : "min-w-[66rem]"}`}>
         <colgroup>
           {selecao && <col style={{ width: "2rem" }} />}
           <col style={{ width: "3.25rem" }} />
           {/* Cliente logo depois da foto (pedido do dono em 09/11/2026); fora da aba Pedidos do proprio cliente. */}
-          {comCliente && <col style={{ width: "9rem" }} />}
+          {comCliente && <col style={{ width: "8rem" }} />}
           <col style={{ width: "2.75rem" }} />
           {/* Codigo e localizacao moram embaixo do nome desde 09/11/2026 (pedido do dono: "seriam 02 colunas a menos"). */}
           <col />
@@ -207,9 +208,9 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           {/* Status unico com o prazo embaixo (08/11/2026): cabe "Aguardando pagamento" e "Atrasado: era sex 07/11 até 16:30". */}
           <col style={{ width: "10.25rem" }} />
           {/* Data em cima e hora embaixo (09/11/2026). */}
-          <col style={{ width: "4.5rem" }} />
-          {/* Venda: o numero da venda no Rise, em negrito (4 digitos cabem; o 5o corta e abre ao passar o mouse). */}
-          <col style={{ width: "3.25rem" }} />
+          <col style={{ width: "4rem" }} />
+          {/* Venda: o numero da venda no Rise, em negrito; a largura e a do cabecalho com a seta de ordenar. */}
+          <col style={{ width: "4.25rem" }} />
           <col style={{ width: "5.75rem" }} />
           <col style={{ width: "3.25rem" }} />
         </colgroup>

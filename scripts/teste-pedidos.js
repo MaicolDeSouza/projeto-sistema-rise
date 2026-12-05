@@ -2127,6 +2127,9 @@ try {
     conferir("busca pelo número da venda", (await listarPedidosDeVenda({ busca: String(n), porPagina: 500 })).linhas.some((l) => l.id === paga.id), true);
     conferir("busca por PV + número", (await listarPedidosDeVenda({ busca: `pv${n}` })).linhas.map((l) => l.id), [paga.id]);
     conferir("busca pelo código lido das barras (maiúsculas e espaço)", (await listarPedidosDeVenda({ busca: ` PV${n} ` })).linhas.map((l) => l.id), [paga.id]);
+    // A tela de Vendas sempre manda o periodo (o ultimo mes); a folha na mao pode ser de uma venda de antes dele.
+    conferir("o código da folha acha a venda fora do período", (await listarPedidosDeVenda({ busca: `PV${n}`, desde: "2026-11-05", ate: "2026-12-05" })).linhas.map((l) => l.id), [paga.id]);
+    conferir("a busca só pelo número continua dentro do período", (await listarPedidosDeVenda({ busca: String(n), desde: "2026-11-05", ate: "2026-12-05", porPagina: 500 })).linhas.some((l) => l.id === paga.id), false);
     conferir("número do canal com 16 dígitos não dá erro", Array.isArray((await listarPedidosDeVenda({ busca: "2000016453719723" })).linhas), true);
     const semLocalizacao = (id) => id !== "dado.localizacao";
     const comLocal = { ...linhaDeDoisItens, item: { ...linhaDeDoisItens.item, localizacao: "A1" }, itens: linhaDeDoisItens.itens.map((i) => ({ ...i, localizacao: "A1" })) };

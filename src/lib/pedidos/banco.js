@@ -425,6 +425,11 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   // A aba Pedidos do cadastro do cliente lista so os dele.
   if (clienteId) where.clienteId = clienteId;
   const e = [];
+  const texto = String(busca ?? "").trim();
+  // O codigo das barras da folha de separacao ("PV311") e UMA venda, e so ela: misturado com a busca por texto, o "311"
+  // traria tambem todo cliente com 311 no CPF. E vale fora do periodo: a tela sempre manda o ultimo mes, e a folha na mao
+  // pode ser de uma venda de antes dele.
+  const daFolha = /^pv\s*(\d{1,9})$/i.exec(texto);
   // "Enviar hoje" (pedido do dono em 08/11/2026): a postar com o prazo do ML ate o fim de hoje, os atrasados juntos. Ignora
   // o periodo: a venda de 40 dias atras que ainda nao saiu tambem e envio de hoje.
   if (despacho === "hoje") {
@@ -442,7 +447,7 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
     where.status = "EM_SEPARACAO";
     where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
     e.push({ NOT: ONDE_SO_SERVICO });
-  } else if (desde || ate) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
+  } else if ((desde || ate) && !daFolha) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
   if (Array.isArray(canais) && canais.length > 0) where.canal = { in: canais };
   if (Array.isArray(status) && status.length > 0) where.status = { in: status };
   else if (typeof status === "string" && status) where.status = status;
@@ -458,10 +463,6 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   }
   if (Array.isArray(locais) && locais.length > 0) e.push({ itens: { some: { produto: { localizacao: { in: locais } } } } });
   if (soComAviso) where.avisos = { isEmpty: false };
-  const texto = String(busca ?? "").trim();
-  // O codigo das barras da folha de separacao ("PV311") e UMA venda, e so ela: misturado com a busca por texto, o "311"
-  // traria tambem todo cliente com 311 no CPF.
-  const daFolha = /^pv\s*(\d{1,9})$/i.exec(texto);
   if (daFolha) e.push({ numeroDaVenda: Number(daFolha[1]) });
   else if (texto) {
     const contem = { contains: texto, mode: "insensitive" };
