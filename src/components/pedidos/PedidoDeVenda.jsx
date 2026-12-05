@@ -35,7 +35,8 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, nfe
     { id: "itens", rotulo: `Itens (${pedido.itens.length})` },
     { id: "pagamento", rotulo: "Pagamento" },
     mostrarPecas && { id: "pecas", rotulo: "Peças" },
-    { id: "envio", rotulo: "Envio" },
+    // Servico nao tem envio (04/12/2026, pedido do dono): o pedido so de servico fica sem a aba.
+    !pedido.soServico && { id: "envio", rotulo: "Envio" },
     { id: "nf", rotulo: "Nota fiscal" },
     { id: "historico", rotulo: "Histórico" },
     // Os anexos da proposta de origem (30/11/2026): so no pedido que veio de uma proposta.

@@ -27,7 +27,7 @@ const { readFileSync } = await import("node:fs");
 const { normalizarPedidoML } = await import("../src/lib/pedidos/ml.js");
 const { normalizarPedidoLI, escolherEtiquetaEnviali } = await import("../src/lib/pedidos/li.js");
 const { normalizarPedidoBling, classificarLojaDoBling } = await import("../src/lib/pedidos/bling.js");
-const { statusDoPedido, statusDoEnvio, situacaoDoPedido, condicaoDaSituacao, SITUACOES } = await import("../src/lib/pedidos/status.js");
+const { statusDoPedido, statusDoEnvio, situacaoDoPedido, condicaoDaSituacao, ehPedidoSoDeServico, SITUACOES } = await import("../src/lib/pedidos/status.js");
 const { clienteDoPedido } = await import("../src/lib/pedidos/cliente.js");
 const { custoCongeladoDoProduto, casarItens } = await import("../src/lib/pedidos/itens.js");
 const { parcelasDaEstimativa, parcelasDoReal, devolvido, lucroDivergente, lucroFechado, estimativaValida, estimativaPelasContas, divergenciaAceitaVale } = await import("../src/lib/pedidos/lucro.js");
@@ -288,6 +288,10 @@ try {
       const casa = (where, linha) =>
         Object.entries(where).every(([campo, valor]) => {
           if (campo === "OR") return valor.some((w) => casa(w, linha));
+          if (campo === "AND") return valor.every((w) => casa(w, linha));
+          if (campo === "NOT") return !casa(valor, linha);
+          // O ONDE_SO_SERVICO (04/12/2026): o filtro dos itens vale pelo soServico da linha.
+          if (campo === "itens") return linha.soServico === true;
           if (typeof valor === "string" || typeof valor === "boolean") return linha[campo] === valor;
           if (valor.in) return valor.in.includes(linha[campo]);
           if (valor.notIn) return !valor.notIn.includes(linha[campo]);
@@ -299,13 +303,30 @@ try {
         for (const statusDoEnvio of ENVIOS_TODOS) {
           // Com e sem mediacao aberta no ML (20/11/2026): a situacao "Em mediação" entra na mesma conferencia.
           for (const emMediacao of [false, true]) {
-            const linha = { status, statusDoEnvio, emMediacao };
-            const casadas = SITUACOES.filter((s) => casa(condicaoDaSituacao(s), linha));
-            if (casadas.length !== 1 || casadas[0] !== situacaoDoPedido(linha)) erradas.push(`${status}/${statusDoEnvio}/${emMediacao}: linha ${situacaoDoPedido(linha)}, filtro ${casadas.join("+") || "nenhum"}`);
+            // E o pedido so de servico (04/12/2026), com Em aberto / Concluido.
+            for (const soServico of [false, true]) {
+              const linha = { status, statusDoEnvio, emMediacao, soServico };
+              const casadas = SITUACOES.filter((s) => casa(condicaoDaSituacao(s), linha));
+              if (casadas.length !== 1 || casadas[0] !== situacaoDoPedido(linha)) erradas.push(`${status}/${statusDoEnvio}/${emMediacao}/${soServico}: linha ${situacaoDoPedido(linha)}, filtro ${casadas.join("+") || "nenhum"}`);
+            }
           }
         }
       }
-      conferir("situacao: linha e filtro iguais nas 144 combinacoes", erradas, []);
+      conferir("situacao: linha e filtro iguais nas 288 combinacoes", erradas, []);
+      conferir(
+        "situacao: pedido so de servico",
+        [
+          situacaoDoPedido({ status: "AGUARDANDO_PAGAMENTO", statusDoEnvio: "A_POSTAR", soServico: true }),
+          situacaoDoPedido({ status: "PAGO", statusDoEnvio: "A_POSTAR", soServico: true }),
+          situacaoDoPedido({ status: "FINALIZADO", statusDoEnvio: "SEM_ENVIO", soServico: true }),
+          situacaoDoPedido({ status: "CANCELADO", statusDoEnvio: "A_POSTAR", soServico: true }),
+          ehPedidoSoDeServico([{ custoOrigem: "servico" }]),
+          ehPedidoSoDeServico([{ custoOrigem: null, produto: { servico: true } }]),
+          ehPedidoSoDeServico([{ custoOrigem: "servico" }, { custoOrigem: "fornecedor" }]),
+          ehPedidoSoDeServico([]),
+        ],
+        ["EM_ABERTO", "CONCLUIDO", "CONCLUIDO", "CANCELADO", true, true, false, false],
+      );
       conferir(
         "situacao: exemplos",
         [

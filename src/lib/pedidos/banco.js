@@ -4,7 +4,7 @@ import { urlDe } from "@/lib/arquivos";
 import { config } from "@/lib/integracoes/config";
 import { clienteDoPedido } from "@/lib/pedidos/cliente";
 import { casarItens } from "@/lib/pedidos/itens";
-import { SITUACOES, condicaoDaSituacao, foraDoFaturamento, situacaoDoPedido, statusDoEnvio, statusDoPedido } from "@/lib/pedidos/status";
+import { ONDE_SO_SERVICO, SITUACOES, ehPedidoSoDeServico, condicaoDaSituacao, foraDoFaturamento, situacaoDoPedido, statusDoEnvio, statusDoPedido } from "@/lib/pedidos/status";
 import { devolvido, divergenciaAceitaVale, estimativaPelasContas, estimativaValida, lucroDivergente, lucroFechado, parcelasDaEstimativa, parcelasDoReal } from "@/lib/pedidos/lucro";
 import { codigoVendido } from "@/lib/pedidos/codigo";
 import { conferirComMercadoPago, mercadoPagoParaTela } from "@/lib/pedidos/mercadoPago";
@@ -389,7 +389,7 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
 // ---- Leitura ----
 
 const FOTO_PRINCIPAL = { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } };
-const PRODUTO_DA_LINHA = { select: { id: true, sku: true, tituloBase: true, localizacao: true, arquivos: FOTO_PRINCIPAL } };
+const PRODUTO_DA_LINHA = { select: { id: true, sku: true, tituloBase: true, localizacao: true, servico: true, arquivos: FOTO_PRINCIPAL } };
 
 function fotoDe(produto) {
   const arquivo = produto?.arquivos?.[0]?.arquivo;
@@ -419,6 +419,8 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
     where.status = { in: [...STATUS_QUE_SEPARAM] };
     where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
     where.despacharAte = { lte: fimDoDiaEmSaoPaulo(agora) };
+    // Servico nao vai a agencia (04/12/2026): o Bling pode dar data prevista ao pedido so de servico.
+    e.push({ NOT: ONDE_SO_SERVICO });
   } else if (desde || ate) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
   if (Array.isArray(canais) && canais.length > 0) where.canal = { in: canais };
   if (Array.isArray(status) && status.length > 0) where.status = { in: status };
@@ -490,10 +492,16 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
     }),
   ]);
   // A venda veio de um anuncio que o Rise criou? (o "R" no icone do canal, pedido do dono em 04/11/2026)
-  const comAnuncio = pedidos.length
-    ? await prisma.itemDoPedidoDeVenda.findMany({ where: { pedidoId: { in: pedidos.map((p) => p.id) }, anuncioId: { not: null } }, select: { pedidoId: true }, distinct: ["pedidoId"] })
-    : [];
+  const ids = pedidos.map((p) => p.id);
+  const [comAnuncio, soDeServico] = ids.length
+    ? await Promise.all([
+        prisma.itemDoPedidoDeVenda.findMany({ where: { pedidoId: { in: ids }, anuncioId: { not: null } }, select: { pedidoId: true }, distinct: ["pedidoId"] }),
+        // Pedido so de servico (04/12/2026): Em aberto / Concluido no lugar das situacoes de envio.
+        prisma.pedidoDeVenda.findMany({ where: { id: { in: ids }, ...ONDE_SO_SERVICO }, select: { id: true } }),
+      ])
+    : [[], []];
   const doRise = new Set(comAnuncio.map((i) => i.pedidoId));
+  const servicos = new Set(soDeServico.map((p) => p.id));
   const linhas = pedidos.map((p) => {
     const primeiro = p.itens[0] ?? null;
     return {
@@ -529,6 +537,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       avisos: p.avisos,
       quantidadeDeItens: p._count.itens,
       doRise: doRise.has(p.id),
+      soServico: servicos.has(p.id),
       // Qtd. em KITS vendidos (09/11/2026): o "20x Chave" vendido uma vez e 1x, nao 20x (as 20 unidades ficam no estoque e nas pecas).
       item: primeiro
         ? { titulo: primeiro.titulo, quantidade: Math.round(primeiro.quantidade / (primeiro.quantidadeDoKit || 1)), unidades: primeiro.quantidade, unidadesPorKit: primeiro.quantidadeDoKit ?? 1, sku: codigoVendido({ sku: primeiro.produto?.sku, codigoNaOrigem: primeiro.codigoNaOrigem, quantidadeDoKit: primeiro.quantidadeDoKit }), localizacao: primeiro.produto?.localizacao ?? null, produtoId: primeiro.produtoId, foto: fotoDe(primeiro.produto) }
@@ -546,10 +555,13 @@ const ORDEM_DO_ENVIO = ["SEM_ENVIO", "A_POSTAR", "POSTADO", "EM_TRANSITO", "ENTR
  * proxima): os valores que EXISTEM na lista com os outros filtros, sem o da propria coluna, na ordem da tabela.
  */
 export async function opcoesDasColunas(filtro = {}) {
-  const [porStatus, porEnvio, porSituacao, itensPorCodigo, itensPorLocal] = await Promise.all([
+  const ondeSituacao = filtroDaLista({ ...filtro, situacoes: undefined });
+  const [porStatus, porEnvio, porSituacaoProduto, porSituacaoServico, itensPorCodigo, itensPorLocal] = await Promise.all([
     prisma.pedidoDeVenda.groupBy({ by: ["status"], where: filtroDaLista({ ...filtro, status: undefined }) }),
     prisma.pedidoDeVenda.groupBy({ by: ["statusDoEnvio"], where: filtroDaLista({ ...filtro, envio: undefined }) }),
-    prisma.pedidoDeVenda.groupBy({ by: ["status", "statusDoEnvio", "emMediacao"], where: filtroDaLista({ ...filtro, situacoes: undefined }), _count: { _all: true } }),
+    // O pedido so de servico tem situacao propria (Em aberto / Concluido): conta separado do resto.
+    prisma.pedidoDeVenda.groupBy({ by: ["status", "statusDoEnvio", "emMediacao"], where: { AND: [ondeSituacao, { NOT: ONDE_SO_SERVICO }] }, _count: { _all: true } }),
+    prisma.pedidoDeVenda.groupBy({ by: ["status", "statusDoEnvio", "emMediacao"], where: { AND: [ondeSituacao, ONDE_SO_SERVICO] }, _count: { _all: true } }),
     // Codigo e Local (07/11/2026): os valores dos itens dos pedidos da lista, sem o filtro da propria coluna.
     prisma.itemDoPedidoDeVenda.findMany({
       where: { pedido: filtroDaLista({ ...filtro, codigos: undefined }) },
@@ -562,6 +574,7 @@ export async function opcoesDasColunas(filtro = {}) {
   ]);
   const status = new Set(porStatus.map((g) => g.status));
   const envio = new Set(porEnvio.map((g) => g.statusDoEnvio));
+  const porSituacao = [...porSituacaoProduto, ...porSituacaoServico.map((g) => ({ ...g, soServico: true }))];
   const situacoes = new Set(porSituacao.map(situacaoDoPedido));
   // O numero de cada botao de situacao (pedido do dono em 12/11/2026, "como no Enviar hoje"): os pedidos da lista com os
   // outros filtros, sem o da propria situacao, para o numero nao mudar ao ligar ou desligar o botao.
@@ -777,6 +790,8 @@ export async function lerPedidoDeVenda(id) {
     custoDoFreteManual: numero(p.custoDoFreteManual),
     itens: p.itens.map(itemParaTela),
     doRise: p.itens.some((item) => item.anuncioId),
+    // So servico (04/12/2026, pedido do dono): sem aba Envio, situacao Em aberto / Concluido.
+    soServico: ehPedidoSoDeServico(p.itens),
   };
 }
 

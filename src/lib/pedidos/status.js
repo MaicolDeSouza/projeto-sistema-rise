@@ -78,9 +78,21 @@ export const COR_DO_STATUS_DO_ENVIO = {
  * e as duas regras precisam dar sempre a mesma resposta (o teste:pedidos confere todas as combinacoes).
  */
 // "EM_MEDIACAO" (20/11/2026, Opcao 1 do dono): reclamacao aberta no Mercado Livre (`PedidoDeVenda.emMediacao`).
-export const SITUACOES = ["AGUARDANDO_PAGAMENTO", "AGUARDANDO_PECAS", "A_ENVIAR", "EM_TRANSITO", "ENTREGUE", "NAO_ENTREGUE", "EM_MEDIACAO", "DEVOLVIDO", "CANCELADO"];
+// "EM_ABERTO" e "CONCLUIDO" (04/12/2026, pedido do dono: "servico nao tem envio, ou ele esta aberto ou ele esta fechado"):
+// so do pedido em que TODO item e servico (`ONDE_SO_SERVICO`); o pedido com algum produto fisico segue as situacoes de envio.
+export const SITUACOES = ["EM_ABERTO", "AGUARDANDO_PAGAMENTO", "AGUARDANDO_PECAS", "A_ENVIAR", "EM_TRANSITO", "ENTREGUE", "CONCLUIDO", "NAO_ENTREGUE", "EM_MEDIACAO", "DEVOLVIDO", "CANCELADO"];
+
+/**
+ * O pedido so de servico, decidido pelos itens (sem coluna nem botao): tem item e todos gravaram `custoOrigem` "servico"
+ * (`custoCongeladoDoProduto`, o produto com a chave Servico). O `where` do Prisma e a regra da linha (`ehPedidoSoDeServico`)
+ * dizem a mesma coisa.
+ */
+export const ONDE_SO_SERVICO = Object.freeze({ itens: { some: {}, every: { OR: [{ custoOrigem: "servico" }, { produto: { servico: true } }] } } });
+export const ehPedidoSoDeServico = (itens) => Array.isArray(itens) && itens.length > 0 && itens.every((item) => item?.custoOrigem === "servico" || item?.produto?.servico === true);
 
 export const TEXTO_DA_SITUACAO = {
+  EM_ABERTO: "Em aberto",
+  CONCLUIDO: "Concluído",
   AGUARDANDO_PAGAMENTO: "Aguardando pagamento",
   AGUARDANDO_PECAS: "Aguardando peças",
   A_ENVIAR: "A enviar",
@@ -94,6 +106,8 @@ export const TEXTO_DA_SITUACAO = {
 
 /** Ambar = pede acao do operador, azul = andando, verde = terminou, vermelho = problema. */
 export const COR_DA_SITUACAO = {
+  EM_ABERTO: "bg-amber-500",
+  CONCLUIDO: "bg-emerald-500",
   AGUARDANDO_PAGAMENTO: "bg-amber-500",
   AGUARDANDO_PECAS: "bg-amber-500",
   A_ENVIAR: "bg-amber-500",
@@ -118,9 +132,11 @@ export function foraDoFaturamento({ status, emMediacao }) {
 }
 
 /** A situacao de um pedido, na ordem: cancelado, devolvido, em mediacao, nao entregue, entregue, em transito, e so entao o que falta fazer. */
-export function situacaoDoPedido({ status, statusDoEnvio, emMediacao = false }) {
+export function situacaoDoPedido({ status, statusDoEnvio, emMediacao = false, soServico = false }) {
   if (status === "CANCELADO") return "CANCELADO";
   if (status === "DEVOLVIDO" || statusDoEnvio === "DEVOLVIDO") return "DEVOLVIDO";
+  // Servico nao tem envio nem mediacao: nao pago = Em aberto; pago (no Bling: Em andamento, Verificado, Atendido) = Concluido.
+  if (soServico) return status === "AGUARDANDO_PAGAMENTO" ? "EM_ABERTO" : "CONCLUIDO";
   if (emMediacao) return "EM_MEDIACAO";
   if (statusDoEnvio === "NAO_ENTREGUE") return "NAO_ENTREGUE";
   if (status === "ENTREGUE" || status === "FINALIZADO" || statusDoEnvio === "ENTREGUE") return "ENTREGUE";
@@ -132,6 +148,16 @@ export function situacaoDoPedido({ status, statusDoEnvio, emMediacao = false }) 
 
 /** O `where` do Prisma de uma situacao: a mesma ordem de `situacaoDoPedido`, escrita como condicoes que nao se sobrepoem. */
 export function condicaoDaSituacao(situacao) {
+  const semDevolucao = { status: { notIn: ["CANCELADO", "DEVOLVIDO"] }, statusDoEnvio: { not: "DEVOLVIDO" } };
+  // O pedido so de servico tem as duas situacoes proprias; as de envio (abaixo de Devolvido na ordem) o excluem.
+  if (situacao === "EM_ABERTO") return { AND: [ONDE_SO_SERVICO, semDevolucao, { status: "AGUARDANDO_PAGAMENTO" }] };
+  if (situacao === "CONCLUIDO") return { AND: [ONDE_SO_SERVICO, semDevolucao, { status: { not: "AGUARDANDO_PAGAMENTO" } }] };
+  const condicao = condicaoDeEnvio(situacao);
+  if (!condicao || situacao === "CANCELADO" || situacao === "DEVOLVIDO") return condicao;
+  return { AND: [condicao, { NOT: ONDE_SO_SERVICO }] };
+}
+
+function condicaoDeEnvio(situacao) {
   // Fora da mediacao: toda situacao abaixo de "Em mediação" na ordem da linha exclui o pedido com reclamacao aberta.
   const vivo = { status: { notIn: ["CANCELADO", "DEVOLVIDO"] }, emMediacao: false };
   switch (situacao) {

@@ -199,7 +199,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
             // pecas em falta e a situacao escrita pelo canal.
             const tituloDoStatus = [
               `Pedido: ${TEXTO_DO_STATUS[linha.status] ?? linha.status}`,
-              `Envio: ${TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio}${envioDetalhe ? ` · ${envioDetalhe}` : ""}`,
+              // Servico nao tem envio (04/12/2026): a dica nao fala dele.
+              linha.soServico ? "Só serviço, sem envio" : `Envio: ${TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio}${envioDetalhe ? ` · ${envioDetalhe}` : ""}`,
               linha.envio?.rastreio ? `Rastreio: ${linha.envio.rastreio}` : null,
               linha.status === "AGUARDANDO_PECAS" && linha.faltas?.length > 0 ? textoDasFaltas(linha.faltas) : null,
               linha.statusDaOrigem ? `No canal: ${linha.statusDaOrigem}` : null,
@@ -291,7 +292,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   </span>
                   {/* So com o "agora" do servidor (a lista de Pedidos): a aba do cliente nao mostra, para nao divergir na hidratacao. */}
                   {(() => {
-                    const despacho = agora ? situacaoDoDespacho(linha, agora) : null;
+                    const despacho = agora && !linha.soServico ? situacaoDoDespacho(linha, agora) : null;
                     if (!despacho) return null;
                     return (
                       <span className={`block truncate text-xs ${COR_DO_DESPACHO[despacho.chave]}`} title={DICA_DO_PRAZO[linha.origem] ?? "Prazo de envio"}>
