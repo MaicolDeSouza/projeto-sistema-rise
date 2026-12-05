@@ -3551,23 +3551,33 @@ model ArquivoDoCliente {
 
 /// Caixa em que a loja despacha (Cadastros > Caixas de envio). O nome e a medida ("CX 16x11x3"), montado pelo Rise,
 /// para nunca ficar ambiguo. Sem as internas, a conta usa a externa menos 0,5 cm de cada lado.
+/// Caixa de papelao ou saquinho (conferencia de vendas, entrega 2): o saquinho so vale em venda do Mercado Livre.
+enum TipoDeEmbalagem {
+  CAIXA
+  SAQUINHO
+}
+
 model CaixaDeEnvio {
-  id                   String   @id @default(cuid())
-  nome                 String   @unique
-  comprimentoCm        Decimal  @db.Decimal(10, 2)
-  larguraCm            Decimal  @db.Decimal(10, 2)
-  alturaCm             Decimal  @db.Decimal(10, 2)
-  comprimentoInternoCm Decimal? @db.Decimal(10, 2)
-  larguraInternaCm     Decimal? @db.Decimal(10, 2)
-  alturaInternaCm      Decimal? @db.Decimal(10, 2)
-  pesoVazioKg          Decimal  @db.Decimal(10, 3)
-  ativo                Boolean  @default(true)
+  id                   String               @id @default(cuid())
+  nome                 String               @unique
+  /// O numero escrito com caneta na pilha (1, 2, 3...), que a conferencia mostra grande.
+  numero               Int                  @unique
+  tipo                 TipoDeEmbalagem      @default(CAIXA)
+  comprimentoCm        Decimal              @db.Decimal(10, 2)
+  larguraCm            Decimal              @db.Decimal(10, 2)
+  alturaCm             Decimal              @db.Decimal(10, 2)
+  comprimentoInternoCm Decimal?             @db.Decimal(10, 2)
+  larguraInternaCm     Decimal?             @db.Decimal(10, 2)
+  alturaInternaCm      Decimal?             @db.Decimal(10, 2)
+  pesoVazioKg          Decimal              @db.Decimal(10, 3)
+  ativo                Boolean              @default(true)
   /// O insumo desta caixa (Produto com `insumoTipo` CAIXA_DE_ENVIO): comprar a etiqueta com a caixa desconta 1 dele.
-  insumoId             String?  @unique
-  insumo               Produto? @relation(fields: [insumoId], references: [id], onDelete: SetNull)
+  insumoId             String?              @unique
+  insumo               Produto?             @relation(fields: [insumoId], references: [id], onDelete: SetNull)
   envios               Envio[]
-  criadoEm             DateTime @default(now())
-  atualizadoEm         DateTime @updatedAt
+  conferencias         ConferenciaDeVenda[]
+  criadoEm             DateTime             @default(now())
+  atualizadoEm         DateTime             @updatedAt
 }
 
 /// Uma linha so (id "frete"): o que a cotacao soma e o texto do aviso ao cliente (Configuracoes > Envios).
@@ -3984,25 +3994,25 @@ model LoteDeEstoque {
 
 /// Um saquinho zip etiquetado: N unidades de um lote, numerado dentro do lote (o "1" de `100101_5-3-1`).
 model Saquinho {
-  id             String        @id @default(cuid())
+  id                   String              @id @default(cuid())
   /// Numero unico de todos os saquinhos: vira o codigo interno `S<sequencial>` quando o codigo normal nao cabe nas barras.
-  sequencial     Int           @unique @default(autoincrement())
-  loteId         String
-  lote           LoteDeEstoque @relation(fields: [loteId], references: [id], onDelete: Cascade)
-  numero         Int
-  unidades       Int
+  sequencial           Int                 @unique @default(autoincrement())
+  loteId               String
+  lote                 LoteDeEstoque       @relation(fields: [loteId], references: [id], onDelete: Cascade)
+  numero               Int
+  unidades             Int
   /// `100101_5-3-1`, sempre o normal (o que a tela mostra e a busca acha).
-  codigo         String        @unique
+  codigo               String              @unique
   /// O texto que foi nas barras (normal, compacto ou `S<sequencial>`), gravado depois do insert (o sequencial so existe ali).
-  codigoDeBarras String        @default("")
-  criadoPor      String?
-  criadoEm       DateTime      @default(now())
-  impressoEm     DateTime?
-  reimpressoes   Int           @default(0)
-  canceladoEm    DateTime?
+  codigoDeBarras       String              @default("")
+  criadoPor            String?
+  criadoEm             DateTime            @default(now())
+  impressoEm           DateTime?
+  reimpressoes         Int                 @default(0)
+  canceladoEm          DateTime?
   /// O saquinho zip (insumo) escolhido na janela; vazio = "Sem saquinho". A 1a impressao desconta 1 dele.
-  insumoId       String?
-  insumo         Produto?      @relation(fields: [insumoId], references: [id], onDelete: SetNull)
+  insumoId             String?
+  insumo               Produto?            @relation(fields: [insumoId], references: [id], onDelete: SetNull)
   /// A marca "saiu na venda N" da conferencia de vendas (05/12/2026): a linha da conferencia em que foi bipado. E ela
   /// que impede o mesmo saquinho em duas vendas; Desfazer e Reabrir tiram a marca. A venda se le pela linha.
   linhaDaConferenciaId String?
@@ -4018,16 +4028,25 @@ model Saquinho {
 /// A conferencia de uma venda (spec 2026-12-05-conferencia-de-vendas-design.md, entrega 1): bipar a folha e as etiquetas.
 /// Uma por venda; nao muda o status da venda nem o saldo de produto.
 model ConferenciaDeVenda {
-  id           String                @id @default(cuid())
-  pedidoId     String                @unique
-  pedido       PedidoDeVenda         @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
-  situacao     SituacaoDaConferencia @default(ABERTA)
-  iniciadaPor  String?
-  iniciadaEm   DateTime              @default(now())
-  concluidaPor String?
-  concluidaEm  DateTime?
-  linhas       LinhaDaConferencia[]
-  atualizadaEm DateTime              @updatedAt
+  id            String                @id @default(cuid())
+  pedidoId      String                @unique
+  pedido        PedidoDeVenda         @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  situacao      SituacaoDaConferencia @default(ABERTA)
+  iniciadaPor   String?
+  iniciadaEm    DateTime              @default(now())
+  concluidaPor  String?
+  concluidaEm   DateTime?
+  linhas        LinhaDaConferencia[]
+  /// Entrega 2: a embalagem escolhida com tudo verde, o peso do pacote (o da balanca, quando corrigido) e quem escolheu.
+  embalagemId   String?
+  embalagem     CaixaDeEnvio?         @relation(fields: [embalagemId], references: [id], onDelete: SetNull)
+  pesoKg        Decimal?              @db.Decimal(10, 3)
+  embalagemPor  String?
+  embalagemEm   DateTime?
+  /// A chave do consumo do insumo desta escolha (`conferencia:<id>:embalagem:<ms>`); nova a cada escolha, porque a chave
+  /// devolvida nao baixa de novo.
+  chaveDoInsumo String?
+  atualizadaEm  DateTime              @updatedAt
 }
 
 /// Uma linha da folha na conferencia: a `chave` e a de `linhasDaVenda` (o produto, ou `fora:codigo|titulo`).

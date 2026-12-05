@@ -9,7 +9,7 @@ import { excluirCaixaAcao, salvarCaixaAcao } from "@/app/cadastros/caixas-de-env
 import Campo from "@/components/cadastros/Campo";
 import PopupExclusao from "@/components/cadastros/PopupExclusao";
 import CabecalhoOrdenavel from "@/components/ui/CabecalhoOrdenavel";
-import { lerDecimal, medidasInternas, nomeDaCaixa } from "@/lib/frete/regras";
+import { lerDecimal, medidasInternas, nomeDaCaixa, proximoNumero } from "@/lib/frete/regras";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
 const cm = (valor) => String(valor ?? "").replace(".", ",");
@@ -17,8 +17,16 @@ const tresMedidas = (c, l, a) => `${cm(c)} × ${cm(l)} × ${cm(a)} cm`;
 const temInterna = (caixa) => Boolean(caixa.comprimentoInternoCm && caixa.larguraInternaCm && caixa.alturaInternaCm);
 const volume = (m) => m.comprimentoCm * m.larguraCm * m.alturaCm;
 
+const TIPOS = [
+  { valor: "CAIXA", rotulo: "Caixa" },
+  { valor: "SAQUINHO", rotulo: "Saquinho" },
+];
+const rotuloDoTipo = (tipo) => (tipo === "SAQUINHO" ? "Saquinho" : "Caixa");
+
 const ORDENS = {
+  numero: (caixa) => caixa.numero,
   nome: (caixa) => caixa.nome,
+  tipo: (caixa) => rotuloDoTipo(caixa.tipo),
   externas: (caixa) => volume(caixa),
   internas: (caixa) => volume(medidasInternas(caixa)),
   peso: (caixa) => caixa.pesoVazioKg,
@@ -28,8 +36,9 @@ const ORDENS = {
 };
 
 /**
- * A tabela das caixas de envio, ordenada em memoria (sao poucas, sem paginacao), e a janela de cadastro. O nome nunca e
- * digitado: aparece montado pelas medidas enquanto se digita.
+ * A tabela das embalagens de envio (caixas e saquinhos), ordenada em memoria (sao poucas, sem paginacao), e a janela de
+ * cadastro. O nome nunca e digitado: aparece montado pelas medidas enquanto se digita. O numero e o que esta escrito com
+ * caneta na pilha, e a conferencia de vendas o mostra grande (entrega 2, 05/12/2026).
  */
 export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
   const router = useRouter();
@@ -76,16 +85,16 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
   return (
     <div className="rounded-lg border border-borda bg-superficie">
       <div className="flex items-center justify-between gap-3 border-b border-borda px-4 py-3">
-        <span className="text-sm text-suave">{caixas.length === 1 ? "1 caixa" : `${caixas.length} caixas`}</span>
+        <span className="text-sm text-suave">{caixas.length === 1 ? "1 embalagem" : `${caixas.length} embalagens`}</span>
         {aviso && <span className="text-sm text-amber-700">{aviso}</span>}
         <button
           type="button"
-          onClick={() => setEditando({})}
+          onClick={() => setEditando({ numero: proximoNumero(caixas) })}
           disabled={!podeEditar}
-          title={podeEditar ? undefined : "Sem permissão para cadastrar caixas"}
+          title={podeEditar ? undefined : "Sem permissão para cadastrar embalagens"}
           className="inline-flex items-center gap-1.5 rounded bg-acento px-3 py-1.5 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
         >
-          <Plus size={15} /> Nova caixa
+          <Plus size={15} /> Nova embalagem
         </button>
       </div>
 
@@ -93,7 +102,9 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
         <table className="w-full text-sm">
           <thead className="border-b border-borda text-left text-xs text-suave">
             <tr>
+              {cabecalho("numero", "Nº", "w-16 text-center")}
               {cabecalho("nome", "Nome")}
+              {cabecalho("tipo", "Tipo")}
               {cabecalho("externas", "Medidas externas")}
               {cabecalho("internas", "Medidas internas")}
               {cabecalho("peso", "Peso vazio", "text-right")}
@@ -107,7 +118,9 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
               const interna = medidasInternas(caixa);
               return (
                 <tr key={caixa.id} className={`border-b border-borda last:border-0 ${caixa.ativo ? "" : "text-suave"}`}>
+                  <td className="px-3 py-1.5 text-center text-xl font-bold tabular-nums">{caixa.numero}</td>
                   <td className="px-3 py-2.5 font-medium">{caixa.nome}</td>
+                  <td className="px-3 py-2.5">{rotuloDoTipo(caixa.tipo)}</td>
                   <td className="px-3 py-2.5 tabular-nums">{tresMedidas(caixa.comprimentoCm, caixa.larguraCm, caixa.alturaCm)}</td>
                   <td className="px-3 py-2.5 tabular-nums" title={temInterna(caixa) ? undefined : "Calculada: a externa menos 0,5 cm de cada lado"}>
                     <span className={temInterna(caixa) ? "" : "text-suave"}>{tresMedidas(interna.comprimentoCm, interna.larguraCm, interna.alturaCm)}</span>
@@ -175,9 +188,9 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
       )}
       {excluindo && (
         <PopupExclusao
-          titulo="Excluir caixa de envio"
-          nome={excluindo.nome}
-          aviso="Se a caixa já foi usada em algum envio, ela só é desativada."
+          titulo="Excluir embalagem de envio"
+          nome={`${excluindo.numero} · ${excluindo.nome}`}
+          aviso="Se a embalagem já foi usada em algum envio ou conferência, ela só é desativada."
           erro={erroDaExclusao}
           pendente={pendente}
           aoConfirmar={confirmarExclusao}
@@ -190,9 +203,11 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
 
 const paraTexto = (valor) => (valor === null || valor === undefined ? "" : String(valor).replace(".", ","));
 
-/** Janela de cadastro: externas, internas (opcionais), peso vazio em gramas e se esta ativa. */
+/** Janela de cadastro: numero, tipo, externas, internas (opcionais), peso vazio em gramas e se esta ativa. */
 function JanelaDaCaixa({ caixa, aoFechar, aoSalvar }) {
   const [campos, setCampos] = useState({
+    numero: caixa.numero ? String(caixa.numero) : "",
+    tipo: caixa.tipo ?? "CAIXA",
     comprimentoCm: paraTexto(caixa.comprimentoCm),
     larguraCm: paraTexto(caixa.larguraCm),
     alturaCm: paraTexto(caixa.alturaCm),
@@ -207,7 +222,8 @@ function JanelaDaCaixa({ caixa, aoFechar, aoSalvar }) {
   const mudar = (campo, valor) => setCampos((atual) => ({ ...atual, [campo]: valor }));
 
   const medidas = { comprimentoCm: lerDecimal(campos.comprimentoCm), larguraCm: lerDecimal(campos.larguraCm), alturaCm: lerDecimal(campos.alturaCm) };
-  const nome = medidas.comprimentoCm && medidas.larguraCm && medidas.alturaCm ? nomeDaCaixa(medidas) : caixa.id ? caixa.nome : "Nova caixa";
+  const nome =
+    medidas.comprimentoCm && medidas.larguraCm && medidas.alturaCm ? nomeDaCaixa({ ...medidas, tipo: campos.tipo }) : caixa.id ? caixa.nome : "Nova embalagem";
 
   function salvar(evento) {
     evento.preventDefault();
@@ -236,7 +252,7 @@ function JanelaDaCaixa({ caixa, aoFechar, aoSalvar }) {
       <form
         role="dialog"
         aria-modal="true"
-        aria-label={caixa.id ? "Editar caixa de envio" : "Nova caixa de envio"}
+        aria-label={caixa.id ? "Editar embalagem de envio" : "Nova embalagem de envio"}
         onSubmit={salvar}
         className="w-full max-w-lg rounded-lg border border-borda bg-superficie shadow-2xl"
       >
@@ -248,6 +264,33 @@ function JanelaDaCaixa({ caixa, aoFechar, aoSalvar }) {
         </div>
 
         <div className="space-y-4 p-4">
+          <div className="grid grid-cols-3 items-end gap-3">
+            <Campo
+              nome="numero"
+              rotulo="Número"
+              ajuda="O número escrito na pilha. A conferência de vendas mostra este número grande."
+              erro={erros.numero}
+              inputMode="numeric"
+              value={campos.numero}
+              onChange={(e) => mudar("numero", e.target.value.replace(/\D/g, "").slice(0, 3))}
+            />
+            <fieldset className="col-span-2">
+              <legend className="mb-1 text-sm font-medium">Tipo</legend>
+              <div className="flex gap-2">
+                {TIPOS.map((tipo) => (
+                  <label
+                    key={tipo.valor}
+                    className={`flex flex-1 cursor-pointer items-center justify-center rounded border px-3 py-2 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acento ${
+                      campos.tipo === tipo.valor ? "border-acento bg-acento/10 font-medium text-acento" : "border-borda hover:bg-fundo"
+                    }`}
+                  >
+                    <input type="radio" name="tipo" value={tipo.valor} checked={campos.tipo === tipo.valor} onChange={() => mudar("tipo", tipo.valor)} className="sr-only" />
+                    {tipo.rotulo}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+          </div>
           <div className="grid grid-cols-3 gap-3">
             {medida("comprimentoCm", "Comprimento (cm)")}
             {medida("larguraCm", "Largura (cm)")}
@@ -273,7 +316,7 @@ function JanelaDaCaixa({ caixa, aoFechar, aoSalvar }) {
             />
             <label className="col-span-2 mb-2 flex items-center gap-2 text-sm">
               <input type="checkbox" checked={campos.ativo} onChange={(e) => mudar("ativo", e.target.checked)} className="h-4 w-4" />
-              Ativa (entra na sugestão de caixa)
+              Ativa (entra na sugestão de embalagem)
             </label>
           </div>
           {(erros.medidas || erros.geral) && (

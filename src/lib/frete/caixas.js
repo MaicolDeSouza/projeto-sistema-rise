@@ -13,6 +13,8 @@ function paraTela(caixa) {
   return {
     id: caixa.id,
     nome: caixa.nome,
+    numero: caixa.numero,
+    tipo: caixa.tipo,
     comprimentoCm: numero(caixa.comprimentoCm),
     larguraCm: numero(caixa.larguraCm),
     alturaCm: numero(caixa.alturaCm),
@@ -63,6 +65,12 @@ export async function salvarCaixa(entrada, id) {
     }
   }
 
+  const textoDoNumero = String(entrada?.numero ?? "").trim();
+  const numeroDaEmbalagem = /^\d{1,3}$/.test(textoDoNumero) ? Number(textoDoNumero) : null;
+  if (!numeroDaEmbalagem) erros.numero = "Informe o número (1 a 999).";
+  else dados.numero = numeroDaEmbalagem;
+  dados.tipo = entrada?.tipo === "SAQUINHO" ? "SAQUINHO" : "CAIXA";
+
   const peso = lerDecimal(entrada?.pesoVazioKg);
   if (!peso || peso <= 0 || peso > 30) erros.pesoVazioKg = "Informe o peso da caixa vazia.";
   else dados.pesoVazioKg = peso;
@@ -74,6 +82,8 @@ export async function salvarCaixa(entrada, id) {
 
   const mesmoNome = await prisma.caixaDeEnvio.findUnique({ where: { nome: dados.nome } });
   if (mesmoNome && mesmoNome.id !== id) return { ok: false, erros: { medidas: `Já existe a caixa ${dados.nome}.` } };
+  const mesmoNumero = await prisma.caixaDeEnvio.findUnique({ where: { numero: dados.numero } });
+  if (mesmoNumero && mesmoNumero.id !== id) return { ok: false, erros: { numero: `Já existe a embalagem ${dados.numero}.` } };
 
   const caixa = id ? await prisma.caixaDeEnvio.update({ where: { id }, data: dados }) : await prisma.caixaDeEnvio.create({ data: dados });
   return { ok: true, caixa: paraTela(caixa) };
@@ -84,9 +94,10 @@ export async function salvarCaixa(entrada, id) {
  * @returns {Promise<{ ok: true, desativada: boolean } | { ok: false, erro: string }>}
  */
 export async function excluirCaixa(id) {
-  const caixa = await prisma.caixaDeEnvio.findUnique({ where: { id }, include: { _count: { select: { envios: true } } } });
+  const caixa = await prisma.caixaDeEnvio.findUnique({ where: { id }, include: { _count: { select: { envios: true, conferencias: true } } } });
   if (!caixa) return { ok: false, erro: "Caixa não encontrada." };
-  if (caixa._count.envios > 0) {
+  // A conferencia que embalou nela tambem guarda a referencia (a venda mostra o numero da caixa).
+  if (caixa._count.envios > 0 || caixa._count.conferencias > 0) {
     await prisma.caixaDeEnvio.update({ where: { id }, data: { ativo: false } });
     return { ok: true, desativada: true };
   }

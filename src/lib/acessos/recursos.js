@@ -62,7 +62,7 @@ const LISTA = [
   sub("tela.cadastros.marcas", "Cadastros › Marcas", "tela.cadastros"),
   sub("tela.cadastros.condicoes", "Cadastros › Condições de pagamento", "tela.cadastros"),
   // Modulo de frete (spec 2026-11-18): as caixas em que a loja despacha, para a cotacao sugerir a caixa.
-  sub("tela.cadastros.caixasDeEnvio", "Cadastros › Caixas de envio", "tela.cadastros"),
+  sub("tela.cadastros.caixasDeEnvio", "Cadastros › Embalagens de envio", "tela.cadastros"),
 
   tela("tela.anuncios", "Anúncios", "/anuncios"),
 

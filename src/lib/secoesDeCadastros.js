@@ -73,9 +73,9 @@ export const SECOES_DE_CADASTROS = [
     // Modulo de frete (18/11/2026): rota fixa, fora da [tipo].
     href: "/cadastros/caixas-de-envio",
     recurso: "tela.cadastros.caixasDeEnvio",
-    rotulo: "Caixas de envio",
+    rotulo: "Embalagens de envio",
     icone: Box,
-    resumo: "As caixas em que a loja despacha, com medidas e peso, para o Rise sugerir a caixa na cotação do frete.",
+    resumo: "As caixas e os saquinhos numerados em que a loja despacha, com medidas e peso, para o Rise sugerir a embalagem.",
   },
 ];
 

@@ -226,7 +226,7 @@ try {
     await prisma.anuncio.create({ data: { produtoId: comAnuncio.id, canal: "MERCADO_LIVRE" } });
     const doBling = await criar("ZZ-INS-BLING", "ZZ-INS Do Bling", { blingId: "zz-ins-1" });
     await prisma.anuncio.create({ data: { produtoId: doBling.id, canal: "BLING", idExterno: "zz-ins-1" } });
-    const caixa = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 1", comprimentoCm: 16, larguraCm: 11, alturaCm: 13, pesoVazioKg: 0.07 } });
+    const caixa = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 1", numero: 991, comprimentoCm: 16, larguraCm: 11, alturaCm: 13, pesoVazioKg: 0.07 } });
 
     conferir("recusa padrao", RECUSA_DO_INSUMO, "Insumo não vai para canal de venda nem para o Bling.");
     await gravarAjusteDeEstoque(etq.id, { tipo: "ENTRADA", quantidade: 1, motivo: "Outro" });
@@ -543,8 +543,8 @@ try {
     const cx = await criar("ZZ-INS-CX", "ZZ-INS Caixa 16x11x13", { insumo: true, insumoTipo: "CAIXA_DE_ENVIO", insumoDesde: new Date(), estoque: 10 });
     const e10 = await criar("ZZ-INS-E10", "ZZ-INS Etiqueta 10x15", { insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date(), estoque: 100 });
     const medidas = { comprimentoCm: 16, larguraCm: 11, alturaCm: 13, pesoVazioKg: 0.07 };
-    const caixa = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 16x11x13", ...medidas, insumoId: cx.id } });
-    const caixaSemInsumo = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 17x11x13", ...medidas, comprimentoCm: 17 } });
+    const caixa = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 16x11x13", numero: 992, ...medidas, insumoId: cx.id } });
+    const caixaSemInsumo = await prisma.caixaDeEnvio.create({ data: { nome: "CX ZZ-INS 17x11x13", numero: 993, ...medidas, comprimentoCm: 17 } });
     const saldos = async () => [(await ler(cx.id)).estoque, (await ler(e10.id)).estoque];
 
     // Envio pronto para comprar (medido, com declaracao), sem pedido: so o que a compra confere.

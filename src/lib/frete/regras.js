@@ -18,9 +18,20 @@ const positivo = (valor) => valor !== null && valor !== "" && Number.isFinite(Nu
 const quantidadeDe = (item) => (positivo(item?.quantidade) ? Number(item.quantidade) : 1);
 const decimalBr = (numero) => String(limpo(numero)).replace(".", ",");
 
-/** "CX 16x11x3": o nome e a propria medida (comprimento x largura x altura), para nunca ficar ambiguo. */
-export function nomeDaCaixa({ comprimentoCm, larguraCm, alturaCm }) {
-  return `CX ${decimalBr(comprimentoCm)}x${decimalBr(larguraCm)}x${decimalBr(alturaCm)}`;
+/**
+ * "CX 16x11x3": o nome e a propria medida (comprimento x largura x altura), para nunca ficar ambiguo. O saquinho e "SQ",
+ * para um saquinho e uma caixa de mesma medida nao baterem no nome unico.
+ */
+export function nomeDaCaixa({ comprimentoCm, larguraCm, alturaCm, tipo }) {
+  return `${tipo === "SAQUINHO" ? "SQ" : "CX"} ${decimalBr(comprimentoCm)}x${decimalBr(larguraCm)}x${decimalBr(alturaCm)}`;
+}
+
+/** O menor numero de embalagem livre, que a janela de embalagem nova sugere. */
+export function proximoNumero(caixas) {
+  const usados = new Set((caixas ?? []).map((caixa) => caixa.numero));
+  let numero = 1;
+  while (usados.has(numero)) numero += 1;
+  return numero;
 }
 
 export function medidasInternas(caixa) {

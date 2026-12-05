@@ -167,6 +167,7 @@ const rele = { pesoKg: 0.096, alturaCm: 7.4, larguraCm: 10.6, comprimentoCm: 13.
 
 conferir("nome inteiro", nomeDaCaixa(CX3), "CX 16x11x3");
 conferir("nome com casa decimal", nomeDaCaixa({ comprimentoCm: 16.5, larguraCm: 11, alturaCm: 3 }), "CX 16,5x11x3");
+conferir("nome do saquinho", nomeDaCaixa({ ...CX3, tipo: "SAQUINHO" }), "SQ 16x11x3");
 conferir("interna pela folga", medidasInternas(CX3), { comprimentoCm: 15.5, larguraCm: 10.5, alturaCm: 2.5 });
 conferir(
   "interna informada vence",
@@ -319,7 +320,8 @@ const { listarCaixas, salvarCaixa, excluirCaixa } = await import("../src/lib/fre
 const { lerConfigDeFrete, salvarConfigDeFrete } = await import("../src/lib/frete/configuracao.js");
 
 const configDoDono = await prisma.configDeFrete.findUnique({ where: { id: "frete" } });
-const limparCaixas = () => prisma.caixaDeEnvio.deleteMany({ where: { OR: [{ nome: { startsWith: "CX 9" } }, { nome: { startsWith: "CX ZZ" } }] } });
+const limparCaixas = () =>
+  prisma.caixaDeEnvio.deleteMany({ where: { OR: [{ nome: { startsWith: "CX 9" } }, { nome: { startsWith: "CX ZZ" } }, { nome: { startsWith: "SQ 9" } }] } });
 
 // Insumos (03/12/2026): toda compra de teste descontaria os insumos de verdade (a caixa ligada a "CX 16x11x3" e a etiqueta
 // 10x15 do dono). Durante o teste as caixas do dono ficam sem insumo e a etiqueta de envio dele fica inativa; o `finally`
@@ -348,16 +350,28 @@ try {
     nomes.indexOf("CX 16x11x3") < nomes.indexOf("CX 16x11x6") && nomes.indexOf("CX 16x11x6") < nomes.indexOf("CX 19x12x12"),
     true,
   );
-  const nova = await salvarCaixa({ comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,2" });
-  conferir("cria com o nome das medidas", [nova.ok, nova.caixa?.nome, nova.caixa?.pesoVazioKg], [true, "CX 99x98,5x97", 0.2]);
-  conferir("medidas repetidas", (await salvarCaixa({ comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,2" })).ok, false);
-  conferir("medida zero", "comprimentoCm" in ((await salvarCaixa({ comprimentoCm: "0", larguraCm: "10", alturaCm: "10", pesoVazioKg: "0,1" })).erros ?? {}), true);
+  conferir("semeadas com numero e tipo", (await listarCaixas()).every((c) => Number.isInteger(c.numero) && c.numero > 0 && c.tipo === "CAIXA"), true);
+  const nova = await salvarCaixa({ numero: "901", comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,2" });
+  conferir("cria com o nome das medidas", [nova.ok, nova.caixa?.nome, nova.caixa?.pesoVazioKg, nova.caixa?.numero, nova.caixa?.tipo], [true, "CX 99x98,5x97", 0.2, 901, "CAIXA"]);
+  conferir("medidas repetidas", (await salvarCaixa({ numero: "902", comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,2" })).ok, false);
+  conferir("medida zero", "comprimentoCm" in ((await salvarCaixa({ numero: "902", comprimentoCm: "0", larguraCm: "10", alturaCm: "10", pesoVazioKg: "0,1" })).erros ?? {}), true);
   conferir(
     "interna maior que a externa",
-    "comprimentoInternoCm" in ((await salvarCaixa({ comprimentoCm: "96", larguraCm: "95", alturaCm: "94", pesoVazioKg: "0,1", comprimentoInternoCm: "97" })).erros ?? {}),
+    "comprimentoInternoCm" in ((await salvarCaixa({ numero: "902", comprimentoCm: "96", larguraCm: "95", alturaCm: "94", pesoVazioKg: "0,1", comprimentoInternoCm: "97" })).erros ?? {}),
     true,
   );
-  const editada = await salvarCaixa({ comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,25", ativo: false }, nova.caixa.id);
+  conferir("sem numero recusa", "numero" in ((await salvarCaixa({ comprimentoCm: "96", larguraCm: "95", alturaCm: "94", pesoVazioKg: "0,1" })).erros ?? {}), true);
+  conferir("numero quebrado recusa", "numero" in ((await salvarCaixa({ numero: "2,5", comprimentoCm: "96", larguraCm: "95", alturaCm: "94", pesoVazioKg: "0,1" })).erros ?? {}), true);
+  conferir(
+    "numero repetido recusa",
+    (await salvarCaixa({ numero: "901", comprimentoCm: "96", larguraCm: "95", alturaCm: "94", pesoVazioKg: "0,1" })).erros?.numero,
+    "Já existe a embalagem 901.",
+  );
+  const saquinho = await salvarCaixa({ numero: "902", tipo: "SAQUINHO", comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,01" });
+  conferir("saquinho com as mesmas medidas da caixa", [saquinho.ok, saquinho.caixa?.nome, saquinho.caixa?.tipo], [true, "SQ 99x98,5x97", "SAQUINHO"]);
+  conferir("lista traz o saquinho", (await listarCaixas()).find((c) => c.numero === 902)?.tipo, "SAQUINHO");
+  conferir("exclui o saquinho", (await excluirCaixa(saquinho.caixa.id)).ok, true);
+  const editada = await salvarCaixa({ numero: "901", comprimentoCm: "99", larguraCm: "98,5", alturaCm: "97", pesoVazioKg: "0,25", ativo: false }, nova.caixa.id);
   conferir("edita o peso e desativa", [editada.ok, editada.caixa?.pesoVazioKg, editada.caixa?.ativo], [true, 0.25, false]);
   conferir("so ativas", (await listarCaixas({ soAtivas: true })).every((c) => c.ativo), true);
   conferir("exclui a sem uso", (await excluirCaixa(nova.caixa.id)).ok, true);
