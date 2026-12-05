@@ -14,7 +14,7 @@ import { custoDoAnuncioML, lerAmostrasDoAnuncioML, SITUACOES_VIVAS } from "@/lib
 
 export const COLUNAS_DAS_CAMPANHAS = ["nome", "tipo", "periodo", "candidatos"];
 
-const LEITURAS_AO_MESMO_TEMPO = 4;
+const LEITURAS_AO_MESMO_TEMPO = 5;
 
 const comoData = (valor) => (valor ? new Date(valor) : null);
 
@@ -65,63 +65,62 @@ async function emLotes(itens, fazer) {
   return saida;
 }
 
-/**
- * Abre uma campanha: cada candidato com o preco que o ML sugere (ou a faixa), o custo e as leituras de taxa e frete para a
- * janela contar o lucro. Falha num anuncio vira o `erro` dele (a caixa fica desabilitada com o motivo) e os outros seguem.
- */
-export async function lerParaCampanha(campanhaId, { ml = null, agora = new Date() } = {}) {
-  const campanha = await prisma.campanhaML.findUnique({ where: { id: String(campanhaId ?? "") } });
-  if (!campanha) return { ok: false, erro: "Não encontrei esta campanha." };
-  if (!aberta(campanha, agora)) return { ok: false, erro: "Esta campanha já foi encerrada." };
+/** O menor preco que o anuncio pode ter na campanha: o minimo da faixa (DEAL) ou o sugerido. As taxas so sao lidas dele para cima. */
+const menorPrecoNaCampanha = (candidato) => candidato?.precoMinimo ?? candidato?.precoSugerido ?? null;
 
+/** A campanha aberta com os seus anuncios do Rise (do banco, sem o ML). */
+async function lerCampanhaEAnuncios(campanhaId, agora) {
+  const campanha = await prisma.campanhaML.findUnique({ where: { id: String(campanhaId ?? "") } });
+  if (!campanha) return { erro: "Não encontrei esta campanha." };
+  if (!aberta(campanha, agora)) return { erro: "Esta campanha já foi encerrada." };
   const candidatos = Array.isArray(campanha.candidatos) ? campanha.candidatos : [];
   const anuncios = await prisma.anuncio.findMany({
     where: { id: { in: candidatos.map((c) => String(c?.anuncioId ?? "")) } },
     select: { id: true, status: true, titulo: true, idExterno: true, dados: true, produto: { select: { id: true, sku: true, tituloBase: true, conferido: true, servico: true, insumo: true } } },
   });
-  const porId = new Map(anuncios.map((a) => [a.id, a]));
+  return { campanha, candidatos, porId: new Map(anuncios.map((a) => [a.id, a])) };
+}
+
+/**
+ * Abre uma campanha: cada candidato com o preco que o ML sugere (ou a faixa), SEM as taxas. Antes lia o custo e as taxas de
+ * todos ao abrir, e a 12.12 (198 anuncios, ~14 leituras do ML cada) levava uns 6 minutos (pedido do dono em 04/12/2026,
+ * Opcao 1: a lista na hora, 10 por pagina, e as taxas so dos anuncios da pagina, pelo `lerTaxasDaCampanha`). O anuncio que
+ * nao pode entrar ja vem com o `erro` (a caixa fica desabilitada com o motivo).
+ */
+export async function lerParaCampanha(campanhaId, { agora = new Date() } = {}) {
+  const lido = await lerCampanhaEAnuncios(campanhaId, agora);
+  if (lido.erro) return { ok: false, erro: lido.erro };
+  const { campanha, candidatos, porId } = lido;
   const abertas = await prisma.promocao.findMany({
-    where: { anuncioId: { in: anuncios.map((a) => a.id) }, situacao: { in: SITUACOES_ABERTAS } },
+    where: { anuncioId: { in: [...porId.keys()] }, situacao: { in: SITUACOES_ABERTAS } },
     select: { anuncioId: true, origem: true, campanhaId: true },
   });
-  const cliente = ml ?? clienteML();
 
-  const lista = await emLotes(candidatos, async (candidato) => {
-    const anuncio = porId.get(String(candidato?.anuncioId ?? ""));
-    if (!anuncio || anuncio.status !== "PUBLICADO" || !anuncio.idExterno || !anuncio.produto.conferido || anuncio.produto.servico || anuncio.produto.insumo) return null;
-    const preco = Number(anuncio.dados?.preco);
-    const aberta = abertas.find((p) => p.anuncioId === anuncio.id);
-    const base = {
-      anuncioId: anuncio.id,
-      mlb: anuncio.idExterno,
-      titulo: anuncio.titulo ?? anuncio.dados?.titulo ?? anuncio.idExterno,
-      sku: anuncio.produto.sku,
-      codigo: anuncio.dados?.composicao?.codigo ?? anuncio.produto.sku,
-      unidades: unidadesDoAnuncio({ produtoId: anuncio.produto.id, composicao: anuncio.dados?.composicao }),
-      preco: Number.isFinite(preco) && preco > 0 ? preco : null,
-      // O que o ML sugere; sem sugestao (DEAL), a faixa: a janela parte do maximo (o menor desconto).
-      precoSugerido: candidato.precoSugerido ?? null,
-      precoMinimo: candidato.precoMinimo ?? null,
-      precoMaximo: candidato.precoMaximo ?? null,
-      mlBancaPercentual: candidato.meli_percentage ?? 0,
-      custo: null,
-      amostras: null,
-      erro: aberta ? (aberta.campanhaId === campanha.id ? "Já está nesta campanha." : "Já tem uma promoção aberta.") : null,
-    };
-    if (base.erro) return base;
-    if (!base.preco) return { ...base, erro: "Não sei o preço atual do anúncio." };
-    try {
-      const carregado = await carregarAnuncioML(anuncio.id);
-      if (!carregado?.ok) return { ...base, erro: "Não consegui abrir este anúncio." };
-      const custo = custoDoAnuncioML(carregado);
-      if (!(custo > 0)) return { ...base, erro: "Sem custo para conferir o piso." };
-      return { ...base, custo, amostras: await lerAmostrasDoAnuncioML(cliente, carregado.rascunho, base.preco) };
-    } catch (erro) {
-      return { ...base, erro: `Não consegui ler as taxas do Mercado Livre: ${erro?.message ?? erro}` };
-    }
-  });
-
-  const itens = lista.filter(Boolean);
+  const itens = candidatos
+    .map((candidato) => {
+      const anuncio = porId.get(String(candidato?.anuncioId ?? ""));
+      if (!anuncio || anuncio.status !== "PUBLICADO" || !anuncio.idExterno || !anuncio.produto.conferido || anuncio.produto.servico || anuncio.produto.insumo) return null;
+      const preco = Number(anuncio.dados?.preco);
+      const aberta = abertas.find((p) => p.anuncioId === anuncio.id);
+      const base = {
+        anuncioId: anuncio.id,
+        mlb: anuncio.idExterno,
+        titulo: anuncio.titulo ?? anuncio.dados?.titulo ?? anuncio.idExterno,
+        sku: anuncio.produto.sku,
+        codigo: anuncio.dados?.composicao?.codigo ?? anuncio.produto.sku,
+        unidades: unidadesDoAnuncio({ produtoId: anuncio.produto.id, composicao: anuncio.dados?.composicao }),
+        preco: Number.isFinite(preco) && preco > 0 ? preco : null,
+        // O que o ML sugere; sem sugestao (DEAL), a faixa: a janela parte do maximo (o menor desconto).
+        precoSugerido: candidato.precoSugerido ?? null,
+        precoMinimo: candidato.precoMinimo ?? null,
+        precoMaximo: candidato.precoMaximo ?? null,
+        mlBancaPercentual: candidato.meli_percentage ?? 0,
+        erro: aberta ? (aberta.campanhaId === campanha.id ? "Já está nesta campanha." : "Já tem uma promoção aberta.") : null,
+      };
+      if (!base.erro && !base.preco) base.erro = "Não sei o preço atual do anúncio.";
+      return base;
+    })
+    .filter(Boolean);
   // A unidade primeiro, depois os kits do menor para o maior, agrupados pelo produto.
   itens.sort((a, b) => a.sku.localeCompare(b.sku) || (a.unidades ?? 999) - (b.unidades ?? 999) || String(a.codigo).localeCompare(String(b.codigo)));
   return {
@@ -130,4 +129,39 @@ export async function lerParaCampanha(campanhaId, { ml = null, agora = new Date(
     imposto: IMPOSTO_PADRAO,
     anuncios: itens,
   };
+}
+
+/// Quantos anuncios a janela pede de uma vez (uma pagina dela).
+export const TAXAS_POR_PEDIDO = 10;
+
+/**
+ * O custo e as leituras de taxa e frete de alguns anuncios da campanha (os da pagina aberta na janela), para ela contar o
+ * lucro. So os candidatos desta campanha; os precos lidos vao do menor preco possivel nela (`menorPrecoNaCampanha`) ao atual.
+ * Falha num anuncio vira o `erro` dele e os outros seguem.
+ *
+ * @returns {Promise<{ ok: true, taxas: Record<string, { custo?: number, amostras?: object[], erro?: string }> } | { ok: false, erro: string }>}
+ */
+export async function lerTaxasDaCampanha(campanhaId, anuncioIds, { ml = null, agora = new Date() } = {}) {
+  const lido = await lerCampanhaEAnuncios(campanhaId, agora);
+  if (lido.erro) return { ok: false, erro: lido.erro };
+  const pedidos = [...new Set((Array.isArray(anuncioIds) ? anuncioIds : []).map(String))].slice(0, TAXAS_POR_PEDIDO);
+  const cliente = ml ?? clienteML();
+  const taxas = {};
+  await emLotes(pedidos, async (id) => {
+    const candidato = lido.candidatos.find((c) => String(c?.anuncioId ?? "") === id);
+    const anuncio = lido.porId.get(id);
+    if (!candidato || !anuncio) return (taxas[id] = { erro: "Este anúncio não está nesta campanha." });
+    const preco = Number(anuncio.dados?.preco);
+    if (!(preco > 0)) return (taxas[id] = { erro: "Não sei o preço atual do anúncio." });
+    try {
+      const carregado = await carregarAnuncioML(anuncio.id);
+      if (!carregado?.ok) return (taxas[id] = { erro: "Não consegui abrir este anúncio." });
+      const custo = custoDoAnuncioML(carregado);
+      if (!(custo > 0)) return (taxas[id] = { erro: "Sem custo para conferir o piso." });
+      taxas[id] = { custo, amostras: await lerAmostrasDoAnuncioML(cliente, carregado.rascunho, preco, { desde: menorPrecoNaCampanha(candidato) }) };
+    } catch (erro) {
+      taxas[id] = { erro: `Não consegui ler as taxas do Mercado Livre: ${erro?.message ?? erro}` };
+    }
+  });
+  return { ok: true, taxas };
 }

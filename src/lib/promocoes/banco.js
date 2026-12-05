@@ -122,7 +122,8 @@ export async function criarPromocao(dados, { login = null, agora = new Date(), t
     const custo = custoDoAnuncioML(carregado);
     let faixas;
     try {
-      faixas = await lerFaixasDoAnuncioML(ml ?? clienteML(), carregado.rascunho, precoAtual);
+      // So do preco da promocao para cima: o lucro nele e exato e o piso nunca sai abaixo do real (`precosDasAmostras`).
+      faixas = await lerFaixasDoAnuncioML(ml ?? clienteML(), carregado.rascunho, precoAtual, { desde: precoPromocional });
     } catch (erro) {
       recusar(`Não consegui ler as taxas do Mercado Livre deste anúncio: ${erro?.message ?? erro}`);
     }

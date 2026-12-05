@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { executarComAcesso } from "@/lib/acessos/servidor";
 import { criarPromocao, entrarNaCampanha, reabrirPromocao, sairDaPromocao } from "@/lib/promocoes/banco";
-import { lerParaCampanha } from "@/lib/promocoes/campanhas";
+import { lerParaCampanha, lerTaxasDaCampanha } from "@/lib/promocoes/campanhas";
 import { lerParaPromocao } from "@/lib/promocoes/janela";
 import { entradaDaTela } from "@/lib/promocoes/regras";
 
@@ -74,6 +74,11 @@ export async function reabrirPromocaoAcao(id) {
 /** Abre uma campanha do ML: os candidatos com o preco sugerido e as taxas para a janela contar o lucro (le o ML, so le). */
 export async function lerCampanhaAcao(campanhaId) {
   return executarComAcesso(RECURSO, "editar", async () => lerParaCampanha(String(campanhaId ?? "")));
+}
+
+/** As taxas e o custo dos anuncios de UMA pagina da janela da campanha (le o ML, so le). */
+export async function lerTaxasDaCampanhaAcao(campanhaId, anuncioIds) {
+  return executarComAcesso(RECURSO, "editar", async () => lerTaxasDaCampanha(String(campanhaId ?? ""), Array.isArray(anuncioIds) ? anuncioIds : []));
 }
 
 /**

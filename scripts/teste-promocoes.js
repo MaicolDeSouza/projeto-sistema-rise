@@ -1668,6 +1668,15 @@ try {
     conferir("Janela: lucro no ML no piso >= 0 e um centavo abaixo < 0", [R.lucroML({ preco: pisoDoML, custo: 30, ...faixas }) >= 0, R.lucroML({ preco: pisoDoML - 0.01, custo: 30, ...faixas }) < 0], [true, true]);
   }
 
+  // ---- Precos lidos no ML: so do menor preco possivel para cima (janela da campanha rapida, 04/12/2026) ----
+  {
+    const { precosDasAmostras } = await import("../src/lib/promocoes/ml.js");
+    conferir("Amostras: sem minimo, as faixas todas ate o preco atual", precosDasAmostras(120), [10, 25, 40, 60, 78.99, 79, 120]);
+    conferir("Amostras: minimo da campanha acima de 79 le so o minimo e o atual", precosDasAmostras(120, 108), [108, 120]);
+    conferir("Amostras: minimo abaixo de 79 le dali para cima", precosDasAmostras(120, 50), [50, 60, 78.99, 79, 120]);
+    conferir("Amostras: minimo igual ou acima do atual e ignorado", precosDasAmostras(50, 50), [10, 25, 40, 50]);
+  }
+
   // ---- Tarefa 11: entrar em campanha do ML em lote (cada anuncio com a sua Promocao; prejuizo recusado no servidor) ----
   {
     console.log("\nCampanhas do ML (Tarefa 11)");

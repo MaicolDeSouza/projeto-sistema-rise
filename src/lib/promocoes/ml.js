@@ -299,23 +299,35 @@ const AMOSTRAS_ABAIXO_DE_79 = [10, 25, 40, 60, 78.99];
  * @param {number} precoAtual o preco do anuncio, que e o limite do piso (a promocao nunca passa dele)
  * @returns {Promise<{ taxas: (preco: number) => { percentual: number, tarifaFixa: number }, frete: (preco: number) => number }>}
  */
-export async function lerFaixasDoAnuncioML(ml, rascunho, precoAtual) {
-  return faixasDasAmostras(await lerAmostrasDoAnuncioML(ml, rascunho, precoAtual));
+export async function lerFaixasDoAnuncioML(ml, rascunho, precoAtual, { desde = null } = {}) {
+  return faixasDasAmostras(await lerAmostrasDoAnuncioML(ml, rascunho, precoAtual, { desde }));
 }
 
 /**
  * As leituras do `lerFaixasDoAnuncioML`, como dado: `[{ preco, percentual, tarifaFixa, frete }]`. A janela da Central
  * recebe isto (funcao nao atravessa do servidor para a tela) e monta as faixas com o `faixasDasAmostras`, a mesma conta.
  */
-export async function lerAmostrasDoAnuncioML(ml, rascunho, precoAtual) {
+/**
+ * Os precos onde se le o ML. Com `desde` (o menor preco que a promocao pode ter: o da promocao, ou o minimo do convite), so
+ * os de `desde` para cima: abaixo dele a conta usa a amostra seguinte (frete e tarifa maiores), entao o piso so pode sair
+ * mais alto, nunca abaixo do real, e o lucro no proprio `desde` e exato. Corta a maioria das leituras numa campanha com 198
+ * anuncios (pedido do dono em 04/12/2026: a janela levava minutos).
+ */
+export function precosDasAmostras(precoAtual, desde = null) {
+  const limite = centavos(precoAtual);
+  const minimo = Number(desde) > 0 && Number(desde) < limite ? centavos(desde) : null;
+  const abaixo = AMOSTRAS_ABAIXO_DE_79.filter((p) => p < limite && (minimo === null || p > minimo));
+  const gratis = limite >= LIMITE_DO_FRETE_GRATIS && (minimo === null || LIMITE_DO_FRETE_GRATIS > minimo) ? [LIMITE_DO_FRETE_GRATIS] : [];
+  return [...new Set([...(minimo === null ? [] : [minimo]), ...abaixo, ...gratis, limite])].sort((x, y) => x - y);
+}
+
+export async function lerAmostrasDoAnuncioML(ml, rascunho, precoAtual, { desde = null } = {}) {
   const categoriaId = String(rascunho?.categoriaId ?? "").trim();
   if (!categoriaId) throw new Error("O anúncio não tem categoria: abra o anúncio no editor do ML antes.");
   const envio = rascunho?.envio ?? {};
   const tipoAnuncio = rascunho?.tipoAnuncio;
   const logistica = envio.logistica ?? "xd_drop_off";
-  const limite = centavos(precoAtual);
-
-  const precos = [...new Set([...AMOSTRAS_ABAIXO_DE_79.filter((p) => p < limite), ...(limite >= LIMITE_DO_FRETE_GRATIS ? [LIMITE_DO_FRETE_GRATIS] : []), limite])].sort((a, b) => a - b);
+  const precos = precosDasAmostras(precoAtual, desde);
   // Em paralelo: toda leitura do ML passa pela fila do cliente (`limitar` em `mercadolivre.js`, 8 por segundo), entao nao ha rajada.
   const amostras = await Promise.all(
     precos.map(async (preco) => {
