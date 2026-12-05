@@ -53,6 +53,13 @@ O dono quer marcar as vendas na lista e imprimir uma folha A4 com um bloco por v
 - No filtro "Enviar hoje" a linha mostra **todos** os produtos da venda, não "e mais N" (decisão minha, do
   pedido "ao clicar nele, ele já mostra os produtos").
 - Quem só vê Vendas (sem editar) não vê quadradinho nem botão.
+- **"Enviar hoje" conta só o que falta imprimir** (decisão do dono em 05/12/2026): o número e a lista do botão
+  passam a trazer só as vendas `PAGO` e `AGUARDANDO_PECAS` com prazo até o fim de hoje. A venda impressa
+  (`EM_SEPARACAO`) sai dele. Hoje o filtro (`despacho === "hoje"` em `filtroDaLista`) inclui as três.
+- **As impressas ficam no botão "Em separação"**, que já existe com o número dele, até o canal avisar a postagem.
+  Quando alguma venda em separação está com o prazo vencido, o número desse botão fica **vermelho** (o pacote
+  separado e esquecido não pode sumir da tela). "Enviar hoje" zerado = tudo impresso; "Em separação" zerado =
+  tudo saiu.
 - Tela da venda: o título passa a trazer "Venda N" e ganha o campo **Observações**, que qualquer canal pode
   ter e que sai na folha (ver "Observações da venda").
 
@@ -224,7 +231,8 @@ um contador que zera a cada dia); código de barras (e não QR Code).
 - `teste:pedidos` com asserções novas: numeração (ordem da carga, venda nova, duas ao mesmo tempo), dados da
   folha (ordem dos blocos, kit em peças, kit de composição, serviço, soma da mesma peça, observação da
   Loja Integrada e do Rise (uma, as duas, nenhuma; a do Bling nunca), envio, atrasado, falta de peça, contador "N de T"), PDF gerado (4, 5 e 9 vendas: páginas e nenhum bloco cortado),
-  marcar e desfazer, acesso.
+  marcar e desfazer, acesso, o "Enviar hoje" sem as vendas em separação e o número vermelho do "Em separação"
+  com prazo vencido.
 - `teste:mcp`: o número da venda nas duas ferramentas.
 - Na tela, em 1366 px: marcar, marcar todas, imprimir, Desfazer, reimprimir.
 - Uma folha impressa de verdade pelo dono, recortada e conferida com as etiquetas do dia.
