@@ -34,7 +34,7 @@ export default async function PedidoPage({ params }) {
       transportadoras={transportadoras}
       podeEditar={acesso.pode("tela.compras.pedidos", "editar")}
       podeLancar={acesso.pode("acao.compras.lancarEstoque", "executar")}
-      podeIniciarEstudo={acesso.pode("tela.compras.importacao", "editar")}
+      podeIniciarEstudo={acesso.pode("tela.compras.importacao", "editar") && acesso.pode("dado.custo", "ver")}
       podeCasar={acesso.pode("acao.compras.casarAliExpress", "executar")}
       podeEtiquetas={acesso.pode("tela.estoque.etiquetas", "ver")}
       podeImprimirEtiquetas={acesso.pode("tela.estoque.etiquetas", "editar")}

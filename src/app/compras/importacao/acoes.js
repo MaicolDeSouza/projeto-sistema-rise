@@ -39,7 +39,8 @@ export async function novoEstudoAcao({ titulo, fornecedorId } = {}) {
 
 /** "Iniciar estudo de importação" do pedido de compra: copia o pedido para um estudo novo (o pedido não muda). */
 export async function iniciarEstudoDoPedidoAcao(pedidoId) {
-  const negado = await negarSemAcesso(RECURSO, "editar");
+  // O estudo copia custo e preco do pedido: alem de editar estudos, a pessoa precisa ver o pedido e o dado de custo.
+  const negado = await negarSemAcessos([RECURSO, "editar"], ["tela.compras.pedidos", "ver"], ["dado.custo", "ver"]);
   if (negado) return negado;
   try {
     const { id, numero } = await criarEstudoDoPedido(String(pedidoId ?? ""));

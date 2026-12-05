@@ -5,7 +5,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
-import { ALIQUOTAS, aliquotaEmTexto, digitarAliquota, itemEmBranco, itemParaFormulario, origemDasAliquotas, resolverAliquota } from "@/lib/importacao/formulario";
+import { ALIQUOTAS, aliquotaEmTexto, avisoDaTabela, digitarAliquota, itemEmBranco, itemParaFormulario, origemDasAliquotas, resolverAliquota, usarTabelaAtual } from "@/lib/importacao/formulario";
 import { lerNumeroBrasileiro } from "@/lib/importacao/numeros";
 import JanelaBuscaNaLista from "./JanelaBuscaNaLista";
 
@@ -27,6 +27,8 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
   const mudarAliquota = (item, campo, texto) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === item.chave ? digitarAliquota(i, campo, texto) : i)) }));
   // So ao sair do campo o vazio e o valor igual ao da tabela voltam a "herdar" (resolver no meio da digitacao comia o texto).
   const soltarAliquota = (item, campo) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === item.chave ? resolverAliquota(i, campo, tabela) : i)) }));
+  // "Usar tabela atual": o item volta a herdar a tabela de hoje (mudar() marca o formulario como alterado).
+  const usarTabela = (item) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === item.chave ? usarTabelaAtual(i) : i)) }));
   const remover = (chave) => mudar((atual) => ({ itens: atual.itens.filter((i) => i.chave !== chave) }));
   const acrescentar = (novos) => mudar((atual) => ({ itens: [...atual.itens, ...novos] }));
 
@@ -99,6 +101,7 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
             )}
             {f.itens.map((item) => {
               const origem = origemDasAliquotas(item, tabela);
+              const avisoTabela = avisoDaTabela(item);
               const totalDoItem = (lerNumeroBrasileiro(item.quantidade) ?? 0) * (lerNumeroBrasileiro(item.precoUsd) ?? 0);
               // Preço 0 num item com descrição: no estudo do pedido é o item sem preço (a linha nova em branco não acende).
               const semPreco = item.descricao.trim() !== "" && (lerNumeroBrasileiro(item.precoUsd) ?? 0) === 0;
@@ -120,17 +123,28 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
                   <td className="px-1 py-1">
                     <input value={item.pesoKg} onChange={(e) => mudarItem(item.chave, { pesoKg: e.target.value })} aria-label="Peso unitário em kg" inputMode="decimal" className={`${celula} text-right tabular-nums`} />
                   </td>
-                  {ALIQUOTAS.map(([campo, rotulo]) => {
+                  {ALIQUOTAS.map(([campo, rotulo], posicao) => {
                     const tocada = item.aliq[campo] !== null;
                     const cor = tocada ? "border-amber-400 bg-amber-50" : origem === "SEM_NCM" ? "border-red-300 bg-red-50 text-red-700" : "";
                     return (
-                      <td key={campo} className="px-1 py-1">
+                      <td key={campo} className={`px-1 py-1${posicao === 0 && avisoTabela ? " relative" : ""}`}>
+                        {posicao === 0 && avisoTabela && (
+                          <button
+                            type="button"
+                            onClick={() => usarTabela(item)}
+                            aria-label="Usar tabela atual"
+                            title={`${avisoTabela}. Clique para usar a tabela atual.`}
+                            className="absolute -left-0.5 top-0 z-10 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[10px] font-bold leading-none text-white hover:bg-amber-600"
+                          >
+                            !
+                          </button>
+                        )}
                         <input
                           value={aliquotaEmTexto(item, campo, tabela)}
                           onChange={(e) => mudarAliquota(item, campo, e.target.value)}
                           onBlur={() => soltarAliquota(item, campo)}
                           aria-label={`${rotulo} em %`}
-                          title={tocada ? "Alíquota digitada neste item; a tabela de NCM não vale para ela." : origem === "SEM_NCM" ? MENSAGEM_SEM_NCM : "Vem da tabela de alíquotas por NCM."}
+                          title={avisoTabela ? `${avisoTabela}. Vale o que foi gravado no estudo.` : tocada ? "Alíquota digitada neste item; a tabela de NCM não vale para ela." : origem === "SEM_NCM" ? MENSAGEM_SEM_NCM : "Vem da tabela de alíquotas por NCM."}
                           inputMode="decimal"
                           className={`${celula} text-right tabular-nums ${cor}`}
                         />

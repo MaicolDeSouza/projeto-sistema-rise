@@ -19,3 +19,12 @@ export function lerNumeroBrasileiro(texto) {
 export function percentualParaFracao(percentual) {
   return Math.round((percentual / 100) * 1e8) / 1e8;
 }
+
+/** So os digitos do NCM: o produto guarda "84733049" e a tabela "8473.30.49"; comparar por digitos faz os dois casarem. */
+export const ncmSoDigitos = (ncm) => String(ncm ?? "").replace(/\D/g, "");
+
+/** NCM de 8 digitos no desenho 0000.00.00; qualquer outra coisa volta como veio (sem espacos nas pontas). */
+export function formatarNcm(ncm) {
+  const d = ncmSoDigitos(ncm);
+  return d.length === 8 ? `${d.slice(0, 4)}.${d.slice(4, 6)}.${d.slice(6)}` : String(ncm ?? "").trim();
+}

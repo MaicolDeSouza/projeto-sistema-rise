@@ -4212,7 +4212,7 @@ model ItemEstudoImportacao {
   ncm               String?
   quantidade        Int
   precoUsd          Decimal          @db.Decimal(12, 4)
-  pesoKg            Decimal?         @db.Decimal(10, 3)
+  pesoKg            Decimal?         @db.Decimal(12, 6)
   /// Aliquotas em fracao (0.108 = 10,8%).
   ii                Decimal          @default(0) @db.Decimal(7, 4)
   ipi               Decimal          @default(0) @db.Decimal(7, 4)
@@ -4235,7 +4235,7 @@ model CenarioEstudoImportacao {
   pesoBrutoKg        Decimal               @default(0) @db.Decimal(12, 3)
   volumeM3           Decimal?              @db.Decimal(12, 4)
   divisor            Int?
-  tarifaUsd          Decimal               @default(0) @db.Decimal(12, 2)
+  tarifaUsd          Decimal               @default(0) @db.Decimal(14, 4)
   seguroUsd          Decimal               @default(0) @db.Decimal(12, 2)
   iofPercentual      Decimal               @default(0) @db.Decimal(7, 4)
   iofSobreMercadoria Boolean               @default(false)

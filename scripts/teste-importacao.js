@@ -218,6 +218,28 @@ conferir("10,80 e 10, ficam como digitados", [F.aliquotaEmTexto(F.digitarAliquot
 conferir("ao sair: vazio e igual a tabela voltam a herdar; diferente fica", [F.resolverAliquota(F.digitarAliquota(itZz, "ii", ""), "ii", tabZz).aliq.ii, F.resolverAliquota(F.digitarAliquota(itZz, "ii", "10,80"), "ii", tabZz).aliq.ii, F.resolverAliquota(F.digitarAliquota(itZz, "ii", "5"), "ii", tabZz).aliq.ii], [null, null, "5"]);
 conferir("vazio nao enviado nao quebra o Salvar", F.itemParaEnvio(F.digitarAliquota(itZz, "ii", ""), 0).ii, null);
 
+console.log("NCM sem pontos e tabela mudada depois do estudo");
+const itNcmSemPontos = F.itemParaFormulario({ id: "n", descricao: "x", quantidade: 1, precoUsd: 1, ncm: "84733049", origemAliquotas: "TABELA" });
+conferir("NCM sem pontos casa com a linha da tabela (formulario)", [itNcmSemPontos.ncm, F.origemDasAliquotas(itNcmSemPontos, tabZz), F.aliquotaEmTexto(itNcmSemPontos, "ii", tabZz), F.itemParaConta(itNcmSemPontos, tabZz).ii], ["8473.30.49", "TABELA", "10,8", 0.108]);
+conferir("NCM digitado sem pontos vai formatado ao Salvar", F.itemParaEnvio({ ...itNcmSemPontos, ncm: " 84733049 " }, 0).ncm, "8473.30.49");
+const gravado = { id: "g", descricao: "x", quantidade: 10, precoUsd: 2, ncm: "8473.30.49", origemAliquotas: "TABELA", ii: 0.1, ipi: 0.15, pis: 0.021, cofins: 0.0965, icms: 0.17 };
+const igualATabela = F.itemParaFormulario({ ...gravado, ii: 0.108 }, tabZz);
+conferir("tabela igual ao gravado: nao acende nem toca as aliquotas", [igualATabela.tabelaMudou, F.avisoDaTabela(igualATabela), igualATabela.aliq.ii], [null, null, null]);
+const mudada = F.itemParaFormulario(gravado, tabZz);
+conferir("tabela mudada: a tela mostra o GRAVADO e avisa", [F.aliquotaEmTexto(mudada, "ii", tabZz), mudada.tabelaMudou.map((d) => d.campo), F.avisoDaTabela(mudada)], ["10", ["ii"], "A tabela de NCM mudou depois deste estudo: II era 10%, agora 10,8%"]);
+conferir("tabela mudada: a conta da tela usa o gravado (a mesma do PDF)", F.itemParaConta(mudada, tabZz).ii, 0.1);
+const contaGravada = { id: "g", descricao: "x", quantidade: 10, precoUsd: 2, ii: 0.1, ipi: 0.15, pis: 0.021, cofins: 0.0965, icms: 0.17 };
+const cenZz = { tipo: "AEREO", pesoBrutoKg: 0, volumeM3: 0, tarifaUsd: 0, seguroUsd: 0, iofPercentual: 0, despesas: [] };
+const totalTela = calcularCenario({ taxa: 5, itens: [{ ...F.itemParaConta(mudada, tabZz), id: "g" }], cenario: cenZz }).totais.simples;
+conferir("tabela mudada: total da tela = total do estudo gravado", totalTela, calcularCenario({ taxa: 5, itens: [contaGravada], cenario: cenZz }).totais.simples);
+conferir("abrir nao muda o formulario por si so (mesma entrada, mesma saida)", JSON.stringify(F.itemParaFormulario(gravado, tabZz)), JSON.stringify(mudada));
+const atual = F.usarTabelaAtual(mudada);
+conferir("Usar tabela atual: volta a herdar e sem aviso", [F.aliquotaEmTexto(atual, "ii", tabZz), F.itemParaConta(atual, tabZz).ii, atual.tabelaMudou, F.itemParaEnvio(atual, 0).ii], ["10,8", 0.108, null, null]);
+const semLinhaHoje = F.itemParaFormulario(gravado, {});
+conferir("linha da tabela apagada depois: vale o gravado e avisa", [F.itemParaConta(semLinhaHoje, {}).ii, semLinhaHoje.tabelaMudou?.length], [0.1, 5]);
+const editadaGravada = F.itemParaFormulario({ ...gravado, origemAliquotas: "EDITADA" }, tabZz);
+conferir("EDITADA nunca acende o aviso", editadaGravada.tabelaMudou, null);
+
 console.log("Numero brasileiro");
 const { lerNumeroBrasileiro, percentualParaFracao } = await import("../src/lib/importacao/numeros.js");
 conferir("numero brasileiro", [lerNumeroBrasileiro("8,5"), lerNumeroBrasileiro("1.234,56"), lerNumeroBrasileiro("0,5548"), lerNumeroBrasileiro("abc")], [8.5, 1234.56, 0.5548, null]);
@@ -303,6 +325,22 @@ try {
     await banco.salvarEstudo(a.id, { cabecalho: {}, itens: [item({ descricao: "ii zero", ncm: "8473.30.49", ii: 0 })], cenarios: [] });
     const [z] = (await banco.lerEstudo(a.id)).itens;
     conferir("0% digitado no II de NCM da tabela (10,8%) fica 0 e EDITADA", [z.ii, z.ipi, z.origemAliquotas], [0, 0.15, "EDITADA"]);
+
+    console.log("NCM sem pontos, casas decimais e cenario com erro");
+    await banco.salvarEstudo(a.id, {
+      cabecalho: {},
+      itens: [item({ descricao: "ncm sem pontos", ncm: "84733049", pesoKg: 0.0004 })],
+      cenarios: [
+        { tipo: "AEREO", ativo: true, tarifaUsd: 8.4567 },
+        { tipo: "COURIER", ativo: true },
+      ],
+    });
+    const semPontos = await banco.lerEstudo(a.id);
+    conferir("NCM sem pontos pega a aliquota da tabela (origem TABELA) e grava formatado", [semPontos.itens[0].ncm, semPontos.itens[0].ii, semPontos.itens[0].origemAliquotas], ["8473.30.49", 0.108, "TABELA"]);
+    conferir("0,0004 kg e tarifa de 4 casas fazem a viagem de ida e volta", [semPontos.itens[0].pesoKg, semPontos.cenarios.find((c) => c.tipo === "AEREO").tarifaUsd], [0.0004, 8.4567]);
+    await prisma.cenarioEstudoImportacao.updateMany({ where: { estudoId: a.id, tipo: "COURIER" }, data: { icmsRemessa: 1 } });
+    const umFalha = await banco.lerEstudo(a.id);
+    conferir("um cenario que falha leva o proprio erro e os outros calculam", [umFalha.resultados.map((x) => x.tipo), umFalha.errosDeCalculo.map((x) => x.tipo), Boolean(umFalha.erroDeCalculo)], [["AEREO"], ["COURIER"], true]);
 
     console.log("CBW gravada e lida");
     const cbw = await banco.criarEstudo({ titulo: "ZZ-IMP cbw", usuario: "teste", cotacao: cot });
@@ -461,6 +499,18 @@ try {
     );
     const depois = JSON.stringify(await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoZz.id }, include: { itens: { orderBy: { ordem: "asc" } } } }));
     conferir("copiar nao altera o pedido", depois, antes);
+    // Peso do produto e por unidade do Rise; o pedido e a lista falam em caixas (fator): o peso do item e o da caixa.
+    await prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: pedidoZz.id, produtoId: prodA.id }, data: { fator: 5 } });
+    await prisma.produtoFornecedor.update({ where: { id: vincA.id }, data: { fator: 4 } });
+    const comFator = await banco.lerEstudo((await banco.criarEstudoDoPedido(pedidoZz.id, { cotacao: cot5 })).id);
+    conferir("pedido em caixas: peso do item = peso x fator", comFator.itens[0].pesoKg, 0.5);
+    conferir("lista do fornecedor: peso do item = peso x fator do vinculo", (await banco.buscarNaListaDoFornecedor({ fornecedorId: fornZz.id, busca: "arduino" }))[0].pesoKg, 0.4);
+    // Valor nulo na lista nao e US$ 0: segue o mesmo caminho de "sem preco" do pedido.
+    await prisma.produtoColetado.update({ where: { id: colA.id }, data: { precoNormal: null, precoOriginal: { moeda: "USD", valor: null } } });
+    await prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: pedidoZz.id, produtoId: prodA.id }, data: { precoUnitario: null } });
+    const valorNulo = await banco.criarEstudoDoPedido(pedidoZz.id, { cotacao: cot5 });
+    const lidoNulo = await banco.lerEstudo(valorNulo.id);
+    conferir("valor nulo na lista: origem SEM_PRECO e aviso na observacao", [valorNulo.origensDoPreco[0], lidoNulo.itens[0].precoUsd, lidoNulo.estudo.observacao?.includes("ZZ-IMP-P1")], ["SEM_PRECO", 0, true]);
     let erroPedido = null;
     try {
       await banco.criarEstudoDoPedido("nao-existe", { usuario: "teste", cotacao: cot5 });

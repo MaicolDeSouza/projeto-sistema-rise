@@ -112,6 +112,11 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
     setMenu(false);
     setIniciandoEstudo(true);
     iniciar(async () => {
+      // O estudo copia o pedido GRAVADO e a tela sai dela: grava antes (como o mudarStatus) para nao perder a edicao.
+      if (alterado && !(await salvar())) {
+        setIniciandoEstudo(false);
+        return;
+      }
       const resposta = await iniciarEstudoDoPedidoAcao(pedido.id);
       if (!resposta?.ok) {
         setIniciandoEstudo(false);

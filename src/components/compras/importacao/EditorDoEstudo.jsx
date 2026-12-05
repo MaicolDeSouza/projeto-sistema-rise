@@ -32,7 +32,7 @@ const rotuloDoNumero = (numero) => `EI-${String(numero).padStart(4, "0")}`;
 const dataCurta = (valor) => (valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null);
 const entrada = "rounded-md border border-borda bg-fundo px-2.5 py-1.5 text-sm outline-none focus:border-acento disabled:opacity-60";
 
-function formularioInicial(estudo, itens, cenarios) {
+function formularioInicial(estudo, itens, cenarios, tabela) {
   return {
     titulo: estudo.titulo,
     cotacao: emTexto(estudo.cotacao),
@@ -41,7 +41,7 @@ function formularioInicial(estudo, itens, cenarios) {
     observacao: estudo.observacao ?? "",
     rateio: estudo.rateio,
     regimeDaVisao: regimeEmMinusculo(estudo.regimeDaVisao),
-    itens: itens.map(itemParaFormulario),
+    itens: itens.map((i) => itemParaFormulario(i, tabela)),
     cenarios: Object.fromEntries(TIPOS.map((tipo) => [tipo, cenarioParaFormulario(cenarios.find((c) => c.tipo === tipo) ?? { tipo })])),
   };
 }
@@ -54,7 +54,7 @@ function formularioInicial(estudo, itens, cenarios) {
  */
 export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: modelosIniciais, tabela, podeEditar, podeExcluirModelo }) {
   const router = useRouter();
-  const [base, setBase] = useState(() => formularioInicial(estudo, itens, cenarios));
+  const [base, setBase] = useState(() => formularioInicial(estudo, itens, cenarios, tabela));
   const [f, setF] = useState(base);
   const [modelos, setModelos] = useState(modelosIniciais);
   const [aba, setAba] = useState("itens");

@@ -1,7 +1,8 @@
 import { prisma } from "@/lib/db";
 import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
-import { numeroDoPedido } from "@/lib/compras/regras";
+import { fatorDoItem, numeroDoPedido } from "@/lib/compras/regras";
+import { formatarNcm, ncmSoDigitos } from "@/lib/importacao/numeros";
 
 /**
  * Banco do Estudo de importacao (spec 2026-12-05-estudo-de-importacao-design.md). Sem conferencia de acesso: quem chama
@@ -162,21 +163,26 @@ export async function lerEstudo(id) {
     mva: num(i.mva),
   }));
   const cenarios = TIPOS.flatMap((tipo) => cenariosBrutos.filter((c) => c.tipo === tipo)).map(cenarioParaConta);
-  let resultados = [];
-  let erroDeCalculo = null;
-  try {
-    resultados = compararCenarios({
-      taxa: estudo.cotacao,
-      embalagemUsd: estudo.embalagemUsd,
-      rateio: estudo.rateio,
-      itens: itens.map(itemParaConta),
-      cenarios,
-    });
-  } catch (e) {
-    // Aliquota de ICMS de 100% e afins: a tela mostra o motivo no lugar de quebrar.
-    erroDeCalculo = e.message;
+  // Uma conta por cenario, como o editor faz: se um lancar (ICMS de 100% e afins) so ele carrega o erro e os outros calculam.
+  const resultados = [];
+  const errosDeCalculo = [];
+  for (const cenario of cenarios) {
+    try {
+      resultados.push(
+        ...compararCenarios({
+          taxa: estudo.cotacao,
+          embalagemUsd: estudo.embalagemUsd,
+          rateio: estudo.rateio,
+          itens: itens.map(itemParaConta),
+          cenarios: [cenario],
+        }),
+      );
+    } catch (e) {
+      errosDeCalculo.push({ tipo: cenario.tipo, erro: e.message });
+    }
   }
-  return { estudo, itens, cenarios, resultados, erroDeCalculo };
+  const erroDeCalculo = errosDeCalculo.length ? errosDeCalculo.map((e) => `${e.tipo}: ${e.erro}`).join(" | ") : null;
+  return { estudo, itens, cenarios, resultados, erroDeCalculo, errosDeCalculo };
 }
 
 /** Normaliza um item vindo da tela e decide a origem das aliquotas (TABELA, EDITADA ou SEM_NCM). */
@@ -189,8 +195,8 @@ function prepararItem(bruto, n, tabela) {
   if (!Number.isFinite(precoUsd) || precoUsd < 0) throw erro(`O preço do item ${n + 1} precisa ser um número igual ou maior que zero.`);
   const pesoKg = vazio(bruto.pesoKg) ? null : paraNumero(bruto.pesoKg);
   if (pesoKg !== null && (!Number.isFinite(pesoKg) || pesoKg < 0)) throw erro(`O peso do item ${n + 1} precisa ser um número igual ou maior que zero.`);
-  const ncm = vazio(bruto.ncm) ? null : String(bruto.ncm).trim();
-  const linha = ncm ? tabela.get(ncm) : null;
+  const ncm = vazio(bruto.ncm) ? null : formatarNcm(bruto.ncm);
+  const linha = ncm ? tabela.get(ncmSoDigitos(ncm)) ?? null : null;
 
   const dado = {};
   let algumaDigitada = false;
@@ -297,9 +303,9 @@ export async function salvarEstudo(id, { cabecalho = {}, itens, cenarios } = {})
 
   let itensPreparados = null;
   if (itens !== undefined) {
-    const ncms = [...new Set(itens.map((i) => (vazio(i.ncm) ? null : String(i.ncm).trim())).filter(Boolean))];
-    const linhas = ncms.length ? await prisma.aliquotaNcm.findMany({ where: { ncm: { in: ncms } } }) : [];
-    const tabela = new Map(linhas.map((l) => [l.ncm, l]));
+    // A tabela e pequena (dezenas de linhas): le inteira e casa por digitos, porque o produto guarda "84733049" e a linha "8473.30.49".
+    const linhas = itens.some((i) => !vazio(i.ncm)) ? await prisma.aliquotaNcm.findMany() : [];
+    const tabela = new Map(linhas.map((l) => [ncmSoDigitos(l.ncm), l]));
     itensPreparados = itens.map((i, n) => prepararItem(i, n, tabela));
   }
   const cenariosPreparados = (cenarios ?? []).map(prepararCenario);
@@ -439,7 +445,7 @@ export async function listarAliquotas({ busca } = {}) {
 
 /** Alíquotas em fracao (0.108 = 10,8%); quem digita percentual converte antes com `percentualParaFracao`. */
 export async function salvarAliquota({ ncm, ii = 0, ipi = 0, pis = 0, cofins = 0, icms = 0, observacao }) {
-  const codigo = String(ncm ?? "").trim();
+  const codigo = formatarNcm(ncm);
   if (!codigo) throw erro("Informe o NCM.");
   const dado = { observacao: String(observacao ?? "").trim() || null };
   for (const [campo, valor] of Object.entries({ ii, ipi, pis, cofins, icms })) {
@@ -447,7 +453,10 @@ export async function salvarAliquota({ ncm, ii = 0, ipi = 0, pis = 0, cofins = 0
     if (!Number.isFinite(v) || v < 0 || v >= 1) throw erro(`A alíquota ${campo.toUpperCase()} precisa estar entre 0 e 100%.`);
     dado[campo] = v;
   }
-  return prisma.aliquotaNcm.upsert({ where: { ncm: codigo }, create: { ncm: codigo, ...dado }, update: dado });
+  // Linha ja existente com o mesmo NCM escrito de outro jeito (com ou sem pontos) e a mesma linha: atualiza, nao duplica.
+  const existente = (await prisma.aliquotaNcm.findMany({ select: { ncm: true } })).find((l) => ncmSoDigitos(l.ncm) === ncmSoDigitos(codigo));
+  const chave = existente?.ncm ?? codigo;
+  return prisma.aliquotaNcm.upsert({ where: { ncm: chave }, create: { ncm: chave, ...dado }, update: dado });
 }
 
 export async function excluirAliquota(ncm) {
@@ -455,6 +464,12 @@ export async function excluirAliquota(ncm) {
 }
 
 // ---------- itens pela lista do fornecedor e pelo pedido de compra ----------
+
+/**
+ * Peso do produto e POR UNIDADE DO RISE, mas o estudo compra na unidade do fornecedor (a caixa): o peso do item e o da
+ * unidade do fornecedor, ou seja, peso x fator. Sem isso 50 caixas de 5000 pesariam como 50 pecas e o frete sairia errado.
+ */
+const pesoPorUnidadeDoFornecedor = (pesoKg, item) => (pesoKg === null ? null : Math.round(pesoKg * fatorDoItem(item) * 1e6) / 1e6);
 
 const semCodigo = (c) => !c || String(c).trim() === "" || String(c).trim().toUpperCase() === "N/A";
 
@@ -464,7 +479,7 @@ const semCodigo = (c) => !c || String(c).trim() === "" || String(c).trim().toUpp
  */
 function precoUsdDoColetado(c, cotacao) {
   const original = c.precoOriginal;
-  if (original && original.moeda === "USD" && Number.isFinite(Number(original.valor))) return Number(original.valor);
+  if (original && original.moeda === "USD" && original.valor != null && Number.isFinite(Number(original.valor))) return Number(original.valor);
   const reais = num(c.precoNormal) ?? num(c.precoPromocional);
   if (reais === null || !cotacao) return null;
   return reais / cotacao;
@@ -513,7 +528,7 @@ export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 
       codigo: c.codigo,
       precoUsd: precoUsdDoColetado(c, dolar),
       ncm: vinculo?.produto.ncm ?? c.ncm ?? null,
-      ...(vinculo ? { produtoId: vinculo.produto.id, pesoKg: num(vinculo.produto.pesoKg) } : {}),
+      ...(vinculo ? { produtoId: vinculo.produto.id, pesoKg: pesoPorUnidadeDoFornecedor(num(vinculo.produto.pesoKg), vinculo) } : {}),
     };
   });
 }
@@ -560,7 +575,7 @@ export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
       ncm: item.produto.ncm,
       quantidade: item.quantidade,
       precoUsd: usd,
-      pesoKg: num(item.produto.pesoKg),
+      pesoKg: pesoPorUnidadeDoFornecedor(num(item.produto.pesoKg), item),
     };
   });
 

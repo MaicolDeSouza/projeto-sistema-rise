@@ -1,4 +1,4 @@
-import { lerNumeroBrasileiro, percentualParaFracao } from "@/lib/importacao/numeros";
+import { formatarNcm, lerNumeroBrasileiro, ncmSoDigitos, percentualParaFracao } from "@/lib/importacao/numeros";
 
 /**
  * O estudo como a tela o edita (texto digitado) e de volta para a conta e para o Salvar. Puro: sem banco e sem rede,
@@ -35,31 +35,73 @@ export const novaChave = () => `novo-${++sequencia}`;
  * `aliq[campo]` e o texto que a pessoa digitou naquela aliquota, ou null quando ela NAO mexeu: so o que foi tocado vai ao
  * banco (o resto fica vazio para ele continuar herdando da tabela de NCM). O item que ja era EDITADA nasce com as cinco
  * tocadas: os valores gravados nao vem da tabela e nao podem voltar a ela so porque uma foi mexida.
+ *
+ * Com `tabela`, o item gravado como TABELA (ou SEM_NCM) e conferido contra a tabela de HOJE: valem as aliquotas GRAVADAS
+ * (e as que o PDF, o Excel e a lista mostram), nunca as da tabela mexida depois. Se alguma difere, as cinco nascem tocadas
+ * com o valor gravado e `tabelaMudou` guarda o que mudou, para a tela acender o "!" e oferecer "Usar tabela atual".
  */
-export function itemParaFormulario(item) {
+export function itemParaFormulario(item, tabela) {
   const editada = item.origemAliquotas === "EDITADA";
+  const mudou = !editada && item.id && tabela ? diferencasDaTabela(item, tabela) : [];
+  const gravadas = editada || mudou.length > 0;
   return {
     chave: item.id ?? novaChave(),
     descricao: item.descricao ?? "",
     nomeNoFornecedor: item.nomeNoFornecedor ?? null,
     produtoId: item.produtoId ?? null,
     produtoColetadoId: item.produtoColetadoId ?? null,
-    ncm: item.ncm ?? "",
+    ncm: formatarNcm(item.ncm ?? ""),
     quantidade: emTexto(item.quantidade),
     precoUsd: emTexto(item.precoUsd, 4),
     pesoKg: emTexto(item.pesoKg),
     st: Boolean(item.st),
     mva: Number(item.mva) > 0 ? emPercentual(item.mva) : "",
-    aliq: Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, editada ? emPercentual(item[campo]) : null])),
+    aliq: Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, gravadas ? emPercentual(item[campo]) : null])),
+    tabelaMudou: mudou.length ? mudou : null,
   };
 }
+
+/** O que mudou na tabela de NCM desde que o item foi gravado: [{ campo, rotulo, salvo, atual }] em fracao (vazio = igual). */
+function diferencasDaTabela(item, tabela) {
+  const linha = linhaDaTabela(item, tabela);
+  return ALIQUOTAS.flatMap(([campo, rotulo]) => {
+    const salvo = Number(item[campo]) || 0;
+    const atual = linha ? Number(linha[campo]) || 0 : 0;
+    return Math.abs(salvo - atual) < 1e-9 ? [] : [{ campo, rotulo, salvo, atual }];
+  });
+}
+
+/** "A tabela de NCM mudou depois deste estudo: II era 10,8%, agora 12%", ou null quando a tabela nao mudou. */
+export function avisoDaTabela(item) {
+  if (!item.tabelaMudou?.length) return null;
+  const partes = item.tabelaMudou.map((d) => `${d.rotulo} era ${emPercentual(d.salvo)}%, agora ${emPercentual(d.atual)}%`);
+  return `A tabela de NCM mudou depois deste estudo: ${partes.join("; ")}`;
+}
+
+/** "Usar tabela atual": solta as cinco aliquotas (voltam a herdar da tabela de hoje) e apaga o aviso. Quem chama marca o formulario como alterado. */
+export const usarTabelaAtual = (item) => ({ ...item, aliq: Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, null])), tabelaMudou: null });
 
 export function itemEmBranco() {
   return itemParaFormulario({ id: null, quantidade: 1, origemAliquotas: "TABELA" });
 }
 
-/** A linha da tabela de NCM do item (`tabela` = { "8473.30.49": { ii, ipi, ... } } em fracao), ou null. */
-export const linhaDaTabela = (item, tabela) => (String(item.ncm ?? "").trim() ? tabela[String(item.ncm).trim()] ?? null : null);
+// A tabela chega com as chaves como estao no banco ("8473.30.49") e o NCM do item pode vir sem pontos ("84733049"):
+// o indice por digitos (feito uma vez por tabela) faz os dois casarem.
+const indicesPorDigitos = new WeakMap();
+function indiceDaTabela(tabela) {
+  let indice = indicesPorDigitos.get(tabela);
+  if (!indice) {
+    indice = new Map(Object.entries(tabela).map(([ncm, linha]) => [ncmSoDigitos(ncm), linha]));
+    indicesPorDigitos.set(tabela, indice);
+  }
+  return indice;
+}
+
+/** A linha da tabela de NCM do item (`tabela` = { "8473.30.49": { ii, ipi, ... } } em fracao), com ou sem pontos no NCM, ou null. */
+export function linhaDaTabela(item, tabela) {
+  const digitos = ncmSoDigitos(item.ncm);
+  return digitos ? indiceDaTabela(tabela).get(digitos) ?? null : null;
+}
 
 /** O texto que a celula mostra: o digitado, ou o da tabela do NCM, ou 0 (sem NCM na tabela). */
 export function aliquotaEmTexto(item, campo, tabela) {
@@ -125,7 +167,7 @@ export function itemParaEnvio(item, indice) {
     nomeNoFornecedor: item.nomeNoFornecedor,
     produtoId: item.produtoId,
     produtoColetadoId: item.produtoColetadoId,
-    ncm: embranco(item.ncm) ? null : item.ncm.trim(),
+    ncm: embranco(item.ncm) ? null : formatarNcm(item.ncm),
     quantidade: numeroObrigatorio(item.quantidade, `A quantidade do item ${n} precisa ser um número, como 10.`),
     precoUsd: numeroObrigatorio(item.precoUsd, `O preço do item ${n} precisa ser um número, como 1,2345.`),
     pesoKg: embranco(item.pesoKg) ? null : numeroObrigatorio(item.pesoKg, `O peso do item ${n} precisa ser um número, como 0,25.`),
