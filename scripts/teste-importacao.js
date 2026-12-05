@@ -205,6 +205,12 @@ const tres = [
 const comp = compararCenarios({ taxa: 5, itens: [itemMar], cenarios: tres });
 conferir("compararCenarios pula o desligado e ordena", comp.map((c) => c.tipo), ["AEREO", "COURIER"]);
 
+console.log("Numero brasileiro");
+const { lerNumeroBrasileiro, percentualParaFracao } = await import("../src/lib/importacao/numeros.js");
+conferir("numero brasileiro", [lerNumeroBrasileiro("8,5"), lerNumeroBrasileiro("1.234,56"), lerNumeroBrasileiro("0,5548"), lerNumeroBrasileiro("abc")], [8.5, 1234.56, 0.5548, null]);
+conferir("numero brasileiro: milhar sem virgula e vazio", [lerNumeroBrasileiro("1.234"), lerNumeroBrasileiro("0.5548"), lerNumeroBrasileiro("")], [1234, 0.5548, null]);
+conferir("percentual para fracao", [percentualParaFracao(10.8), percentualParaFracao(9.65)], [0.108, 0.0965]);
+
 console.log("Banco: NCMs e acesso");
 const { prisma } = await import("../src/lib/db.js");
 try {
@@ -213,6 +219,112 @@ try {
   conferir("tabela de NCM semeada", [ncms.length, Number(n8473?.ii), Number(n8473?.ipi), Number(n8473?.icms)], [50, 0.108, 0.15, 0.17]);
   const { RECURSOS } = await import("../src/lib/acessos/recursos.js");
   conferir("recurso de acesso existe", RECURSOS.some((r) => r.id === "tela.compras.importacao"), true);
+
+  console.log("Banco: gravar, ler, listar e excluir estudos");
+  const banco = await import("../src/lib/importacao/banco.js");
+  const NCM_ZZ = "0000.00.01"; // NCM de teste na tabela de aliquotas (apagado no fim)
+  const NCM_INEXISTENTE = "9999.99.99";
+  const limpar = async () => {
+    await prisma.estudoImportacao.deleteMany({ where: { titulo: { startsWith: "ZZ-IMP" } } });
+    await prisma.modeloDespesasImportacao.deleteMany({ where: { nome: { startsWith: "ZZ-IMP" } } });
+    await prisma.aliquotaNcm.deleteMany({ where: { ncm: { in: [NCM_ZZ, NCM_INEXISTENTE] } } });
+  };
+  await limpar();
+  const cot = { valor: 5.6065, data: "2026-12-05", origem: "teste" }; // sem rede: a cotacao vem pronta
+  try {
+    conferir("colunas dos estudos", banco.COLUNAS_DOS_ESTUDOS_DE_IMPORTACAO, ["numero", "titulo", "fornecedor", "criadoEm", "mercadoriaUsd"]);
+
+    const a = await banco.criarEstudo({ titulo: "ZZ-IMP a", usuario: "teste", cotacao: cot });
+    const b = await banco.criarEstudo({ titulo: "ZZ-IMP b", usuario: "teste", cotacao: cot });
+    conferir("criar estudo numera EI em sequencia", b.numero, a.numero + 1);
+    const [p, q] = await Promise.all([
+      banco.criarEstudo({ titulo: "ZZ-IMP p", usuario: "teste", cotacao: cot }),
+      banco.criarEstudo({ titulo: "ZZ-IMP q", usuario: "teste", cotacao: cot }),
+    ]);
+    conferir("dois em paralelo: numeros diferentes", [p.numero !== q.numero, Math.min(p.numero, q.numero)], [true, b.numero + 1]);
+
+    const novo = await banco.lerEstudo(a.id);
+    conferir(
+      "estudo novo: 3 cenarios, divisores padrao, IOF 3,5, taxa",
+      [novo.cenarios.map((c) => c.tipo), novo.cenarios.map((c) => c.divisor ?? null), novo.cenarios.map((c) => c.iofPercentual), novo.estudo.cotacao, novo.itens.length],
+      [["AEREO", "MARITIMO", "COURIER"], [167, null, 200], [3.5, 3.5, 3.5], 5.6065, 0],
+    );
+
+    console.log("Itens herdam a aliquota do NCM");
+    await banco.salvarAliquota({ ncm: NCM_ZZ, ii: 0.108, ipi: 0.15, pis: 0.021, cofins: 0.0965, icms: 0.17, observacao: "ZZ-IMP" });
+    const item = (extra) => ({ descricao: "ZZ item", quantidade: 10, precoUsd: 2, ...extra });
+    await banco.salvarEstudo(a.id, {
+      cabecalho: { titulo: "ZZ-IMP a", cotacao: 5.6065 },
+      itens: [
+        item({ descricao: "da tabela", ncm: NCM_ZZ }),
+        item({ descricao: "sem ncm na tabela", ncm: NCM_INEXISTENTE }),
+        item({ descricao: "editada", ncm: NCM_ZZ, ii: 0.2, ipi: 0.15, pis: 0.021, cofins: 0.0965, icms: 0.17 }),
+        item({ descricao: "explicita igual a tabela", ncm: NCM_ZZ, ii: 0.108, ipi: 0.15, pis: 0.021, cofins: 0.0965, icms: 0.17 }),
+      ],
+      cenarios: [],
+    });
+    const lido = await banco.lerEstudo(a.id);
+    const [i1, i2, i3, i4] = lido.itens;
+    conferir("item da tabela copia aliquotas", [i1.descricao, i1.ii, i1.ipi, i1.icms, i1.origemAliquotas], ["da tabela", 0.108, 0.15, 0.17, "TABELA"]);
+    conferir("NCM inexistente: SEM_NCM", [i2.origemAliquotas, i2.ii], ["SEM_NCM", 0]);
+    conferir("aliquota editada: EDITADA", [i3.ii, i3.origemAliquotas], [0.2, "EDITADA"]);
+    conferir("explicita igual a tabela continua TABELA", i4.origemAliquotas, "TABELA");
+    conferir("itens guardam a ordem dada", lido.itens.map((x) => x.descricao), ["da tabela", "sem ncm na tabela", "editada", "explicita igual a tabela"]);
+    let erroItem = null;
+    try {
+      await banco.salvarEstudo(a.id, { cabecalho: { regimeDaVisao: "XYZ" }, itens: [], cenarios: [] });
+    } catch (e) {
+      erroItem = e.message;
+    }
+    conferir("regime invalido recusa e nao grava", [/regime/i.test(erroItem || ""), (await banco.lerEstudo(a.id)).itens.length], [true, 4]);
+
+    console.log("CBW gravada e lida");
+    const cbw = await banco.criarEstudo({ titulo: "ZZ-IMP cbw", usuario: "teste", cotacao: cot });
+    await banco.salvarEstudo(cbw.id, {
+      cabecalho: { titulo: "ZZ-IMP cbw", cotacao: 5.6065, embalagemUsd: 0, rateio: "VALOR", regimeDaVisao: "SIMPLES" },
+      itens: ITENS_CBW.map(({ id, ...resto }) => resto),
+      cenarios: [{ ...cenarioCbw(), ativo: true }],
+    });
+    const lidoCbw = await banco.lerEstudo(cbw.id);
+    conferir("cbw: 150 itens e so o aereo ligado", [lidoCbw.itens.length, lidoCbw.resultados.map((x) => x.tipo)], [150, ["AEREO"]]);
+    conferir("cbw gravada e lida da o mesmo total", [lidoCbw.resultados[0].totais.simples, lidoCbw.resultados[0].totais.real].map(c2), [61487.53, 45618.75]);
+
+    console.log("Excluir e desfazer, lista");
+    const achar = async (busca) => (await banco.listarEstudos({ busca, porPagina: 100 })).linhas;
+    conferir("lista traz a cbw com mercadoria e melhor cenario", await (async () => {
+      const l = (await achar("ZZ-IMP cbw"))[0];
+      return [l.numero === cbw.numero, c2(l.mercadoriaUsd), l.melhor?.tipo, c2(l.melhor?.multiplicador)];
+    })(), [true, 2573.05, "AEREO", 4.26]);
+    await banco.excluirEstudo(a.id);
+    conferir("excluir: some da lista e do lerEstudo", [(await achar("ZZ-IMP a")).length, await banco.lerEstudo(a.id)], [0, null]);
+    await banco.restaurarEstudo(a.id);
+    conferir("restaurar: volta", [(await achar("ZZ-IMP a")).length, (await banco.lerEstudo(a.id))?.estudo.id === a.id], [1, true]);
+
+    const todos = await banco.listarEstudos({ busca: "ZZ-IMP", ordenar: "numero", direcao: "desc", pagina: 1, porPagina: 2 });
+    const numerosZZ = (await achar("ZZ-IMP")).map((l) => l.numero);
+    conferir("lista ordena pelo numero desc e pagina", [todos.total, todos.linhas.length, todos.linhas.map((l) => l.numero)], [5, 2, [...numerosZZ].sort((x, y) => y - x).slice(0, 2)]);
+    const pag2 = await banco.listarEstudos({ busca: "ZZ-IMP", ordenar: "numero", direcao: "desc", pagina: 3, porPagina: 2 });
+    conferir("pagina 3 de 2 por pagina tem 1", pag2.linhas.length, 1);
+
+    console.log("Modelos e aliquotas");
+    const modelo = await banco.salvarModelo({ nome: "ZZ-IMP modelo", tipo: "AEREO", despesas: [{ nome: "Despachante", moeda: "BRL", valor: 100, entra: "OUTRAS" }] });
+    conferir("modelo grava e lista por tipo", [(await banco.listarModelos("AEREO")).some((m) => m.id === modelo.id), (await banco.listarModelos("COURIER")).some((m) => m.id === modelo.id)], [true, false]);
+    let erroModelo = null;
+    try {
+      await banco.salvarModelo({ nome: "ZZ-IMP ruim", tipo: "AEREO", despesas: [{ nome: "x", moeda: "EUR", valor: 1, entra: "OUTRAS" }] });
+    } catch (e) {
+      erroModelo = e.message;
+    }
+    conferir("modelo com moeda invalida recusa", /moeda/i.test(erroModelo || ""), true);
+    await banco.excluirModelo(modelo.id);
+    conferir("modelo exclui", (await banco.listarModelos()).some((m) => m.id === modelo.id), false);
+    const achadas = await banco.listarAliquotas({ busca: NCM_ZZ });
+    conferir("aliquota lista pela busca, em numero", [achadas.length, achadas[0]?.ii], [1, 0.108]);
+    await banco.excluirAliquota(NCM_ZZ);
+    conferir("aliquota exclui", (await banco.listarAliquotas({ busca: NCM_ZZ })).length, 0);
+  } finally {
+    await limpar();
+  }
 } finally {
   await prisma.$disconnect();
 }

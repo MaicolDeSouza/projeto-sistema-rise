@@ -1,0 +1,454 @@
+import { prisma } from "@/lib/db";
+import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
+import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
+
+/**
+ * Banco do Estudo de importacao (spec 2026-12-05-estudo-de-importacao-design.md). Sem conferencia de acesso: quem chama
+ * (as Server Actions) confere. So LE Produto, Fornecedor e PedidoDeCompra, nunca grava neles. O que se grava sao as
+ * entradas; o resultado e sempre recalculado por calculo.js, sem arredondar (quem mostra arredonda).
+ */
+
+export const COLUNAS_DOS_ESTUDOS_DE_IMPORTACAO = ["numero", "titulo", "fornecedor", "criadoEm", "mercadoriaUsd"];
+
+const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
+const REGIMES = ["SIMPLES", "PRESUMIDO", "REAL"];
+const RATEIOS = ["VALOR", "PESO"];
+const MOEDAS = ["USD", "BRL"];
+const ENTRA = ["FRETE", "BASE_ICMS", "OUTRAS"];
+const ALIQUOTAS = ["ii", "ipi", "pis", "cofins", "icms"];
+const ICMS_REMESSA_PADRAO = 0.17;
+const IOF_PADRAO = 3.5;
+
+// Prisma devolve Decimal; a conta e a tela querem Number.
+const num = (v) => (v === null || v === undefined ? null : Number(v));
+const vazio = (v) => v === null || v === undefined || v === "" || (typeof v === "number" && Number.isNaN(v));
+const paraNumero = (v) => (typeof v === "string" ? Number(v.replace(",", ".")) : Number(v));
+
+function erro(texto) {
+  return new Error(texto);
+}
+
+// ---------- numeracao ----------
+
+/**
+ * O proximo numero do estudo. Sob trava do Postgres, no molde de `proximoNumero` de compras/banco.js: dois estudos criados
+ * no mesmo instante leriam o mesmo MAX. Precisa rodar DENTRO da transacao que cria o estudo (a trava vale ate o commit).
+ * Conta tambem os excluidos: o numero e unico e nunca volta.
+ */
+async function proximoNumero(tx) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('importacao.numero'))`;
+  const maior = await tx.estudoImportacao.aggregate({ _max: { numero: true } });
+  return (maior._max.numero ?? 0) + 1;
+}
+
+// ---------- despesas ----------
+
+function conferirDespesas(despesas) {
+  if (!Array.isArray(despesas)) throw erro("As despesas precisam ser uma lista.");
+  return despesas.map((d, n) => {
+    const nome = String(d?.nome ?? "").trim();
+    if (!nome) throw erro(`A despesa ${n + 1} está sem nome.`);
+    if (!MOEDAS.includes(d.moeda)) throw erro(`A moeda da despesa "${nome}" precisa ser USD ou BRL.`);
+    if (!ENTRA.includes(d.entra)) throw erro(`Onde a despesa "${nome}" entra na conta precisa ser FRETE, BASE_ICMS ou OUTRAS.`);
+    const valor = paraNumero(d.valor);
+    if (!Number.isFinite(valor) || valor < 0) throw erro(`O valor da despesa "${nome}" precisa ser um número igual ou maior que zero.`);
+    return { nome, moeda: d.moeda, valor, entra: d.entra };
+  });
+}
+
+// ---------- estudos ----------
+
+/**
+ * Cria o estudo com a cotacao do dia e os 3 cenarios (o aereo ligado, os outros desligados, ate o dono querer comparar).
+ * `cotacao` ({ valor, data?, origem? }) e so para o teste, que nao tem rede; sem ele busca `garantirCotacaoDoDia`, que nunca
+ * lanca (sem rede cai na ultima ou na fixa).
+ * @returns {Promise<{ id: string, numero: number }>}
+ */
+export async function criarEstudo({ titulo, fornecedorId = null, pedidoDeCompraOrigemId = null, cotacao } = {}) {
+  const nome = String(titulo ?? "").trim();
+  if (!nome) throw erro("Informe o título do estudo.");
+  const c = cotacao ?? (await garantirCotacaoDoDia());
+  if (!Number.isFinite(c.valor) || c.valor <= 0) throw erro("A cotação do dólar precisa ser maior que zero.");
+  return prisma.$transaction(async (tx) => {
+    const numero = await proximoNumero(tx);
+    const estudo = await tx.estudoImportacao.create({
+      data: {
+        numero,
+        titulo: nome,
+        fornecedorId,
+        pedidoDeCompraOrigemId,
+        cotacao: c.valor,
+        cotacaoData: c.data ? new Date(`${String(c.data).slice(0, 10)}T12:00:00Z`) : null,
+        cotacaoOrigem: c.origem ?? null,
+        cenarios: {
+          create: TIPOS.map((tipo) => ({
+            tipo,
+            ativo: tipo === "AEREO",
+            divisor: DIVISOR_PADRAO[tipo] ?? null,
+            iofPercentual: IOF_PADRAO,
+            icmsRemessa: ICMS_REMESSA_PADRAO,
+          })),
+        },
+      },
+      select: { id: true, numero: true },
+    });
+    return estudo;
+  });
+}
+
+function itemParaConta(i) {
+  return {
+    id: i.id,
+    descricao: i.descricao,
+    quantidade: i.quantidade,
+    precoUsd: num(i.precoUsd),
+    pesoKg: num(i.pesoKg),
+    ii: num(i.ii),
+    ipi: num(i.ipi),
+    pis: num(i.pis),
+    cofins: num(i.cofins),
+    icms: num(i.icms),
+    st: i.st,
+    mva: num(i.mva),
+  };
+}
+
+function cenarioParaConta(c) {
+  return {
+    id: c.id,
+    tipo: c.tipo,
+    ativo: c.ativo,
+    pesoBrutoKg: num(c.pesoBrutoKg),
+    volumeM3: num(c.volumeM3),
+    // Sem divisor gravado a conta usa o padrao do tipo (undefined, nao null: `||` e o que decide la).
+    divisor: c.divisor ?? undefined,
+    tarifaUsd: num(c.tarifaUsd),
+    seguroUsd: num(c.seguroUsd),
+    iofPercentual: num(c.iofPercentual),
+    iofSobreMercadoria: c.iofSobreMercadoria,
+    icmsRemessa: num(c.icmsRemessa),
+    despesas: Array.isArray(c.despesas) ? c.despesas : [],
+  };
+}
+
+/** O estudo como a tela e a conta querem (numeros, nao Decimal), com o resultado de cada cenario ligado. Excluido = null. */
+export async function lerEstudo(id) {
+  const bruto = await prisma.estudoImportacao.findUnique({
+    where: { id },
+    include: {
+      fornecedor: { select: { id: true, nome: true } },
+      itens: { orderBy: { ordem: "asc" } },
+      cenarios: true,
+    },
+  });
+  if (!bruto || bruto.excluidoEm) return null;
+  const { itens: itensBrutos, cenarios: cenariosBrutos, fornecedor, ...resto } = bruto;
+  const estudo = {
+    ...resto,
+    cotacao: num(resto.cotacao),
+    embalagemUsd: num(resto.embalagemUsd),
+    fornecedor,
+  };
+  const itens = itensBrutos.map((i) => ({
+    ...i,
+    precoUsd: num(i.precoUsd),
+    pesoKg: num(i.pesoKg),
+    ii: num(i.ii),
+    ipi: num(i.ipi),
+    pis: num(i.pis),
+    cofins: num(i.cofins),
+    icms: num(i.icms),
+    mva: num(i.mva),
+  }));
+  const cenarios = TIPOS.flatMap((tipo) => cenariosBrutos.filter((c) => c.tipo === tipo)).map(cenarioParaConta);
+  let resultados = [];
+  let erroDeCalculo = null;
+  try {
+    resultados = compararCenarios({
+      taxa: estudo.cotacao,
+      embalagemUsd: estudo.embalagemUsd,
+      rateio: estudo.rateio,
+      itens: itens.map(itemParaConta),
+      cenarios,
+    });
+  } catch (e) {
+    // Aliquota de ICMS de 100% e afins: a tela mostra o motivo no lugar de quebrar.
+    erroDeCalculo = e.message;
+  }
+  return { estudo, itens, cenarios, resultados, erroDeCalculo };
+}
+
+/** Normaliza um item vindo da tela e decide a origem das aliquotas (TABELA, EDITADA ou SEM_NCM). */
+function prepararItem(bruto, n, tabela) {
+  const descricao = String(bruto.descricao ?? "").trim();
+  if (!descricao) throw erro(`O item ${n + 1} está sem descrição.`);
+  const quantidade = paraNumero(bruto.quantidade);
+  if (!Number.isInteger(quantidade) || quantidade <= 0) throw erro(`A quantidade do item ${n + 1} precisa ser um número inteiro maior que zero.`);
+  const precoUsd = paraNumero(bruto.precoUsd);
+  if (!Number.isFinite(precoUsd) || precoUsd < 0) throw erro(`O preço do item ${n + 1} precisa ser um número igual ou maior que zero.`);
+  const pesoKg = vazio(bruto.pesoKg) ? null : paraNumero(bruto.pesoKg);
+  if (pesoKg !== null && (!Number.isFinite(pesoKg) || pesoKg < 0)) throw erro(`O peso do item ${n + 1} precisa ser um número igual ou maior que zero.`);
+  const ncm = vazio(bruto.ncm) ? null : String(bruto.ncm).trim();
+  const linha = ncm ? tabela.get(ncm) : null;
+
+  const dado = {};
+  let algumaDigitada = false;
+  let todasDigitadas = true;
+  for (const campo of ALIQUOTAS) {
+    if (vazio(bruto[campo])) {
+      todasDigitadas = false;
+      dado[campo] = linha ? num(linha[campo]) : 0;
+    } else {
+      const v = paraNumero(bruto[campo]);
+      if (!Number.isFinite(v) || v < 0 || v >= 1) throw erro(`A alíquota ${campo.toUpperCase()} do item ${n + 1} precisa estar entre 0 e 100%.`);
+      algumaDigitada = true;
+      dado[campo] = v;
+    }
+  }
+  let origemAliquotas;
+  if (!algumaDigitada) origemAliquotas = linha ? "TABELA" : "SEM_NCM";
+  else {
+    // Preenchida igual a tabela continua "tabela" (quem regrava o estudo inteiro nao vira "editada" sem editar nada).
+    const igual = todasDigitadas && linha && ALIQUOTAS.every((campo) => Math.abs(dado[campo] - num(linha[campo])) < 1e-9);
+    origemAliquotas = igual ? "TABELA" : "EDITADA";
+  }
+  const mva = vazio(bruto.mva) ? 0 : paraNumero(bruto.mva);
+  if (!Number.isFinite(mva) || mva < 0) throw erro(`O MVA do item ${n + 1} precisa ser um número igual ou maior que zero.`);
+
+  return {
+    ordem: n,
+    descricao,
+    nomeNoFornecedor: vazio(bruto.nomeNoFornecedor) ? null : String(bruto.nomeNoFornecedor),
+    produtoId: bruto.produtoId || null,
+    produtoColetadoId: bruto.produtoColetadoId || null,
+    ncm,
+    quantidade,
+    precoUsd,
+    pesoKg,
+    ...dado,
+    origemAliquotas,
+    st: Boolean(bruto.st),
+    mva,
+  };
+}
+
+function prepararCenario(bruto) {
+  if (!TIPOS.includes(bruto?.tipo)) throw erro("Tipo de cenário desconhecido.");
+  const dado = { tipo: bruto.tipo, ativo: bruto.ativo !== false };
+  const numeros = { pesoBrutoKg: 0, tarifaUsd: 0, seguroUsd: 0, iofPercentual: IOF_PADRAO };
+  for (const [campo, padrao] of Object.entries(numeros)) {
+    const v = vazio(bruto[campo]) ? padrao : paraNumero(bruto[campo]);
+    if (!Number.isFinite(v) || v < 0) throw erro(`O campo ${campo} do cenário ${bruto.tipo} precisa ser um número igual ou maior que zero.`);
+    dado[campo] = v;
+  }
+  if (!vazio(bruto.volumeM3)) {
+    const v = paraNumero(bruto.volumeM3);
+    if (!Number.isFinite(v) || v < 0) throw erro(`O volume do cenário ${bruto.tipo} precisa ser um número igual ou maior que zero.`);
+    dado.volumeM3 = v;
+  } else dado.volumeM3 = null;
+  if (!vazio(bruto.divisor)) {
+    const v = paraNumero(bruto.divisor);
+    if (!Number.isInteger(v) || v <= 0) throw erro(`O divisor do cenário ${bruto.tipo} precisa ser um número inteiro maior que zero.`);
+    dado.divisor = v;
+  } else dado.divisor = DIVISOR_PADRAO[bruto.tipo] ?? null;
+  const icms = vazio(bruto.icmsRemessa) ? ICMS_REMESSA_PADRAO : paraNumero(bruto.icmsRemessa);
+  if (!Number.isFinite(icms) || icms < 0 || icms >= 1) throw erro("A alíquota de ICMS da remessa precisa estar entre 0 e 100%.");
+  dado.icmsRemessa = icms;
+  dado.iofSobreMercadoria = Boolean(bruto.iofSobreMercadoria);
+  dado.despesas = conferirDespesas(bruto.despesas ?? []);
+  return dado;
+}
+
+/**
+ * Um Salvar para tudo, numa transacao: o cabecalho, a lista inteira de itens (na ordem dada; troca a anterior) e os
+ * cenarios mencionados (os outros ficam como estao). Qualquer erro de validacao antes de gravar nao muda nada.
+ */
+export async function salvarEstudo(id, { cabecalho = {}, itens, cenarios } = {}) {
+  const atual = await prisma.estudoImportacao.findUnique({ where: { id }, select: { id: true, excluidoEm: true } });
+  if (!atual || atual.excluidoEm) throw erro("Estudo não encontrado.");
+
+  const dadoCabecalho = {};
+  if (cabecalho.titulo !== undefined) {
+    const t = String(cabecalho.titulo ?? "").trim();
+    if (!t) throw erro("Informe o título do estudo.");
+    dadoCabecalho.titulo = t;
+  }
+  if (cabecalho.cotacao !== undefined) {
+    const v = paraNumero(cabecalho.cotacao);
+    if (!Number.isFinite(v) || v <= 0) throw erro("A cotação do dólar precisa ser maior que zero.");
+    dadoCabecalho.cotacao = v;
+  }
+  if (cabecalho.cotacaoData !== undefined) dadoCabecalho.cotacaoData = cabecalho.cotacaoData ? new Date(cabecalho.cotacaoData) : null;
+  if (cabecalho.embalagemUsd !== undefined) {
+    const v = vazio(cabecalho.embalagemUsd) ? 0 : paraNumero(cabecalho.embalagemUsd);
+    if (!Number.isFinite(v) || v < 0) throw erro("A embalagem precisa ser um número igual ou maior que zero.");
+    dadoCabecalho.embalagemUsd = v;
+  }
+  if (cabecalho.rateio !== undefined) {
+    if (!RATEIOS.includes(cabecalho.rateio)) throw erro("O rateio precisa ser por valor ou por peso.");
+    dadoCabecalho.rateio = cabecalho.rateio;
+  }
+  if (cabecalho.regimeDaVisao !== undefined) {
+    if (!REGIMES.includes(cabecalho.regimeDaVisao)) throw erro("O regime precisa ser Simples, Presumido ou Real.");
+    dadoCabecalho.regimeDaVisao = cabecalho.regimeDaVisao;
+  }
+  if (cabecalho.observacao !== undefined) dadoCabecalho.observacao = String(cabecalho.observacao ?? "").trim() || null;
+
+  let itensPreparados = null;
+  if (itens !== undefined) {
+    const ncms = [...new Set(itens.map((i) => (vazio(i.ncm) ? null : String(i.ncm).trim())).filter(Boolean))];
+    const linhas = ncms.length ? await prisma.aliquotaNcm.findMany({ where: { ncm: { in: ncms } } }) : [];
+    const tabela = new Map(linhas.map((l) => [l.ncm, l]));
+    itensPreparados = itens.map((i, n) => prepararItem(i, n, tabela));
+  }
+  const cenariosPreparados = (cenarios ?? []).map(prepararCenario);
+
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.estudoImportacao.update({ where: { id }, data: dadoCabecalho });
+      if (itensPreparados) {
+        await tx.itemEstudoImportacao.deleteMany({ where: { estudoId: id } });
+        if (itensPreparados.length) await tx.itemEstudoImportacao.createMany({ data: itensPreparados.map((i) => ({ ...i, estudoId: id })) });
+      }
+      for (const c of cenariosPreparados) {
+        const { tipo, ...dado } = c;
+        await tx.cenarioEstudoImportacao.upsert({
+          where: { estudoId_tipo: { estudoId: id, tipo } },
+          create: { estudoId: id, tipo, ...dado },
+          update: dado,
+        });
+      }
+    },
+    { timeout: 60000, maxWait: 10000 },
+  );
+}
+
+/**
+ * A lista de estudos (nao excluidos). Poucos estudos e contas leves: le tudo, calcula o melhor cenario, ordena e pagina em
+ * memoria (a coluna "mercadoriaUsd" nem existe no banco).
+ */
+export async function listarEstudos({ busca, ordenar, direcao, pagina = 1, porPagina = 100 } = {}) {
+  const termo = String(busca ?? "").trim();
+  const e = termo.replace(/^ei-?/i, "");
+  const numeroBuscado = /^\d+$/.test(e) && /^ei/i.test(termo) ? Number(e) : null;
+  const where = { excluidoEm: null };
+  if (termo) {
+    where.OR = [
+      { titulo: { contains: termo, mode: "insensitive" } },
+      { fornecedor: { nome: { contains: termo, mode: "insensitive" } } },
+      ...(numeroBuscado !== null ? [{ numero: numeroBuscado }] : []),
+    ];
+  }
+  const estudos = await prisma.estudoImportacao.findMany({
+    where,
+    include: { fornecedor: { select: { nome: true } }, itens: { orderBy: { ordem: "asc" } }, cenarios: true },
+  });
+  const todas = estudos.map((s) => {
+    const itens = s.itens.map(itemParaConta);
+    const mercadoriaUsd = itens.reduce((t, i) => t + i.quantidade * i.precoUsd, 0);
+    const regime = REGIMES.includes(s.regimeDaVisao) ? s.regimeDaVisao.toLowerCase() : "simples";
+    let melhor = null;
+    try {
+      const resultados = compararCenarios({
+        taxa: num(s.cotacao),
+        embalagemUsd: num(s.embalagemUsd),
+        rateio: s.rateio,
+        itens,
+        cenarios: s.cenarios.map(cenarioParaConta),
+      });
+      // So conta cenario com algum valor: um cenario ligado e vazio nao e "o melhor".
+      for (const r of resultados) {
+        if (!(r.totais[regime] > 0)) continue;
+        if (!melhor || r.totais[regime] < melhor.total) melhor = { tipo: r.tipo, multiplicador: r.multiplicador[regime], total: r.totais[regime] };
+      }
+    } catch {
+      melhor = null;
+    }
+    return {
+      id: s.id,
+      numero: s.numero,
+      titulo: s.titulo,
+      fornecedor: s.fornecedor?.nome ?? null,
+      criadoEm: s.criadoEm,
+      mercadoriaUsd,
+      melhor: melhor && { tipo: melhor.tipo, multiplicador: melhor.multiplicador },
+    };
+  });
+
+  const coluna = COLUNAS_DOS_ESTUDOS_DE_IMPORTACAO.includes(ordenar) ? ordenar : "numero";
+  const sentido = ordenar && direcao === "asc" ? 1 : ordenar ? -1 : -1; // sem ordem pedida, o mais novo primeiro
+  const chave = (l) => {
+    const v = l[coluna];
+    return typeof v === "string" ? v.toLocaleLowerCase("pt-BR") : v instanceof Date ? v.getTime() : v;
+  };
+  todas.sort((a, b) => {
+    const x = chave(a);
+    const y = chave(b);
+    // Sem valor (fornecedor vazio) vai sempre para o fim, nos dois sentidos.
+    if (x === null || x === undefined) return y === null || y === undefined ? 0 : 1;
+    if (y === null || y === undefined) return -1;
+    return (x < y ? -1 : x > y ? 1 : 0) * sentido || b.numero - a.numero;
+  });
+  const total = todas.length;
+  const tamanho = Math.max(1, Number(porPagina) || 100);
+  const ultima = Math.max(1, Math.ceil(total / tamanho));
+  const atual = Math.min(Math.max(1, Number(pagina) || 1), ultima);
+  return { linhas: todas.slice((atual - 1) * tamanho, atual * tamanho), total };
+}
+
+/** Exclui sem apagar: o estudo some da lista e volta com `restaurarEstudo` (regra do Desfazer). */
+export async function excluirEstudo(id) {
+  await prisma.estudoImportacao.updateMany({ where: { id, excluidoEm: null }, data: { excluidoEm: new Date() } });
+}
+
+export async function restaurarEstudo(id) {
+  await prisma.estudoImportacao.updateMany({ where: { id, excluidoEm: { not: null } }, data: { excluidoEm: null } });
+}
+
+// ---------- modelos de despesas ----------
+
+export async function listarModelos(tipo) {
+  if (tipo !== undefined && tipo !== null && !TIPOS.includes(tipo)) throw erro("Tipo de cenário desconhecido.");
+  return prisma.modeloDespesasImportacao.findMany({ where: tipo ? { tipo } : {}, orderBy: [{ tipo: "asc" }, { nome: "asc" }] });
+}
+
+/** Sem `id` cria; com `id` troca o modelo. */
+export async function salvarModelo({ id, nome, tipo, despesas }) {
+  const n = String(nome ?? "").trim();
+  if (!n) throw erro("Informe o nome do modelo.");
+  if (!TIPOS.includes(tipo)) throw erro("Tipo de cenário desconhecido.");
+  const dado = { nome: n, tipo, despesas: conferirDespesas(despesas ?? []) };
+  return id ? prisma.modeloDespesasImportacao.update({ where: { id }, data: dado }) : prisma.modeloDespesasImportacao.create({ data: dado });
+}
+
+export async function excluirModelo(id) {
+  await prisma.modeloDespesasImportacao.deleteMany({ where: { id } });
+}
+
+// ---------- tabela de aliquotas por NCM ----------
+
+export async function listarAliquotas({ busca } = {}) {
+  const termo = String(busca ?? "").trim();
+  const linhas = await prisma.aliquotaNcm.findMany({
+    where: termo ? { OR: [{ ncm: { contains: termo } }, { observacao: { contains: termo, mode: "insensitive" } }] } : {},
+    orderBy: { ncm: "asc" },
+  });
+  return linhas.map((l) => ({ ...l, ii: num(l.ii), ipi: num(l.ipi), pis: num(l.pis), cofins: num(l.cofins), icms: num(l.icms) }));
+}
+
+/** Alíquotas em fracao (0.108 = 10,8%); quem digita percentual converte antes com `percentualParaFracao`. */
+export async function salvarAliquota({ ncm, ii = 0, ipi = 0, pis = 0, cofins = 0, icms = 0, observacao }) {
+  const codigo = String(ncm ?? "").trim();
+  if (!codigo) throw erro("Informe o NCM.");
+  const dado = { observacao: String(observacao ?? "").trim() || null };
+  for (const [campo, valor] of Object.entries({ ii, ipi, pis, cofins, icms })) {
+    const v = paraNumero(valor);
+    if (!Number.isFinite(v) || v < 0 || v >= 1) throw erro(`A alíquota ${campo.toUpperCase()} precisa estar entre 0 e 100%.`);
+    dado[campo] = v;
+  }
+  return prisma.aliquotaNcm.upsert({ where: { ncm: codigo }, create: { ncm: codigo, ...dado }, update: dado });
+}
+
+export async function excluirAliquota(ncm) {
+  await prisma.aliquotaNcm.deleteMany({ where: { ncm } });
+}
