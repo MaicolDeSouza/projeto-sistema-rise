@@ -209,6 +209,8 @@ console.log("Numero brasileiro");
 const { lerNumeroBrasileiro, percentualParaFracao } = await import("../src/lib/importacao/numeros.js");
 conferir("numero brasileiro", [lerNumeroBrasileiro("8,5"), lerNumeroBrasileiro("1.234,56"), lerNumeroBrasileiro("0,5548"), lerNumeroBrasileiro("abc")], [8.5, 1234.56, 0.5548, null]);
 conferir("numero brasileiro: milhar sem virgula e vazio", [lerNumeroBrasileiro("1.234"), lerNumeroBrasileiro("0.5548"), lerNumeroBrasileiro("")], [1234, 0.5548, null]);
+conferir("numero brasileiro: decimal com ponto e zero a esquerda", [lerNumeroBrasileiro("0.554"), lerNumeroBrasileiro("0.125"), lerNumeroBrasileiro("0.500"), lerNumeroBrasileiro("1.234,56")], [0.554, 0.125, 0.5, 1234.56]);
+conferir("numero brasileiro: vazio, espacos e null dao null", [lerNumeroBrasileiro("   "), lerNumeroBrasileiro(null), lerNumeroBrasileiro(undefined)], [null, null, null]);
 conferir("percentual para fracao", [percentualParaFracao(10.8), percentualParaFracao(9.65)], [0.108, 0.0965]);
 
 console.log("Banco: NCMs e acesso");
@@ -277,6 +279,10 @@ try {
       erroItem = e.message;
     }
     conferir("regime invalido recusa e nao grava", [/regime/i.test(erroItem || ""), (await banco.lerEstudo(a.id)).itens.length], [true, 4]);
+
+    await banco.salvarEstudo(a.id, { cabecalho: {}, itens: [item({ descricao: "ii zero", ncm: "8473.30.49", ii: 0 })], cenarios: [] });
+    const [z] = (await banco.lerEstudo(a.id)).itens;
+    conferir("0% digitado no II de NCM da tabela (10,8%) fica 0 e EDITADA", [z.ii, z.ipi, z.origemAliquotas], [0, 0.15, "EDITADA"]);
 
     console.log("CBW gravada e lida");
     const cbw = await banco.criarEstudo({ titulo: "ZZ-IMP cbw", usuario: "teste", cotacao: cot });
