@@ -6,7 +6,37 @@ import { unidadesDoAnuncio } from "@/lib/canaisDeVenda/ml/kitsNaDescricao";
 import { IMPOSTO_PADRAO } from "@/lib/margem";
 import { lerTaxas } from "@/lib/pedidos/taxas";
 import { SITUACOES_ABERTAS } from "@/lib/promocoes/banco";
-import { custoDoAnuncioML, lerAmostrasDoAnuncioML } from "@/lib/promocoes/ml";
+import { custoDoAnuncioML, lerAmostrasDoAnuncioML, SITUACOES_VIVAS } from "@/lib/promocoes/ml";
+
+/**
+ * Cada convite ganha o que a campanha gravada (`CampanhaML`, do worker) diz dele: o periodo, o preco do candidato e se da
+ * para entrar por aqui (pedido do dono em 04/12/2026: entrar na campanha pela janela, sem ir ao painel do ML). O "Entrar"
+ * chama o `entrarNaCampanha`, que so aceita anuncio que esta nos candidatos da campanha gravada; por isso a janela confere
+ * o mesmo antes, e o convite que o worker ainda nao gravou (ou ja encerrou) vem com o motivo no lugar do botao.
+ */
+export async function juntarCampanhasAosConvites(anuncios, agora = new Date()) {
+  const ids = [...new Set(anuncios.flatMap((a) => a.convites.map((c) => c.id).filter(Boolean)))];
+  const campanhas = ids.length ? await prisma.campanhaML.findMany({ where: { id: { in: ids.map(String) } }, select: { id: true, inicio: true, fim: true, situacao: true, candidatos: true } }) : [];
+  const porId = new Map(campanhas.map((c) => [c.id, c]));
+  for (const anuncio of anuncios) {
+    anuncio.convites = anuncio.convites.map((convite) => {
+      const campanha = convite.id ? porId.get(String(convite.id)) : null;
+      if (!campanha) return { ...convite, inicio: null, fim: null, motivo: "Campanha ainda não lida pelo Rise: entre pelo painel do ML." };
+      const viva = SITUACOES_VIVAS.includes(campanha.situacao) && (!campanha.fim || campanha.fim.getTime() > agora.getTime());
+      const candidato = (Array.isArray(campanha.candidatos) ? campanha.candidatos : []).find((c) => c?.anuncioId === anuncio.id);
+      const precos = candidato
+        ? { precoSugerido: candidato.precoSugerido ?? convite.precoSugerido, precoMinimo: candidato.precoMinimo ?? null, precoMaximo: candidato.precoMaximo ?? null, mlBancaPercentual: candidato.meli_percentage ?? convite.mlBancaPercentual }
+        : {};
+      return {
+        ...convite,
+        ...precos,
+        inicio: campanha.inicio?.toISOString() ?? null,
+        fim: campanha.fim?.toISOString() ?? null,
+        motivo: !viva ? "Esta campanha já foi encerrada." : !candidato ? "O ML não lista este anúncio como candidato da campanha." : null,
+      };
+    });
+  }
+}
 
 /**
  * O que a janela "Promocao" da Central precisa para contar o lucro e o piso NA TELA (spec 2026-12-04, secao 6): so dado,
@@ -85,6 +115,7 @@ export async function lerParaPromocao(produtoId, { ml = null, taxasLI } = {}) {
       }
     }),
   );
+  await juntarCampanhasAosConvites(anuncios);
   // A unidade primeiro, depois os kits do menor para o maior: e a ordem em que o dono pensa o desconto.
   anuncios.sort((a, b) => (a.unidades ?? 999) - (b.unidades ?? 999) || String(a.codigo).localeCompare(String(b.codigo)));
 

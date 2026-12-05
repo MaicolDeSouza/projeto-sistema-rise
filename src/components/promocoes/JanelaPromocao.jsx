@@ -1,20 +1,23 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ExternalLink, LayoutList, Loader2, Mail, X } from "lucide-react";
 
-import { criarPromocaoAcao, lerParaPromocaoAcao } from "@/app/canais-de-venda/promocoes/acoes";
+import { criarPromocaoAcao, entrarNaCampanhaAcao, lerParaPromocaoAcao } from "@/app/canais-de-venda/promocoes/acoes";
 import Pergunta from "@/components/compras/Pergunta";
 import { diaDeSP, fimDoUltimoDia, inicioDoDia, somarDias } from "@/components/promocoes/datas";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { linkDoAnuncioML, linkDoPainelML } from "@/lib/canaisDeVenda/ml/rotulos";
 import { emDinheiro } from "@/lib/dinheiro";
+import { propsDoFundo } from "@/lib/fundoDaJanela";
+import { DESCONTO_MINIMO_ML, DIAS_MAXIMOS, faixasDasAmostras, lucroLojaBalcao, lucroML, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
 
 // O mesmo botao de link do rodape do editor do ML (`EditorAnuncioML.jsx`), para as duas janelas parecerem iguais.
 const CLASSE_DO_LINK = "inline-flex shrink-0 items-center gap-1.5 rounded-md border border-borda px-3.5 py-2 font-medium text-acento hover:bg-fundo";
-import { propsDoFundo } from "@/lib/fundoDaJanela";
-import { DESCONTO_MINIMO_ML, DIAS_MAXIMOS, faixasDasAmostras, lucroLojaBalcao, lucroML, pisoLojaBalcao, pisoML, validarPromocao } from "@/lib/promocoes/regras";
+// O preco com que se entra num convite: o sugerido pelo ML, senao o maior da faixa (a mesma escolha da janela da campanha).
+const precoDoConvite = (c) => c.precoSugerido ?? c.precoMaximo ?? c.precoMinimo ?? null;
+const diaCurto = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }) : null);
 
 const ATALHOS = [5, 10, 15, 20];
 const centavos = (valor) => Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
@@ -211,7 +214,20 @@ export default function JanelaPromocao({ linha, aoFechar }) {
         ? null
         : validarPromocao({ grupo: "ML", precoPromocional: preco, precoAtual: anuncio.preco, piso: conta?.piso ?? null, inicio, fim, lucroNoPreco: lucro });
     const motivo = anuncio.erro ?? (preco === null ? "informe o preço da promoção" : validacao.ok ? null : validacao.motivo);
-    return { anuncio, preco, lucro, lucroHoje, piso: conta?.piso ?? null, motivo, marcado: anuncioML(anuncio.id).marcado && !anuncio.erro };
+    const estado = anuncioML(anuncio.id);
+    const convites = anuncio.convites.map((c) => {
+      const precoC = precoDoConvite(c);
+      const lucroC = conta && precoC !== null ? lucroML({ preco: precoC, custo: anuncio.custo, taxas: conta.faixas.taxas, frete: conta.faixas.frete, imposto: dados.imposto, mlBancaPercentual: c.mlBancaPercentual ?? 0 }) : null;
+      const motivoC =
+        anuncio.erro ??
+        (estado.agendado ? "Este anúncio já tem promoção agendada." : null) ??
+        c.motivo ??
+        (precoC === null ? "O convite não traz preço." : null) ??
+        (lucroC === null ? "Sem as taxas do anúncio para contar o lucro." : null) ??
+        (lucroC < 0 ? "Dá prejuízo neste preço." : null);
+      return { convite: c, preco: precoC, lucro: lucroC, motivo: motivoC };
+    });
+    return { anuncio, preco, lucro, lucroHoje, piso: conta?.piso ?? null, motivo, convites, marcado: estado.marcado && !anuncio.erro };
   });
   const marcadosML = linhasML.filter((l) => l.marcado);
   const motivoML = (() => {
@@ -225,6 +241,17 @@ export default function JanelaPromocao({ linha, aoFechar }) {
   const motivo = aba === "loja" ? motivoLoja : motivoML;
   // Os links do anuncio no rodape, como no editor do ML: so na aba do ML e com um anuncio so (com varios, nao se saberia de qual).
   const mlbDoRodape = aba === "ml" && dados?.ml.anuncios.length === 1 && linkDoAnuncioML(dados.ml.anuncios[0].mlb) ? dados.ml.anuncios[0].mlb : null;
+
+  async function entrar(l, c) {
+    setOcupado(true);
+    setErros([]);
+    const resposta = await entrarNaCampanhaAcao(c.convite.id, [{ anuncioId: l.anuncio.id, preco: c.preco }]);
+    setOcupado(false);
+    const r = resposta?.ok ? resposta.resultados?.[0] : null;
+    if (!r?.ok) return setErros([`${l.anuncio.codigo}: ${r?.erro ?? resposta?.erro ?? "não foi possível entrar na campanha."}`]);
+    setAnunciosML((atual) => ({ ...atual, [l.anuncio.id]: { ...atual[l.anuncio.id], marcado: false, agendado: true } }));
+    setFeito([`${l.anuncio.codigo}: ${c.convite.nome}, ${emDinheiro(c.preco)}${c.convite.fim ? ` até ${diaCurto(c.convite.fim)}` : ""}.`]);
+  }
 
   async function aplicar() {
     setOcupado(true);
@@ -469,7 +496,8 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                           const { anuncio } = l;
                           const estado = anuncioML(anuncio.id);
                           return (
-                            <tr key={anuncio.id} className={anuncio.erro || estado.agendado ? "text-suave" : ""} title={anuncio.erro ?? undefined}>
+                            <Fragment key={anuncio.id}>
+                            <tr className={anuncio.erro || estado.agendado ? "text-suave" : ""} title={anuncio.erro ?? undefined}>
                               <td className="px-2 py-2">
                                 <input
                                   type="checkbox"
@@ -489,13 +517,6 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                                   {anuncio.unidades !== 1 && <span>{anuncio.unidades ? `Kit de ${anuncio.unidades}` : "Kit"}</span>}
                                   {estado.agendado && <span className="text-emerald-800">agendada</span>}
                                 </span>
-                                {anuncio.convites.map((c) => (
-                                  <span key={c.id ?? c.nome} className="flex items-center gap-1 text-xs text-sky-800">
-                                    <Mail size={12} aria-hidden="true" className="shrink-0" />
-                                    {c.nome}
-                                    {c.mlBancaPercentual ? ` (ML banca ${c.mlBancaPercentual}%)` : ""}
-                                  </span>
-                                ))}
                                 {/* Com um anuncio so, os links moram no rodape (pedido do dono em 04/12/2026, igual ao editor do ML); com varios, cada linha leva os seus. */}
                                 {dados.ml.anuncios.length > 1 && (
                                 <span className="mt-1 flex gap-2">
@@ -535,6 +556,39 @@ export default function JanelaPromocao({ linha, aoFechar }) {
                                 </span>
                               </td>
                             </tr>
+                            {/* Uma linha por campanha do ML (pedido do dono em 04/12/2026): o preco do convite, o lucro ja com o que o ML banca e o Entrar, sem ir ao painel. */}
+                            {l.convites.map((c) => (
+                              <tr key={c.convite.id ?? c.convite.nome} className="bg-sky-50/40 text-xs">
+                                <td />
+                                <td className="px-2 py-1.5">
+                                  <span className="flex items-center gap-1 text-sky-800">
+                                    <Mail size={12} aria-hidden="true" className="shrink-0" />
+                                    <span>
+                                      {c.convite.nome}
+                                      {c.convite.mlBancaPercentual ? <span className="text-suave"> · ML banca {c.convite.mlBancaPercentual}%</span> : null}
+                                      {c.convite.fim ? <span className="text-suave"> · até {diaCurto(c.convite.fim)}</span> : null}
+                                    </span>
+                                  </span>
+                                </td>
+                                <td />
+                                <td className="whitespace-nowrap px-2 py-1.5 tabular-nums">{c.preco !== null ? emDinheiro(c.preco) : "—"}</td>
+                                <td className="px-2 py-1.5">
+                                  <span className="flex items-center justify-end gap-2">
+                                    {c.lucro !== null ? <Lucro rotulo="" valor={c.lucro} /> : <span className="text-suave">—</span>}
+                                    <button
+                                      type="button"
+                                      onClick={() => entrar(l, c)}
+                                      disabled={ocupado || Boolean(c.motivo)}
+                                      title={c.motivo ?? `Entra nesta campanha com ${c.preco !== null ? emDinheiro(c.preco) : ""}; o Rise envia ao ML em até 5 minutos.`}
+                                      className="rounded border border-acento px-2 py-0.5 font-medium text-acento hover:bg-acento hover:text-white disabled:cursor-not-allowed disabled:border-borda disabled:text-suave disabled:hover:bg-transparent"
+                                    >
+                                      Entrar
+                                    </button>
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                            </Fragment>
                           );
                         })}
                       </tbody>

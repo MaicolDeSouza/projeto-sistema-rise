@@ -1776,6 +1776,22 @@ try {
     conferir("Regra: sem campanha o 5% continua", [validarPromocao(v).ok, validarPromocao({ ...v, campanhaId: "X" }).ok], [false, true]);
     await prisma.campanhaML.deleteMany({ where: { id: "ZZ-CAMP-2" } });
     await zerar();
+
+    // Janela "Promocao": cada convite ganha a campanha gravada (periodo, preco do candidato e se da para entrar por ela).
+    const { juntarCampanhasAosConvites } = await import("../src/lib/promocoes/janela.js");
+    await prisma.campanhaML.deleteMany({ where: { id: { in: ["ZZ-CJ-1", "ZZ-CJ-2"] } } });
+    await prisma.campanhaML.create({
+      data: { id: "ZZ-CJ-1", tipo: "DEAL", nome: "ZZ Janela 1", inicio: new Date("2026-12-01T03:00:00Z"), fim: new Date("2026-12-18T03:00:00Z"), situacao: "started", candidatos: [{ anuncioId: "ZZ-A1", precoSugerido: 90, precoMinimo: 80, precoMaximo: 95, meli_percentage: 4.8 }] },
+    });
+    await prisma.campanhaML.create({ data: { id: "ZZ-CJ-2", tipo: "DEAL", nome: "ZZ Janela 2", inicio: null, fim: new Date("2026-12-01T03:00:00Z"), situacao: "started", candidatos: [{ anuncioId: "ZZ-A1" }] } });
+    const anunciosJ = [{ id: "ZZ-A1", convites: [{ id: "ZZ-CJ-1", nome: "a", precoSugerido: 99, mlBancaPercentual: 1 }, { id: "ZZ-CJ-2", nome: "b" }, { id: "NAO-LIDA", nome: "c" }] }, { id: "ZZ-A2", convites: [{ id: "ZZ-CJ-1", nome: "a" }] }];
+    await juntarCampanhasAosConvites(anunciosJ, agora);
+    const [cj1, cj2, cj3] = anunciosJ[0].convites;
+    conferir("Janela: convite com campanha viva traz o preco e o % do candidato, o fim e nenhum motivo", [cj1.precoSugerido, cj1.precoMaximo, cj1.mlBancaPercentual, cj1.fim, cj1.motivo], [90, 95, 4.8, "2026-12-18T03:00:00.000Z", null]);
+    conferir("Janela: campanha que ja acabou vem com o motivo", /encerrada/.test(cj2.motivo ?? ""), true);
+    conferir("Janela: convite que o worker ainda nao gravou manda ao painel", /painel/.test(cj3.motivo ?? ""), true);
+    conferir("Janela: anuncio fora dos candidatos nao entra", /candidato/.test(anunciosJ[1].convites[0].motivo ?? ""), true);
+    await prisma.campanhaML.deleteMany({ where: { id: { in: ["ZZ-CJ-1", "ZZ-CJ-2"] } } });
   }
 } finally {
   await limpar();
