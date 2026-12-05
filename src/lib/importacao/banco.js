@@ -3,7 +3,7 @@ import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
 import { fatorDoItem, numeroDoPedido } from "@/lib/compras/regras";
 import { formatarNcm, ncmSoDigitos } from "@/lib/importacao/numeros";
-import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
+import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
 import { urlDe } from "@/lib/arquivos";
 
 /**
@@ -170,8 +170,8 @@ function cenarioParaConta(c) {
  * Os cenarios como a conta os recebe: peso bruto e volume automaticos (soma dos itens + % de embalagem) quando nao foram
  * digitados, e as despesas da rota mais as fixas do estudo que valem em cada um. O mesmo que o editor faz ao vivo.
  */
-function cenariosDaConta(cenarios, itensConta, { percentualEmbalagem, despesasFixas }) {
-  const automaticos = automaticosDosItens(itensConta, percentualEmbalagem);
+function cenariosDaConta(cenarios, itensConta, { percentualEmbalagem, percentualAcomodacao, despesasFixas }) {
+  const automaticos = automaticosDosItens(itensConta, percentualEmbalagem, percentualAcomodacao);
   return cenarios.map((c) => ({ ...cenarioComAutomaticos(c, automaticos), despesas: despesasDaConta(c.despesas, despesasFixas, c.fixas) }));
 }
 
@@ -192,6 +192,7 @@ export async function lerEstudo(id) {
     cotacao: num(resto.cotacao),
     embalagemUsd: num(resto.embalagemUsd),
     percentualEmbalagem: num(resto.percentualEmbalagem),
+    percentualAcomodacao: num(resto.percentualAcomodacao),
     despesasFixas: Array.isArray(resto.despesasFixas) ? resto.despesasFixas : [],
     fornecedor,
   };
@@ -370,6 +371,11 @@ export async function salvarEstudo(id, { cabecalho = {}, itens, cenarios } = {})
     if (!Number.isFinite(v) || v < 0 || v > 5) throw erro("O % de embalagem precisa estar entre 0 e 500%.");
     dadoCabecalho.percentualEmbalagem = v;
   }
+  if (cabecalho.percentualAcomodacao !== undefined) {
+    const v = vazio(cabecalho.percentualAcomodacao) ? PERCENTUAL_ACOMODACAO_PADRAO : paraNumero(cabecalho.percentualAcomodacao);
+    if (!Number.isFinite(v) || v < 0 || v > 20) throw erro("O % de acomodação precisa estar entre 0 e 2000%.");
+    dadoCabecalho.percentualAcomodacao = v;
+  }
   if (cabecalho.despesasFixas !== undefined) dadoCabecalho.despesasFixas = conferirFixas(cabecalho.despesasFixas);
 
   let itensPreparados = null;
@@ -434,6 +440,7 @@ export async function listarEstudos({ busca, ordenar, direcao, pagina = 1, porPa
         itens,
         cenarios: cenariosDaConta(s.cenarios.map(cenarioParaConta), itens, {
           percentualEmbalagem: num(s.percentualEmbalagem),
+          percentualAcomodacao: num(s.percentualAcomodacao),
           despesasFixas: Array.isArray(s.despesasFixas) ? s.despesasFixas : [],
         }),
       });

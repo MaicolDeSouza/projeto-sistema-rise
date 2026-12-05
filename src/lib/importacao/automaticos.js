@@ -5,6 +5,12 @@
  */
 
 export const PERCENTUAL_EMBALAGEM_PADRAO = 0.15;
+/**
+ * Quanto o volume embarcado passa do volume das pecas nuas (medida x quantidade): saquinho, caixa e folga. 250% (3,5 vezes)
+ * veio de carga real de modulos (caixa de 1.000 reles, 46x32x32 cm, ~3,4 vezes a peca) e da densidade usual de eletronicos
+ * embalados (150 a 350 kg/m3); pedido do dono em 05/12/2026. Os 15% de embalagem ficam so para o peso.
+ */
+export const PERCENTUAL_ACOMODACAO_PADRAO = 2.5;
 
 const finito = (n) => typeof n === "number" && Number.isFinite(n);
 const arredondar = (n, casas) => Math.round(n * 10 ** casas) / 10 ** casas;
@@ -47,12 +53,16 @@ export const pesoDosItens = (itens) => itens.reduce((s, i) => s + (finito(i.peso
 /** Soma dos volumes das linhas (m3), com os estimados. */
 export const volumeDosItens = (itens) => volumesDosItens(itens).reduce((s, v) => s + (v.valor ?? 0), 0);
 
-/** Peso bruto e volume automaticos de um cenario: soma dos itens + % de embalagem (3 casas no peso, 4 no volume, as do banco). */
-export function automaticosDosItens(itens, percentual = PERCENTUAL_EMBALAGEM_PADRAO) {
+/**
+ * Peso bruto e volume automaticos de um cenario (3 casas no peso, 4 no volume, as do banco): o peso e a soma dos itens +
+ * % de embalagem; o volume e a soma dos itens + % de acomodacao (a embalagem nao entra de novo no volume).
+ */
+export function automaticosDosItens(itens, percentual = PERCENTUAL_EMBALAGEM_PADRAO, acomodacao = PERCENTUAL_ACOMODACAO_PADRAO) {
   const p = finito(percentual) && percentual >= 0 ? percentual : PERCENTUAL_EMBALAGEM_PADRAO;
+  const a = finito(acomodacao) && acomodacao >= 0 ? acomodacao : PERCENTUAL_ACOMODACAO_PADRAO;
   return {
     pesoBrutoKg: arredondar(pesoDosItens(itens) * (1 + p), 3),
-    volumeM3: arredondar(volumeDosItens(itens) * (1 + p), 4),
+    volumeM3: arredondar(volumeDosItens(itens) * (1 + a), 4),
   };
 }
 

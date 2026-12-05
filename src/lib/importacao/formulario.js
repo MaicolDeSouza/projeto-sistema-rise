@@ -1,4 +1,4 @@
-import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
+import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
 import { formatarNcm, lerNumeroBrasileiro, ncmSoDigitos, percentualParaFracao } from "@/lib/importacao/numeros";
 
 /**
@@ -263,10 +263,11 @@ export function cenarioParaConta(f, extra = {}) {
   return extra.automaticos ? cenarioComAutomaticos(conta, extra.automaticos) : conta;
 }
 
-/** Peso bruto e volume automaticos dos itens do formulario (+ % de embalagem, digitado em %). */
-export function automaticosDoFormulario(itensConta, percentualTexto) {
+/** Peso bruto (+ % de embalagem) e volume (+ % de acomodacao) automaticos dos itens do formulario; os dois digitados em %. */
+export function automaticosDoFormulario(itensConta, percentualTexto, acomodacaoTexto) {
   const p = lerNumeroBrasileiro(String(percentualTexto ?? "").replace("%", ""));
-  return automaticosDosItens(itensConta, p === null ? PERCENTUAL_EMBALAGEM_PADRAO : percentualParaFracao(p));
+  const a = lerNumeroBrasileiro(String(acomodacaoTexto ?? "").replace("%", ""));
+  return automaticosDosItens(itensConta, p === null ? PERCENTUAL_EMBALAGEM_PADRAO : percentualParaFracao(p), a === null ? PERCENTUAL_ACOMODACAO_PADRAO : percentualParaFracao(a));
 }
 
 export function despesasParaEnvio(despesas, rotulo) {

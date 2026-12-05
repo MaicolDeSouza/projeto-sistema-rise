@@ -4272,6 +4272,9 @@ model EstudoImportacao {
   /// Acrescimo de embalagem sobre a soma dos pesos e volumes dos itens (fracao; 0.15 = 15%), para o peso bruto e o
   /// volume automaticos dos cenarios (05/12/2026).
   percentualEmbalagem Decimal          @default(0.15) @db.Decimal(7, 4)
+  /// Acrescimo de ACOMODACAO sobre a soma dos volumes dos itens (fracao; 2.5 = 250%): a peca nua vira saquinho, caixa e
+  /// folga. So o volume automatico dos cenarios usa; o peso segue o percentualEmbalagem (05/12/2026).
+  percentualAcomodacao Decimal         @default(2.5) @db.Decimal(7, 4)
   /// Despesas fixas comuns aos 3 cenarios (despachante, consultoria): [{ id, nome, moeda, valor, entra }].
   despesasFixas       Json             @default("[]")
   excluidoEm          DateTime?

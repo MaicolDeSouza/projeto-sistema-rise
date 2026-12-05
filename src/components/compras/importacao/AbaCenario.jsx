@@ -88,6 +88,8 @@ export default function AbaCenario({
   automaticos,
   percentualEmbalagem,
   aoMudarPercentual,
+  percentualAcomodacao,
+  aoMudarAcomodacao,
   fixas,
   mudarFormulario,
   taxa,
@@ -108,7 +110,9 @@ export default function AbaCenario({
   const percentual = percentualEmbalagem || "15";
   const fatorEmbalagem = 1 + (lerNumeroBrasileiro(String(percentual).replace("%", "")) ?? 15) / 100;
   const somaPeso = automaticos.pesoBrutoKg / fatorEmbalagem;
-  const somaVolume = automaticos.volumeM3 / fatorEmbalagem;
+  // O volume nao leva a embalagem: leva a acomodacao (peca nua -> saquinho, caixa e folga).
+  const acomodacao = percentualAcomodacao || "250";
+  const somaVolume = automaticos.volumeM3 / (1 + (lerNumeroBrasileiro(String(acomodacao).replace("%", "")) ?? 250) / 100);
   const digitarPeso = (texto) => mudar(texto.trim() === "" ? { pesoBrutoKg: "", pesoBrutoManual: false } : { pesoBrutoKg: texto, pesoBrutoManual: true });
   const digitarVolume = (texto) => mudar(texto.trim() === "" ? { volumeM3: "", volumeManual: false } : { volumeM3: texto, volumeManual: true });
   // Digitado igual ao calculado volta a ser automatico ao sair do campo.
@@ -190,7 +194,7 @@ export default function AbaCenario({
           </Campo>
           <Campo
             rotulo="Volume (m³)"
-            ajuda={cenario.volumeManual ? `Digitado. Soma dos itens: ${numeroCurto(somaVolume)} m³ + ${percentual}% = ${numeroCurto(automaticos.volumeM3)} m³. Apague para voltar ao calculado.` : `Soma da coluna m³ dos itens: ${numeroCurto(somaVolume)} m³ + ${percentual}%.`}
+            ajuda={cenario.volumeManual ? `Digitado. Soma dos itens: ${numeroCurto(somaVolume)} m³ + ${acomodacao}% de acomodação = ${numeroCurto(automaticos.volumeM3)} m³. Apague para voltar ao calculado.` : `Soma da coluna m³ dos itens: ${numeroCurto(somaVolume)} m³ + ${acomodacao}% de acomodação.`}
           >
             <input
               value={cenario.volumeManual ? cenario.volumeM3 : volumeAuto}
@@ -200,8 +204,11 @@ export default function AbaCenario({
               className={`${campo} text-right tabular-nums ${cenario.volumeManual ? DIGITADO : ""}`}
             />
           </Campo>
-          <Campo rotulo="% emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso e o volume dos itens. Vale para os 3 cenários.">
+          <Campo rotulo="% emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso dos itens. Vale para os 3 cenários.">
             <input value={percentualEmbalagem} onChange={(e) => aoMudarPercentual(e.target.value)} inputMode="decimal" placeholder="15" className={`${campo} text-right tabular-nums`} />
+          </Campo>
+          <Campo rotulo="% acom." ajuda="Acomodação: quanto o volume embarcado passa do volume das peças (saquinhos, caixas e folga). 250% = 3,5 vezes a medida das peças. Vale para os 3 cenários; troque pelo volume do packing list quando tiver.">
+            <input value={percentualAcomodacao} onChange={(e) => aoMudarAcomodacao(e.target.value)} inputMode="decimal" placeholder="250" className={`${campo} text-right tabular-nums`} />
           </Campo>
           {!maritimo && (
             <Campo rotulo="Divisor" ajuda={`Peso volumétrico = m³ × divisor. Cobra-se o maior entre o peso bruto e o volumétrico. Padrão do ${NOME_DO_CENARIO[tipo]}: ${DIVISOR_PADRAO[tipo]}.`}>

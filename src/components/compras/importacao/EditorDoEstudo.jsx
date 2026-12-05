@@ -11,7 +11,7 @@ import Pergunta from "@/components/compras/Pergunta";
 import { marcarTelaIniciada } from "@/components/mercados/NavegacaoDoTopo";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
-import { PERCENTUAL_EMBALAGEM_PADRAO, pesoDosItens, volumeDosItens } from "@/lib/importacao/automaticos";
+import { PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO, pesoDosItens, volumeDosItens } from "@/lib/importacao/automaticos";
 import { calcularCenario } from "@/lib/importacao/calculo";
 import {
   automaticosDoFormulario,
@@ -49,15 +49,16 @@ function formularioInicial(estudo, itens, cenarios, tabela) {
     rateio: estudo.rateio,
     regimeDaVisao: regimeEmMinusculo(estudo.regimeDaVisao),
     percentualEmbalagem: emPercentual(estudo.percentualEmbalagem ?? PERCENTUAL_EMBALAGEM_PADRAO),
+    percentualAcomodacao: emPercentual(estudo.percentualAcomodacao ?? PERCENTUAL_ACOMODACAO_PADRAO),
     fixas: (estudo.despesasFixas ?? []).map(fixaParaFormulario),
     itens: itens.map((i) => itemParaFormulario(i, tabela)),
     cenarios: Object.fromEntries(TIPOS.map((tipo) => [tipo, cenarioParaFormulario(cenarios.find((c) => c.tipo === tipo) ?? { tipo })])),
   };
 }
 
-const fracaoDoPercentual = (texto) => {
+const fracaoDoPercentual = (texto, padrao = PERCENTUAL_EMBALAGEM_PADRAO) => {
   const p = lerNumeroBrasileiro(String(texto ?? "").replace("%", ""));
-  return p === null ? PERCENTUAL_EMBALAGEM_PADRAO : percentualParaFracao(p);
+  return p === null ? padrao : percentualParaFracao(p);
 };
 
 /**
@@ -66,11 +67,10 @@ const fracaoDoPercentual = (texto) => {
  */
 function contar({ f, itensConta, taxa, embalagemUsd, fora = null }) {
   const itens = fora ? itensConta.filter((i) => !fora.has(i.id)) : itensConta;
-  const automaticos = automaticosDoFormulario(itens, f.percentualEmbalagem);
+  const automaticos = automaticosDoFormulario(itens, f.percentualEmbalagem, f.percentualAcomodacao);
   const tirados = fora ? itensConta.filter((i) => fora.has(i.id)) : [];
-  const fator = 1 + fracaoDoPercentual(f.percentualEmbalagem);
-  const menosPeso = pesoDosItens(tirados) * fator;
-  const menosVolume = volumeDosItens(tirados) * fator;
+  const menosPeso = pesoDosItens(tirados) * (1 + fracaoDoPercentual(f.percentualEmbalagem));
+  const menosVolume = volumeDosItens(tirados) * (1 + fracaoDoPercentual(f.percentualAcomodacao, PERCENTUAL_ACOMODACAO_PADRAO));
   const saida = {};
   for (const tipo of TIPOS) {
     const cenario = f.cenarios[tipo];
@@ -140,7 +140,7 @@ export default function EditorDoEstudo({
   const taxa = lerNumeroBrasileiro(f.cotacao);
   const embalagemUsd = lerNumeroBrasileiro(f.embalagemUsd) ?? 0;
   const itensConta = useMemo(() => f.itens.map((item) => itemParaConta(item, tabela)), [f.itens, tabela]);
-  const automaticos = useMemo(() => automaticosDoFormulario(itensConta, f.percentualEmbalagem), [itensConta, f.percentualEmbalagem]);
+  const automaticos = useMemo(() => automaticosDoFormulario(itensConta, f.percentualEmbalagem, f.percentualAcomodacao), [itensConta, f.percentualEmbalagem, f.percentualAcomodacao]);
   const calculos = useMemo(() => contar({ f, itensConta, taxa, embalagemUsd }), [f, itensConta, taxa, embalagemUsd]);
   // Item que saiu da lista deixa de ser simulado.
   const simuladosValidos = useMemo(() => new Set([...simulados].filter((chave) => f.itens.some((i) => i.chave === chave))), [simulados, f.itens]);
@@ -158,6 +158,7 @@ export default function EditorDoEstudo({
     const auto = automaticosDoFormulario(
       form.itens.map((item) => itemParaConta(item, tabela)),
       form.percentualEmbalagem,
+      form.percentualAcomodacao,
     );
     return {
       cabecalho: {
@@ -169,6 +170,7 @@ export default function EditorDoEstudo({
         rateio: form.rateio,
         regimeDaVisao: form.regimeDaVisao.toUpperCase(),
         percentualEmbalagem: fracaoDoPercentual(form.percentualEmbalagem),
+        percentualAcomodacao: fracaoDoPercentual(form.percentualAcomodacao, PERCENTUAL_ACOMODACAO_PADRAO),
         despesasFixas: fixasParaEnvio(form.fixas),
       },
       itens: form.itens.map(itemParaEnvio),
@@ -301,6 +303,8 @@ export default function EditorDoEstudo({
                 automaticos={automaticos}
                 percentualEmbalagem={f.percentualEmbalagem}
                 aoMudarPercentual={(percentualEmbalagem) => mudar({ percentualEmbalagem })}
+                percentualAcomodacao={f.percentualAcomodacao}
+                aoMudarAcomodacao={(percentualAcomodacao) => mudar({ percentualAcomodacao })}
                 fixas={f.fixas}
                 mudarFormulario={mudar}
                 taxa={taxa ?? 0}

@@ -267,7 +267,9 @@ conferir("volume: cadastro, digitado, estimado pelo peso e sem como estimar", vo
   ["ESTIMADO", 0.026],
   [null, null],
 ]);
-conferir("peso bruto e volume automaticos = soma + 15%", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }]), { pesoBrutoKg: 23, volumeM3: 0.0115 });
+conferir("peso bruto = soma + 15% e volume = soma + 250% de acomodacao", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }]), { pesoBrutoKg: 23, volumeM3: 0.035 });
+conferir("acomodacao informada vale so para o volume", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }], 0.15, 1), { pesoBrutoKg: 23, volumeM3: 0.02 });
+conferir("acomodacao invalida cai no padrao", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }], 0.15, -1).volumeM3, 0.035);
 conferir("percentual invalido cai no padrao", A.automaticosDosItens([{ quantidade: 1, pesoKg: 100 }], -1).pesoBrutoKg, 115);
 conferir(
   "cenario: manual fica, automatico segue os itens",
