@@ -1808,6 +1808,11 @@ abrem sem sessão. Os códigos são os mesmos ROBxxxx da planilha (ROB0011 R$11,
   (estoque 0, com o preço de referência; o mesmo código nas duas fica com o disponível), `a_chegar` com a previsão em
   `aChegarPrevisao` ("Chegada prevista 22/01: 500 un."; o `comoProduto` passou a aceitar a previsão pronta do leitor, só quando
   há valor) e a foto com o endereço do portal.
+- **Promoções:** o `preco` do `/api/catalogo` é o PROMOCIONAL nos itens em promoção (ROB0477: 7,89 no catálogo, 9,89 normal,
+  medido depois do 1º deploy). O leitor baixa também `/api/promocoes` (obrigatório: sem ele a varredura falha) e grava o
+  `precoAntigo` como normal e o `precoNovo` como promocional (`precoPromocional` do bruto; o `comoProduto` passou a aceitar).
+- **NO AR em 04.12.2026.177** (commit `b52eea85`), `NIGHTECH_SENHA` no `.env` da VPS e do PC (posta pelo dono). 1ª varredura
+  pelo portal: 1.117 produtos, 3 ausentes da lista (NC0005, NC0050, NC0051), ROB0477 normal 9,89 e promocional 7,89.
 - **Conferir sem gravar:** `node scripts/nightech-portal-conferir.js` (no PC ou, pela entrada do comando, no `worker` da VPS):
   baixa, lê e compara com o banco. Testes no `teste:extracao` (portal falso, sem rede).
 - **Em Montagem é a modalidade `MONTAGEM`** (`modalidadeDoArquivo`, título "Benser · Em Montagem"); lê o ao vivo da reserva
