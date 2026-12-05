@@ -6,6 +6,7 @@ import { negarSemAcesso, negarSemAcessos } from "@/lib/acessos/servidor";
 import {
   buscarNaListaDoFornecedor,
   criarEstudo,
+  criarEstudoDoPedido,
   excluirAliquota,
   excluirEstudo,
   excluirModelo,
@@ -33,6 +34,20 @@ export async function novoEstudoAcao({ titulo, fornecedorId } = {}) {
   } catch (erro) {
     console.error("[importacao] novo estudo falhou:", erro);
     return { ok: false, erro: mensagemDe(erro, "Não foi possível criar o estudo agora.") };
+  }
+}
+
+/** "Iniciar estudo de importação" do pedido de compra: copia o pedido para um estudo novo (o pedido não muda). */
+export async function iniciarEstudoDoPedidoAcao(pedidoId) {
+  const negado = await negarSemAcesso(RECURSO, "editar");
+  if (negado) return negado;
+  try {
+    const { id, numero } = await criarEstudoDoPedido(String(pedidoId ?? ""));
+    revalidatePath("/compras", "layout");
+    return { ok: true, id, numero };
+  } catch (erro) {
+    console.error("[importacao] estudo do pedido falhou:", erro);
+    return { ok: false, erro: mensagemDe(erro, "Não foi possível iniciar o estudo agora.") };
   }
 }
 

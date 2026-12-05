@@ -522,13 +522,13 @@ export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 
  * Copia um pedido de compra para um estudo novo (so le o pedido). Cada item vem na ordem do pedido, na unidade do
  * fornecedor. O preco em dolar e o da lista do fornecedor quando o vinculo acha o coletado; senao e o `precoUnitario` do
  * pedido (que ja tem o fator da importacao dentro) em dolar: ÷ cotacao ÷ fator do fornecedor. Sem coluna para a origem do
- * preco, ela volta no resultado (`origensDoPreco`: "LISTA" ou "PEDIDO_CONVERTIDO", um por item).
+ * preco, ela volta no resultado (`origensDoPreco`: "LISTA", "PEDIDO_CONVERTIDO" ou "SEM_PRECO" quando o pedido nao tem preco, um por item).
  * @returns {Promise<{ id: string, numero: number, origensDoPreco: string[] }>}
  */
 export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
   const pedido = await prisma.pedidoDeCompra.findUnique({
     where: { id: pedidoDeCompraId },
-    include: { fornecedor: true, itens: { orderBy: { ordem: "asc" }, include: { produto: { select: { id: true, tituloBase: true, ncm: true, pesoKg: true } } } } },
+    include: { fornecedor: true, itens: { orderBy: { ordem: "asc" }, include: { produto: { select: { id: true, sku: true, tituloBase: true, ncm: true, pesoKg: true } } } } },
   });
   if (!pedido) throw erro("Pedido de compra não encontrado.");
   const c = cotacao ?? (await garantirCotacaoDoDia());
@@ -546,8 +546,11 @@ export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
     const vinculo = vinculos.find((v) => v.id === item.vinculoId) ?? vinculos.find((v) => v.produtoId === item.produtoId);
     const coletado = coletadoDoVinculo(vinculo, coletados);
     const daLista = coletado ? precoUsdDoColetado(coletado, c.valor) : null;
-    const usd = daLista ?? (num(item.precoUnitario) ?? 0) / c.valor / fator;
-    origensDoPreco.push(daLista !== null ? "LISTA" : "PEDIDO_CONVERTIDO");
+    // Preco nulo no pedido nunca vira US$ convertido: a coluna do estudo nao aceita nulo, entao fica o piso 0 e a
+    // origem "SEM_PRECO" (a observacao do estudo avisa para conferir).
+    const doPedido = num(item.precoUnitario);
+    const usd = daLista ?? (doPedido != null ? doPedido / c.valor / fator : 0);
+    origensDoPreco.push(daLista !== null ? "LISTA" : doPedido != null ? "PEDIDO_CONVERTIDO" : "SEM_PRECO");
     const nome = coletado?.nome ?? item.nomeNoFornecedor ?? vinculo?.descricao ?? null;
     return {
       descricao: nome || item.produto.tituloBase,
@@ -561,10 +564,18 @@ export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
     };
   });
 
+  // O que nao veio da lista do fornecedor fica dito na observacao do estudo (sem coluna propria para a origem do preco).
+  const rotulos = pedido.itens.map((i) => i.produto.sku || i.produto.tituloBase);
+  const avisos = [];
+  const convertidos = rotulos.filter((_, n) => origensDoPreco[n] === "PEDIDO_CONVERTIDO");
+  const semPreco = rotulos.filter((_, n) => origensDoPreco[n] === "SEM_PRECO");
+  if (convertidos.length) avisos.push(`Preço convertido do pedido (sem item na lista do fornecedor): ${convertidos.join(", ")}.`);
+  if (semPreco.length) avisos.push(`Sem preço no pedido (conferir): ${semPreco.join(", ")}.`);
+
   const estudo = await criarEstudo({ titulo: `Pedido ${numeroDoPedido(pedido.numero)}`, fornecedorId: pedido.fornecedorId, pedidoDeCompraOrigemId: pedido.id, cotacao: c });
   try {
     // Pelo mesmo caminho do Salvar: as aliquotas vem da tabela do NCM e a origem delas fica registrada.
-    await salvarEstudo(estudo.id, { itens });
+    await salvarEstudo(estudo.id, { itens, ...(avisos.length ? { cabecalho: { observacao: avisos.join(" ") } } : {}) });
   } catch (e) {
     await prisma.estudoImportacao.deleteMany({ where: { id: estudo.id } });
     throw e;

@@ -27,6 +27,7 @@ export default function EditorDoPedidoCompleto({
   podeEditar,
   podeLancar,
   podeCasar = false,
+  podeIniciarEstudo = false,
   podeEtiquetas = false,
   podeImprimirEtiquetas = false,
 }) {
@@ -169,7 +170,7 @@ export default function EditorDoPedidoCompleto({
     ),
   };
 
-  return <EditorPedido pedidoInicial={pedidoInicial} transportadoras={transportadoras} podeEditar={podeEditar} podeCasar={podeCasar} extras={extras} />;
+  return <EditorPedido pedidoInicial={pedidoInicial} transportadoras={transportadoras} podeEditar={podeEditar} podeCasar={podeCasar} podeIniciarEstudo={podeIniciarEstudo} extras={extras} />;
 }
 
 /** Todos os itens chegaram: pergunta se finaliza (nunca finaliza sozinho: pode haver segunda remessa). */

@@ -3,9 +3,10 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCheck, FileDown, Loader2, MoreVertical, RotateCcw, Send, Undo2 } from "lucide-react";
+import { ArrowLeft, CheckCheck, FileDown, Loader2, MoreVertical, RotateCcw, Send, Ship, Undo2 } from "lucide-react";
 
 import { adicionarItemAcao, desfazerCasamentoAliExpressAcao, mudarStatusAcao, reabrirPedidoAcao, salvarPedidoAcao } from "@/app/compras/acoes";
+import { iniciarEstudoDoPedidoAcao } from "@/app/compras/importacao/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { marcarTelaIniciada } from "@/components/mercados/NavegacaoDoTopo";
 import { faltaLancar } from "@/lib/compras/regras";
@@ -30,7 +31,7 @@ import TrilhaDoStatus from "./TrilhaDoStatus";
  * `extras` deixa as tarefas seguintes acrescentarem a coluna de chegada (lancar estoque), o arquivo da proposta e o
  * link do PDF sem reescrever este componente.
  */
-export default function EditorPedido({ pedidoInicial, transportadoras, podeEditar, podeCasar = false, extras = {} }) {
+export default function EditorPedido({ pedidoInicial, transportadoras, podeEditar, podeCasar = false, podeIniciarEstudo = false, extras = {} }) {
   const router = useRouter();
   // A lista de pedidos como estava (100 por pagina, busca, pagina): ver src/lib/ultimaListaDaTela.js.
   const irParaALista = () => {
@@ -104,6 +105,19 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
     aplicar(resposta.pedido);
     return resposta.pedido;
   }
+
+  // "Iniciar estudo de importação": copia o pedido para um estudo novo e abre o estudo; o pedido não muda.
+  const iniciarEstudo = () => {
+    setMenu(false);
+    iniciar(async () => {
+      const resposta = await iniciarEstudoDoPedidoAcao(pedido.id);
+      if (!resposta?.ok) {
+        setErroGeral(resposta?.erro ?? "Não foi possível iniciar o estudo.");
+        return;
+      }
+      router.push(`/compras/importacao/${resposta.id}`);
+    });
+  };
 
   const mudarStatus = (para) =>
     iniciar(async () => {
@@ -302,7 +316,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
               </span>
             )}
           </span>
-          {podeCancelar && (
+          {(podeCancelar || podeIniciarEstudo) && (
           <div className="relative">
             <button type="button" onClick={() => setMenu((aberto) => !aberto)} aria-label="Mais ações" aria-expanded={menu} className="rounded-md p-2 text-suave hover:bg-superficie hover:text-texto">
               <MoreVertical size={18} />
@@ -323,16 +337,28 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
                     <Undo2 size={15} /> Voltar para rascunho
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenu(false);
-                    setPergunta("cancelar");
-                  }}
-                  className="block w-full px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
-                >
-                  Cancelar pedido
-                </button>
+                {podeIniciarEstudo && (
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    onClick={iniciarEstudo}
+                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-fundo disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Ship size={15} /> Iniciar estudo de importação
+                  </button>
+                )}
+                {podeCancelar && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenu(false);
+                      setPergunta("cancelar");
+                    }}
+                    className="block w-full px-3 py-2 text-left text-sm text-rose-600 hover:bg-rose-50"
+                  >
+                    Cancelar pedido
+                  </button>
+                )}
               </div>
             )}
           </div>

@@ -405,6 +405,7 @@ try {
     await prisma.produtoColetado.create({ data: coletado("ZZ-IMP-B", "ZZ IMP Sensor", 11, 1.25) });
     const prodA = await prisma.produto.create({ data: { sku: "ZZ-IMP-P1", tituloBase: "ZZ IMP P1", ncm: "8473.30.49", pesoKg: 0.1 } });
     const prodB = await prisma.produto.create({ data: { sku: "ZZ-IMP-P2", tituloBase: "ZZ IMP P2", ncm: "9999.99.99", pesoKg: 0.05 } });
+    const prodC = await prisma.produto.create({ data: { sku: "ZZ-IMP-P3", tituloBase: "ZZ IMP P3", ncm: "9999.99.99", pesoKg: 0.02 } });
     const vincA = await prisma.produtoFornecedor.create({ data: { produtoId: prodA.id, fornecedorId: fornZz.id, codigo: "ZZ-IMP-A", descricao: "ZZ IMP Placa Arduino", precoFornecedor: 22, precoCusto: 10 } });
     await prisma.produtoFornecedor.create({ data: { produtoId: prodB.id, fornecedorId: fornZz.id, codigo: "ZZ-IMP-SEM", descricao: "ZZ IMP Sem lista", precoFornecedor: 22, precoCusto: 10 } });
     const pedidoZz = await prisma.pedidoDeCompra.create({
@@ -413,6 +414,7 @@ try {
         itens: { create: [
           { produtoId: prodA.id, vinculoId: vincA.id, quantidade: 100, precoUnitario: 22, ordem: 0 },
           { produtoId: prodB.id, quantidade: 50, precoUnitario: 22, ordem: 1 },
+          { produtoId: prodC.id, quantidade: 10, precoUnitario: null, ordem: 2 },
         ] },
       },
       include: { itens: { orderBy: { ordem: "asc" } } },
@@ -438,7 +440,13 @@ try {
     conferir(
       "item sem lista usa o preço do pedido convertido",
       [e.itens[1].quantidade, e.itens[1].precoUsd, e.itens[1].produtoColetadoId, e.itens[1].origemAliquotas, doPedido.origensDoPreco],
-      [50, 2, null, "SEM_NCM", ["LISTA", "PEDIDO_CONVERTIDO"]],
+      [50, 2, null, "SEM_NCM", ["LISTA", "PEDIDO_CONVERTIDO", "SEM_PRECO"]],
+    );
+    conferir("pedido com preco nulo nao vira US$ convertido: origem SEM_PRECO", [e.itens[2].quantidade, e.itens[2].precoUsd, doPedido.origensDoPreco[2]], [10, 0, "SEM_PRECO"]);
+    conferir(
+      "observacao do estudo diz o que veio do pedido e o que esta sem preco",
+      [e.estudo.observacao?.includes("Preço convertido do pedido (sem item na lista do fornecedor): ZZ-IMP-P2."), e.estudo.observacao?.includes("Sem preço no pedido (conferir): ZZ-IMP-P3."), e.estudo.observacao?.includes("ZZ-IMP-P1")],
+      [true, true, false],
     );
     const depois = JSON.stringify(await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoZz.id }, include: { itens: { orderBy: { ordem: "asc" } } } }));
     conferir("copiar nao altera o pedido", depois, antes);
