@@ -1,0 +1,404 @@
+{
+  "ncms": [
+    {
+      "ncm": "3917.32.90",
+      "ii": 0.16,
+      "observacao": "TEC",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "3926.90.90",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8302.20.00",
+      "ii": 0.144,
+      "observacao": "Alíquota aplicada (Anexo II)",
+      "ipi": 0.065,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8471.60.52",
+      "ii": 0.108,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8471.90.19",
+      "ii": 0.126,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8473.30.49",
+      "ii": 0.108,
+      "observacao": "TEC (10,8BIT)",
+      "ipi": 0.15,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8485.90.00",
+      "ii": 0.2,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8501.10.19",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0.065,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8504.40.10",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0.05,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8504.40.30",
+      "ii": 0.07,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.15,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8517.79.00",
+      "ii": 0.07200000000000001,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.15,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8518.40.00",
+      "ii": 0.2,
+      "observacao": "TEC",
+      "ipi": 0.15,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8519.81.90",
+      "ii": 0.18,
+      "observacao": "Alíquota aplicada (Anexo II)",
+      "ipi": 0.1625,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8524.91.00",
+      "ii": 0.07200000000000001,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.1,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8524.92.00",
+      "ii": 0.07200000000000001,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.1,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8531.20.00",
+      "ii": 0.126,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8531.80.00",
+      "ii": 0.162,
+      "observacao": "Alíquota aplicada (Anexo II)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8533.21.90",
+      "ii": 0.16,
+      "observacao": "TEC",
+      "ipi": 0.065,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8533.40.92",
+      "ii": 0.16,
+      "observacao": "TEC",
+      "ipi": 0.065,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8534.00.11",
+      "ii": 0.096,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.065,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8536.30.90",
+      "ii": 0.144,
+      "observacao": "Alíquota aplicada (Anexo II)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8536.49.00",
+      "ii": 0.16,
+      "observacao": "TEC",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8536.50.90",
+      "ii": 0.16,
+      "observacao": "TEC (BIT)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8536.90.90",
+      "ii": 0.16,
+      "observacao": "TEC",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8537.10.90",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8539.51.00",
+      "ii": 0.108,
+      "observacao": "TEC (10,8BIT)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8541.21.99",
+      "ii": 0,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.013,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8541.29.20",
+      "ii": 0.07200000000000001,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.013,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8541.41.21",
+      "ii": 0.07200000000000001,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.013,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8541.41.22",
+      "ii": 0,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.013,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8541.49.00",
+      "ii": 0,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.013,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8542.32.21",
+      "ii": 0.07200000000000001,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8542.39.99",
+      "ii": 0,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8543.20.00",
+      "ii": 0.126,
+      "observacao": "TEC (12,6BK)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8543.70.99",
+      "ii": 0.108,
+      "observacao": "TEC (10,8BIT)",
+      "ipi": 0.065,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8544.42.00",
+      "ii": 0.08,
+      "observacao": "LETEC (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.05,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "8544.49.00",
+      "ii": 0.16,
+      "observacao": "TEC",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9015.10.00",
+      "ii": 0.2,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9025.19.90",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9025.80.00",
+      "ii": 0.162,
+      "observacao": "Alíquota aplicada (Anexo II)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9026.10.29",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9027.10.00",
+      "ii": 0.126,
+      "observacao": "TEC (12,6BK)",
+      "ipi": 0,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9027.50.20",
+      "ii": 0.2,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9030.31.00",
+      "ii": 0.2,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9030.33.11",
+      "ii": 0.126,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9030.33.29",
+      "ii": 0.2,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9031.80.60",
+      "ii": 0.2,
+      "observacao": "LEBIT/BK (Anexo da Res. Gecex 272/2021)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9031.80.99",
+      "ii": 0.126,
+      "observacao": "TEC (12,6BK)",
+      "ipi": 0.0325,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9032.10.90",
+      "ii": 0.18,
+      "observacao": "TEC",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    },
+    {
+      "ncm": "9032.89.83",
+      "ii": 0.126,
+      "observacao": "TEC (12,6BIT)",
+      "ipi": 0.0975,
+      "pis": 0.021,
+      "cofins": 0.0965
+    }
+  ]
+}
