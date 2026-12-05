@@ -190,7 +190,13 @@ continua obrigatória.
   e as do Mercado Livre na série 2.
 - No Rise, Configurações guarda qual natureza é a da Loja Integrada. A nota gerada do pedido da loja recebe essa
   natureza antes de ir à Sefaz.
-- O dono precisa informar a série e o último número da loja, e confirmar a troca com a contabilidade.
+- **A série da loja é a 3.** A última nota emitida na Loja Integrada, informada pelo dono em 05/12/2026 pela tela
+  "Detalhes da nota fiscal" do pedido, é a **número 73, série 3, de 04/12/2026**. A primeira nota pelo Bling sai
+  como 74, ou o número seguinte ao da última que a loja tiver emitido até o dia da troca: conferir de novo nesse dia.
+- Falta o dono confirmar a troca com a contabilidade.
+- A mesma tela mostra o que a loja guarda de uma nota: número, série, chave de acesso, data de emissão, link do PDF e
+  link do XML. São os campos da entrada `POST /v1/integration/pedido/nf`, então gravar ali a nota vinda do Bling
+  precisa de um link público do PDF e um do XML (os do Bling, ou servidos pelo Rise; fica para quem constrói).
 - Venda da loja que ainda não chegou ao Bling: o passo 1 diz "O pedido ainda não está no Bling" e fica fechado
   até a próxima leitura.
 - Medido em 05/12/2026: o pedido da Loja Integrada não mostra ao Rise a nota emitida na loja (pedidos 1426 a 1428).
