@@ -58,6 +58,15 @@ export const FORNECEDORES = [
     catalogoDoPortalNightech: true,
 
     /**
+     * O link da fonte (Fontes, Scraper e a aba Fornecedores do produto) abre o PORTAL, nao o site antigo (pedido do dono
+     * em 04/12/2026: "o link tem que me levar ao portal agora e nao ao site antigo"). O portal nao tem pagina por
+     * produto, entao todo item cai na entrada dele. O dominio da fonte continua nightech.com.br: e ele que acha estas
+     * regras e a pasta dos arquivos guardados. Mesmo endereco de PORTAL_NIGHTECH (portal-nightech.js, que so roda no
+     * servidor e nao pode ser importado pela tela).
+     */
+    enderecoParaAbrir: "https://nightech-production.up.railway.app",
+
+    /**
      * O que saiu da lista do portal fica sem estoque (0), e nao "nao informado" (pedido do dono em 05/11/2026, da
      * planilha; vale igual para o portal). So aqui: na R&AC o arquivo e um orcamento com os itens pedidos.
      */
@@ -173,6 +182,21 @@ export function regrasDoFornecedor({ nome, url } = {}) {
   });
 
   return achado ?? {};
+}
+
+/**
+ * O endereco que o link de uma fonte abre: o `enderecoParaAbrir` do fornecedor (Nightech: o portal B2B) ou o proprio
+ * dominio com esquema. So pelo DOMINIO, como `portalDoEndereco`. Usado pelas tres telas que mostram o link da fonte
+ * (LinhaFonte, TabelaMercados e Fornecedores do produto), para concordarem.
+ *
+ * @returns {{ url: string, texto: string } | null}  `texto` e o que a tela escreve no lugar do dominio
+ */
+export function enderecoParaAbrir(dominio) {
+  if (!dominio) return null;
+  const proprio = regrasDoFornecedor({ url: dominio }).enderecoParaAbrir;
+  if (proprio) return { url: proprio, texto: new URL(proprio).host };
+  const url = /^https?:\/\//i.test(dominio) ? dominio : `https://${dominio}`;
+  return { url, texto: dominio };
 }
 
 /**

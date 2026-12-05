@@ -3752,7 +3752,14 @@ console.log("\n— Nightech: catalogo do portal —");
 {
   const { baixarCatalogoDaNightech, ehCatalogoDaNightech, brutosDaNightech, ARQUIVO_DO_PORTAL_NIGHTECH } = await import("../src/lib/coleta/portal-nightech.js");
   const { lerArquivo } = await import("../src/lib/coleta/arquivos.js");
-  const { regrasDoFornecedor } = await import("../src/lib/coleta/fornecedores.js");
+  const { regrasDoFornecedor, enderecoParaAbrir } = await import("../src/lib/coleta/fornecedores.js");
+  const { PORTAL_NIGHTECH } = await import("../src/lib/coleta/portal-nightech.js");
+  // O link da fonte abre o portal, nao o site antigo (pedido do dono em 04/12/2026).
+  conferir("nightech: link da fonte abre o portal", enderecoParaAbrir("nightech.com.br")?.url, PORTAL_NIGHTECH);
+  conferir("nightech: link mostra o endereco do portal", enderecoParaAbrir("www.nightech.com.br")?.texto, new URL(PORTAL_NIGHTECH).host);
+  conferir("outra fonte: link e o proprio dominio", enderecoParaAbrir("usinainfo.com.br")?.url, "https://usinainfo.com.br");
+  conferir("fonte com esquema: nao duplica", enderecoParaAbrir("http://localhost:4500")?.url, "http://localhost:4500");
+  conferir("sem dominio: sem link", enderecoParaAbrir(""), null);
   const { linhaDoProduto, produtoDaLinha } = await import("../src/lib/coleta/linha.js");
 
   // Os campos como /api/catalogo os devolveu em 04/12/2026 (valores sinteticos).

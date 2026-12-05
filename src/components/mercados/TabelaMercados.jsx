@@ -31,6 +31,7 @@ import FotoComLupa from "@/components/ui/FotoComLupa";
 import RegrasDeCompra from "@/components/mercados/RegrasDeCompra";
 import { precoComImpostoTexto, precoDaFaixaTexto } from "@/components/mercados/precoTexto";
 import { precoComImpostos } from "@/lib/coleta/impostos";
+import { enderecoParaAbrir } from "@/lib/coleta/fornecedores";
 import { contaDoPrecoOriginal, precoOriginalEmTexto } from "@/lib/coleta/moeda";
 import { detalhePagina, enviarParaEstudoAcao } from "@/app/mercados/acoes";
 import { formatoDeMoeda } from "@/lib/dinheiro";
@@ -389,11 +390,10 @@ function ColunaEstoque({ semEstoque, disponivel, quantidade, aChegar, aChegarPre
  */
 function linkDaFonte(linha) {
   if (linha.url) return { url: linha.url, titulo: `Abrir em ${linha.fonteNome}` };
-  if (!linha.fonteDominio) return null;
-  const url = /^https?:\/\//i.test(linha.fonteDominio)
-    ? linha.fonteDominio
-    : `https://${linha.fonteDominio}`;
-  return { url, titulo: `Abrir o site de ${linha.fonteNome} (sem link direto deste produto)` };
+  // Nightech: o portal B2B, nao o site antigo (`enderecoParaAbrir`, 04/12/2026).
+  const endereco = enderecoParaAbrir(linha.fonteDominio);
+  if (!endereco) return null;
+  return { url: endereco.url, titulo: `Abrir o site de ${linha.fonteNome} (sem link direto deste produto)` };
 }
 
 /**

@@ -11,6 +11,7 @@ import CategoriasDaFonte from "@/components/mercados/CategoriasDaFonte";
 import EnderecosDaFonte from "@/components/mercados/EnderecosDaFonte";
 import { AVISO_DO_PEDIDO, DICA_DE_CADASTRO, PASSOS_DO_PEDIDO } from "@/components/mercados/procedimentoPeloPc";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
+import { enderecoParaAbrir } from "@/lib/coleta/fornecedores";
 import {
   alternarFonte,
   contarProdutos,
@@ -100,7 +101,8 @@ export default function LinhaFonte({ fonte, mostrarLista = false, noPc = false, 
   // O endereco completo, para o link abrir o site. O dominio guardado nao tem
   // esquema, e <a href="www.loja.com"> vira caminho relativo do nosso proprio
   // site — o clique levaria a /mercados/www.loja.com.
-  const enderecoDoSite = `https://${fonte.dominio}`;
+  // A Nightech abre o portal B2B, nao o site antigo (`enderecoParaAbrir`, 04/12/2026).
+  const linkDoSite = enderecoParaAbrir(fonte.dominio);
   const somenteCatalogo = fonte.dominio.endsWith(".invalid");
 
   /** Poe so esta fonte na fila; o worker a varre ao lado das outras. */
@@ -252,12 +254,12 @@ export default function LinhaFonte({ fonte, mostrarLista = false, noPc = false, 
               {somenteCatalogo ? (
                 <span className="mt-0.5 block text-xs text-suave">Somente catálogo enviado</span>
               ) : <a
-                href={enderecoDoSite}
+                href={linkDoSite.url}
                 target="_blank"
                 rel="noreferrer noopener"
                 className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-acento hover:underline"
               >
-                {fonte.dominio}
+                {linkDoSite.texto}
                 <ExternalLink size={11} />
               </a>}
 

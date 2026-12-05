@@ -29,6 +29,7 @@ import { precoComImpostos as precoComImpostosCalc } from "@/lib/coleta/impostos"
 import { situacaoDeEstoque } from "@/lib/estoqueDoConcorrente";
 import { MAXIMO_ADICIONAIS, custoTotal, normalizarAdicionais, somaDosAdicionais } from "@/lib/custoAdicionalRegras";
 import { podeRemoverFornecedor, semOFornecedor } from "@/lib/fornecedorPadrao";
+import { enderecoParaAbrir } from "@/lib/coleta/fornecedores";
 import CadastroRapidoFornecedor from "./CadastroRapidoFornecedor";
 import BuscaColetadoPorCodigo from "./BuscaColetadoPorCodigo";
 import FotoComLupa from "@/components/ui/FotoComLupa";
@@ -93,11 +94,10 @@ function textoDoAdicional(item) {
  */
 function linkDoFornecedor(vinculo, dado) {
   if (vinculo.link) return { url: vinculo.link, titulo: vinculo.link };
-  if (!dado?.fonteDominio) return null;
-  const url = /^https?:\/\//i.test(dado.fonteDominio)
-    ? dado.fonteDominio
-    : `https://${dado.fonteDominio}`;
-  return { url, titulo: `Abrir o site de ${vinculo.nome} (sem link direto deste produto)` };
+  // Nightech: o portal B2B, nao o site antigo (`enderecoParaAbrir`, 04/12/2026).
+  const endereco = enderecoParaAbrir(dado?.fonteDominio);
+  if (!endereco) return null;
+  return { url: endereco.url, titulo: `Abrir o site de ${vinculo.nome} (sem link direto deste produto)` };
 }
 
 /** Mesma regra de src/app/produtos/acoes.js: so http/https vira link. */
