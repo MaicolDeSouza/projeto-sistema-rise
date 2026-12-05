@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
-import { Printer, X } from "lucide-react";
+import { Printer, ScanBarcode, X } from "lucide-react";
 
 import { desfazerFolhaAcao, imprimirFolhaAcao } from "@/app/pedidos/acoes";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 
 import FiltrosDePedidos from "./FiltrosDePedidos";
+import JanelaConferencia from "./JanelaConferencia";
 import TabelaPedidosDeVenda from "./TabelaPedidosDeVenda";
 
 const SEM_LINHAS = [];
@@ -23,12 +24,14 @@ const SEM_LINHAS = [];
  * tela e iria para a folha sem ninguem ver). Nao e a `key` do React de proposito: remontar os filtros tiraria o foco do
  * campo de busca a cada letra.
  */
-export default function VendasComSelecao({ chave, filtros, tabela = null, navegacao = null, podeImprimir = false, children = null }) {
+export default function VendasComSelecao({ chave, filtros, tabela = null, navegacao = null, podeImprimir = false, podeConferir = false, children = null }) {
   const [selecao, setSelecao] = useState({ chave, ids: SEM_LINHAS });
   // As vendas que o ultimo clique marcou: e o que o Desfazer devolve.
   const [aviso, setAviso] = useState(null);
   const [erro, setErro] = useState(null);
   const [ocupado, iniciar] = useTransition();
+  // A janela "Conferir vendas" (05/12/2026): montada so quando aberta, cada abertura comeca no campo vazio.
+  const [conferindo, setConferindo] = useState(false);
 
   const linhas = tabela?.linhas ?? SEM_LINHAS;
   const marcaveis = useMemo(() => (podeImprimir ? linhas.filter(vaiNaFolha).map((linha) => linha.id) : SEM_LINHAS), [linhas, podeImprimir]);
@@ -83,9 +86,22 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
       </a>
     ) : null;
 
+  // Peso secundario: com venda marcada, imprimir a folha continua sendo a acao principal da tela.
+  const conferir = podeConferir ? (
+    <button
+      type="button"
+      onClick={() => setConferindo(true)}
+      className="inline-flex items-center gap-1.5 rounded-md border border-borda bg-superficie px-3 py-2 text-sm font-medium whitespace-nowrap text-texto transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
+    >
+      <ScanBarcode size={15} aria-hidden="true" />
+      Conferir vendas
+    </button>
+  ) : null;
+
   return (
     <>
-      <FiltrosDePedidos {...filtros} acaoPrincipal={botao} navegacao={navegacao} />
+      <FiltrosDePedidos {...filtros} acaoPrincipal={conferir || botao ? <>{conferir}{botao}</> : null} navegacao={navegacao} />
+      {conferindo && <JanelaConferencia aoFechar={() => setConferindo(false)} />}
 
       {aviso && (
         <div className="mb-3 flex items-center justify-between gap-3 rounded-md border border-borda bg-fundo px-3 py-2 text-sm" role="status">

@@ -77,6 +77,7 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   const veLucro = acesso.pode("dado.custo", "ver");
   // Imprimir a folha marca a venda em separacao: sem essa acao, nem quadradinho nem botao.
   const podeImprimir = acesso.pode("acao.pedidos.marcarSeparacao", "executar");
+  const podeConferir = acesso.pode("acao.pedidos.conferir", "executar");
 
   let resultado = null;
   // As opcoes do filtro de Status e Envio e as caixinhas dos canais saem do mesmo filtro da lista (sem a pagina).
@@ -147,6 +148,7 @@ export default async function PedidosDeVendaPage({ searchParams }) {
         // O endereco dos filtros: outro filtro, outra busca ou outra pagina zera a marcacao da folha.
         chave={JSON.stringify(params ?? {})}
         podeImprimir={podeImprimir}
+        podeConferir={podeConferir}
         filtros={{
           busca,
           desde,
