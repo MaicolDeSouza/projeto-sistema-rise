@@ -7220,7 +7220,7 @@ Simulador de custo de importação, pedido do dono depois da análise do estudo 
 - **Teste:** `npm run teste:importacao` (133 asserções; Postgres local, SEM rede; só escreve ZZ-IMP-*). `-- --manter` deixa o estudo "ZZ-IMP cbw" (150 itens, só o aéreo ligado) para conferir a tela; a próxima rodada o apaga.
 - **Migration de casas decimais:** `20261206b_importacao_casas_decimais` (aditiva, aplicada no PC; vai com o deploy) amplia `ItemEstudoImportacao.pesoKg` para `DECIMAL(12,6)` e `CenarioEstudoImportacao.tarifaUsd` para `DECIMAL(14,4)`; a de `20261206_estudo_de_importacao` não se edita. NCM casa por dígitos (`84733049` = `8473.30.49`), e o item gravado como TABELA mostra o valor GRAVADO (o "!" âmbar avisa que a tabela mudou; "Usar tabela atual" recarrega).
 - **Fora desta fase (pedir ao dono):** deploy na VPS, ferramentas no MCP, alíquotas buscadas no Portal Único, CBS/IBS de 2027.
-- **22 tarefas do dono (06/12/2026, SEM deploy; migration `20261206c_importacao_volume_fixas_anexos`, aplicada no PC):**
+- **22 tarefas do dono (05/12/2026, NO AR na VPS desde 05.12.2026.180, commit `e0c22cbb`, "Sobe" do dono; migration `20261206c_importacao_volume_fixas_anexos` com o backup de 437 MB antes; as 6 respostas de fora ok):**
   - **Itens:** coluna "#", foto (`FotoComLupa`), linha "nome · código" do Rise embaixo do nome do fornecedor (o código abre o
     produto em nova aba), NCM inteiro com botão de copiar, Peso preto quando veio do sistema e âmbar `#b45309` quando digitado,
     coluna **m³** (do sistema, digitado em âmbar ou "~" estimado pelas medidas), rodapé alinhado às colunas com a cotação na
