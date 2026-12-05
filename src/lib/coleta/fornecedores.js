@@ -47,31 +47,21 @@ export const FORNECEDORES = [
     nomes: [/nightech/i],
 
     /**
-     * O site e a planilha descrevem os MESMOS produtos, cada um pela metade.
+     * SO O PORTAL B2B desde 04/12/2026 (pedido do dono: "Nao iremos mais usar o site da Nightech que nos usavamos
+     * antigamente e tambem nao iremos usar mais as planilhas. Sera feito tudo via portal"). A varredura entra com a senha
+     * de NIGHTECH_SENHA, baixa `/api/catalogo` (nome, preco, estoque, a chegar com a data, NCM, foto) e o guarda como a
+     * lista enviada. Ver portal-nightech.js.
      *
-     * O site tem nome, descricao de venda, foto grande e endereco, mas nao
-     * publica preco (a Nightech vende no atacado). A planilha tem preco,
-     * saldo de pronta entrega e previsao de chegada, com descricao curta.
-     *
-     * Casando pelo codigo, um produto so reune os dois. Sem isso, o mesmo
-     * item aparece duas vezes na lista — uma sem preco, outra sem descricao —
-     * e a busca por codigo devolve os dois sem dizer qual usar.
-     */
-    mesclarSiteComArquivo: true,
-
-    /**
-     * O que esta no site e NAO esta na planilha fica sem estoque (0), e o que saiu da planilha tambem (pedido do
-     * dono em 05/11/2026). A planilha e o que ela tem para vender; o site diz "disponivel" no catalogo inteiro.
-     * So aqui: na R&AC o arquivo e um orcamento com os itens pedidos, e o resto do catalogo nao esta esgotado.
-     */
-    foraDaListaEsgotado: true,
-
-    /**
-     * A "planilha" vem do PORTAL B2B desde 04/12/2026 (pedido do dono): a varredura entra com a senha de NIGHTECH_SENHA,
-     * baixa `/api/catalogo` (preco, estoque, a chegar com a data, NCM) e o guarda como a lista enviada. Ver
-     * portal-nightech.js. A planilha por e-mail deixa de ser preciso; o site (nightech.com.br) segue para foto e texto.
+     * Ate ali o site (nightech.com.br, Wix) era mesclado com a planilha pelo codigo (`mesclarSiteComArquivo`: foto,
+     * descricao de venda e endereco do site; preco e saldo da planilha). A regra saiu daqui: o site nao e mais lido.
      */
     catalogoDoPortalNightech: true,
+
+    /**
+     * O que saiu da lista do portal fica sem estoque (0), e nao "nao informado" (pedido do dono em 05/11/2026, da
+     * planilha; vale igual para o portal). So aqui: na R&AC o arquivo e um orcamento com os itens pedidos.
+     */
+    foraDaListaEsgotado: true,
   },
   {
     id: "santana",

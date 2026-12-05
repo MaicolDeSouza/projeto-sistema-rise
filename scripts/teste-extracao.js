@@ -3791,7 +3791,7 @@ console.log("\n— Nightech: catalogo do portal —");
   const rob2 = linhaDoProduto(lido.produtos.find((p) => p.code === "ROB0002"), { origem: "arquivo" });
   const relida = linhaDoProduto(produtoDaLinha({ ...rob2, precosPorQuantidade: null, multiploVenda: null }), { origem: "arquivo" });
   conferir("nightech: assinatura igual depois de gravar e reler", relida.hashConteudo, rob2.hashConteudo);
-  conferir("nightech: regra liga o portal e mantem a mescla com o site", [regrasDoFornecedor({ url: "https://www.nightech.com.br/" }).catalogoDoPortalNightech, regrasDoFornecedor({ url: "https://www.nightech.com.br/" }).mesclarSiteComArquivo], [true, true]);
+  conferir("nightech: regra liga o portal e NAO le mais o site antigo", [regrasDoFornecedor({ url: "https://www.nightech.com.br/" }).catalogoDoPortalNightech, Boolean(regrasDoFornecedor({ url: "https://www.nightech.com.br/" }).mesclarSiteComArquivo)], [true, false]);
 
   // Portal falso: o que cada pedido levou e o que voltou.
   const muitos = { ...catalogo, produtos: Array.from({ length: 120 }, (_, i) => item(`ROB${String(i).padStart(4, "0")}`, { estoque: i })) };

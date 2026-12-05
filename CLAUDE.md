@@ -1800,8 +1800,9 @@ estoque, 107 só chegando, 606 indisponíveis; sku, descricao, preco, estoque, p
 abrem sem sessão. Os códigos são os mesmos ROBxxxx da planilha (ROB0011 R$11,89 igual).
 - **Varredura:** regra `catalogoDoPortalNightech` em `fornecedores.js`; `varrerFonte` chama `baixarCatalogoDaNightech`
   (`src/lib/coleta/portal-nightech.js`) com **`NIGHTECH_SENHA` do `.env`** (nunca no banco nem na tela), guarda o JSON como a
-  lista enviada (`nightech-portal.json`, baixável na tela) e segue pelo `reprocessarArquivos` (mescla com o site nightech.com.br,
-  "fora da lista = sem estoque", trava de queda). Falha (sem senha, senha recusada, menos de 100 disponíveis, JSON quebrado) é erro
+  lista enviada (`nightech-portal.json`, baixável na tela) e segue pelo `reprocessarArquivos` ("fora da lista = sem estoque",
+  trava de queda). **O site antigo (nightech.com.br, Wix) NÃO é mais lido** e a planilha saiu (o dono, no mesmo dia: "Será feito
+  tudo via portal"): a regra `mesclarSiteComArquivo` foi tirada da Nightech, então nome, foto e NCM vêm do portal. Falha (sem senha, senha recusada, menos de 100 disponíveis, JSON quebrado) é erro
   da varredura sem tocar no gravado.
 - **Leitura:** `lerArquivo` reconhece o JSON (`ehCatalogoDaNightech`) e usa `brutosDaNightech`: disponíveis e indisponíveis
   (estoque 0, com o preço de referência; o mesmo código nas duas fica com o disponível), `a_chegar` com a previsão em
