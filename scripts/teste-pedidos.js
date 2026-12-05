@@ -916,7 +916,7 @@ try {
     conferir(
       "recursos de pedidos",
       RECURSOS.filter((r) => r.id.startsWith("acao.pedidos.")).map((r) => r.id),
-      ["acao.pedidos.marcarSeparacao", "acao.pedidos.editarCustoDoFrete", "acao.pedidos.vincularCliente", "acao.pedidos.aceitarDivergencia", "acao.pedidos.emitirNF", "acao.pedidos.baixarNF", "acao.pedidos.marcarNotaDeDevolucao", "acao.pedidos.metaMercadoLider"],
+      ["acao.pedidos.marcarSeparacao", "acao.pedidos.conferir", "acao.pedidos.editarCustoDoFrete", "acao.pedidos.vincularCliente", "acao.pedidos.aceitarDivergencia", "acao.pedidos.emitirNF", "acao.pedidos.baixarNF", "acao.pedidos.marcarNotaDeDevolucao", "acao.pedidos.metaMercadoLider"],
     );
     conferir("acoes de pedidos ficam sob a tela de Pedidos", RECURSOS.filter((r) => r.id.startsWith("acao.pedidos.")).every((r) => r.pai === "tela.pedidos"), true);
     conferir("tipos de pagamento da LI", TIPOS_DE_PAGAMENTO_LI, ["pix", "boleto", "cartao_credito", "cartao_debito", "outro"]);
