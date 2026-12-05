@@ -67,18 +67,23 @@ export async function aoImprimir(trabalho, { consumir = consumirInsumo, consumir
 /**
  * A etiqueta do frete foi comprada (`comprarEtiqueta`, depois de gravar A_POSTAR).
  *
- * - caixa: 1 do insumo ligado a caixa do envio (`CaixaDeEnvio.insumoId`); "Outra medida" e caixa sem insumo nao gastam;
+ * - caixa: 1 do insumo ligado a caixa do envio (`CaixaDeEnvio.insumoId`); "Outra medida" e caixa sem insumo nao gastam, e
+ *   a venda cuja conferencia ja escolheu a embalagem tambem nao (a baixa dela e da conferencia: uma embalagem por venda);
  * - etiqueta 10x15: 1 por pacote, so quando a etiqueta sai na termica (`ConfigDeFrete.formatoDeImpressao` "TERMICA";
  *   A4 ou vazio e folha comum, que nao e insumo controlado).
  *
- * @param {{ id: string, caixaDeEnvioId?: string | null }} envio
+ * @param {{ id: string, caixaDeEnvioId?: string | null, pedidoDeVendaId?: string | null }} envio
  */
 export async function aoComprarEtiqueta(envio, { consumir = consumirInsumo } = {}) {
   if (!envio?.id) return;
 
   try {
     const caixa = envio.caixaDeEnvioId ? await prisma.caixaDeEnvio.findUnique({ where: { id: envio.caixaDeEnvioId }, select: { insumoId: true } }) : null;
-    if (caixa?.insumoId) await consumir({ chave: `envio:${envio.id}:caixa`, produtoId: caixa.insumoId, quantidade: 1, origem: "envio" });
+    const embaladaNaConferencia =
+      caixa?.insumoId && envio.pedidoDeVendaId
+        ? Boolean((await prisma.conferenciaDeVenda.findUnique({ where: { pedidoId: envio.pedidoDeVendaId }, select: { embalagemId: true } }))?.embalagemId)
+        : false;
+    if (caixa?.insumoId && !embaladaNaConferencia) await consumir({ chave: `envio:${envio.id}:caixa`, produtoId: caixa.insumoId, quantidade: 1, origem: "envio" });
   } catch (erro) {
     avisar("caixa do envio", erro);
   }

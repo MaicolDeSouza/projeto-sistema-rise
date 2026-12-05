@@ -4,6 +4,10 @@ import { lerCodigoBipado } from "@/lib/etiquetas/codigo";
 import { enviosDoRiseDasVendas, produtosDasVendas } from "@/lib/pedidos/folha/banco";
 import { codigoDaVenda, envioDaFolha, linhasDaVenda, observacoesDaFolha, prazoDaFolha } from "@/lib/pedidos/folha/dados";
 import { RECUSAS, chaveDaLinha, faltaNaLinha, podeConferir, resumoDaConferencia, situacaoDaLinha, sincronizarLinhas, tipoDoBipe } from "@/lib/conferencia/regras";
+import { RECUSAS_DA_EMBALAGEM, chaveDaEmbalagem, lerPeso, tiposDoCanal } from "@/lib/conferencia/embalagem";
+import { listarCaixas } from "@/lib/frete/caixas";
+import { pacoteSugerido } from "@/lib/frete/cotacao";
+import { consumirInsumo, devolverConsumo } from "@/lib/insumos/consumo";
 
 /**
  * Conferencia de vendas, entrega 1 (05/12/2026, spec 2026-12-05-conferencia-de-vendas-design.md): abrir a venda pela folha,
@@ -16,6 +20,19 @@ import { RECUSAS, chaveDaLinha, faltaNaLinha, podeConferir, resumoDaConferencia,
 const travar = (tx, conferenciaId) => tx.$queryRaw`SELECT "id" FROM "ConferenciaDeVenda" WHERE "id" = ${conferenciaId} FOR UPDATE`;
 const SOLTAR_SAQUINHO = { linhaDaConferenciaId: null, saiuEm: null, saiuPor: null };
 const ZERAR_LINHA = { bipada: 0, aceita: 0, aceitaPor: null, aceitaEm: null };
+const SEM_EMBALAGEM = { embalagemId: null, pesoKg: null, embalagemPor: null, embalagemEm: null, chaveDoInsumo: null };
+
+/**
+ * Devolve ao estoque o insumo das embalagens que sairam (troca, Desfazer, Reabrir). Roda depois da transacao da
+ * conferencia: a devolucao abre a sua, e uma falha nela nao desfaz a contagem (o consumo continua marcado e o erro vai ao
+ * log, como nos outros gatilhos dos Insumos).
+ */
+async function devolverEmbalagens(chaves) {
+  for (const chave of chaves) {
+    const resposta = await devolverConsumo(chave);
+    if (!resposta.ok) console.error("[conferencia] devolucao da embalagem", chave, resposta.erro);
+  }
+}
 
 /** A venda pelo que foi bipado ou digitado: o numero do Rise (PV311 ou 311) e, sem ele, o numero do pedido no canal, exato. */
 async function acharVenda(entrada) {
@@ -39,7 +56,12 @@ const lerPedido = (pedidoId) =>
     where: { id: pedidoId },
     include: {
       itens: { orderBy: { ordem: "asc" } },
-      conferencia: { include: { linhas: { include: { saquinhos: { select: { codigo: true }, orderBy: { saiuEm: "asc" } } } } } },
+      conferencia: {
+        include: {
+          linhas: { include: { saquinhos: { select: { codigo: true }, orderBy: { saiuEm: "asc" } } } },
+          embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } },
+        },
+      },
     },
   });
 
@@ -86,6 +108,7 @@ async function retrato(pedidoId) {
       saquinhos: (gravada?.saquinhos ?? []).map((s) => s.codigo),
     };
   });
+  const concluida = conferencia?.situacao === "CONCLUIDA";
   return {
     id: conferencia?.id ?? null,
     pedidoId: pedido.id,
@@ -105,20 +128,72 @@ async function retrato(pedidoId) {
     concluidaEm: conferencia?.concluidaEm ?? null,
     resumo: resumoDaConferencia(linhas),
     linhas,
+    embalagem: embalagemDoRetrato(conferencia),
+    ...(concluida && pode ? await sugestaoDeEmbalagem(pedido.canal, linhas) : { sugestao: null, embalagens: [] }),
   };
 }
 
-/** Conclui com tudo verde; volta a aberta quando uma linha deixou de estar completa. Devolve se ficou concluida. */
-async function acertarSituacao(tx, conferenciaId, login) {
+const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
+
+function embalagemDoRetrato(conferencia) {
+  const embalagem = conferencia?.embalagem;
+  if (!embalagem) return null;
+  return {
+    id: embalagem.id,
+    numero: embalagem.numero,
+    tipo: embalagem.tipo,
+    nome: embalagem.nome,
+    comprimentoCm: numero(embalagem.comprimentoCm),
+    larguraCm: numero(embalagem.larguraCm),
+    alturaCm: numero(embalagem.alturaCm),
+    pesoKg: numero(conferencia.pesoKg),
+    por: conferencia.embalagemPor,
+    em: conferencia.embalagemEm,
+  };
+}
+
+/**
+ * Com tudo verde: a embalagem sugerida para as pecas da venda (a regra do frete, so com as embalagens do canal), o peso do
+ * pacote e as embalagens que a pessoa pode escolher. Item fora do Rise entra em `semMedida` pelo codigo do canal.
+ */
+async function sugestaoDeEmbalagem(canal, linhas) {
+  const tipos = tiposDoCanal(canal);
+  const daVenda = linhas.filter((linha) => !linha.servico);
+  const itens = daVenda.filter((linha) => linha.produtoId).map((linha) => ({ produtoId: linha.produtoId, quantidade: linha.pedida }));
+  const fora = daVenda.filter((linha) => !linha.produtoId).map((linha) => ({ produtoId: null, codigo: linha.codigo }));
+  const [pacote, caixas] = await Promise.all([itens.length ? pacoteSugerido(itens, { tipos }) : null, listarCaixas({ soAtivas: true })]);
+  const semMedida = [...(pacote?.semMedida ?? []), ...fora];
+  const completa = Boolean(pacote) && semMedida.length === 0;
+  return {
+    sugestao: {
+      embalagemId: completa ? pacote.caixaId : null,
+      motivo: completa ? pacote.motivo : null,
+      pesoKg: completa ? pacote.pesoKg : null,
+      pesoDosItensKg: completa ? pacote.pesoDosItensKg : null,
+      percentualDePesoExtra: pacote?.percentualDePesoExtra ?? 0,
+      semMedida,
+    },
+    embalagens: caixas
+      .filter((caixa) => tipos.includes(caixa.tipo))
+      .map(({ id, numero: n, tipo, nome, comprimentoCm, larguraCm, alturaCm, pesoVazioKg }) => ({ id, numero: n, tipo, nome, comprimentoCm, larguraCm, alturaCm, pesoVazioKg })),
+  };
+}
+
+/**
+ * Conclui com tudo verde; volta a aberta quando uma linha deixou de estar completa, e ai a embalagem escolhida sai (a chave
+ * do insumo vai para `soltas`, devolvida depois da transacao). Devolve se ficou concluida.
+ */
+async function acertarSituacao(tx, conferenciaId, login, soltas = []) {
   const [conferencia, linhas] = await Promise.all([
-    tx.conferenciaDeVenda.findUnique({ where: { id: conferenciaId }, select: { situacao: true } }),
+    tx.conferenciaDeVenda.findUnique({ where: { id: conferenciaId }, select: { situacao: true, chaveDoInsumo: true } }),
     tx.linhaDaConferencia.findMany({ where: { conferenciaId } }),
   ]);
   const { concluida } = resumoDaConferencia(linhas);
   if (concluida && conferencia.situacao !== "CONCLUIDA") {
     await tx.conferenciaDeVenda.update({ where: { id: conferenciaId }, data: { situacao: "CONCLUIDA", concluidaPor: login, concluidaEm: new Date() } });
   } else if (!concluida && conferencia.situacao === "CONCLUIDA") {
-    await tx.conferenciaDeVenda.update({ where: { id: conferenciaId }, data: { situacao: "ABERTA", concluidaPor: null, concluidaEm: null } });
+    await tx.conferenciaDeVenda.update({ where: { id: conferenciaId }, data: { situacao: "ABERTA", concluidaPor: null, concluidaEm: null, ...SEM_EMBALAGEM } });
+    if (conferencia.chaveDoInsumo) soltas.push(conferencia.chaveDoInsumo);
   }
   return concluida;
 }
@@ -140,6 +215,7 @@ async function garantirConferencia(pedidoId, login) {
 async function alinharComAVenda(pedido, conferenciaId, login) {
   const produtosPorId = await produtosDasVendas([pedido]);
   const daVenda = linhasDaVenda(pedido.itens, produtosPorId, { faltas: pedido.pecas?.pecas ?? [] });
+  const soltas = [];
   await prisma.$transaction(async (tx) => {
     await travar(tx, conferenciaId);
     const gravadas = await tx.linhaDaConferencia.findMany({ where: { conferenciaId } });
@@ -154,8 +230,9 @@ async function alinharComAVenda(pedido, conferenciaId, login) {
       await tx.saquinho.updateMany({ where: { linhaDaConferenciaId: { in: apagar } }, data: SOLTAR_SAQUINHO });
       await tx.linhaDaConferencia.deleteMany({ where: { id: { in: apagar } } });
     }
-    await acertarSituacao(tx, conferenciaId, login);
+    await acertarSituacao(tx, conferenciaId, login, soltas);
   });
+  await devolverEmbalagens(soltas);
 }
 
 /**
@@ -185,8 +262,10 @@ function acharSaquinho(tx, lido, texto) {
   return tx.saquinho.findFirst({ where: { codigo: { equals: String(texto).trim(), mode: "insensitive" } }, include });
 }
 
-// A escrita, com a recusa ja respondida com o retrato atual (a segunda pessoa ve a contagem de agora).
-async function responder(resultado) {
+// A escrita, com a recusa ja respondida com o retrato atual (a segunda pessoa ve a contagem de agora). As embalagens que
+// sairam na transacao voltam ao estoque antes do retrato.
+async function responder(resultado, soltas = []) {
+  await devolverEmbalagens(soltas);
   const conferencia = resultado.pedidoId ? await retrato(resultado.pedidoId) : null;
   if (resultado.erro) return { ok: false, erro: resultado.erro, conferencia };
   return { ok: true, ...(resultado.som ? { som: resultado.som } : {}), conferencia };
@@ -197,7 +276,7 @@ async function conferenciaTravada(tx, conferenciaId) {
   await travar(tx, conferenciaId);
   const conferencia = await tx.conferenciaDeVenda.findUnique({
     where: { id: conferenciaId },
-    include: { pedido: { select: { id: true, status: true } }, linhas: true },
+    include: { pedido: { select: { id: true, status: true, canal: true } }, linhas: true },
   });
   if (!conferencia) return { erro: "Conferência não encontrada. Bipe a folha de novo." };
   const { pode, motivo } = podeConferir(conferencia.pedido.status);
@@ -212,6 +291,7 @@ async function conferenciaTravada(tx, conferenciaId) {
  */
 export async function bipar(conferenciaId, texto, { login = null } = {}) {
   const lido = lerCodigoBipado(texto);
+  const soltas = [];
   const resultado = await prisma.$transaction(async (tx) => {
     const travada = await conferenciaTravada(tx, String(conferenciaId ?? ""));
     if (travada.erro) return travada;
@@ -233,10 +313,10 @@ export async function bipar(conferenciaId, texto, { login = null } = {}) {
     const marcado = await tx.saquinho.updateMany({ where: { id: saquinho.id, linhaDaConferenciaId: null }, data: { linhaDaConferenciaId: linha.id, saiuEm: new Date(), saiuPor: login } });
     if (marcado.count === 0) return { erro: RECUSAS.jaBipado, pedidoId };
     await tx.linhaDaConferencia.update({ where: { id: linha.id }, data: { bipada: { increment: saquinho.unidades } } });
-    const concluida = await acertarSituacao(tx, conferencia.id, login);
+    const concluida = await acertarSituacao(tx, conferencia.id, login, soltas);
     return { pedidoId, som: concluida ? "concluida" : saquinho.unidades === falta ? "linha" : "certo" };
   });
-  return responder(resultado);
+  return responder(resultado, soltas);
 }
 
 /** A conferencia travada da linha pedida, com a linha relida depois da trava. */
@@ -252,34 +332,37 @@ async function linhaTravada(tx, linhaId) {
 
 /** O OK: aceita o que falta na linha (produto sem etiqueta ou saquinho aberto), com quem e quando. */
 export async function aceitarLinha(linhaId, { login = null } = {}) {
+  const soltas = [];
   const resultado = await prisma.$transaction(async (tx) => {
     const travada = await linhaTravada(tx, linhaId);
     if (travada.erro) return travada;
     const { linha, conferencia, pedidoId } = travada;
     if (faltaNaLinha(linha) === 0) return { erro: RECUSAS.linhaCompleta, pedidoId };
     await tx.linhaDaConferencia.update({ where: { id: linha.id }, data: { aceita: linha.pedida - linha.bipada, aceitaPor: login, aceitaEm: new Date() } });
-    await acertarSituacao(tx, conferencia.id, login);
+    await acertarSituacao(tx, conferencia.id, login, soltas);
     return { pedidoId };
   });
-  return responder(resultado);
+  return responder(resultado, soltas);
 }
 
 /** O Desfazer da linha: a contagem volta a zero e os saquinhos dela ficam livres. */
 export async function desfazerLinha(linhaId, { login = null } = {}) {
+  const soltas = [];
   const resultado = await prisma.$transaction(async (tx) => {
     const travada = await linhaTravada(tx, linhaId);
     if (travada.erro) return travada;
     const { linha, conferencia, pedidoId } = travada;
     await tx.saquinho.updateMany({ where: { linhaDaConferenciaId: linha.id }, data: SOLTAR_SAQUINHO });
     await tx.linhaDaConferencia.update({ where: { id: linha.id }, data: ZERAR_LINHA });
-    await acertarSituacao(tx, conferencia.id, login);
+    await acertarSituacao(tx, conferencia.id, login, soltas);
     return { pedidoId };
   });
-  return responder(resultado);
+  return responder(resultado, soltas);
 }
 
 /** Reabrir conferencia: tudo volta a pendente e os saquinhos ficam livres. Nao desfaz nota nem etiqueta (entrega 3). */
 export async function reabrirConferencia(conferenciaId, { login = null } = {}) {
+  const soltas = [];
   const resultado = await prisma.$transaction(async (tx) => {
     const travada = await conferenciaTravada(tx, String(conferenciaId ?? ""));
     if (travada.erro) return travada;
@@ -287,8 +370,71 @@ export async function reabrirConferencia(conferenciaId, { login = null } = {}) {
     const ids = conferencia.linhas.map((linha) => linha.id);
     await tx.saquinho.updateMany({ where: { linhaDaConferenciaId: { in: ids } }, data: SOLTAR_SAQUINHO });
     await tx.linhaDaConferencia.updateMany({ where: { conferenciaId: conferencia.id }, data: ZERAR_LINHA });
-    await acertarSituacao(tx, conferencia.id, login);
+    await acertarSituacao(tx, conferencia.id, login, soltas);
     return { pedidoId: conferencia.pedido.id };
   });
-  return responder(resultado);
+  return responder(resultado, soltas);
+}
+
+/** A venda tem etiqueta do frete cuja compra ja baixou a caixa (a etiqueta comprada antes da conferencia). */
+async function caixaJaBaixadaPeloFrete(pedidoId) {
+  const envios = await prisma.envio.findMany({ where: { pedidoDeVendaId: pedidoId }, select: { id: true } });
+  if (!envios.length) return false;
+  const chaves = envios.map((envio) => `envio:${envio.id}:caixa`);
+  return (await prisma.consumoDeInsumo.count({ where: { chave: { in: chaves }, devolvidoEm: null } })) > 0;
+}
+
+/**
+ * A embalagem da venda conferida (tudo verde): grava a embalagem e o peso, e baixa 1 do insumo ligado a ela, com uma chave
+ * nova a cada escolha. Trocar devolve o insumo da anterior; mudar so o peso nao baixa de novo. A venda cuja etiqueta do
+ * frete ja baixou a caixa nao baixa outra (uma embalagem por venda).
+ * @returns {Promise<{ ok: true, conferencia: object } | { ok: false, erro: string, conferencia: object|null }>}
+ */
+export async function escolherEmbalagem(conferenciaId, { embalagemId, pesoKg } = {}, { login = null } = {}) {
+  const peso = lerPeso(pesoKg);
+  const soltas = [];
+  let baixar = null;
+  const resultado = await prisma.$transaction(async (tx) => {
+    const travada = await conferenciaTravada(tx, String(conferenciaId ?? ""));
+    if (travada.erro) return travada;
+    const { conferencia } = travada;
+    const pedidoId = conferencia.pedido.id;
+    if (conferencia.situacao !== "CONCLUIDA") return { erro: RECUSAS_DA_EMBALAGEM.naoConcluida, pedidoId };
+    const embalagem = await tx.caixaDeEnvio.findUnique({ where: { id: String(embalagemId ?? "") }, select: { id: true, ativo: true, tipo: true, insumoId: true } });
+    if (!embalagem || !embalagem.ativo) return { erro: RECUSAS_DA_EMBALAGEM.naoAchada, pedidoId };
+    if (!tiposDoCanal(conferencia.pedido.canal).includes(embalagem.tipo)) return { erro: RECUSAS_DA_EMBALAGEM.foraDoCanal(conferencia.pedido.canal), pedidoId };
+    if (!peso) return { erro: RECUSAS_DA_EMBALAGEM.peso, pedidoId };
+
+    const mesma = conferencia.embalagemId === embalagem.id;
+    let chaveDoInsumo = conferencia.chaveDoInsumo;
+    if (!mesma) {
+      if (conferencia.chaveDoInsumo) soltas.push(conferencia.chaveDoInsumo);
+      chaveDoInsumo = embalagem.insumoId && !(await caixaJaBaixadaPeloFrete(pedidoId)) ? chaveDaEmbalagem(conferencia.id) : null;
+      if (chaveDoInsumo) baixar = { chave: chaveDoInsumo, produtoId: embalagem.insumoId };
+    }
+    await tx.conferenciaDeVenda.update({
+      where: { id: conferencia.id },
+      data: { embalagemId: embalagem.id, pesoKg: peso, embalagemPor: login, embalagemEm: new Date(), chaveDoInsumo },
+    });
+    return { pedidoId };
+  });
+  if (baixar) {
+    const resposta = await consumirInsumo({ ...baixar, quantidade: 1, origem: "conferencia" });
+    if (!resposta.ok) console.error("[conferencia] baixa da embalagem", baixar.chave, resposta.erro);
+  }
+  return responder(resultado, soltas);
+}
+
+/** O Desfazer da embalagem: ela sai da conferencia e o insumo volta ao estoque. */
+export async function tirarEmbalagem(conferenciaId) {
+  const soltas = [];
+  const resultado = await prisma.$transaction(async (tx) => {
+    const travada = await conferenciaTravada(tx, String(conferenciaId ?? ""));
+    if (travada.erro) return travada;
+    const { conferencia } = travada;
+    if (conferencia.chaveDoInsumo) soltas.push(conferencia.chaveDoInsumo);
+    await tx.conferenciaDeVenda.update({ where: { id: conferencia.id }, data: SEM_EMBALAGEM });
+    return { pedidoId: conferencia.pedido.id };
+  });
+  return responder(resultado, soltas);
 }

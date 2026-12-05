@@ -54,15 +54,18 @@ const completo = (produto) => itensIncompletos([comoItem(produto, 1)]) === 0;
 
 /**
  * A caixa e o peso que o Rise sugere para os itens. Kit: o peso e as medidas do proprio kit; sem eles, as pecas (cada
- * uma vezes a quantidade dela no kit). Item sem peso ou medida conta em `incompletos` e a sugestao nao sai.
+ * uma vezes a quantidade dela no kit). Item sem peso ou medida conta em `incompletos` (e vai em `semMedida`, com o codigo,
+ * para a tela dizer qual) e a sugestao nao sai. `tipos` limita as embalagens (a conferencia: saquinho so no ML).
  * @param {{ produtoId: string, quantidade: number, valorUnitario: number }[]} itens
+ * @param {{ tipos?: ("CAIXA"|"SAQUINHO")[] }} [opcoes]
  */
-export async function pacoteSugerido(itens) {
+export async function pacoteSugerido(itens, { tipos = null } = {}) {
   const lista = itens ?? [];
   const produtos = await prisma.produto.findMany({
     where: { id: { in: lista.map((item) => item.produtoId).filter(Boolean) } },
     select: {
       id: true,
+      sku: true,
       tipo: true,
       pesoKg: true,
       alturaCm: true,
@@ -73,22 +76,28 @@ export async function pacoteSugerido(itens) {
   });
   const porId = new Map(produtos.map((produto) => [produto.id, produto]));
 
+  const semMedida = [];
   const paraPacote = lista.flatMap((item) => {
     const quantidade = Number(item.quantidade) > 0 ? Number(item.quantidade) : 1;
     const produto = porId.get(item.produtoId);
-    if (produto?.tipo === "COMPOSICAO" && !completo(produto) && produto.componentes.length) {
-      return produto.componentes.map((peca) => comoItem(peca.componente, peca.quantidade * quantidade));
-    }
-    return [comoItem(produto, quantidade)];
+    const doItem =
+      produto?.tipo === "COMPOSICAO" && !completo(produto) && produto.componentes.length
+        ? produto.componentes.map((peca) => comoItem(peca.componente, peca.quantidade * quantidade))
+        : [comoItem(produto, quantidade)];
+    if (produto && itensIncompletos(doItem) > 0) semMedida.push({ produtoId: produto.id, codigo: produto.sku });
+    return doItem;
   });
 
   const valorDeclarado = Math.round(lista.reduce((soma, item) => soma + Number(item.valorUnitario ?? 0) * (Number(item.quantidade) || 1), 0) * 100) / 100;
   const incompletos = itensIncompletos(paraPacote);
-  const [caixas, config] = await Promise.all([listarCaixas({ soAtivas: true }), lerConfigDeFrete()]);
+  const [ativas, config] = await Promise.all([listarCaixas({ soAtivas: true }), lerConfigDeFrete()]);
+  const caixas = tipos ? ativas.filter((caixa) => tipos.includes(caixa.tipo)) : ativas;
   const { caixa, motivo } = sugerirCaixa({ itens: paraPacote, caixas });
   const pesoKg = pesoDoPacote({ itens: paraPacote, caixa, percentualDePesoExtra: config.percentualDePesoExtra });
+  // So os itens, sem a caixa e sem o acrescimo: a tela refaz o peso quando a pessoa troca de embalagem.
+  const pesoDosItensKg = pesoDoPacote({ itens: paraPacote, caixa: null, percentualDePesoExtra: 0 });
 
-  return { caixaId: caixa?.id ?? null, motivo, pesoKg, incompletos, valorDeclarado };
+  return { caixaId: caixa?.id ?? null, motivo, pesoKg, pesoDosItensKg, percentualDePesoExtra: config.percentualDePesoExtra, incompletos, semMedida, valorDeclarado };
 }
 
 /**

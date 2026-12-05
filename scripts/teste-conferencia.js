@@ -29,7 +29,10 @@ function conferir(nome, obtido, esperado) {
 const ZZ = { sku: { startsWith: "ZZ-CONF-" } };
 
 async function limpar() {
+  await prisma.envio.deleteMany({ where: { numero: { in: [99_700_001, 99_700_002] } } });
   await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-CONF-" } } });
+  await prisma.caixaDeEnvio.deleteMany({ where: { nome: { contains: "ZZ-CONF" } } });
+  await prisma.consumoDeInsumo.deleteMany({ where: { sku: { startsWith: "ZZ-CONF-" } } });
   await prisma.produtoComponente.deleteMany({ where: { kit: ZZ } });
   await prisma.produto.deleteMany({ where: ZZ });
 }
@@ -193,6 +196,113 @@ try {
     const mudou = await abrirConferencia(`PV${v6.numeroDaVenda}`, { login: "zz" });
     conferir("venda que mudou", [mudou.conferencia.linhas[0].pedida, mudou.conferencia.linhas[0].bipada, mudou.conferencia.situacao], [10, 0, "ABERTA"]);
     conferir("venda que mudou libera o saquinho", (await prisma.saquinho.findUnique({ where: { id: s20.id } })).linhaDaConferenciaId, null);
+  }
+
+  // -------------------------------------------------------------------------
+  // Embalagem (entrega 2): sugestao pelo canal, escolha, troca, Desfazer e a baixa do insumo uma vez por venda
+  // -------------------------------------------------------------------------
+  console.log("\nEmbalagem");
+  {
+    const { tiposDoCanal, lerPeso } = await import("../src/lib/conferencia/embalagem.js");
+    conferir("ML leva saquinho", tiposDoCanal("MERCADO_LIVRE"), ["CAIXA", "SAQUINHO"]);
+    conferir("Bling e LI só caixa", [tiposDoCanal("BLING"), tiposDoCanal("LOJA_INTEGRADA")], [["CAIXA"], ["CAIXA"]]);
+    conferir("peso com vírgula", lerPeso("0,35"), 0.35);
+    conferir("peso zero e acima de 30", [lerPeso("0"), lerPeso("31"), lerPeso("abc")], [null, null, null]);
+
+    const { abrirConferencia, aceitarLinha, desfazerLinha, reabrirConferencia, escolherEmbalagem, tirarEmbalagem } = await import("../src/lib/conferencia/banco.js");
+    const { aoComprarEtiqueta } = await import("../src/lib/insumos/gatilhos.js");
+
+    // As medidas sao grandes de proposito: nenhuma caixa de verdade do banco (a maior e 19x12x12) cabe o produto.
+    const produto = (sku, dados = {}) => prisma.produto.create({ data: { sku, tituloBase: `PRODUTO ${sku}`, conferido: true, ativo: true, estoque: 0, ...dados } });
+    const grande = { pesoKg: 1, comprimentoCm: 50, larguraCm: 40, alturaCm: 30 };
+    const G = await produto("ZZ-CONF-G", grande);
+    const SM = await produto("ZZ-CONF-SM");
+    const insumo = (sku) => produto(sku, { insumo: true, insumoTipo: "CAIXA_DE_ENVIO", insumoDesde: new Date(), estoque: 10 });
+    const [insA, insB, insS] = [await insumo("ZZ-CONF-INS-A"), await insumo("ZZ-CONF-INS-B"), await insumo("ZZ-CONF-INS-S")];
+    const embalagem = (numero, nome, medidas, dados = {}) =>
+      prisma.caixaDeEnvio.create({ data: { numero, nome, pesoVazioKg: 0.2, ...medidas, ...dados } });
+    const cxA = await embalagem(981, "CX ZZ-CONF A", { comprimentoCm: 70, larguraCm: 60, alturaCm: 50 }, { insumoId: insA.id });
+    const cxB = await embalagem(982, "CX ZZ-CONF B", { comprimentoCm: 80, larguraCm: 70, alturaCm: 60 }, { insumoId: insB.id });
+    const sq = await embalagem(983, "SQ ZZ-CONF S", { comprimentoCm: 65, larguraCm: 55, alturaCm: 45 }, { tipo: "SAQUINHO", insumoId: insS.id, pesoVazioKg: 0.01 });
+    const saldo = async (p) => (await prisma.produto.findUnique({ where: { id: p.id } })).estoque;
+    const saldos = async () => [await saldo(insA), await saldo(insB), await saldo(insS)];
+
+    let n = 0;
+    const venda = (numero, itens, { origem = "LOJA_INTEGRADA", status = "EM_SEPARACAO" } = {}) => {
+      n += 1;
+      return prisma.pedidoDeVenda.create({
+        data: {
+          canal: origem, origem, idExterno: `${numero}-e${n}`, numero, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), enderecoDeEntrega: {}, status,
+          statusDaOrigem: "zz", pagamento: [], envio: {}, totalProdutos: 0, desconto: 0, freteCobrado: 0, total: 0, historico: [], nomeDoComprador: "ZZ Conf",
+          itens: { create: itens.map(([p, quantidade], ordem) => ({ ordem, produtoId: p.id, titulo: p.tituloBase, quantidade, precoUnitario: 0, desconto: 0, total: 0 })) },
+        },
+        include: { itens: true },
+      });
+    };
+    // Abre e da OK em tudo: a conferencia fica concluida (tudo verde) sem saquinho.
+    const conferida = async (v) => {
+      let c = (await abrirConferencia(`PV${v.numeroDaVenda}`, { login: "zz" })).conferencia;
+      for (const linha of c.linhas) c = (await aceitarLinha(linha.id, { login: "zz" })).conferencia;
+      return c;
+    };
+
+    const vML = await venda("ZZ-CONF-EML", [[G, 1]], { origem: "MERCADO_LIVRE" });
+    const vLI = await venda("ZZ-CONF-ELI", [[G, 1]]);
+    const vSem = await venda("ZZ-CONF-ESM", [[SM, 1]]);
+
+    const aberta = (await abrirConferencia(`PV${vLI.numeroDaVenda}`, { login: "zz" })).conferencia;
+    conferir("aberta não sugere", [aberta.sugestao, aberta.embalagem], [null, null]);
+    conferir("aberta recusa embalagem", (await escolherEmbalagem(aberta.id, { embalagemId: cxA.id, pesoKg: 1.5 }, { login: "zz" })).erro, "Confira todos os itens antes.");
+
+    const ml = await conferida(vML);
+    conferir("ML sugere o saquinho (o menor que cabe)", ml.sugestao?.embalagemId, sq.id);
+    const { lerConfigDeFrete } = await import("../src/lib/frete/configuracao.js");
+    const { pesoDoPacote } = await import("../src/lib/frete/regras.js");
+    const extra = (await lerConfigDeFrete()).percentualDePesoExtra;
+    conferir("peso do pacote", ml.sugestao?.pesoKg, pesoDoPacote({ itens: [{ pesoKg: 1, quantidade: 1 }], caixa: { pesoVazioKg: 0.01 }, percentualDePesoExtra: extra }));
+    conferir("ML lista o saquinho", ml.embalagens.some((e) => e.id === sq.id), true);
+    const li = await conferida(vLI);
+    conferir("LI sugere caixa", li.sugestao?.embalagemId, cxA.id);
+    conferir("LI não lista saquinho", li.embalagens.some((e) => e.tipo === "SAQUINHO"), false);
+    conferir("LI recusa saquinho", (await escolherEmbalagem(li.id, { embalagemId: sq.id, pesoKg: 1.5 }, { login: "zz" })).erro, "Venda da Loja Integrada vai em caixa de papelão.");
+    const sem = await conferida(vSem);
+    conferir("sem medida não sugere", [sem.sugestao?.embalagemId, sem.sugestao?.semMedida], [null, [{ produtoId: SM.id, codigo: "ZZ-CONF-SM" }]]);
+
+    conferir("peso inválido recusa", (await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 0 }, { login: "zz" })).erro, "Informe o peso do pacote (até 30 kg).");
+    const antes = await saldos();
+    const escolhida = await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 1.55 }, { login: "zz" });
+    conferir("escolhe a caixa", [escolhida.ok, escolhida.conferencia.embalagem?.numero, escolhida.conferencia.embalagem?.pesoKg, escolhida.conferencia.embalagem?.por], [true, 981, 1.55, "zz"]);
+    conferir("baixa o insumo da caixa", await saldos(), [antes[0] - 1, antes[1], antes[2]]);
+    conferir("só o peso não baixa de novo", [(await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" })).conferencia.embalagem?.pesoKg, await saldos()], [1.6, [antes[0] - 1, antes[1], antes[2]]]);
+    await escolherEmbalagem(li.id, { embalagemId: cxB.id, pesoKg: 1.6 }, { login: "zz" });
+    conferir("trocar devolve a primeira e baixa a outra", await saldos(), [antes[0], antes[1] - 1, antes[2]]);
+    await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" });
+    conferir("voltar à primeira baixa de novo", await saldos(), [antes[0] - 1, antes[1], antes[2]]);
+    const tirada = await tirarEmbalagem(li.id, { login: "zz" });
+    conferir("Desfazer a embalagem devolve", [tirada.conferencia.embalagem, await saldos()], [null, antes]);
+    await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" });
+    const desfeita = await desfazerLinha(li.linhas[0].id, { login: "zz" });
+    conferir("Desfazer da linha tira a embalagem e devolve", [desfeita.conferencia.embalagem, await saldos()], [null, antes]);
+    await aceitarLinha(li.linhas[0].id, { login: "zz" });
+    await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" });
+    const reaberta = await reabrirConferencia(li.id, { login: "zz" });
+    conferir("Reabrir tira a embalagem e devolve", [reaberta.conferencia.embalagem, await saldos()], [null, antes]);
+
+    // A etiqueta do frete depois da embalagem: a caixa nao sai de novo.
+    await aceitarLinha(li.linhas[0].id, { login: "zz" });
+    await escolherEmbalagem(li.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" });
+    const envio = (pedidoDeVendaId, numero) =>
+      prisma.envio.create({ data: { numero, remetente: {}, destinatario: {}, pedidoDeVendaId, caixaDeEnvioId: cxA.id, comprimentoCm: 70, larguraCm: 60, alturaCm: 50, pesoKg: 1.6, valorDeclarado: 10 } });
+    const e1 = await envio(vLI.id, 99_700_001);
+    await aoComprarEtiqueta(e1);
+    conferir("etiqueta da venda embalada não baixa a caixa", [await prisma.consumoDeInsumo.count({ where: { chave: `envio:${e1.id}:caixa` } }), await saldo(insA)], [0, antes[0] - 1]);
+    // E o contrario: a etiqueta comprada antes da conferencia ja baixou a caixa.
+    const e2 = await envio(vML.id, 99_700_002);
+    await aoComprarEtiqueta(e2);
+    conferir("etiqueta sem conferência baixa a caixa", await saldo(insA), antes[0] - 2);
+    await escolherEmbalagem(ml.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" });
+    conferir("embalagem depois da etiqueta não baixa de novo", await saldo(insA), antes[0] - 2);
+    await prisma.envio.deleteMany({ where: { numero: { in: [99_700_001, 99_700_002] } } });
   }
 
   // -------------------------------------------------------------------------

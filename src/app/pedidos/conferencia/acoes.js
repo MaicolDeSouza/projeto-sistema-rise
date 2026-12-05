@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
-import { abrirConferencia, aceitarLinha, bipar, desfazerLinha, reabrirConferencia } from "@/lib/conferencia/banco";
+import { abrirConferencia, aceitarLinha, bipar, desfazerLinha, escolherEmbalagem, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -66,4 +66,19 @@ export async function reabrirConferenciaAcao(conferenciaId) {
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo((login) => reabrirConferencia(conferenciaId, { login }));
+}
+
+/** Entrega 2: a embalagem da venda conferida e o peso do pacote (o calculado ou o da balanca). */
+export async function escolherEmbalagemAcao(conferenciaId, embalagemId, pesoKg) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId) || !ehTexto(embalagemId) || !["string", "number"].includes(typeof pesoKg)) return INVALIDO;
+  return protegendo((login) => escolherEmbalagem(conferenciaId, { embalagemId, pesoKg }, { login }));
+}
+
+export async function tirarEmbalagemAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(() => tirarEmbalagem(conferenciaId));
 }

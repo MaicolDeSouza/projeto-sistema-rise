@@ -651,16 +651,27 @@ try {
     caixaId: cx3.id,
     motivo: null,
     pesoKg: 0.16,
+    pesoDosItensKg: 0.11,
+    percentualDePesoExtra: 10,
     incompletos: 0,
+    semMedida: [],
     valorDeclarado: 49.7,
   });
   conferir("produto sem peso", await pacoteSugerido([{ produtoId: p2.id, quantidade: 1, valorUnitario: 5 }]), {
     caixaId: null,
     motivo: "ITENS_INCOMPLETOS",
     pesoKg: null,
+    pesoDosItensKg: null,
+    percentualDePesoExtra: 10,
     incompletos: 1,
+    semMedida: [{ produtoId: p2.id, codigo: "ZZ-FRETE-2" }],
     valorDeclarado: 5,
   });
+  conferir(
+    "só caixas do tipo pedido",
+    (await pacoteSugerido([{ produtoId: p1.id, quantidade: 2, valorUnitario: 24.85 }], { tipos: ["SAQUINHO"] })).motivo,
+    "NAO_CABE",
+  );
   const doKit = await pacoteSugerido([{ produtoId: kit.id, quantidade: 1, valorUnitario: 30 }]);
   // (2 x 0,01 + 0,055 + 0,035 da caixa) x 1,10 = 0,121
   conferir("kit pelas pecas", [doKit.incompletos, doKit.caixaId, doKit.pesoKg], [0, cx3.id, 0.121]);
