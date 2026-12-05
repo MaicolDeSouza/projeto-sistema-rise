@@ -1,4 +1,7 @@
 
+import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
+
+import ObservacoesDaVenda from "./ObservacoesDaVenda";
 import SeloDoNivel from "./SeloDoNivel";
 
 /** Um par rotulo/valor das abas do pedido; valor vazio nao desenha nada (regra 4: so o que tem dado). */
@@ -51,7 +54,7 @@ function Linha({ rotulo, children }) {
  * linha, com o rotulo a esquerda. Sem cliente no cadastro, a faixa ambar com "Vincular cliente" fica em cima. O
  * pagamento tem aba propria e os totais ficam no pe da aba Itens.
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular }) {
+export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar = false }) {
   const cliente = pedido.cliente;
   const documento = cliente?.documento ?? pedido.documentoDoComprador;
   // O endereco do cadastro (GERAL) e o "Endereço"; a entrega so ganha linha propria quando e outro lugar (pedido do dono
@@ -64,6 +67,8 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular }) {
   const chave = (e) => `${String(e?.cep ?? "").replace(/\D/g, "")}|${String(e?.numero ?? "").trim().toLowerCase()}`;
   const linhasDoEndereco = enderecoEmLinhas(doCadastro ?? entrega);
   const linhasDaEntrega = doCadastro && enderecoEmLinhas(entrega).length > 0 && chave(doCadastro) !== chave(entrega) ? enderecoEmLinhas(entrega) : [];
+  // Observacoes (05/12/2026): quem edita Vendas tem sempre a caixa; quem so le, a linha so quando ha o que ler (regra 4).
+  const temObservacoes = podeEditar || Boolean(pedido.observacaoDoCliente || pedido.observacoes);
 
   return (
     <div className="max-w-3xl px-5 py-2">
@@ -119,6 +124,18 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular }) {
                 </span>
               ))}
             </address>
+          </Linha>
+        )}
+        {temObservacoes && (
+          <Linha
+            rotulo={
+              <span className="inline-flex items-center gap-1.5">
+                Observações
+                <BolhaDeAjuda variante="inline" texto="Sai na folha de separação" />
+              </span>
+            }
+          >
+            <ObservacoesDaVenda pedidoId={pedido.id} doCliente={pedido.observacaoDoCliente} doRise={pedido.observacoes} podeEditar={podeEditar} />
           </Linha>
         )}
       </dl>

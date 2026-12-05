@@ -14,6 +14,7 @@ import {
   marcarParaAFolha,
   resumoDosCanais,
   salvarCustoDoFreteManual,
+  salvarObservacoes,
   vincularCliente,
 } from "@/lib/pedidos/banco";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
@@ -99,6 +100,17 @@ export async function desfazerFolhaAcao(ids) {
     revalidatePath("/pedidos");
     return resultado;
   });
+}
+
+/**
+ * As observacoes do Rise na venda (saem na folha de separacao). Quem edita Vendas grava; o Desfazer da tela chama a
+ * mesma acao com o texto de antes.
+ */
+export async function salvarObservacoesAcao(id, texto) {
+  const negado = await negarSemAcesso("tela.pedidos", "editar");
+  if (negado) return negado;
+  if (!ehId(id)) return INVALIDO;
+  return protegendo(async () => revalidar(id, await salvarObservacoes(id, texto)));
 }
 
 export async function salvarCustoDoFreteManualAcao(id, valor) {

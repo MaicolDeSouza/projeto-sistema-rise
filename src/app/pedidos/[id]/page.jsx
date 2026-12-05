@@ -23,7 +23,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }) {
   const { id } = await params;
   const pedido = await lerPedidoDeVenda(id).catch(() => null);
-  return { title: pedido ? `Pedido ${pedido.numero} | Sistema Rise` : "Pedido | Sistema Rise" };
+  return { title: pedido ? `Venda ${pedido.numeroDaVenda} | Sistema Rise` : "Venda | Sistema Rise" };
 }
 
 /**
@@ -43,6 +43,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   if (pedido.proposta && !verPropostas) pedido.proposta = { ...pedido.proposta, anexos: [] };
 
   const pode = {
+    // Quem edita Vendas escreve as Observacoes da venda (05/12/2026); as outras acoes tem recurso proprio.
+    editar: acesso.pode("tela.pedidos", "editar"),
     marcarSeparacao: acesso.pode("acao.pedidos.marcarSeparacao", "executar"),
     editarCustoDoFrete: acesso.pode("acao.pedidos.editarCustoDoFrete", "executar"),
     vincularCliente: acesso.pode("acao.pedidos.vincularCliente", "executar"),
@@ -82,11 +84,14 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         titulo={
           <span className="inline-flex items-center gap-2.5">
             <IconeDoCanalDoPedido canal={pedido.canal} avisos={pedido.avisos} doRise={pedido.doRise} />
-            Pedido {pedido.numero}
+            {/* Um elemento so: solto no flex, o numero ficaria a um `gap` inteiro da palavra. */}
+            <span className="tabular-nums">Venda {pedido.numeroDaVenda}</span>
           </span>
         }
         descricao={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            {/* O numero do canal (o do ML, da LI ou do Bling): o titulo passou a ser o da venda no Rise (05/12/2026). */}
+            <span className="tabular-nums">Pedido {pedido.numero}</span>
             <span className="inline-flex items-center gap-1.5 tabular-nums">
               {/* O Bling so tem a data (30/11/2026): a hora e a da criacao pelo Rise; sem ela, so a data. */}
               Vendido em {horaDaVendaConhecida(pedido) ? dataCompleta(pedido.dataDaVenda) : diaEmSaoPaulo(pedido.dataDaVenda)?.split("-").reverse().join("/")}

@@ -2135,6 +2135,15 @@ try {
     const comLocal = { ...linhaDeDoisItens, item: { ...linhaDeDoisItens.item, localizacao: "A1" }, itens: linhaDeDoisItens.itens.map((i) => ({ ...i, localizacao: "A1" })) };
     conferir("sem dado.localizacao, nenhum item da linha leva a localização", projetarLinhaDaLista(comLocal, semLocalizacao).itens.map((i) => i.localizacao), [null, null]);
     conferir("com dado.localizacao a lista de itens vai inteira", projetarLinhaDaLista(comLocal, () => true).itens.map((i) => i.localizacao), ["A1", "A1"]);
+
+    // As observacoes do Rise (a caixa da tela da venda), que saem na folha.
+    const v = enviada;
+    conferir("salva aparado e devolve o anterior", [await bancoF.salvarObservacoes(v.id, "  Frágil  "), (await lerPedidoDeVenda(v.id)).observacoes], [{ ok: true, anterior: null }, "Frágil"]);
+    conferir("vazio apaga", [(await bancoF.salvarObservacoes(v.id, "   ")).anterior, (await lerPedidoDeVenda(v.id)).observacoes], ["Frágil", null]);
+    conferir("mais de 500 é recusado", await bancoF.salvarObservacoes(v.id, "x".repeat(501)), { ok: false, erro: "Observações com no máximo 500 caracteres." });
+    conferir("500 exatos cabem", (await bancoF.salvarObservacoes(v.id, "x".repeat(500))).ok, true);
+    conferir("venda que não existe", (await bancoF.salvarObservacoes("nao-existe", "a")).ok, false);
+    conferir("texto que não é texto: recusado sem erro", (await bancoF.salvarObservacoes(v.id, { a: 1 })).ok, false);
   }
 
   // Marcador: os blocos seguintes entram acima desta linha.

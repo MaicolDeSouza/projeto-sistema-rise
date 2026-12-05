@@ -959,6 +959,25 @@ export async function salvarCustoDoFreteManual(id, valor) {
   });
 }
 
+export const MAXIMO_DAS_OBSERVACOES = 500;
+
+/**
+ * As observacoes do Rise na venda (05/12/2026): o recado de quem atende para quem separa, que sai na folha de separacao.
+ * Aparado; vazio vira nulo. Devolve o texto de ANTES, que e o que o Desfazer da tela regrava. A observacao do cliente
+ * (`observacaoDoCliente`, lida da Loja Integrada) e outro campo e nunca e tocada aqui.
+ */
+export async function salvarObservacoes(id, texto) {
+  if (texto !== null && texto !== undefined && typeof texto !== "string") return { ok: false, erro: "Observações inválidas." };
+  const novo = (texto ?? "").trim() || null;
+  if (novo && novo.length > MAXIMO_DAS_OBSERVACOES) return { ok: false, erro: `Observações com no máximo ${MAXIMO_DAS_OBSERVACOES} caracteres.` };
+  return transacao(async (tx) => {
+    const pedido = await tx.pedidoDeVenda.findUnique({ where: { id }, select: { observacoes: true } });
+    if (!pedido) return { ok: false, erro: "Pedido não encontrado." };
+    if (pedido.observacoes !== novo) await tx.pedidoDeVenda.update({ where: { id }, data: { observacoes: novo } });
+    return { ok: true, anterior: pedido.observacoes ?? null };
+  });
+}
+
 /**
  * Depois de comprar ou cancelar a etiqueta pelo Rise (modulo de frete): refaz o real do pedido MESMO com o lucro
  * fechado, porque o custo do frete mudou. So o pedido do Bling usa o envio do Rise; os outros nao mudam.

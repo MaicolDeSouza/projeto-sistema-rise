@@ -91,7 +91,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, nfe
       <Card className="p-0">
         <BarraDeAbas abas={abas} aba={aba} aoMudar={setAba} comErro={semErro} />
         <Painel id="geral" aba={aba}>
-          <AbaGeral pedido={pedido} podeVincular={pode.vincularCliente} aoVincular={() => setVinculando(true)} />
+          <AbaGeral pedido={pedido} podeVincular={pode.vincularCliente} aoVincular={() => setVinculando(true)} podeEditar={Boolean(pode.editar)} />
         </Painel>
         <Painel id="itens" aba={aba}>
           <AbaItens pedido={pedido} />
