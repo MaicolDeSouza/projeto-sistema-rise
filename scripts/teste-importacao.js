@@ -226,13 +226,15 @@ try {
   const banco = await import("../src/lib/importacao/banco.js");
   const NCM_ZZ = "0000.00.01"; // NCM de teste na tabela de aliquotas (apagado no fim)
   const NCM_INEXISTENTE = "9999.99.99";
-  const limpar = async () => {
+  // `--manter` deixa o estudo "ZZ-IMP cbw" (150 itens, so o aereo ligado) para conferir a tela; a proxima rodada o apaga.
+  const manter = process.argv.includes("--manter");
+  const limpar = async (deixar = false) => {
     await prisma.estudoImportacao.deleteMany({ where: { pedidoDeCompraOrigem: { numero: 97000001 } } });
     await prisma.pedidoDeCompra.deleteMany({ where: { numero: 97000001 } });
     await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-IMP-" } } });
     await prisma.fornecedor.deleteMany({ where: { nome: "ZZ IMP Fornecedor" } });
     await prisma.fonteColeta.deleteMany({ where: { nome: "ZZ IMP Fonte" } });
-    await prisma.estudoImportacao.deleteMany({ where: { titulo: { startsWith: "ZZ-IMP" } } });
+    await prisma.estudoImportacao.deleteMany({ where: { titulo: { startsWith: "ZZ-IMP" }, ...(deixar ? { NOT: { titulo: "ZZ-IMP cbw" } } : {}) } });
     await prisma.modeloDespesasImportacao.deleteMany({ where: { nome: { startsWith: "ZZ-IMP" } } });
     await prisma.aliquotaNcm.deleteMany({ where: { ncm: { in: [NCM_ZZ, NCM_INEXISTENTE] } } });
   };
@@ -391,7 +393,7 @@ try {
     }
     conferir("pedido inexistente recusa", /pedido/i.test(erroPedido || ""), true);
   } finally {
-    await limpar();
+    await limpar(manter);
   }
 } finally {
   await prisma.$disconnect();

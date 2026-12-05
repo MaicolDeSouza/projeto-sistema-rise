@@ -2,8 +2,18 @@
 
 import { revalidatePath } from "next/cache";
 
-import { negarSemAcesso } from "@/lib/acessos/servidor";
-import { criarEstudo, excluirAliquota, excluirEstudo, restaurarEstudo, salvarAliquota } from "@/lib/importacao/banco";
+import { negarSemAcesso, negarSemAcessos } from "@/lib/acessos/servidor";
+import {
+  buscarNaListaDoFornecedor,
+  criarEstudo,
+  excluirAliquota,
+  excluirEstudo,
+  excluirModelo,
+  restaurarEstudo,
+  salvarAliquota,
+  salvarEstudo,
+  salvarModelo,
+} from "@/lib/importacao/banco";
 import { lerNumeroBrasileiro, percentualParaFracao } from "@/lib/importacao/numeros";
 
 /** Acoes das telas Estudos de importacao e Aliquotas por NCM. So exporta funcao assincrona (modulo "use server"). */
@@ -95,5 +105,63 @@ export async function excluirAliquotaAcao(ncm) {
   } catch (erro) {
     console.error("[importacao] excluir aliquota falhou:", erro);
     return { ok: false, erro: "Não foi possível excluir o NCM." };
+  }
+}
+
+// O editor do estudo mexe em custo de mercadoria: alem de editar a tela, a pessoa precisa ver o dado de custo.
+// A conferencia fica escrita em cada acao (o guarda estatico de Acessos le as primeiras linhas de cada export).
+
+/**
+ * Um Salvar para o estudo todo. Os numeros ja chegam convertidos pela tela (`lerNumeroBrasileiro`, aliquotas em fracao):
+ * o `paraNumero` do banco nao entende "1.234,56". A conta nao e refeita aqui: o resultado e sempre recalculado ao ler.
+ */
+export async function salvarEstudoAcao(id, { cabecalho, itens, cenarios } = {}) {
+  const negado = await negarSemAcessos([RECURSO, "editar"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  try {
+    await salvarEstudo(id, { cabecalho, itens, cenarios });
+    revalidatePath("/compras", "layout");
+    return { ok: true };
+  } catch (erro) {
+    console.error("[importacao] salvar estudo falhou:", erro);
+    return { ok: false, erro: mensagemDe(erro, "Não foi possível salvar o estudo agora.") };
+  }
+}
+
+export async function buscarNaListaAcao(fornecedorId, busca) {
+  const negado = await negarSemAcessos([RECURSO, "editar"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  if (!fornecedorId) return { ok: true, itens: [] };
+  try {
+    const itens = await buscarNaListaDoFornecedor({ fornecedorId, busca, limite: 30 });
+    return { ok: true, itens: JSON.parse(JSON.stringify(itens)) };
+  } catch (erro) {
+    console.error("[importacao] busca na lista do fornecedor falhou:", erro);
+    return { ok: false, erro: "Não foi possível buscar na lista do fornecedor." };
+  }
+}
+
+/** `dados`: { id?, nome, tipo, despesas } com os valores ja em numero. Sem `id` cria; com `id` troca o modelo. */
+export async function salvarModeloAcao(dados = {}) {
+  const negado = await negarSemAcessos([RECURSO, "editar"], ["dado.custo", "ver"]);
+  if (negado) return negado;
+  try {
+    const modelo = await salvarModelo({ id: dados.id, nome: dados.nome, tipo: dados.tipo, despesas: dados.despesas });
+    return { ok: true, modelo: JSON.parse(JSON.stringify(modelo)) };
+  } catch (erro) {
+    console.error("[importacao] salvar modelo falhou:", erro);
+    return { ok: false, erro: mensagemDe(erro, "Não foi possível salvar o modelo.") };
+  }
+}
+
+export async function excluirModeloAcao(id) {
+  const negado = await negarSemAcesso(RECURSO, "excluir");
+  if (negado) return negado;
+  try {
+    await excluirModelo(id);
+    return { ok: true };
+  } catch (erro) {
+    console.error("[importacao] excluir modelo falhou:", erro);
+    return { ok: false, erro: "Não foi possível excluir o modelo." };
   }
 }
