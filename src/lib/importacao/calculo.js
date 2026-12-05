@@ -6,10 +6,16 @@
  * - A conta corre SEM arredondar; quem mostra (tela, PDF, planilha) arredonda a 2 casas.
  * - Aliquotas chegam em fracao (0.108, nao 10,8).
  *
- * Maritimo e courier sao outra conta (AFRMM, W/M, RTS) e entram em outra tarefa; ate la recusam com erro claro.
+ * Maritimo (W/M e AFRMM) e courier (RTS, sem IPI/PIS/COFINS) seguem a spec do estudo; cada um muda so o frete e a
+ * tributacao, o rateio entre os itens e o mesmo.
  */
 
 export const DIVISOR_PADRAO = { AEREO: 167, COURIER: 200 };
+const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
+const AFRMM_PERCENTUAL = 0.08;
+const II_COURIER = 0.6;
+const ICMS_REMESSA_PADRAO = 0.17;
+const LIMITE_COURIER_USD = 3000;
 
 // IOF, frete e despesas em dolar viram reais pela mesma taxa do estudo, como a CBW faz.
 const emReais = (d, taxa) => (d.moeda === "USD" ? d.valor * taxa : d.valor);
@@ -37,18 +43,30 @@ function pesosDoRateio(itens, rateio, valoresUsd, avisos) {
 
 export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", itens, cenario }) {
   const { tipo } = cenario;
-  if (tipo !== "AEREO") throw new Error(`tipo de cenario ainda nao suportado: ${tipo}`);
+  if (!TIPOS.includes(tipo)) throw new Error(`tipo de cenario nao suportado: ${tipo}`);
+  // Taxa zero ou aliquota de ICMS de 100% dividiriam por zero e espalhariam Infinity pelo estudo inteiro.
+  if (!Number.isFinite(taxa) || taxa <= 0) throw new Error("A taxa de câmbio precisa ser maior que zero.");
+  const courier = tipo === "COURIER";
+  const icmsRemessa = Number.isFinite(cenario.icmsRemessa) ? cenario.icmsRemessa : ICMS_REMESSA_PADRAO;
+  if (courier && icmsRemessa >= 1) throw new Error("A alíquota de ICMS da remessa precisa ser menor que 100%.");
+  if (!courier && itens.some((i) => Number.isFinite(i.icms) && i.icms >= 1)) {
+    throw new Error("A alíquota de ICMS de um item precisa ser menor que 100%.");
+  }
 
   const avisos = [];
   const despesas = cenario.despesas || [];
   const divisor = cenario.divisor || DIVISOR_PADRAO[tipo];
 
   // Frete: o que manda e o maior entre o peso real e o peso volumetrico; a tela precisa dizer qual (erro que motivou o estudo).
-  const pesoVolumetrico = (cenario.volumeM3 || 0) * divisor;
-  const porVolume = pesoVolumetrico > (cenario.pesoBrutoKg || 0);
-  const quantidadeCobrada = Math.max(cenario.pesoBrutoKg || 0, pesoVolumetrico);
-  const cobrado = { quantidade: quantidadeCobrada, unidade: "kg", porVolume, pesoBrutoKg: cenario.pesoBrutoKg || 0 };
-  if (porVolume) {
+  // No maritimo (LCL) vale o W/M: 1 m3 e 1 tonelada se equivalem, e cobra-se o maior dos dois, em m3.
+  const pesoBruto = cenario.pesoBrutoKg || 0;
+  const maritimo = tipo === "MARITIMO";
+  const medidaVolume = maritimo ? cenario.volumeM3 || 0 : (cenario.volumeM3 || 0) * divisor;
+  const medidaPeso = maritimo ? pesoBruto / 1000 : pesoBruto;
+  const porVolume = medidaVolume > medidaPeso;
+  const quantidadeCobrada = Math.max(medidaPeso, medidaVolume);
+  const cobrado = { quantidade: quantidadeCobrada, unidade: maritimo ? "m3" : "kg", porVolume, pesoBrutoKg: pesoBruto };
+  if (porVolume && !maritimo) {
     avisos.push({
       codigo: "COBRADO_POR_VOLUME",
       texto: `Cobrado por volume: ${quantidadeCobrada} kg; a carga pesa ${cenario.pesoBrutoKg || 0} kg.`,
@@ -64,26 +82,36 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
   const pesos = pesosDoRateio(itens, rateio, valoresUsd, avisos);
 
   // IOF sobre o frete (como a CBW, B7 = frete x 3,5%); a mercadoria so entra se o estudo mandar. Fica em "outras".
+  // Valor aduaneiro do courier (mercadoria + frete + seguro) em US$: o limite da remessa simplificada e sobre ele.
+  if (courier && mercadoriaUsd + embalagemUsd + freteUsd + (cenario.seguroUsd || 0) > LIMITE_COURIER_USD) {
+    avisos.push({ codigo: "PASSA_LIMITE_COURIER", texto: "Passa do limite de US$3.000 do courier; não pode ir por remessa simplificada." });
+  }
+
   const baseIofUsd = freteUsd + (cenario.iofSobreMercadoria ? mercadoriaUsd + embalagemUsd : 0);
   const iof = ((cenario.iofPercentual || 0) / 100) * baseIofUsd * taxa;
 
-  const acessoriasTotal = soma(
-    despesas.filter((d) => d.entra === "BASE_ICMS"),
-    (d) => emReais(d, taxa),
-  );
+  // AFRMM: 8% do frete maritimo (com as linhas FRETE), em reais; entra na base do ICMS como despesa acessoria.
+  const afrmm = maritimo ? freteUsd * taxa * AFRMM_PERCENTUAL : 0;
+  // Courier nao tem base propria de ICMS alem da remessa: o que seria "BASE_ICMS" (ex.: Siscomex) e so custo.
+  const acessoriasTotal =
+    soma(
+      despesas.filter((d) => d.entra === "BASE_ICMS" && !courier),
+      (d) => emReais(d, taxa),
+    ) + afrmm;
   const outrasTotal =
     soma(
-      despesas.filter((d) => d.entra === "OUTRAS"),
+      despesas.filter((d) => d.entra === "OUTRAS" || (courier && d.entra === "BASE_ICMS")),
       (d) => emReais(d, taxa),
     ) + iof;
 
+  const semAliquota = [];
   const linhas = itens.map((item, n) => {
     const p = pesos[n];
     const taxaDoItem = {};
     for (const campo of ALIQUOTAS) taxaDoItem[campo] = aliquota(item, campo);
-    if (ALIQUOTAS.some((campo) => !Number.isFinite(item[campo]))) {
-      avisos.push({ codigo: "ITEM_SEM_ALIQUOTA", texto: `O item "${item.descricao}" está sem alguma alíquota; ela foi contada como 0%.` });
-    }
+    // Courier ignora as aliquotas do item: II de 60% e ICMS da remessa valem para todos, sem IPI/PIS/COFINS.
+    if (courier) Object.assign(taxaDoItem, { ii: II_COURIER, ipi: 0, pis: 0, cofins: 0, icms: icmsRemessa });
+    else if (ALIQUOTAS.some((campo) => !Number.isFinite(item[campo]))) semAliquota.push(item.id ?? item.descricao);
 
     // A embalagem (Packaging cost da CBW) e rateada pelo valor e entra na mercadoria do item.
     const mercadoriaItem = (valoresUsd[n] + embalagemUsd * (mercadoriaUsd > 0 ? valoresUsd[n] / mercadoriaUsd : p)) * taxa;
@@ -96,11 +124,17 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
     // ICMS "por dentro": o proprio imposto faz parte da base, por isso divide por (1 - aliquota).
     const baseIcms = (cif + ii + ipi + pis + cofins + acess) / (1 - taxaDoItem.icms);
     const icms = baseIcms * taxaDoItem.icms;
-    const st = item.st ? baseIcms * (1 + (item.mva || 0)) * taxaDoItem.icms - icms : 0;
+    const st = item.st && !courier ? baseIcms * (1 + (item.mva || 0)) * taxaDoItem.icms - icms : 0;
     const outras = outrasTotal * p;
     const simples = cif + ii + ipi + pis + cofins + icms + st + acess + outras;
-    return { item, mercadoriaItem, cif, ii, ipi, pis, cofins, icms, st, acess, outras, simples, presumido: simples - icms - ipi, real: simples - ipi - pis - cofins - icms };
+    return { item, mercadoriaItem, cif, ii, ipi, pis, cofins, icms, st, acess, outras, simples, // Courier: sem credito de nada em nenhum regime (nao ha certeza de que o ICMS da remessa vira credito).
+    presumido: courier ? simples : simples - icms - ipi, real: courier ? simples : simples - ipi - pis - cofins - icms };
   });
+
+  // Um aviso so por cenario, citando os itens: num estudo de 150 linhas um por item inundaria a tela.
+  if (semAliquota.length) {
+    avisos.push({ codigo: "ITEM_SEM_ALIQUOTA", texto: `Itens sem alguma alíquota (contada como 0%): ${semAliquota.join(", ")}.` });
+  }
 
   const totalDe = (campo) => soma(linhas, (l) => l[campo]);
   // Sem itens nao ha como ratear: frete, acessorias e outras entram direto nos totais (estudo so de despesas).
@@ -117,7 +151,7 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
     icms: totalDe("icms"),
     st: totalDe("st"),
     iof,
-    afrmm: 0,
+    afrmm,
     acessorias: acessoriasTotal,
     outras: outrasTotal,
     simples: 0,
@@ -158,4 +192,11 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
     })),
     avisos,
   };
+}
+
+// So os cenarios ligados, na ordem fixa aereo, maritimo, courier: a tela compara lado a lado nessa ordem.
+export function compararCenarios({ taxa, embalagemUsd = 0, rateio = "VALOR", itens, cenarios }) {
+  return TIPOS.flatMap((tipo) => cenarios.filter((c) => c.tipo === tipo && c.ativo !== false)).map((cenario) =>
+    calcularCenario({ taxa, embalagemUsd, rateio, itens, cenario }),
+  );
 }

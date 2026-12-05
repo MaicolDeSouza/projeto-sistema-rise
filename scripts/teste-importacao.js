@@ -21,7 +21,7 @@ function conferir(nome, obtido, esperado) {
 const c2 = (x) => Math.round(x * 100) / 100;
 
 const { readFileSync } = await import("node:fs");
-const { calcularCenario, DIVISOR_PADRAO } = await import("../src/lib/importacao/calculo.js");
+const { calcularCenario, compararCenarios, DIVISOR_PADRAO } = await import("../src/lib/importacao/calculo.js");
 const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao/${nome}`, import.meta.url), "utf8"));
 
 const { itens: ITENS_CBW } = lerJson("cbw-pr126-26.json");
@@ -95,7 +95,7 @@ conferir("cbw com 90 kg: sem o aviso de volume", r90.avisos.some((a) => a.codigo
 
 console.log("Casos de borda");
 const semAliquota = rodar(cenarioCbw(), [{ ...ITENS_CBW[0], ii: null }, ITENS_CBW[1]]);
-conferir("item sem aliquota nao da NaN", [Number.isFinite(semAliquota.totais.simples), semAliquota.avisos.some((a) => a.codigo === "ITEM_SEM_ALIQUOTA" && a.texto.includes(ITENS_CBW[0].descricao))], [true, true]);
+conferir("item sem aliquota nao da NaN", [Number.isFinite(semAliquota.totais.simples), semAliquota.avisos.some((a) => a.codigo === "ITEM_SEM_ALIQUOTA" && a.texto.includes(String(ITENS_CBW[0].id)))], [true, true]);
 
 const vazio = calcularCenario({
   taxa: 5.6065,
@@ -113,13 +113,97 @@ const vazio = calcularCenario({
 });
 conferir("estudo vazio", [c2(vazio.totais.simples), vazio.multiplicador.simples, vazio.itens.length], [1250.5, null, 0]);
 
-let erro = null;
-try {
-  rodar(cenarioCbw({ tipo: "MARITIMO" }));
-} catch (e) {
-  erro = e.message;
-}
-conferir("maritimo ainda nao suportado", erro, "tipo de cenario ainda nao suportado: MARITIMO");
+const falhaCom = (f) => {
+  try {
+    f();
+  } catch (e) {
+    return e.message;
+  }
+  return null;
+};
+conferir("tipo desconhecido recusa", falhaCom(() => rodar(cenarioCbw({ tipo: "TREM" }))), "tipo de cenario nao suportado: TREM");
+
+console.log("Validacao de entrada");
+conferir("taxa zero recusa", /taxa/i.test(falhaCom(() => calcularCenario({ taxa: 0, itens: ITENS_CBW, cenario: cenarioCbw() })) || ""), true);
+conferir("taxa NaN recusa", /taxa/i.test(falhaCom(() => calcularCenario({ taxa: NaN, itens: ITENS_CBW, cenario: cenarioCbw() })) || ""), true);
+conferir("ICMS 100% recusa", /ICMS/.test(falhaCom(() => rodar(cenarioCbw(), [{ ...ITENS_CBW[0], icms: 1 }])) || ""), true);
+conferir("icmsRemessa 100% recusa", /ICMS/.test(falhaCom(() => rodar(cenarioCbw({ tipo: "COURIER", icmsRemessa: 1 }))) || ""), true);
+
+console.log("Aviso de aliquota, um por cenario");
+const duasSemAliquota = rodar(cenarioCbw(), [{ ...ITENS_CBW[0], ii: null }, { ...ITENS_CBW[1], icms: null }, ITENS_CBW[2]]);
+const avisosAliq = duasSemAliquota.avisos.filter((a) => a.codigo === "ITEM_SEM_ALIQUOTA");
+conferir("um aviso so, citando os dois itens", [avisosAliq.length, /1/.test(avisosAliq[0].texto), /2/.test(avisosAliq[0].texto), /\b3\b/.test(avisosAliq[0].texto)], [1, true, true, false]);
+
+console.log("ICMS-ST e embalagem");
+const itemSt = (extra) => ({ id: "st", descricao: "item st", quantidade: 1, precoUsd: 100, ii: 0.1, ipi: 0, pis: 0, cofins: 0, icms: 0.18, st: true, mva: 0.4, ...extra });
+const cenarioSimples = (extra = {}) => ({ tipo: "AEREO", pesoBrutoKg: 0, volumeM3: 0, tarifaUsd: 0, seguroUsd: 0, iofPercentual: 0, despesas: [], ...extra });
+// CIF 500, II 50, base ICMS = 550/0,82 = 670,7317; ICMS 120,7317; ST = 670,7317 x 1,4 x 0,18 - ICMS = 48,2927.
+const rst = calcularCenario({ taxa: 5, itens: [itemSt()], cenario: cenarioSimples() });
+conferir("ST: icms, st e simples", [rst.totais.icms, rst.totais.st, rst.totais.simples].map(c2), [120.73, 48.29, 719.02]);
+const rsem = calcularCenario({ taxa: 5, itens: [itemSt({ st: false })], cenario: cenarioSimples() });
+conferir("sem st: st 0 e simples menor", [rsem.totais.st, c2(rsem.totais.simples)], [0, 670.73]);
+
+// Embalagem US$40 sempre pelo valor (100 e 300), mesmo com rateio pelo peso e pesos iguais.
+const itensEmb = [
+  { id: 1, descricao: "a", quantidade: 1, precoUsd: 100, pesoKg: 1, ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0 },
+  { id: 2, descricao: "b", quantidade: 1, precoUsd: 300, pesoKg: 1, ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0 },
+];
+const remb = calcularCenario({ taxa: 5, embalagemUsd: 40, rateio: "PESO", itens: itensEmb, cenario: cenarioSimples() });
+conferir("embalagem pelo valor", [remb.itens[0].mercadoria, remb.itens[1].mercadoria, remb.totais.mercadoria], [550, 1650, 2200]);
+
+console.log("Maritimo");
+const cenarioMar = (extra = {}) => ({ tipo: "MARITIMO", pesoBrutoKg: 90, volumeM3: 2, tarifaUsd: 100, seguroUsd: 0, iofPercentual: 0, despesas: [], ...extra });
+const itemMar = { id: 1, descricao: "m", quantidade: 10, precoUsd: 10, ii: 0.1, ipi: 0.1, pis: 0.02, cofins: 0.09, icms: 0.17 };
+const rm = calcularCenario({ taxa: 5, itens: [itemMar], cenario: cenarioMar() });
+conferir("maritimo W/M por m3", [rm.cobrado.quantidade, rm.cobrado.unidade, c2(rm.freteUsd)], [2, "m3", 200]);
+const rmp = calcularCenario({ taxa: 5, itens: [itemMar], cenario: cenarioMar({ pesoBrutoKg: 3000 }) });
+conferir("maritimo W/M por tonelada", [rmp.cobrado.quantidade, rmp.cobrado.unidade, rmp.cobrado.porVolume], [3, "m3", false]);
+const rmf = calcularCenario({ taxa: 5, itens: [itemMar], cenario: cenarioMar({ despesas: [desp("Taxa origem", "USD", 50, "FRETE")] }) });
+conferir("maritimo soma linhas FRETE", c2(rmf.freteUsd), 250);
+conferir("maritimo AFRMM 8% do frete", c2(rm.totais.afrmm), c2(200 * 5 * 0.08));
+conferir("maritimo AFRMM dentro das acessorias", c2(rm.totais.acessorias), c2(200 * 5 * 0.08));
+// Sem o AFRMM a base do ICMS seria menor: confere que ele entrou na base (ICMS acima do de um aereo sem acessorias).
+const rmSem = calcularCenario({ taxa: 5, itens: [itemMar], cenario: cenarioMar({ tipo: "AEREO", pesoBrutoKg: 2000, tarifaUsd: 0.1, volumeM3: 0 }) });
+conferir("aereo sem AFRMM", [rmSem.totais.afrmm, rmSem.totais.acessorias], [0, 0]);
+// CIF 500+1000=1500; II 150; IPI 165; PIS 30; COFINS 135; AFRMM 80 -> base = 2060/0,83.
+conferir("maritimo ICMS com o AFRMM na base", c2(rm.totais.icms), c2((1500 + 150 + 165 + 30 + 135 + 80) / 0.83 * 0.17));
+
+console.log("Courier (exemplo da Receita)");
+const cenarioCou = (extra = {}) => ({ tipo: "COURIER", pesoBrutoKg: 1, volumeM3: 0, tarifaUsd: 2, seguroUsd: 0, iofPercentual: 0, despesas: [], ...extra });
+const itemCou = { id: 1, descricao: "c", quantidade: 1, precoUsd: 100, ii: 0.9, ipi: 0.9, pis: 0.9, cofins: 0.9, icms: 0.9, st: true, mva: 1 };
+const rc = calcularCenario({ taxa: 5, itens: [itemCou], cenario: cenarioCou() });
+conferir("courier: VA, II e ICMS", [rc.totais.cif, rc.totais.ii, rc.totais.icms].map(c2), [510, 306, 167.13]);
+conferir("courier: sem IPI, PIS, COFINS, ST, AFRMM", [rc.totais.ipi, rc.totais.pis, rc.totais.cofins, rc.totais.st, rc.totais.afrmm], [0, 0, 0, 0, 0]);
+conferir("courier: regimes iguais", [c2(rc.totais.simples), c2(rc.totais.presumido), c2(rc.totais.real)], [983.13, 983.13, 983.13]);
+conferir("courier: sem aviso de aliquota", rc.avisos.some((a) => a.codigo === "ITEM_SEM_ALIQUOTA"), false);
+conferir("courier: divisor padrao 200", c2(calcularCenario({ taxa: 5, itens: [itemCou], cenario: cenarioCou({ pesoBrutoKg: 1, volumeM3: 0.01, tarifaUsd: 1 }) }).cobrado.quantidade), 2);
+const limite = (merc, frete) => calcularCenario({ taxa: 5, itens: [{ ...itemCou, precoUsd: merc }], cenario: cenarioCou({ tarifaUsd: frete }) }).avisos.some((a) => a.codigo === "PASSA_LIMITE_COURIER");
+conferir("courier acima de 3000 avisa", [limite(2573, 500), limite(2400, 500)], [true, false]);
+const rcs = calcularCenario({ taxa: 5, itens: [itemCou], cenario: cenarioCou({ despesas: [desp("Siscomex", "BRL", 100, "BASE_ICMS")] }) });
+conferir("courier: BASE_ICMS conta como outras", [c2(rcs.totais.outras), rcs.totais.acessorias, c2(rcs.totais.icms)], [100, 0, 167.13]);
+
+console.log("Rateio pelo peso");
+const itensPeso = [
+  { id: 1, descricao: "a", quantidade: 1, precoUsd: 100, pesoKg: 1, ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0 },
+  { id: 2, descricao: "b", quantidade: 1, precoUsd: 100, pesoKg: 3, ii: 0, ipi: 0, pis: 0, cofins: 0, icms: 0 },
+];
+const fretePorItem = (r) => r.itens.map((i) => i.simples - i.mercadoria);
+const rp = calcularCenario({ taxa: 5, rateio: "PESO", itens: itensPeso, cenario: cenarioSimples({ pesoBrutoKg: 4, tarifaUsd: 10 }) });
+const fp = fretePorItem(rp);
+conferir("rateio pelo peso: o 2o paga 3x", [c2(fp[1] / fp[0]), rp.avisos.some((a) => a.codigo === "RATEIO_SEM_PESO")], [3, false]);
+const rv = calcularCenario({ taxa: 5, rateio: "VALOR", itens: itensPeso, cenario: cenarioSimples({ pesoBrutoKg: 4, tarifaUsd: 10 }) });
+const semPeso = [itensPeso[0], { ...itensPeso[1], pesoKg: undefined }];
+const rsp = calcularCenario({ taxa: 5, rateio: "PESO", itens: semPeso, cenario: cenarioSimples({ pesoBrutoKg: 4, tarifaUsd: 10 }) });
+conferir("rateio pelo peso sem peso volta ao valor", [JSON.stringify(fretePorItem(rsp)) === JSON.stringify(fretePorItem(rv)), rsp.avisos.some((a) => a.codigo === "RATEIO_SEM_PESO")], [true, true]);
+
+console.log("compararCenarios");
+const tres = [
+  { ...cenarioCou() },
+  { ...cenarioMar(), ativo: false },
+  { ...cenarioSimples(), ativo: true },
+];
+const comp = compararCenarios({ taxa: 5, itens: [itemMar], cenarios: tres });
+conferir("compararCenarios pula o desligado e ordena", comp.map((c) => c.tipo), ["AEREO", "COURIER"]);
 
 console.log(falhas ? `\n${falhas} falha(s)` : "\ntudo ok");
 process.exit(falhas ? 1 : 0);
