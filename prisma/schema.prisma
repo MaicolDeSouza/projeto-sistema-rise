@@ -3028,6 +3028,8 @@ model PedidoDeVenda {
   linhasDeLicenca LinhaDeLicenca[]
   /// Envios feitos pelo Rise (modulo de frete, 18/11/2026): no maximo um de ida vivo; reversos, quantos precisar.
   envios          Envio[]
+  /// A conferencia de vendas (05/12/2026): bipar a folha e as pecas antes de embalar.
+  conferencia     ConferenciaDeVenda?
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -4001,8 +4003,57 @@ model Saquinho {
   /// O saquinho zip (insumo) escolhido na janela; vazio = "Sem saquinho". A 1a impressao desconta 1 dele.
   insumoId       String?
   insumo         Produto?      @relation(fields: [insumoId], references: [id], onDelete: SetNull)
+  /// A marca "saiu na venda N" da conferencia de vendas (05/12/2026): a linha da conferencia em que foi bipado. E ela
+  /// que impede o mesmo saquinho em duas vendas; Desfazer e Reabrir tiram a marca. A venda se le pela linha.
+  linhaDaConferenciaId String?
+  linhaDaConferencia   LinhaDaConferencia? @relation(fields: [linhaDaConferenciaId], references: [id], onDelete: SetNull)
+  saiuEm               DateTime?
+  /// Login de quem bipou.
+  saiuPor              String?
 
   @@unique([loteId, numero])
+  @@index([linhaDaConferenciaId])
+}
+
+/// A conferencia de uma venda (spec 2026-12-05-conferencia-de-vendas-design.md, entrega 1): bipar a folha e as etiquetas.
+/// Uma por venda; nao muda o status da venda nem o saldo de produto.
+model ConferenciaDeVenda {
+  id           String                @id @default(cuid())
+  pedidoId     String                @unique
+  pedido       PedidoDeVenda         @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  situacao     SituacaoDaConferencia @default(ABERTA)
+  iniciadaPor  String?
+  iniciadaEm   DateTime              @default(now())
+  concluidaPor String?
+  concluidaEm  DateTime?
+  linhas       LinhaDaConferencia[]
+  atualizadaEm DateTime              @updatedAt
+}
+
+/// Uma linha da folha na conferencia: a `chave` e a de `linhasDaVenda` (o produto, ou `fora:codigo|titulo`).
+/// `bipada` = pecas que vieram de etiqueta; `aceita` = pecas aceitas no OK, por quem e quando.
+model LinhaDaConferencia {
+  id            String             @id @default(cuid())
+  conferenciaId String
+  conferencia   ConferenciaDeVenda @relation(fields: [conferenciaId], references: [id], onDelete: Cascade)
+  chave         String
+  produtoId     String?
+  codigo        String
+  titulo        String
+  pedida        Int
+  bipada        Int                @default(0)
+  aceita        Int                @default(0)
+  aceitaPor     String?
+  aceitaEm      DateTime?
+  servico       Boolean            @default(false)
+  saquinhos     Saquinho[]
+
+  @@unique([conferenciaId, chave])
+}
+
+enum SituacaoDaConferencia {
+  ABERTA
+  CONCLUIDA
 }
 
 /// Cada baixa automatica de insumo (spec 2026-12-03-insumos-design.md). A `chave` e o FATO que gastou ("trabalho:<id>:etiqueta",
