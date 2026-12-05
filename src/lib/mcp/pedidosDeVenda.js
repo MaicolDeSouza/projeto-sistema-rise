@@ -148,6 +148,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
     periodo: { desde: p.desde, ate: p.ate },
     total,
     pedidos: linhas.map((linha) => ({
+      numeroDaVenda: linha.numeroDaVenda,
       numero: linha.numero,
       canal: NOME_DO_CANAL[linha.canal] ?? linha.canal,
       dataDaVenda: emTexto(linha.dataDaVenda),
@@ -166,13 +167,29 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
   };
 }
 
-/** O pedido pelo numero que o operador ve, o id na origem ou o numero no Bling (sem caixa). O MCP do frete tambem usa. */
+const vendaPeloNumero = (numeroDaVenda) => prisma.pedidoDeVenda.findUnique({ where: { numeroDaVenda }, select: { id: true } });
+
+/**
+ * O pedido pelo numero que o operador ve, o id na origem ou o numero no Bling (sem caixa). O MCP do frete tambem usa.
+ * Desde 05/12/2026 tambem pelo numero da venda no Rise: "PV311" (o codigo da folha de separacao) e so a venda 311; "311"
+ * sozinho continua sendo primeiro o numero do canal, do Bling ou do carrinho, e so sem nenhum desses a venda 311.
+ */
 export async function acharPedido(referencia) {
   const texto = String(referencia ?? "").trim();
   if (!texto) throw new ErroDeFerramenta("Informe o número do pedido.");
+  const daFolha = /^pv\s*(\d{1,9})$/i.exec(texto);
+  if (daFolha) {
+    const venda = await vendaPeloNumero(Number(daFolha[1]));
+    if (!venda) throw new ErroDeFerramenta(`Pedido ${texto} não encontrado.`);
+    return venda.id;
+  }
   const igual = { equals: texto, mode: "insensitive" };
   const achados = await prisma.pedidoDeVenda.findMany({ where: { OR: [{ numero: igual }, { idExterno: igual }, { blingNumero: igual }, { pedidosDoCarrinho: { has: texto } }] }, select: { id: true, numero: true }, take: 3 });
-  if (achados.length === 0) throw new ErroDeFerramenta(`Pedido ${texto} não encontrado.`);
+  if (achados.length === 0) {
+    const venda = /^\d{1,9}$/.test(texto) ? await vendaPeloNumero(Number(texto)) : null;
+    if (venda) return venda.id;
+    throw new ErroDeFerramenta(`Pedido ${texto} não encontrado.`);
+  }
   // O mesmo numero como venda e como espelho do Bling de outra: o numero da venda vence.
   return (achados.find((a) => a.numero.toLowerCase() === texto.toLowerCase()) ?? achados[0]).id;
 }
@@ -184,6 +201,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
   const entrega = p.enderecoDeEntrega ?? {};
   const cidade = entrega.cidade ? `${entrega.cidade}${entrega.uf ? ` (${entrega.uf})` : ""}` : null;
   return {
+    numeroDaVenda: p.numeroDaVenda,
     numero: p.numero,
     canal: NOME_DO_CANAL[p.canal] ?? p.canal,
     blingNumero: p.blingNumero,
@@ -247,11 +265,11 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "listarPedidosDeVenda",
-    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número, canal, data, cliente (só o nome), status, envio, total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número, cliente, SKU ou título do item.",
+    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
     esquema: z.object({
       ...PERIODO,
       status: z.array(z.enum(STATUS)).max(9).optional().describe("AGUARDANDO_PAGAMENTO, PAGO, AGUARDANDO_PECAS, EM_SEPARACAO, ENVIADO, ENTREGUE, FINALIZADO, CANCELADO, DEVOLVIDO; vazio = todos"),
-      termos: z.string().trim().max(120).optional().describe("Número do pedido, nome do cliente, SKU ou título do item"),
+      termos: z.string().trim().max(120).optional().describe("Número do pedido ou da venda (PV311 = só a venda 311), nome do cliente, SKU ou título do item"),
       limite: z.number().int().min(1).max(100).optional().describe("Quantos devolver (padrão 25). O total vem junto"),
     }),
     anotacoes: LEITURA,
@@ -259,8 +277,8 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "lerPedidoDeVenda",
-    descricao: "Lê um pedido de venda inteiro pelo número (o do canal ou o do Bling): itens com preço e custo, totais, pagamento, envio com rastreio, nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
-    esquema: z.object({ pedido: z.string().trim().min(1).max(60).describe("O número do pedido (ex.: 2000019299804380, 5001 ou o número no Bling)") }),
+    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, envio com rastreio, nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
+    esquema: z.object({ pedido: z.string().trim().min(1).max(60).describe("O número do pedido (ex.: 2000019299804380, 5001, o número no Bling ou PV311, o código da folha de separação)") }),
     anotacoes: LEITURA,
     executar: lerPedidoDeVenda,
   },

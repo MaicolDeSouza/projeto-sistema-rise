@@ -1351,6 +1351,19 @@ try {
     const lidoSemCusto = await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-M1" }, semCusto);
     conferir("MCP ler sem custo esconde custo e lucro", [lidoSemCusto.itens[0].custoUnitario, lidoSemCusto.lucro], ["[restrito]", "[restrito]"]);
     conferir("MCP ler: pedido que nao existe", (await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-NADA" }, tudo).catch((e) => e.message))?.includes("não encontrado"), true);
+    // O numero da venda no Rise (05/12/2026). Um numero alto e fixo: o da sequencia poderia coincidir com o numero de um
+    // pedido de verdade do banco do PC (a Loja Integrada numera na mesma faixa).
+    const n = 987654321;
+    await prisma.pedidoDeVenda.updateMany({ where: { numero: "ZZ-PED-M1" }, data: { numeroDaVenda: n } });
+    const lerNumero = async (pedido) => (await mcp.lerPedidoDeVenda({ pedido }, tudo)).numero;
+    conferir("MCP: o número da venda nas duas ferramentas", [(await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-M1" }, tudo)).numeroDaVenda, (await mcp.listarPedidosDeVenda(periodo, tudo)).pedidos.find((p) => p.numero === "ZZ-PED-M1").numeroDaVenda], [n, n]);
+    conferir("MCP ler: pelo código da folha, em qualquer caixa e com espaço", [await lerNumero(`PV${n}`), await lerNumero(`pv ${n}`)], ["ZZ-PED-M1", "ZZ-PED-M1"]);
+    conferir("MCP ler: só o número acha a venda quando nenhum pedido tem esse número", await lerNumero(String(n)), "ZZ-PED-M1");
+    await prisma.pedidoDeVenda.updateMany({ where: { numero: "ZZ-PED-M3" }, data: { blingNumero: String(n) } });
+    conferir("MCP ler: o número do canal ou do Bling vence o número da venda de outra", [await lerNumero(String(n)), await lerNumero(`PV${n}`)], ["ZZ-PED-M3", "ZZ-PED-M1"]);
+    conferir("MCP ler: código da folha que não existe", await mcp.lerPedidoDeVenda({ pedido: "PV999999999" }, tudo).catch((e) => e.message), "Pedido PV999999999 não encontrado.");
+    conferir("MCP lista: busca pelo código da folha", (await mcp.listarPedidosDeVenda({ ...periodo, termos: `PV${n}` }, tudo)).pedidos.map((p) => p.numero), ["ZZ-PED-M1"]);
+    conferir("MCP: as descrições falam do número da venda", mcp.FERRAMENTAS_DE_PEDIDOS_DE_VENDA.filter((f) => f.nome !== "relatorioDeVendas").every((f) => /número da venda/.test(f.descricao)), true);
     conferir("MCP: as tres ferramentas na lista", mcp.FERRAMENTAS_DE_PEDIDOS_DE_VENDA.map((f) => f.nome), ["relatorioDeVendas", "listarPedidosDeVenda", "lerPedidoDeVenda"]);
   }
 
