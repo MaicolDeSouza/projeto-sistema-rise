@@ -27,6 +27,8 @@ const campo = "w-full rounded-md border border-borda bg-fundo px-2.5 py-1.5 text
 const DIGITADO = "!text-amber-700 font-medium";
 const multiplicador = (valor) => (valor === null ? "—" : `×${Number(valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+// A faixa em volta de um valor e do % que o completa (peso + embalagem, volume + acomodacao).
+const PAR = "grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-2 rounded-md border border-borda bg-fundo/50 p-2.5";
 const LINHA = "grid grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_8rem_3.75rem] items-center gap-1.5";
 
 const AJUDA_TARIFA_AEREA =
@@ -39,8 +41,8 @@ function Campo({ rotulo, ajuda, children, className = "" }) {
   const id = useId();
   return (
     <div className={`text-sm ${className}`}>
-      <div className="mb-1 flex items-center gap-1.5">
-        <label htmlFor={id} className="font-medium">
+      <div className="mb-1 flex h-5 items-center gap-1.5">
+        <label htmlFor={id} className="truncate font-medium">
           {rotulo}
         </label>
         {ajuda && <BolhaDeAjuda variante="inline" texto={ajuda} />}
@@ -179,37 +181,45 @@ export default function AbaCenario({
           Cenário ligado
         </label>
 
+        {/* Cada medida anda com o seu acrescimo (pedido do dono em 05/12/2026): a faixa mostra que os dois se completam. */}
+        <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className={PAR}>
+            <Campo
+              rotulo="Peso bruto (kg)"
+              ajuda={cenario.pesoBrutoManual ? `Digitado. Soma dos itens: ${numeroCurto(somaPeso)} kg + ${percentual}% = ${numeroCurto(automaticos.pesoBrutoKg)} kg. Apague para voltar ao calculado.` : `Soma dos itens: ${numeroCurto(somaPeso)} kg + ${percentual}%.`}
+            >
+              <input
+                value={cenario.pesoBrutoManual ? cenario.pesoBrutoKg : pesoAuto}
+                onChange={(e) => digitarPeso(e.target.value)}
+                onBlur={soltarPeso}
+                inputMode="decimal"
+                className={`${campo} text-right tabular-nums ${cenario.pesoBrutoManual ? DIGITADO : ""}`}
+              />
+            </Campo>
+            <Campo rotulo="+ % emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso dos itens. Vale para os 3 cenários.">
+              <input value={percentualEmbalagem} onChange={(e) => aoMudarPercentual(e.target.value)} inputMode="decimal" placeholder="15" className={`${campo} text-right tabular-nums`} />
+            </Campo>
+          </div>
+          <div className={PAR}>
+            <Campo
+              rotulo="Volume (m³)"
+              ajuda={cenario.volumeManual ? `Digitado. Soma dos itens: ${numeroCurto(somaVolume)} m³ + ${acomodacao}% de acomodação = ${numeroCurto(automaticos.volumeM3)} m³. Apague para voltar ao calculado.` : `Soma da coluna m³ dos itens: ${numeroCurto(somaVolume)} m³ + ${acomodacao}% de acomodação.`}
+            >
+              <input
+                value={cenario.volumeManual ? cenario.volumeM3 : volumeAuto}
+                onChange={(e) => digitarVolume(e.target.value)}
+                onBlur={soltarVolume}
+                inputMode="decimal"
+                className={`${campo} text-right tabular-nums ${cenario.volumeManual ? DIGITADO : ""}`}
+              />
+            </Campo>
+            <Campo rotulo="+ % acom." ajuda="Acomodação: quanto o volume embarcado passa do volume das peças (saquinhos, caixas e folga). 250% = 3,5 vezes a medida das peças. Vale para os 3 cenários; troque pelo volume do packing list quando tiver.">
+              <input value={percentualAcomodacao} onChange={(e) => aoMudarAcomodacao(e.target.value)} inputMode="decimal" placeholder="250" className={`${campo} text-right tabular-nums`} />
+            </Campo>
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <Campo
-            rotulo="Peso bruto (kg)"
-            ajuda={cenario.pesoBrutoManual ? `Digitado. Soma dos itens: ${numeroCurto(somaPeso)} kg + ${percentual}% = ${numeroCurto(automaticos.pesoBrutoKg)} kg. Apague para voltar ao calculado.` : `Soma dos itens: ${numeroCurto(somaPeso)} kg + ${percentual}%.`}
-          >
-            <input
-              value={cenario.pesoBrutoManual ? cenario.pesoBrutoKg : pesoAuto}
-              onChange={(e) => digitarPeso(e.target.value)}
-              onBlur={soltarPeso}
-              inputMode="decimal"
-              className={`${campo} text-right tabular-nums ${cenario.pesoBrutoManual ? DIGITADO : ""}`}
-            />
-          </Campo>
-          <Campo
-            rotulo="Volume (m³)"
-            ajuda={cenario.volumeManual ? `Digitado. Soma dos itens: ${numeroCurto(somaVolume)} m³ + ${acomodacao}% de acomodação = ${numeroCurto(automaticos.volumeM3)} m³. Apague para voltar ao calculado.` : `Soma da coluna m³ dos itens: ${numeroCurto(somaVolume)} m³ + ${acomodacao}% de acomodação.`}
-          >
-            <input
-              value={cenario.volumeManual ? cenario.volumeM3 : volumeAuto}
-              onChange={(e) => digitarVolume(e.target.value)}
-              onBlur={soltarVolume}
-              inputMode="decimal"
-              className={`${campo} text-right tabular-nums ${cenario.volumeManual ? DIGITADO : ""}`}
-            />
-          </Campo>
-          <Campo rotulo="% emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso dos itens. Vale para os 3 cenários.">
-            <input value={percentualEmbalagem} onChange={(e) => aoMudarPercentual(e.target.value)} inputMode="decimal" placeholder="15" className={`${campo} text-right tabular-nums`} />
-          </Campo>
-          <Campo rotulo="% acom." ajuda="Acomodação: quanto o volume embarcado passa do volume das peças (saquinhos, caixas e folga). 250% = 3,5 vezes a medida das peças. Vale para os 3 cenários; troque pelo volume do packing list quando tiver.">
-            <input value={percentualAcomodacao} onChange={(e) => aoMudarAcomodacao(e.target.value)} inputMode="decimal" placeholder="250" className={`${campo} text-right tabular-nums`} />
-          </Campo>
           {!maritimo && (
             <Campo rotulo="Divisor" ajuda={`Peso volumétrico = m³ × divisor. Cobra-se o maior entre o peso bruto e o volumétrico. Padrão do ${NOME_DO_CENARIO[tipo]}: ${DIVISOR_PADRAO[tipo]}.`}>
               <input value={cenario.divisor} onChange={(e) => mudar({ divisor: e.target.value })} inputMode="numeric" placeholder={String(DIVISOR_PADRAO[tipo])} className={`${campo} text-right tabular-nums`} />
