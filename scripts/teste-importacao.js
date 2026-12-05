@@ -205,5 +205,17 @@ const tres = [
 const comp = compararCenarios({ taxa: 5, itens: [itemMar], cenarios: tres });
 conferir("compararCenarios pula o desligado e ordena", comp.map((c) => c.tipo), ["AEREO", "COURIER"]);
 
+console.log("Banco: NCMs e acesso");
+const { prisma } = await import("../src/lib/db.js");
+try {
+  const ncms = await prisma.aliquotaNcm.findMany();
+  const n8473 = ncms.find((x) => x.ncm === "8473.30.49");
+  conferir("tabela de NCM semeada", [ncms.length, Number(n8473?.ii), Number(n8473?.ipi), Number(n8473?.icms)], [50, 0.108, 0.15, 0.17]);
+  const { RECURSOS } = await import("../src/lib/acessos/recursos.js");
+  conferir("recurso de acesso existe", RECURSOS.some((r) => r.id === "tela.compras.importacao"), true);
+} finally {
+  await prisma.$disconnect();
+}
+
 console.log(falhas ? `\n${falhas} falha(s)` : "\ntudo ok");
 process.exit(falhas ? 1 : 0);

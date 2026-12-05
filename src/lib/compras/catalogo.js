@@ -1,4 +1,4 @@
-import { ClipboardList, FlaskConical, TriangleAlert } from "lucide-react";
+import { ClipboardList, FlaskConical, Ship, TriangleAlert } from "lucide-react";
 
 /**
  * Os cartoes da pagina Compras, no desenho de Configuracoes e Ferramentas: o cartao inteiro e o link. Cada um com o
@@ -29,5 +29,12 @@ export const CARTOES_DE_COMPRAS = [
     rotulo: "Estudos de viabilidade",
     icone: FlaskConical,
     resumo: "Vale a pena trabalhar com o produto? Preço e vendas no Mercado Livre, custo e quanto comprar.",
+  },
+  {
+    href: "/compras/importacao",
+    recurso: "tela.compras.importacao",
+    rotulo: "Estudos de importação",
+    icone: Ship,
+    resumo: "Quanto custa trazer da China: aéreo, marítimo e courier, nos três regimes.",
   },
 ];

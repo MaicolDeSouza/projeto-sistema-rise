@@ -1340,8 +1340,9 @@ model ChamadaMcp {
 /// fornecedor sem site e ha site sem negociacao nenhuma — por isso a ligacao e
 /// opcional (`fonteId`) e nenhum lado depende do outro para existir.
 model Fornecedor {
-  id   String @id @default(cuid())
-  nome String @unique
+  id                  String             @id @default(cuid())
+  estudosDeImportacao EstudoImportacao[]
+  nome                String             @unique
 
   cnpj               String?
   /// Fornecedor de fora do Brasil: nao tem CNPJ. Sem esta marca o CNPJ e
@@ -2502,10 +2503,11 @@ enum TipoDeDesconto {
 /// pediria acerta-lo em cada mudanca de status, item e lancamento, e um esquecido esconderia um produto da lista do
 /// estoque minimo. Os totais tambem sao calculados das linhas (lib/compras/regras.js); so os editaveis sao gravados.
 model PedidoDeCompra {
-  id     String                 @id @default(cuid())
+  id                  String                 @id @default(cuid())
+  estudosDeImportacao EstudoImportacao[]
   /// Mostrado como PC-0001. Um por pedido; o proximo sai sob trava do Postgres (lib/compras/banco.js).
-  numero Int                    @unique
-  status StatusDoPedidoDeCompra @default(RASCUNHO)
+  numero              Int                    @unique
+  status              StatusDoPedidoDeCompra @default(RASCUNHO)
 
   /// Restrict: apagar um fornecedor com pedido levaria o historico de compras junto.
   fornecedorId String
@@ -2928,10 +2930,10 @@ model PedidoDeVenda {
   idExterno String
   numero    String
 
-  blingPedidoId String?
-  blingNumero   String?
+  blingPedidoId     String?
+  blingNumero       String?
   /// ML: carrinho; pedidos do mesmo pack aparecem ligados.
-  packId        String?
+  packId            String?
   /// ML, carrinho com 2+ pedidos (04/12/2026): a venda e o carrinho inteiro (idExterno = numero = packId) e aqui ficam os
   /// ids dos pedidos do ML dele, para achar a venda pelo numero de qualquer um. Vazio fora do carrinho.
   pedidosDoCarrinho String[] @default([])
@@ -2988,13 +2990,13 @@ model PedidoDeVenda {
   /// { em, por, lucroEstimado, lucroReal, liquidoMP }. Enquanto os tres valores forem os do aceite, os avisos de divergencia
   /// ficam apagados; mudou um deles (estorno, ajuste de frete), o "!" volta.
   divergenciaAceita  Json?
-  lucroEstimado      Decimal?       @db.Decimal(12, 2)
-  lucroReal          Decimal?       @db.Decimal(12, 2)
+  lucroEstimado      Decimal?         @db.Decimal(12, 2)
+  lucroReal          Decimal?         @db.Decimal(12, 2)
   /// Fechado quando ENTREGUE/FINALIZADO com todas as parcelas reais; a devolucao do ML reabre.
-  lucroFechado       Boolean        @default(false)
+  lucroFechado       Boolean          @default(false)
   /// Reclamacao ABERTA no Mercado Livre (20/11/2026, `lib/pedidos/reclamacoesML.js`): a venda vira "Em mediação", sai do
   /// faturamento e do lucro e o lucro nao fecha; a rotina `reclamacoesML` liga e desliga.
-  emMediacao         Boolean        @default(false)
+  emMediacao         Boolean          @default(false)
   /// Nota de devolucao do ML (20/11/2026): "FALTA" (a devolucao foi postada e a nota nao foi marcada; liga o aviso
   /// `notaDeDevolucao`) ou "EMITIDA"; nulo sem devolucao postada. A rotina `reclamacoesML` e o botao da tela mantem.
   notaDeDevolucao    String?
@@ -3002,7 +3004,7 @@ model PedidoDeVenda {
   /// Reclamacao aberta a mao pela loja nos pedidos do Bling e da Loja Integrada (pos-venda, 04/12/2026).
   reclamacoesLoja    ReclamacaoLoja[]
   /// SO no Bling: o operador digita o que pagou de etiqueta (LI vem do Enviali, ML do envio).
-  custoDoFreteManual Decimal?       @db.Decimal(12, 2)
+  custoDoFreteManual Decimal?         @db.Decimal(12, 2)
 
   /// { origem, idExterno, numero, serie, chave, emitidaEm, status, urlPdf, urlXml }
   nf        Json?
@@ -3779,7 +3781,7 @@ model ReclamacaoLoja {
   status    StatusReclamacaoLoja @default(ABERTA)
   resolucao String?
 
-  abertaEm     DateTime @default(now())
+  abertaEm     DateTime  @default(now())
   abertaPor    String
   encerradaEm  DateTime?
   encerradaPor String?
@@ -3792,14 +3794,14 @@ model ReclamacaoLoja {
 
 /// Uma linha da linha do tempo da reclamacao da loja: o que o cliente disse ou o que a loja respondeu.
 model ReclamacaoLojaNota {
-  id            String         @id @default(cuid())
-  reclamacaoId  String
-  reclamacao    ReclamacaoLoja @relation(fields: [reclamacaoId], references: [id], onDelete: Cascade)
-  texto         String
-  de            AutorDaNota
+  id           String         @id @default(cuid())
+  reclamacaoId String
+  reclamacao   ReclamacaoLoja @relation(fields: [reclamacaoId], references: [id], onDelete: Cascade)
+  texto        String
+  de           AutorDaNota
   /// Login de quem escreveu.
-  autor         String
-  em            DateTime       @default(now())
+  autor        String
+  em           DateTime       @default(now())
 
   @@index([reclamacaoId, em])
 }
@@ -4154,4 +4156,112 @@ model CampanhaML {
   /// Os anuncios candidatos a entrar, como o ML devolveu.
   candidatos Json      @default("[]")
   lidoEm     DateTime  @default(now())
+}
+
+// ---- Estudo de importacao (05/12/2026; spec 2026-12-05-estudo-de-importacao-design.md) ----
+
+enum TipoCenarioImportacao {
+  AEREO
+  MARITIMO
+  COURIER
+}
+
+enum RateioImportacao {
+  VALOR
+  PESO
+}
+
+/// Estudo de quanto custa trazer da China. Mostrado como EI-0001. A conta e recalculada sempre (lib/importacao/calculo.js);
+/// aqui so ficam as entradas.
+model EstudoImportacao {
+  id     String @id @default(cuid())
+  numero Int    @unique
+  titulo String
+
+  /// SetNull: apagar o fornecedor ou o pedido nao leva o estudo junto.
+  fornecedorId           String?
+  fornecedor             Fornecedor?     @relation(fields: [fornecedorId], references: [id], onDelete: SetNull)
+  pedidoDeCompraOrigemId String?
+  pedidoDeCompraOrigem   PedidoDeCompra? @relation(fields: [pedidoDeCompraOrigemId], references: [id], onDelete: SetNull)
+
+  cotacao       Decimal          @db.Decimal(12, 6)
+  cotacaoData   DateTime?
+  cotacaoOrigem String?
+  embalagemUsd  Decimal          @default(0) @db.Decimal(12, 2)
+  rateio        RateioImportacao @default(VALOR)
+  regimeDaVisao String           @default("SIMPLES")
+  observacao    String?
+  excluidoEm    DateTime?
+  criadoEm      DateTime         @default(now())
+  atualizadoEm  DateTime         @updatedAt
+
+  itens    ItemEstudoImportacao[]
+  cenarios CenarioEstudoImportacao[]
+}
+
+model ItemEstudoImportacao {
+  id                String           @id @default(cuid())
+  estudoId          String
+  estudo            EstudoImportacao @relation(fields: [estudoId], references: [id], onDelete: Cascade)
+  ordem             Int
+  descricao         String
+  nomeNoFornecedor  String?
+  /// Sem relacao de proposito: so referencia, para apagar o produto nao levar o estudo.
+  produtoId         String?
+  produtoColetadoId String?
+  ncm               String?
+  quantidade        Int
+  precoUsd          Decimal          @db.Decimal(12, 4)
+  pesoKg            Decimal?         @db.Decimal(10, 3)
+  /// Aliquotas em fracao (0.108 = 10,8%).
+  ii                Decimal          @default(0) @db.Decimal(7, 4)
+  ipi               Decimal          @default(0) @db.Decimal(7, 4)
+  pis               Decimal          @default(0) @db.Decimal(7, 4)
+  cofins            Decimal          @default(0) @db.Decimal(7, 4)
+  icms              Decimal          @default(0) @db.Decimal(7, 4)
+  origemAliquotas   String?
+  st                Boolean          @default(false)
+  mva               Decimal          @default(0) @db.Decimal(7, 4)
+
+  @@index([estudoId, ordem])
+}
+
+model CenarioEstudoImportacao {
+  id                 String                @id @default(cuid())
+  estudoId           String
+  estudo             EstudoImportacao      @relation(fields: [estudoId], references: [id], onDelete: Cascade)
+  tipo               TipoCenarioImportacao
+  ativo              Boolean               @default(true)
+  pesoBrutoKg        Decimal               @default(0) @db.Decimal(12, 3)
+  volumeM3           Decimal?              @db.Decimal(12, 4)
+  divisor            Int?
+  tarifaUsd          Decimal               @default(0) @db.Decimal(12, 2)
+  seguroUsd          Decimal               @default(0) @db.Decimal(12, 2)
+  iofPercentual      Decimal               @default(0) @db.Decimal(7, 4)
+  iofSobreMercadoria Boolean               @default(false)
+  icmsRemessa        Decimal               @default(0) @db.Decimal(7, 4)
+  despesas           Json                  @default("[]")
+
+  @@unique([estudoId, tipo])
+}
+
+/// Modelos de despesas (agente, despachante...) que o dono reaproveita entre estudos.
+model ModeloDespesasImportacao {
+  id       String                @id @default(cuid())
+  nome     String
+  tipo     TipoCenarioImportacao
+  despesas Json                  @default("[]")
+}
+
+/// Aliquotas por NCM (fracao). Semeada com as 50 NCMs da planilha da CBW.
+model AliquotaNcm {
+  id           String   @id @default(cuid())
+  ncm          String   @unique
+  ii           Decimal  @default(0) @db.Decimal(7, 4)
+  ipi          Decimal  @default(0) @db.Decimal(7, 4)
+  pis          Decimal  @default(0) @db.Decimal(7, 4)
+  cofins       Decimal  @default(0) @db.Decimal(7, 4)
+  icms         Decimal  @default(0) @db.Decimal(7, 4)
+  observacao   String?
+  atualizadoEm DateTime @default(now()) @updatedAt
 }
