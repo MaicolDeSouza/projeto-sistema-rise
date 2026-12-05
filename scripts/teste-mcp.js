@@ -99,6 +99,8 @@ const DIA_A_DIA_ESCRITA = [
 const DIA_A_DIA_LEITURA = ["listarLicencasDeSoftware", "listarOrdensDeProducao"];
 // Os insumos (04/12/2026): a lista de Estoque > Insumos, so leitura (lembra de anotar, como as outras leituras).
 const INSUMOS = ["listarInsumos"];
+// Cupom, faixa e lista de espera da Loja Integrada (05/12/2026): trabalho do dono (sem o lembrete); 3 so leem.
+const LOJA_INTEGRADA_MARKETING = ["listarCuponsLI", "criarCupomLI", "alterarCupomLI", "listarFaixasLI", "publicarFaixaLI", "removerFaixaLI", "listaDeEsperaLI"];
 
 async function lerRespostaMcp(resposta) {
   const texto = await resposta.text();
@@ -807,13 +809,14 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
         // +2 de leitura do Atendimento do ML (listar e ler), 24/11/2026.
         // +1 de leitura dos insumos (listarInsumos), 04/12/2026.
-        51,
+        // +3 de leitura da Loja Integrada (cupons, faixas e lista de espera), 05/12/2026.
+        54,
         true,
       ],
     );
@@ -1255,7 +1258,7 @@ try {
       [2, true, 1],
     );
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), quem)))?.result?.tools ?? [];
-    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !CORRECOES.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
+    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !CORRECOES.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
 
     // --- as Correcoes da descricao (07/11/2026): gravadas pelo chat com o login da conexao, sem o lembrete ---
     await prisma.correcaoDaDescricao.deleteMany({ where: { criadoPor: "zz-mcp-lembrete" } });
@@ -2033,6 +2036,135 @@ try {
     conferir("filtrarProdutos nao traz insumo", lerJson(await chamar("filtrarProdutos", { termos: "ZZ-MCP-INS" })).produtos?.length, 0);
     const achados = await chamar("buscarProdutos", { termos: "ZZ-MCP Saquinho" });
     conferir("buscarProdutos nao traz insumo", (achados?.content?.[0]?.text ?? "").includes("ZZ-MCP-INS"), false);
+  }
+
+  // -------------------------------------------------------------------------
+  // Cupom, faixa e lista de espera da Loja Integrada (05/12/2026, Opcao 1 do dono). Contra uma LI FALSA em memoria, com o
+  // formato MEDIDO na loja real no mesmo dia (cupom com validade 23:59:59 e 999999 = sem limite; codigo_html sem `id`, so
+  // `resource_uri`; lista de espera em `results`/`total_records` com snake_case).
+  // -------------------------------------------------------------------------
+  {
+    console.log("\nLoja Integrada: cupom, faixa e lista de espera");
+    const li = await import("../src/lib/mcp/lojaIntegradaMarketing.js");
+    const { responderMcp } = await import("../src/lib/mcp/servidor.js");
+    const { resumoDaChamada } = await import("../src/lib/mcp/consultas.js");
+    const AGORA = Date.parse("2026-12-05T15:00:00Z");
+
+    const falsa = { cupons: [], codigos: [], escritas: [], horaDaValidade: "00:00:00", proximoId: 900 };
+    falsa.codigos.push({ descricao: "lojaintegrada-google-shopping", tipo: "html", conteudo: "<meta>", pagina_publicacao: "loja/todas_exceto_checkout", local_publicacao: "cabecalho", resource_uri: "/api/v1/codigo_html/1647440" });
+    const pagina = (lista, params) => {
+      const inicio = params?.offset ?? 0;
+      const fim = inicio + (params?.limit ?? 20);
+      return { ok: true, status: 200, dados: { meta: { next: fim < lista.length ? "x" : null, total_count: lista.length }, objects: lista.slice(inicio, fim) } };
+    };
+    const comValidade = (corpo) => ({ ...corpo, validade: corpo.validade ? `${corpo.validade}T${falsa.horaDaValidade}` : null });
+    const clienteFalso = {
+      async get(caminho, params, opcoes) {
+        if (caminho === "/cupom") return pagina(falsa.cupons, params);
+        if (caminho.startsWith("/cupom/")) return { ok: true, status: 200, dados: falsa.cupons.find((c) => String(c.id) === caminho.split("/")[2]) };
+        if (caminho === "/codigo_html") return pagina(falsa.codigos, params);
+        if (caminho === "/v3/marketing/awaiting/list" && opcoes?.base === "raiz") {
+          return { ok: true, status: 200, dados: { total_records: 2, results: [{ sku: "ZZ-MCP-LI1", produto_id: 77, produto_nome: "ZZMCP ESPERADO", inscricoes: 3, estoque: 0, is_variation: false }, { sku: "FORA-DO-RISE", produto_nome: "OUTRO", inscricoes: 1, estoque: 0 }] } };
+        }
+        return { ok: false, status: 404, dados: {} };
+      },
+      async post(caminho, corpo) {
+        falsa.escritas.push(["POST", caminho, corpo]);
+        if (caminho === "/cupom") {
+          const criado = comValidade({ ...corpo, id: falsa.proximoId++, resource_uri: "/api/v1/cupom/x" });
+          falsa.cupons.push(criado);
+          return { ok: true, status: 201, dados: criado };
+        }
+        const codigo = { ...corpo, resource_uri: `/api/v1/codigo_html/${falsa.proximoId++}` };
+        falsa.codigos.push(codigo);
+        return { ok: true, status: 201, dados: codigo };
+      },
+      async put(caminho, corpo) {
+        falsa.escritas.push(["PUT", caminho, corpo]);
+        const id = caminho.split("/")[2];
+        if (caminho.startsWith("/cupom/")) {
+          const indice = falsa.cupons.findIndex((c) => String(c.id) === id);
+          falsa.cupons[indice] = comValidade({ ...corpo, id: Number(id), quantidade_usada: falsa.cupons[indice].quantidade_usada });
+          return { ok: true, status: 200, dados: falsa.cupons[indice] };
+        }
+        const indice = falsa.codigos.findIndex((c) => c.resource_uri.endsWith(`/${id}`));
+        falsa.codigos[indice] = { ...corpo, resource_uri: falsa.codigos[indice].resource_uri };
+        return { ok: true, status: 200, dados: falsa.codigos[indice] };
+      },
+    };
+    const ctx = (pode = () => true) => ({ pode, usuario: "zz-mcp-li", li: clienteFalso, mcp: { agora: AGORA } });
+    const erro = async (promessa) => {
+      try {
+        await promessa;
+        return null;
+      } catch (falha) {
+        return falha?.message ?? String(falha);
+      }
+    };
+
+    const produto = await prisma.produto.create({ data: { sku: "ZZ-MCP-LI1", tituloBase: "ZZMCP NA LOJA", precoVenda: 10, estoque: 4, conferido: true } });
+    await prisma.anuncio.create({ data: { produtoId: produto.id, canal: "LOJA_INTEGRADA", idExterno: "555001" } });
+    await prisma.produto.create({ data: { sku: "ZZ-MCP-LI2", tituloBase: "ZZMCP FORA DA LOJA", precoVenda: 10, estoque: 0 } });
+
+    // Cupom: previa sem gravar, criar, repetido, so os da loja, alterar com o PUT inteiro.
+    const previaCupom = await li.criarCupomLI({ codigo: "natal10", tipo: "porcentagem", valor: 10, validade: "26/12/2026" }, ctx());
+    conferir("criarCupomLI sem confirmo: previa, nada vai a LI", [previaCupom.previa, previaCupom.vaiCriar.codigo, previaCupom.vaiCriar.desconto, previaCupom.vaiCriar.validade, previaCupom.vaiCriar.usos, falsa.escritas.length, previaCupom.avisos.some((a) => /TODOS os produtos/.test(a))], [true, "NATAL10", "10%", "26/12/2026", "0 (sem limite)", 0, true]);
+    const criado = await li.criarCupomLI({ codigo: "natal10", tipo: "porcentagem", valor: 10, validade: "26/12/2026", confirmo: true }, ctx());
+    const corpoCriado = falsa.escritas[0]?.[2];
+    conferir("criarCupomLI confirmado: POST com o padrao da loja (sem limite, todos)", [criado.gravado, corpoCriado?.codigo, corpoCriado?.valor, corpoCriado?.validade, corpoCriado?.quantidade, corpoCriado?.quantidade_por_cliente, corpoCriado?.condicao_produto], [true, "NATAL10", "10.00", "2026-12-26", 999999, null, "todos_produtos"]);
+    conferir("criarCupomLI: validade gravada sem 23:59 vira aviso do ultimo dia", (criado.avisos ?? []).some((a) => /último dia/.test(a)), true);
+    conferir("criarCupomLI: codigo repetido (outra caixa) recusa sem escrever", [/Já existe o cupom NATAL10/.test((await erro(li.criarCupomLI({ codigo: "Natal10", tipo: "fixo", valor: 5, confirmo: true }, ctx()))) ?? ""), falsa.escritas.length], [true, 1]);
+    conferir("criarCupomLI: produto fora da loja recusa", /Sem anúncio na Loja Integrada: ZZ-MCP-LI2/.test((await erro(li.criarCupomLI({ codigo: "SOLI2", tipo: "fixo", valor: 5, skus: ["ZZ-MCP-LI2"] }, ctx()))) ?? ""), true);
+    falsa.horaDaValidade = "23:59:59";
+    const soUm = await li.criarCupomLI({ codigo: "SOLI1", tipo: "frete_gratis", skus: ["zz-mcp-li1"], validade: "2026-12-31", confirmo: true }, ctx());
+    conferir("criarCupomLI por SKU: id da LI do anuncio, frete gratis, sem aviso com 23:59", [falsa.escritas[1]?.[2]?.condicao_produto, falsa.escritas[1]?.[2]?.produtos, soUm.cupom.desconto, soUm.avisos], ["produtos_selecionados", ["555001"], "frete grátis", undefined]);
+    conferir("criarCupomLI: validade que ja passou e valor faltando recusam", [/já passou/.test((await erro(li.criarCupomLI({ codigo: "VELHO", tipo: "fixo", valor: 5, validade: "01/12/2026" }, ctx()))) ?? ""), /valor do desconto/.test((await erro(li.criarCupomLI({ codigo: "SEMVALOR", tipo: "fixo" }, ctx()))) ?? "")], [true, true]);
+    const previaDesativar = await li.alterarCupomLI({ codigo: "natal10", ativo: false }, ctx());
+    conferir("alterarCupomLI sem confirmo: antes e depois, sem escrever", [previaDesativar.antes.ativo, previaDesativar.depois.ativo, falsa.escritas.length], [true, false, 2]);
+    await li.alterarCupomLI({ codigo: "natal10", ativo: false, confirmo: true }, ctx());
+    const put = falsa.escritas[2];
+    conferir("alterarCupomLI confirmado: PUT com o cupom inteiro e a mudanca", [put?.[1], put?.[2]?.ativo, put?.[2]?.codigo, put?.[2]?.valor, put?.[2]?.validade, put?.[2]?.quantidade], [`/cupom/${criado.cupomId}`, false, "NATAL10", "10.00", "2026-12-26", 999999]);
+    conferir("alterarCupomLI: nada a mudar recusa", /Nada a mudar/.test((await erro(li.alterarCupomLI({ codigo: "NATAL10", ativo: false }, ctx()))) ?? ""), true);
+    const cupons = await li.listarCuponsLI({}, ctx());
+    conferir("listarCuponsLI: ativos primeiro", cupons.cupons.map((c) => `${c.codigo}:${c.ativo}`), ["SOLI1:true", "NATAL10:false"]);
+
+    // Faixa: previa, criar, substituir pelo nome, listar, remover; nunca mexe no codigo que nao e do Rise.
+    const previaFaixa = await li.publicarFaixaLI({ nome: "Recesso", texto: "Recesso de 24/12 a 02/01 </script><b>", ate: "02/01/2027" }, ctx());
+    conferir("publicarFaixaLI sem confirmo: previa, nada vai a LI", [previaFaixa.previa, previaFaixa.vai, falsa.escritas.length], [true, "criar a faixa", 3]);
+    await li.publicarFaixaLI({ nome: "Recesso", texto: "Recesso de 24/12 a 02/01 </script><b>", ate: "02/01/2027", confirmo: true }, ctx());
+    const postFaixa = falsa.escritas[3]?.[2];
+    conferir("publicarFaixaLI: POST javascript no rodape, em todas as paginas, com o nome do Rise", [postFaixa?.tipo, postFaixa?.local_publicacao, postFaixa?.pagina_publicacao, postFaixa?.descricao], ["javascript", "rodape", "loja/todas_exceto_checkout", "Rise · Faixa · Recesso"]);
+    conferir("publicarFaixaLI: o texto nunca fecha o <script> nem vira HTML", [postFaixa?.conteudo.includes("</script>"), postFaixa?.conteudo.includes("textContent"), postFaixa?.conteudo.includes("innerHTML")], [false, true, false]);
+    conferir("publicarFaixaLI: a data final vira o fim do dia em Brasilia", postFaixa?.conteudo.includes(String(Date.parse("2027-01-02T23:59:59-03:00"))), true);
+    const substituida = await li.publicarFaixaLI({ nome: "recesso", texto: "Voltamos dia 03/01", confirmo: true }, ctx());
+    conferir("publicarFaixaLI com o mesmo nome: PUT no mesmo codigo", [substituida.acao, falsa.escritas[4]?.[0], falsa.codigos.length], ["substituída", "PUT", 2]);
+    conferir("publicarFaixaLI: link sem https e cor errada recusam", [/https/.test((await erro(li.publicarFaixaLI({ nome: "X", texto: "a", link: "http://x.com" }, ctx()))) ?? ""), /Cor inválida/.test((await erro(li.publicarFaixaLI({ nome: "X", texto: "a", corFundo: "red" }, ctx()))) ?? "")], [true, true]);
+    const faixas = await li.listarFaixasLI({}, ctx());
+    conferir("listarFaixasLI: so a do Rise, com o texto lido de volta", [faixas.faixas.length, faixas.faixas[0]?.nome, faixas.faixas[0]?.texto, faixas.faixas[0]?.situacao, faixas.outrosCodigosNaLoja], [1, "Recesso", "Voltamos dia 03/01", "no ar", 1]);
+    await li.removerFaixaLI({ nome: "Recesso", confirmo: true }, ctx());
+    conferir("removerFaixaLI: o codigo fica vazio (sem DELETE) e a lista diz removida", [falsa.escritas[5]?.[0], falsa.escritas[5]?.[2]?.conteudo.startsWith("// Faixa removida"), (await li.listarFaixasLI({}, ctx())).faixas[0]?.situacao], ["PUT", true, "removida"]);
+    conferir("removerFaixaLI de novo: ja removida", /já está removida/.test((await erro(li.removerFaixaLI({ nome: "Recesso" }, ctx()))) ?? ""), true);
+    conferir("o codigo da loja (Google) nunca foi escrito", falsa.escritas.every(([, caminho]) => !caminho.endsWith("/1647440")), true);
+
+    // Lista de espera: formato medido, com o estoque do Rise ao lado.
+    const espera = await li.listaDeEsperaLI({}, ctx());
+    conferir("listaDeEsperaLI: le results/snake_case e junta o estoque do Rise", [espera.totalDeProdutosComEspera, espera.produtos[0]?.nome, espera.produtos[0]?.clientesEsperando, espera.produtos[0]?.estoqueNoRise, espera.produtos[1]?.estoqueNoRise], [2, "ZZMCP ESPERADO", 3, 4, "fora do Rise"]);
+
+    // Acesso: a Central de promocoes para cupom e faixa (ver x editar), a tela da LI para a lista de espera.
+    const soVer = (recurso, nivel) => !(recurso === "tela.canaisDeVenda.promocoes" && nivel === "editar");
+    conferir("sem editar a Central de promocoes: le cupom, nao cria nem publica faixa", [Array.isArray((await li.listarCuponsLI({}, ctx(soVer))).cupons), /Este login não pode/.test((await erro(li.criarCupomLI({ codigo: "NEGADO", tipo: "fixo", valor: 1 }, ctx(soVer)))) ?? ""), /Este login não pode/.test((await erro(li.publicarFaixaLI({ nome: "N", texto: "n" }, ctx(soVer)))) ?? "")], [true, true, true]);
+    conferir("sem a tela da LI: lista de espera recusa", /Este login não pode/.test((await erro(li.listaDeEsperaLI({}, ctx((recurso) => recurso !== "tela.canaisDeVenda.lojaIntegrada")))) ?? ""), true);
+
+    // Pelo servidor: as 7 no tools/list, as que gravam com readOnlyHint falso, a recusa antes de tocar na LI e o resumo.
+    const autenticacao = (pode) => ({ login: "zz-mcp-li", clienteId: null, clienteNome: "Claude", escopos: ["consultar"], familia: "zz-mcp-familia", expiraEm: new Date(Date.now() + 3600e3), administrador: false, pode });
+    const ferramentas = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: 8000 }), autenticacao(() => true))))?.result?.tools ?? [];
+    const nomes = ["listarCuponsLI", "criarCupomLI", "alterarCupomLI", "listarFaixasLI", "publicarFaixaLI", "removerFaixaLI", "listaDeEsperaLI"];
+    conferir("tools/list traz as 7 da Loja Integrada", nomes.every((nome) => ferramentas.some((f) => f.name === nome)), true);
+    conferir("as que gravam nao sao so de leitura", ["criarCupomLI", "alterarCupomLI", "publicarFaixaLI", "removerFaixaLI"].map((nome) => ferramentas.find((f) => f.name === nome)?.annotations?.readOnlyHint), [false, false, false, false]);
+    const negado = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/call", { name: "criarCupomLI", arguments: { codigo: "NEGADO", tipo: "fixo", valor: 1 } }, { id: 8001 }), autenticacao(soVer))))?.result;
+    conferir("criarCupomLI pelo servidor sem acesso: recusa com o motivo", [negado?.isError, /Central de promoções/.test(negado?.content?.[0]?.text ?? "")], [true, true]);
+    conferir("resumo na Revisao do dia", [resumoDaChamada("criarCupomLI", { codigo: "natal10", confirmo: true }), resumoDaChamada("publicarFaixaLI", { nome: "Recesso" })], ["Loja Integrada: cupom NATAL10 (criou)", 'Loja Integrada: faixa "Recesso" (prévia)']);
+    conferir("script da faixa: dados lidos de volta", li.lerDadosDaFaixa(li.scriptDaFaixa({ nome: "A", texto: "b", corFundo: "#000000", corTexto: "#ffffff", ate: null }))?.texto, "b");
   }
 
   // (os blocos das tarefas seguintes entram aqui, antes do finally)

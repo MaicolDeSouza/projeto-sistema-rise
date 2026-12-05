@@ -648,7 +648,7 @@ npm run teste:fundo               # 9 asserções da regra do fundo das janelas 
 npm run teste:composicao          # 144 asserções do produto com composição (kit): regras puras (com o NCM e as categorias pela peça de maior quantidade), gravação, estoque calculado, cadastro, busca de peças (com o que falta a cada produto), a descrição só com referências cadastradas e os ajustes de 10/10/2026 (código sugerido, localização da peça, peça de origem, documentos e descrições das peças, o "!" do kit e o "Anexar a este produto") (Postgres, SEM rede; só escreve produtos ZZ-KIT-* e a pasta dados/produtos/ZZ-KIT-C3, que apaga)
 npm run teste:bling-sync          # 803 asserções da sincronização Rise <-> Bling: ícone, pop-up (com a frase do estoque igual e só ajuste por enviar), envio de campos e de fotos, fornecedores, ajustes e saldos de estoque (num lançamento só, com o saldo líquido, também dentro do Sincronizar), o ajuste da lista que já vai ao Bling e as travas (Bling falso, SEM rede; Postgres local, só escreve produtos ZZ-BS-*)
 npm run teste:rise-ai             # 621 asserções do Rise AI (Entrega 1 e A1; com a imagem na mensagem do usuário, 22/11/2026; o chat da tela e a leitura do fluxo SSE saíram em 20/10/2026): provedores, laço da conversa, ferramentas, conhecimento, sugestões, revisão, consumo e a coluna Outros, configuração e as quatro abas, orçamento e reserva, cotação do dia, Parar, texto seguro, perfil cliente, pesquisa na internet, trava do token e túnel. Provedores FALSOS (SEM rede, SEM IA paga); Postgres local, só escreve `ZZ-IA-*` e devolve a configuração e a conexão OLLAMA do dono
-npm run teste:mcp                 # 393 asserções do servidor MCP (com os insumos: listarInsumos, o ajuste só no Rise e as recusas de canal; com a escrita do dia a dia em dois passos: clientes, propostas e o pedido de venda delas, pedidos, preço/localização/estoque, licenças e produção; com o portal de compras do cliente que nunca sai; com o criarKit: kit de composição pelas peças, fotos marcadas, SEO, recusas; com as 9 ferramentas do frete, o marcarReferencias de item sem código pelo nome, o buscarNoMercado, os filtros do catálogo, anúncios, histórico de preço, os cadastros, as Correções da descrição e o roteiro da análise de fornecedor): sondagem do SDK, OAuth puro e no banco (só hash, rotação, revogação por família), portão 401/403/503, rotas do protocolo, tela Autorizar, as ferramentas com o pode() do login, o registro de cada chamada, anotarDuvida, a rota /mcp, o Caddyfile, a aba Conexões e a Revisão do dia. Postgres local, SEM rede e SEM IA; só escreve zz-mcp-*, ZZ-MCP * e ZZ-MCP-*
+npm run teste:mcp                 # 422 asserções do servidor MCP (com o cupom, a faixa e a lista de espera da Loja Integrada contra uma LI falsa; com os insumos: listarInsumos, o ajuste só no Rise e as recusas de canal; com a escrita do dia a dia em dois passos: clientes, propostas e o pedido de venda delas, pedidos, preço/localização/estoque, licenças e produção; com o portal de compras do cliente que nunca sai; com o criarKit: kit de composição pelas peças, fotos marcadas, SEO, recusas; com as 9 ferramentas do frete, o marcarReferencias de item sem código pelo nome, o buscarNoMercado, os filtros do catálogo, anúncios, histórico de preço, os cadastros, as Correções da descrição e o roteiro da análise de fornecedor): sondagem do SDK, OAuth puro e no banco (só hash, rotação, revogação por família), portão 401/403/503, rotas do protocolo, tela Autorizar, as ferramentas com o pode() do login, o registro de cada chamada, anotarDuvida, a rota /mcp, o Caddyfile, a aba Conexões e a Revisão do dia. Postgres local, SEM rede e SEM IA; só escreve zz-mcp-*, ZZ-MCP * e ZZ-MCP-*
 npm run teste:telegram            # 204 asserções da Entrega C1 (com o relatório de produtos parados de domingo 20h e a segunda a partir das 08h, 04/12/2026, avisos no Telegram, com a nova venda no formato "Canal de venda:" de 24/11/2026, com os produtos zerados dentro do resumo das 20h, com o relógio próprio da rotina, a nova venda com foto dos produtos, a venda da Loja Integrada só com pagamento aprovado e as vendas no resumo das 20h, contadas das 20h da véspera às 20h do dia): banco, texto dos avisos (4 linhas, neutralizado, mascarado), cliente da API do bot e o token mascarado no log, vínculo por código, a configuração e a aba Canais, e a rotina do worker (linha de base, zerou/voltou/zerou, orçamento 80/100%, varredura que falhou, resumo das 20h, bloqueado, 3 tentativas). Telegram FALSO (SEM rede); Postgres local, só escreve zz-tg-* e ZZ-TG-* e devolve a Conexao TELEGRAM, a configuração e a linha de base do dono
 npm run teste:producao            # 89 asserções das peças próprias e da ordem de produção: regras (custo, cor do estoque, validação, arredondamento), custo pelas peças e o recálculo, trava da entrada manual, preparo do Salvar, clone, rascunho, a ordem (cria, baixa com falta, baixa, clique duplo, conclui com perda, cancela devolvendo, kit recalculado) contra o Bling falso. Postgres local, SEM rede; só escreve ZZ-PROD-*
 npm run teste:compras             # 206 asserções do módulo Compras (com a observação por item, o link público e o "Voltar para rascunho" do enviado): regras (totais, desconto % ou R$, a caminho, carrinho, situação), lista do mínimo e rascunho automático (com concorrência), pedido (salvar, itens, situação, preço que não se apaga), lançamento contra o Bling falso (clique duplo, Bling que recusa, desfazer com estoque vendido), proposta pelos bytes, dados da empresa, o PDF e as ferramentas de Compras do MCP. Postgres local, SEM rede; só escreve ZZ-COMPRA-* e "ZZ Compra *"
@@ -4603,6 +4603,36 @@ funções das telas e com o MESMO acesso (`pode()` do login):
 - As que gravam entram em `PROPOSTAS` do `servidor.js` (sem o lembrete de anotar); a INSTRUCOES ganhou a linha dos dois
   passos e o caminho da venda direta (cliente, proposta, aprovar, pedido). 37 asserções no `teste:mcp`; o que lê ou
   escreve no Bling só é testado até antes dele (ajuste de estoque, baixa e conclusão nunca rodaram de verdade pelo MCP).
+
+### Cupom, faixa e lista de espera da Loja Integrada pelo MCP (05/12/2026, SEM deploy)
+
+Pedido do dono ("Hoje o mcp consegue criar cupom de desconto na loja integrada?" e, entre as funções da API, a Opção 1:
+cupom, faixa por Código HTML e lista de espera). Sete ferramentas em `src/lib/mcp/lojaIntegradaMarketing.js`, na lista
+`PROPOSTAS` do servidor (trabalho do dono, sem o lembrete de anotar), com os dois passos de `doisPassos.js` e a trava
+`LI_ESCRITA` do cliente HTTP em toda escrita:
+
+- **Cupom** (`/v1/cupom`): `listarCuponsLI`, `criarCupomLI` (porcentagem, fixo ou frete grátis; todos os produtos ou só os
+  SKUs com anúncio LOJA_INTEGRADA, pelo `idExterno`; todos os clientes) e `alterarCupomLI` (ativo, validade, valor, mínimo,
+  quantidade, descrição). A API não apaga cupom: tirar = desativar. O PUT substitui o cupom, então vai o cupom inteiro com a
+  mudança por cima (`corpoDoCupomParaPut`).
+- **Faixa** (`/v1/codigo_html`): a API **não tem os banners do painel**. `publicarFaixaLI` grava um JavaScript (tipo
+  `javascript`, rodapé, uma das 5 páginas) que põe uma barra de texto ou imagem no TOPO da página, com link e data final
+  opcionais (passou das 23:59 do dia em Brasília, a própria página não mostra mais). Texto por `textContent`, link e imagem só
+  https, `<` escapado no JSON. Só mexe nos códigos de descrição "Rise · Faixa · <nome>" (mesmo nome = substitui); os da loja
+  (Google Shopping, os antigos do cabeçalho/rodapé) nunca. Sem DELETE na API: `removerFaixaLI` troca o conteúdo por um
+  comentário. `listarFaixasLI` lê os dados de volta pela 1ª linha do código.
+- **Lista de espera** (`/v3/marketing/awaiting/list`, raiz da API): `listaDeEsperaLI`, os mais esperados primeiro, com o
+  estoque da loja e o do Rise; só a contagem, sem os e-mails.
+- **Acesso:** cupom e faixa pela Central de promoções (`tela.canaisDeVenda.promocoes`: ver para ler, editar para gravar);
+  lista de espera pela `tela.canaisDeVenda.lojaIntegrada` (ver). Nenhum recurso novo, nenhuma migration.
+- **Medido na loja real em 05/12/2026 (só GET):** 11 cupons; os do painel gravam `quantidade: 999999` (= sem limite, o padrão
+  do `criarCupomLI`), `quantidade_por_cliente: null`, `valor_minimo: ""` e validade `AAAA-MM-DDT23:59:59`; o código HTML vem
+  sem `id` (só `resource_uri`), e há páginas antigas com `pagina_publicacao: "todas"`; a lista de espera vem em
+  `results`/`total_records` com snake_case (a documentação diz `items`/`total` em camelCase; lemos os dois); 5 produtos com
+  espera.
+- **Não medido:** nenhuma escrita real (POST/PUT de cupom e de código HTML). A validade do cupom criado pela API pode ficar
+  às 00:00 do dia (a documentação não diz); o `criarCupomLI` confere o que voltou e avisa. A aparência da faixa no tema da loja
+  só se vê na primeira publicação.
 
 ### Produto que é Serviço (25/11/2026, NO AR em 26.11.2026.151)
 

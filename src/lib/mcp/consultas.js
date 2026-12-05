@@ -73,6 +73,13 @@ const RESUMOS = {
   comprarEtiqueta: (a) => `etiqueta ${a.envio}: comprou por R$${a.valorConfirmado}`,
   cancelarEtiqueta: (a) => `etiqueta ${a.envio}: cancelou`,
   reenviarAvisoAoCliente: (a) => `envio ${a.envio}: reenviou o aviso`,
+  listarCuponsLI: () => "Loja Integrada: cupons",
+  criarCupomLI: (a) => `Loja Integrada: cupom ${String(a.codigo).toUpperCase()} (${a.confirmo ? "criou" : "prévia"})`,
+  alterarCupomLI: (a) => `Loja Integrada: cupom ${String(a.codigo).toUpperCase()} (${a.confirmo ? "alterou" : "prévia"})`,
+  listarFaixasLI: () => "Loja Integrada: faixas",
+  publicarFaixaLI: (a) => `Loja Integrada: faixa "${a.nome}" (${a.confirmo ? "publicou" : "prévia"})`,
+  removerFaixaLI: (a) => `Loja Integrada: faixa "${a.nome}" (${a.confirmo ? "removeu" : "prévia"})`,
+  listaDeEsperaLI: (a) => `Loja Integrada: lista de espera${a.termo ? `: ${a.termo}` : ""}`,
 };
 const ROTULOS_CORTADOS = { buscarProdutos: "buscou", buscarNoMercado: "mercado", buscarConhecimento: "conhecimento" };
 
