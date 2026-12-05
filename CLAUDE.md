@@ -607,6 +607,13 @@ respondendo e os 6 contêineres de pé. A tela não foi vista na VPS (pede login
 fora e os 6 contêineres de pé. As embalagens que já existiam na VPS ganharam os números 1, 2, 3… pelo volume. A tela não foi
 vista na VPS (pede login).
 
+**Deploy 05.12.2026.183 (commit `fbbc2667`, 05/12/2026):** "Pode subir" do dono. Levou o % de acomodação do volume do Estudo de
+importação (migration `20261210_acomodacao_do_volume`) e a faixa que une peso + embalagem e volume + acomodação na aba do cenário;
+449 s. Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. Depois, os 3 cenários do estudo da
+NexMind voltaram ao volume automático na VPS (`volumeManual` false; o mesmo 0,9828 m³). **Padrão novo do dono no mesmo dia:**
+campos que se complementam (um valor e o % ou ajuste que entra na conta dele) ficam dentro de uma faixa que os envolve (`PAR` em
+`AbaCenario.jsx`). A tela não foi vista na VPS (pede login).
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
@@ -7361,7 +7368,7 @@ Código em `src/lib/insumos/`, migration `20261203c_insumos` (aditiva: sem insum
 
 ## Estudo de importação (05/12/2026)
 
-**% de acomodação do volume (05/12/2026, pedido do dono, SEM deploy; migration `20261210_acomodacao_do_volume`):** o volume automático dos cenários é a soma das peças (medida × quantidade) + `EstudoImportacao.percentualAcomodacao` (campo "% acom." ao lado do "% emb.", nasce em 250%, também nos estudos que já existiam); o "% emb." (15%) passou a valer só para o peso. Motivo: a peça nua vira saquinho, caixa e folga. Os 250% (3,5 vezes) vieram de uma caixa real de 1.000 relés (46×32×32 cm, ~3,4 vezes a peça) e da densidade de eletrônicos embalados (150 a 350 kg/m³); os "2 m³ / 90 kg" da planilha da CBW dão 45 kg/m³ e não são medição. O número certo é o do packing list do fornecedor (digitar o volume no cenário). `PERCENTUAL_ACOMODACAO_PADRAO` e `automaticosDosItens(itens, embalagem, acomodacao)` em `lib/importacao/automaticos.js`. Na VPS o estudo da NexMind está com 0,9828 m³ DIGITADO nos 3 cenários: depois do deploy, voltar ao automático (dá o mesmo número).
+**% de acomodação do volume (05/12/2026, pedido do dono, NO AR em 05.12.2026.183; migration `20261210_acomodacao_do_volume`):** o volume automático dos cenários é a soma das peças (medida × quantidade) + `EstudoImportacao.percentualAcomodacao` (campo "% acom." ao lado do "% emb.", nasce em 250%, também nos estudos que já existiam); o "% emb." (15%) passou a valer só para o peso. Motivo: a peça nua vira saquinho, caixa e folga. Os 250% (3,5 vezes) vieram de uma caixa real de 1.000 relés (46×32×32 cm, ~3,4 vezes a peça) e da densidade de eletrônicos embalados (150 a 350 kg/m³); os "2 m³ / 90 kg" da planilha da CBW dão 45 kg/m³ e não são medição. O número certo é o do packing list do fornecedor (digitar o volume no cenário). `PERCENTUAL_ACOMODACAO_PADRAO` e `automaticosDosItens(itens, embalagem, acomodacao)` em `lib/importacao/automaticos.js`. Na VPS o estudo da NexMind está com 0,9828 m³ DIGITADO nos 3 cenários: depois do deploy, voltar ao automático (dá o mesmo número).
 
 Simulador de custo de importação, pedido do dono depois da análise do estudo da CBW Assessoria para o pedido PC-0027 da NexMind (a CBW deu ×4,26 sobre a mercadoria; o dono usava ×2,2 de cabeça, e a diferença era o frete aéreo cobrado por volume). **NO AR na VPS desde 05.12.2026.179** (commit `860c6b77`, "Pode subir" do dono; as duas migrations com o backup de 433,7 MB antes; as 6 respostas de fora ok; 50 NCMs na tabela da VPS); spec em `docs/superpowers/specs/2026-12-05-estudo-de-importacao-design.md`, plano em `docs/superpowers/plans/2026-12-05-estudo-de-importacao.md`. Não mexe em nada fora do estudo (custo do produto, fator do fornecedor e pedido de compra continuam iguais); nada vai ao MCP nesta fase.
 
