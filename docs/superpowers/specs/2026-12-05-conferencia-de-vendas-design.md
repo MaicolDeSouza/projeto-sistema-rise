@@ -163,8 +163,8 @@ terminou:
 - **Mercado Livre:** vai só com a chave na etiqueta, sem nota impressa. O passo 2 não existe; fica um botão
   **Imprimir NF** ao lado, para quando for preciso.
 
-Venda sem transporte (retirada, motoboy) não tem os passos de etiqueta; no Bling e na Loja Integrada a nota impressa
-continua obrigatória.
+Venda por motoboy ou para retirar na loja não compra etiqueta: o passo 3 some e o passo 4 imprime a etiqueta do
+próprio Rise (ver "Motoboy e retirada na loja"). A nota impressa continua obrigatória.
 
 ### Por canal
 
@@ -180,6 +180,25 @@ continua obrigatória.
   a trava `FRETE_COMPRA`.
 - **Enviali:** gasta a carteira do Enviali. Mostra o valor e o saldo (`GET /enviali/v2/wallets`) e segue a mesma
   trava `FRETE_COMPRA`. Entra como provedor novo ao lado do Melhor Envio.
+
+### Motoboy e retirada na loja
+
+Pedido do dono em 05/12/2026: essas vendas também saem com etiqueta, feita pelo Rise e impressa na térmica.
+
+- **Motoboy:** etiqueta simples com **MOTOBOY** bem grande no topo, o nome do cliente, o endereço completo (CEP em
+  destaque, como na folha) e as observações.
+- **Retirar na loja:** etiqueta simbólica para prender ao pedido, com **RETIRAR NA LOJA** bem grande, o nome do
+  cliente e as observações. Sem endereço.
+- Decisões minhas, nas duas:
+  - tamanho 10×15, o mesmo rolo e a mesma impressora da etiqueta de envio, e gasta uma etiqueta 10×15 dos Insumos;
+  - levam "Venda 311", o canal, o telefone do cliente (o motoboy e o balcão precisam dele) e o código de barras
+    `PV311`, para bipar na entrega ou no balcão se um dia for útil;
+  - levam o número e a chave da nota em código de barras, pela regra da chave na etiqueta.
+- **Como o Rise sabe:** a Loja Integrada informa a forma de envio da venda (retirada já é reconhecida hoje em
+  `src/lib/pedidos/status.js`; motoboy vem pelo nome da forma de envio). No Bling o pedido não diz. Por isso o popup
+  mostra "Como vai: Transportadora / Motoboy / Retirar na loja", já marcado com o que o Rise entendeu, e a pessoa
+  troca se estiver errado. A escolha fica gravada na conferência.
+- Vale para Bling e Loja Integrada. No Mercado Livre todo envio é pela etiqueta do próprio ML.
 
 ### A nota da Loja Integrada pelo Bling
 
@@ -286,6 +305,7 @@ Se um item falhar, a entrega 3 daquele canal é redesenhada com o dono antes de 
 - Entrega 1: uma venda de 30 peças fecha com um saquinho de 20 e um de 10; um saquinho de outra venda é recusado; o
   OK numa linha incompleta pergunta antes; fechar e bipar de novo continua.
 - Entrega 2: a venda mostra o número da caixa; produto sem medida mostra o motivo.
+- Uma venda por motoboy e uma para retirar na loja imprimem a etiqueta do Rise na térmica, sem comprar etiqueta.
 - Entrega 3: em cada canal, uma venda real conferida termina com nota autorizada, etiqueta impressa com a chave, nota
   impressa no Bling e na Loja Integrada (no Mercado Livre não) e,
   no Bling e na Loja Integrada, o e-mail com PDF e XML recebido.
