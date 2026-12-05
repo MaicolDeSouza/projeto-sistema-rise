@@ -77,8 +77,9 @@ descontam só o ICMS próprio, como a CBW.
 pesoBrutoKg`, a tela avisa: "cobrado por volume: 334 kg; a carga pesa 90 kg".
 
 **Frete do marítimo (LCL):** `unidadesCobradas = max(volumeM3, pesoBrutoKg / 1000)` (W/M),
-`freteUsd = unidadesCobradas × tarifaUsd + taxas de origem`. **AFRMM** = (frete + capatazia/THC) × 8% em R$ (fórmula
-da aba Fretes da CBW, E29), linha automática que entra na base do ICMS.
+`freteUsd = unidadesCobradas × tarifaUsd + taxas de origem`. **AFRMM** = frete marítimo (com as linhas `FRETE`) × 8% em
+R$, linha automática que entra na base do ICMS. (A aba Fretes da CBW, E29, somava a capatazia; a coluna marítima dela
+não foi usada no PR126-26, e o AFRMM incide sobre o frete. Decidido no plano, 05/12/2026.)
 
 **IOF:** percentual do cenário (padrão 3,5%) sobre o frete, como a CBW (B7 = frete × 3,5%). Chave para incluir também
 a mercadoria. Fica como "outras despesas" (fora da base do ICMS).
