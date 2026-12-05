@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 
 import EditorDoEstudo from "@/components/compras/importacao/EditorDoEstudo";
-import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { exigirAcessoNaPagina, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { prisma } from "@/lib/db";
 import { lerEstudo, listarAliquotas, listarModelos } from "@/lib/importacao/banco";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +10,13 @@ export const dynamic = "force-dynamic";
 const rotuloDoNumero = (numero) => `EI-${String(numero).padStart(4, "0")}`;
 
 export async function generateMetadata({ params }) {
+  const generico = { title: "Estudo de importação | Sistema Rise" };
+  // O titulo e dado do estudo: so com acesso, e so numero e titulo (sem a conta inteira do lerEstudo).
+  const acesso = await sessaoDeAcessos().catch(() => null);
+  if (!acesso?.pode("tela.compras.importacao", "ver") || !acesso.pode("dado.custo", "ver")) return generico;
   const { id } = await params;
-  const lido = await lerEstudo(id).catch(() => null);
-  return { title: lido ? `${rotuloDoNumero(lido.estudo.numero)} · ${lido.estudo.titulo} | Sistema Rise` : "Estudo de importação | Sistema Rise" };
+  const linha = await prisma.estudoImportacao.findFirst({ where: { id, excluidoEm: null }, select: { numero: true, titulo: true } }).catch(() => null);
+  return linha ? { title: `${rotuloDoNumero(linha.numero)} · ${linha.titulo} | Sistema Rise` } : generico;
 }
 
 /** Compras › Estudos de importação › um estudo. Mostra custo da mercadoria: sem `dado.custo`, a tela não abre (404). */

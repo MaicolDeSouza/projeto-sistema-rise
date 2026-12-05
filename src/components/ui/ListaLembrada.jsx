@@ -74,7 +74,8 @@ export function LembrarLista({ caminho }) {
 const naoAvisa = () => () => {};
 
 /** A seta do cabecalho do detalhe, no desenho do PageHeader, que volta para a lista como ela estava. */
-export function SetaParaLista({ caminho, rotulo = "Voltar" }) {
+// `antes` (opcional): roda no clique e, se devolver false, a seta nao navega (o editor pergunta "Sair sem salvar?").
+export function SetaParaLista({ caminho, rotulo = "Voltar", antes }) {
   const endereco = useSyncExternalStore(naoAvisa, () => lerListaDaTela(caminho), () => caminho);
   return (
     <Link
@@ -82,7 +83,11 @@ export function SetaParaLista({ caminho, rotulo = "Voltar" }) {
       // A lista retoma a altura em que estava (LembrarLista); sem isto o Next a rolaria para o topo antes.
       scroll={false}
       // Quem recarregou o detalhe e volta pela seta continua no mesmo trabalho: o 100 nao volta a 25.
-      onClick={() => {
+      onClick={(evento) => {
+        if (antes?.() === false) {
+          evento.preventDefault();
+          return;
+        }
         marcarTelaIniciada();
         pedirVoltaNaRolagem(caminho);
       }}

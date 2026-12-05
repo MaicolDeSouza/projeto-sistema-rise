@@ -46,7 +46,7 @@ export function itemParaFormulario(item) {
     produtoColetadoId: item.produtoColetadoId ?? null,
     ncm: item.ncm ?? "",
     quantidade: emTexto(item.quantidade),
-    precoUsd: emTexto(item.precoUsd),
+    precoUsd: emTexto(item.precoUsd, 4),
     pesoKg: emTexto(item.pesoKg),
     st: Boolean(item.st),
     mva: Number(item.mva) > 0 ? emPercentual(item.mva) : "",
@@ -83,12 +83,17 @@ export function origemDasAliquotas(item, tabela) {
   return linhaDaTabela(item, tabela) ? "TABELA" : "SEM_NCM";
 }
 
-/** Digitou numa aliquota: igual ao que a tabela daria vale como nao tocada (continua herdando). Vazio tambem. */
-export function digitarAliquota(item, campo, texto, tabela) {
+/** Digitando: guarda o texto CRU (inclusive vazio, "10," e "10,80"); resolver no meio da digitacao devolveria o valor da tabela e comeria o que a pessoa escreve. */
+export const digitarAliquota = (item, campo, texto) => ({ ...item, aliq: { ...item.aliq, [campo]: texto } });
+
+/** Saiu do campo: vazio, ou igual ao que a tabela daria, volta a nao tocada (continua herdando da tabela). */
+export function resolverAliquota(item, campo, tabela) {
+  const texto = item.aliq[campo];
+  if (texto === null) return item;
   const n = lerPercentual(texto);
   const linha = linhaDaTabela(item, tabela);
   const igualATabela = n !== null && linha && Math.abs(percentualParaFracao(n) - Number(linha[campo])) < 1e-9;
-  return { ...item, aliq: { ...item.aliq, [campo]: embranco(texto) || igualATabela ? null : texto } };
+  return embranco(texto) || igualATabela ? { ...item, aliq: { ...item.aliq, [campo]: null } } : item;
 }
 
 /** O item no formato da conta (calculo.js). Texto invalido conta como zero: a tela nao pode quebrar a cada tecla. */
@@ -128,7 +133,7 @@ export function itemParaEnvio(item, indice) {
     mva: embranco(item.mva) ? 0 : percentualParaFracao(numeroObrigatorio(item.mva, `O MVA do item ${n} precisa ser um número, como 40.`)),
   };
   for (const [campo, rotulo] of ALIQUOTAS) {
-    dado[campo] = item.aliq[campo] === null ? null : percentualParaFracao(numeroObrigatorio(String(item.aliq[campo]).replace("%", ""), `O ${rotulo} do item ${n} precisa ser um número, como 10,8.`));
+    dado[campo] = item.aliq[campo] === null || embranco(item.aliq[campo]) ? null : percentualParaFracao(numeroObrigatorio(String(item.aliq[campo]).replace("%", ""), `O ${rotulo} do item ${n} precisa ser um número, como 10,8.`));
   }
   return dado;
 }

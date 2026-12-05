@@ -5,7 +5,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
-import { ALIQUOTAS, aliquotaEmTexto, digitarAliquota, itemEmBranco, itemParaFormulario, origemDasAliquotas } from "@/lib/importacao/formulario";
+import { ALIQUOTAS, aliquotaEmTexto, digitarAliquota, itemEmBranco, itemParaFormulario, origemDasAliquotas, resolverAliquota } from "@/lib/importacao/formulario";
 import { lerNumeroBrasileiro } from "@/lib/importacao/numeros";
 import JanelaBuscaNaLista from "./JanelaBuscaNaLista";
 
@@ -13,7 +13,7 @@ const dolar2 = formatoDeMoeda({ currency: "USD" });
 const dolar4 = formatoDeMoeda({ currency: "USD", minimumFractionDigits: 4, maximumFractionDigits: 4 });
 const quilos = (n) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg`;
 
-const celula = "w-full rounded border border-borda bg-fundo px-1.5 py-1 text-sm outline-none focus:border-acento disabled:opacity-60";
+const celula = "w-full rounded border border-borda bg-fundo px-1 py-1 text-sm outline-none focus:border-acento disabled:opacity-60";
 const MENSAGEM_SEM_NCM = "NCM sem alíquotas na tabela: as alíquotas contam como 0%. Cadastre o NCM em Alíquotas por NCM.";
 
 /**
@@ -24,7 +24,9 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
   const [buscando, setBuscando] = useState(false);
 
   const mudarItem = (chave, parcial) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === chave ? { ...i, ...parcial } : i)) }));
-  const mudarAliquota = (item, campo, texto) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === item.chave ? digitarAliquota(i, campo, texto, tabela) : i)) }));
+  const mudarAliquota = (item, campo, texto) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === item.chave ? digitarAliquota(i, campo, texto) : i)) }));
+  // So ao sair do campo o vazio e o valor igual ao da tabela voltam a "herdar" (resolver no meio da digitacao comia o texto).
+  const soltarAliquota = (item, campo) => mudar((atual) => ({ itens: atual.itens.map((i) => (i.chave === item.chave ? resolverAliquota(i, campo, tabela) : i)) }));
   const remover = (chave) => mudar((atual) => ({ itens: atual.itens.filter((i) => i.chave !== chave) }));
   const acrescentar = (novos) => mudar((atual) => ({ itens: [...atual.itens, ...novos] }));
 
@@ -54,29 +56,43 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1180px] border-collapse text-sm">
+        <table className="w-full min-w-[880px] table-fixed border-collapse text-sm">
+          <colgroup>
+            <col />
+            <col className="w-[84px]" />
+            <col className="w-[46px]" />
+            <col className="w-[70px]" />
+            <col className="w-[88px]" />
+            <col className="w-[54px]" />
+            {ALIQUOTAS.map(([campo]) => (
+              <col key={campo} className="w-[46px]" />
+            ))}
+            <col className="w-[30px]" />
+            <col className="w-[48px]" />
+            <col className="w-[26px]" />
+          </colgroup>
           <thead>
-            <tr className="border-b border-borda text-left text-xs uppercase tracking-wide text-suave">
+            <tr className="border-b border-borda text-left text-[11px] uppercase text-suave">
               <th className="px-1 py-2 font-medium">Descrição</th>
               <th className="px-1 py-2 font-medium">NCM</th>
               <th className="px-1 py-2 text-right font-medium">Qtd</th>
-              <th className="px-1 py-2 text-right font-medium">US$ unit.</th>
-              <th className="px-1 py-2 text-right font-medium">Total US$</th>
-              <th className="px-1 py-2 text-right font-medium">Peso (kg)</th>
+              <th className="px-1 py-2 text-right font-medium">US$ un.</th>
+              <th className="px-1 py-2 text-right font-medium">Total</th>
+              <th className="px-1 py-2 text-right font-medium" title="Peso unitário em kg">Peso kg</th>
               {ALIQUOTAS.map(([campo, rotulo]) => (
-                <th key={campo} className="px-1 py-2 text-right font-medium">
-                  {rotulo} %
+                <th key={campo} className="px-1 py-2 text-right font-medium" title={`${rotulo} em %`}>
+                  {rotulo}
                 </th>
               ))}
               <th className="px-1 py-2 text-center font-medium">ST</th>
-              <th className="px-1 py-2 text-right font-medium">MVA %</th>
-              <th className="w-8" />
+              <th className="px-1 py-2 text-right font-medium" title="MVA em %">MVA</th>
+              <th />
             </tr>
           </thead>
           <tbody>
             {f.itens.length === 0 && (
               <tr>
-                <td colSpan={15} className="px-1 py-6 text-center text-suave">
+                <td colSpan={14} className="px-1 py-6 text-center text-suave">
                   Nenhum item ainda.
                 </td>
               </tr>
@@ -86,30 +102,31 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
               const totalDoItem = (lerNumeroBrasileiro(item.quantidade) ?? 0) * (lerNumeroBrasileiro(item.precoUsd) ?? 0);
               return (
                 <tr key={item.chave} className="border-b border-borda/60 align-top">
-                  <td className="min-w-56 px-1 py-1">
-                    <input value={item.descricao} onChange={(e) => mudarItem(item.chave, { descricao: e.target.value })} aria-label="Descrição" className={celula} />
+                  <td className="px-1 py-1">
+                    <input value={item.descricao} onChange={(e) => mudarItem(item.chave, { descricao: e.target.value })} aria-label="Descrição" title={item.descricao} className={`${celula} truncate`} />
                   </td>
-                  <td className="w-28 px-1 py-1">
+                  <td className="px-1 py-1">
                     <input value={item.ncm} onChange={(e) => mudarItem(item.chave, { ncm: e.target.value })} aria-label="NCM" placeholder="0000.00.00" className={celula} />
                   </td>
-                  <td className="w-16 px-1 py-1">
+                  <td className="px-1 py-1">
                     <input value={item.quantidade} onChange={(e) => mudarItem(item.chave, { quantidade: e.target.value })} aria-label="Quantidade" inputMode="numeric" className={`${celula} text-right tabular-nums`} />
                   </td>
-                  <td className="w-24 px-1 py-1">
+                  <td className="px-1 py-1">
                     <input value={item.precoUsd} onChange={(e) => mudarItem(item.chave, { precoUsd: e.target.value })} aria-label="Preço unitário em dólar" inputMode="decimal" className={`${celula} text-right tabular-nums`} />
                   </td>
-                  <td className="w-24 whitespace-nowrap px-1 py-2 text-right tabular-nums">{dolar2.format(totalDoItem)}</td>
-                  <td className="w-20 px-1 py-1">
+                  <td className="whitespace-nowrap px-1 py-2 text-right tabular-nums">{dolar2.format(totalDoItem)}</td>
+                  <td className="px-1 py-1">
                     <input value={item.pesoKg} onChange={(e) => mudarItem(item.chave, { pesoKg: e.target.value })} aria-label="Peso unitário em kg" inputMode="decimal" className={`${celula} text-right tabular-nums`} />
                   </td>
                   {ALIQUOTAS.map(([campo, rotulo]) => {
                     const tocada = item.aliq[campo] !== null;
                     const cor = tocada ? "border-amber-400 bg-amber-50" : origem === "SEM_NCM" ? "border-red-300 bg-red-50 text-red-700" : "";
                     return (
-                      <td key={campo} className="w-16 px-1 py-1">
+                      <td key={campo} className="px-1 py-1">
                         <input
                           value={aliquotaEmTexto(item, campo, tabela)}
                           onChange={(e) => mudarAliquota(item, campo, e.target.value)}
+                          onBlur={() => soltarAliquota(item, campo)}
                           aria-label={`${rotulo} em %`}
                           title={tocada ? "Alíquota digitada neste item; a tabela de NCM não vale para ela." : origem === "SEM_NCM" ? MENSAGEM_SEM_NCM : "Vem da tabela de alíquotas por NCM."}
                           inputMode="decimal"
@@ -118,10 +135,10 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
                       </td>
                     );
                   })}
-                  <td className="w-10 px-1 py-2 text-center">
+                  <td className="px-1 py-2 text-center">
                     <input type="checkbox" checked={item.st} onChange={(e) => mudarItem(item.chave, { st: e.target.checked })} aria-label="Substituição tributária" />
                   </td>
-                  <td className="w-16 px-1 py-1">
+                  <td className="px-1 py-1">
                     <input
                       value={item.mva}
                       onChange={(e) => mudarItem(item.chave, { mva: e.target.value })}
@@ -132,7 +149,7 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
                       className={`${celula} text-right tabular-nums`}
                     />
                   </td>
-                  <td className="px-1 py-1.5">
+                  <td className="py-1.5">
                     <button type="button" onClick={() => remover(item.chave)} aria-label="Remover a linha" title="Remover a linha" className="rounded p-1 text-suave hover:bg-fundo hover:text-red-600">
                       <Trash2 size={15} />
                     </button>
@@ -150,7 +167,7 @@ export default function AbaItens({ f, mudar, tabela, taxa, fornecedorId }) {
               <td className="whitespace-nowrap px-1 py-2 text-right tabular-nums" title={semPeso ? `${semPeso} item(ns) sem peso` : undefined}>
                 {quilos(quilosTotal)}
               </td>
-              <td colSpan={9} className="px-1 py-2 text-left font-normal text-suave">
+              <td colSpan={8} className="px-1 py-2 text-left font-normal text-suave">
                 {emDinheiro(total * taxa)} na cotação do dólar
               </td>
             </tr>

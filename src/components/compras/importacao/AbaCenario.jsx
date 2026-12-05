@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { cloneElement, useId, useState } from "react";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
@@ -23,15 +23,19 @@ const campo = "w-full rounded-md border border-borda bg-fundo px-2.5 py-1.5 text
 const multiplicador = (valor) => (valor === null ? "—" : `×${Number(valor).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 
+// A bolha fica FORA do <label> (ligado ao campo por htmlFor): dentro dele, clicar no rotulo acionava a bolha em vez de focar o campo.
 function Campo({ rotulo, ajuda, children, className = "" }) {
+  const id = useId();
   return (
-    <label className={`block text-sm ${className}`}>
-      <span className="mb-1 flex items-center gap-1.5 font-medium">
-        {rotulo}
+    <div className={`text-sm ${className}`}>
+      <div className="mb-1 flex items-center gap-1.5">
+        <label htmlFor={id} className="font-medium">
+          {rotulo}
+        </label>
         {ajuda && <BolhaDeAjuda variante="inline" texto={ajuda} />}
-      </span>
-      {children}
-    </label>
+      </div>
+      {cloneElement(children, { id })}
+    </div>
   );
 }
 

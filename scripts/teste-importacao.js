@@ -205,6 +205,19 @@ const tres = [
 const comp = compararCenarios({ taxa: 5, itens: [itemMar], cenarios: tres });
 conferir("compararCenarios pula o desligado e ordena", comp.map((c) => c.tipo), ["AEREO", "COURIER"]);
 
+console.log("Aviso de volume em pt-BR");
+const rVol = calcularCenario({ taxa: 5, itens: [ITENS_CBW[0]], cenario: { tipo: "AEREO", pesoBrutoKg: 83.5, volumeM3: 1.1, tarifaUsd: 1, divisor: 167, despesas: [] } });
+conferir("aviso de volume sem ruido de ponto flutuante", rVol.avisos.find((x) => x.codigo === "COBRADO_POR_VOLUME")?.texto, "Cobrado por volume: 183,7 kg; a carga pesa 83,5 kg.");
+
+console.log("Aliquota digitada na tela");
+const F = await import("../src/lib/importacao/formulario.js");
+const tabZz = { "8473.30.49": { ii: 0.108, ipi: 0.15, pis: 0.021, cofins: 0.0965, icms: 0.17 } };
+const itZz = F.itemParaFormulario({ id: "a", descricao: "x", quantidade: 1, precoUsd: 1, ncm: "8473.30.49", origemAliquotas: "TABELA" });
+conferir("apagar o campo mantem o vazio enquanto digita", F.aliquotaEmTexto(F.digitarAliquota(itZz, "ii", ""), "ii", tabZz), "");
+conferir("10,80 e 10, ficam como digitados", [F.aliquotaEmTexto(F.digitarAliquota(itZz, "ii", "10,80"), "ii", tabZz), F.aliquotaEmTexto(F.digitarAliquota(itZz, "ii", "10,"), "ii", tabZz)], ["10,80", "10,"]);
+conferir("ao sair: vazio e igual a tabela voltam a herdar; diferente fica", [F.resolverAliquota(F.digitarAliquota(itZz, "ii", ""), "ii", tabZz).aliq.ii, F.resolverAliquota(F.digitarAliquota(itZz, "ii", "10,80"), "ii", tabZz).aliq.ii, F.resolverAliquota(F.digitarAliquota(itZz, "ii", "5"), "ii", tabZz).aliq.ii], [null, null, "5"]);
+conferir("vazio nao enviado nao quebra o Salvar", F.itemParaEnvio(F.digitarAliquota(itZz, "ii", ""), 0).ii, null);
+
 console.log("Numero brasileiro");
 const { lerNumeroBrasileiro, percentualParaFracao } = await import("../src/lib/importacao/numeros.js");
 conferir("numero brasileiro", [lerNumeroBrasileiro("8,5"), lerNumeroBrasileiro("1.234,56"), lerNumeroBrasileiro("0,5548"), lerNumeroBrasileiro("abc")], [8.5, 1234.56, 0.5548, null]);

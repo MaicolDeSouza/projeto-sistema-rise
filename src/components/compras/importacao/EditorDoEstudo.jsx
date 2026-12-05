@@ -133,7 +133,7 @@ export default function EditorDoEstudo({ estudo, itens, cenarios, modelos: model
       <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <SetaParaLista caminho="/compras/importacao" rotulo="Voltar aos estudos" />
+            <SetaParaLista caminho="/compras/importacao" rotulo="Voltar aos estudos" antes={() => (alterado ? (setSaindo(true), false) : true)} />
             <span className="whitespace-nowrap text-2xl font-semibold tracking-tight">{rotuloDoNumero(estudo.numero)} ·</span>
             <input
               value={f.titulo}
