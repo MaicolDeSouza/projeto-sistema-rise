@@ -40,7 +40,11 @@ export function projetarPedido(pedido, pode) {
 export function projetarLinhaDaLista(linha, pode) {
   let copia = linha;
   if (!pode("dado.custo", "ver")) copia = { ...copia, lucroEstimado: null, lucroReal: null, mercadoPago: null };
-  if (!pode("dado.localizacao", "ver") && copia.item) copia = { ...copia, item: { ...copia.item, localizacao: null } };
+  if (!pode("dado.localizacao", "ver")) {
+    if (copia.item) copia = { ...copia, item: { ...copia.item, localizacao: null } };
+    // A lista de itens do "Enviar hoje" (05/12/2026) leva a localizacao de cada um: sai junto.
+    if (Array.isArray(copia.itens)) copia = { ...copia, itens: copia.itens.map((item) => ({ ...item, localizacao: null })) };
+  }
   return copia;
 }
 

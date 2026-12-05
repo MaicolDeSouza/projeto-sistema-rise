@@ -2058,6 +2058,82 @@ try {
     conferir("ler e desenhar não muda o status", await statusDe([paga.id, separando.id]), ["PAGO", "EM_SEPARACAO"]);
   }
 
+  console.log("\nFolha: marcar, desfazer e lista");
+  {
+    const bancoF = await import("../src/lib/pedidos/banco.js");
+    const { projetarLinhaDaLista } = await import("../src/lib/pedidos/projecao.js");
+    // Datas longe de hoje: os pedidos de verdade do banco entram iguais nas contas de antes e de depois.
+    const agora = new Date("2031-03-10T18:00:00-03:00");
+    const prazo = new Date("2031-03-10T19:30:00-03:00");
+    const depoisDoPrazo = new Date("2031-03-10T20:00:00-03:00");
+    const pA = await prisma.produto.findUnique({ where: { sku: "ZZ-PED-A" }, select: { id: true } });
+    const pB = await prisma.produto.findUnique({ where: { sku: "ZZ-PED-B" }, select: { id: true } });
+    const gravar = async (idExterno, status, extra = {}) => {
+      const n = normalizarPedidoML({ order: fx("ml-order") });
+      n.idExterno = n.numero = idExterno;
+      n.comprador = { ...n.comprador, documento: null };
+      const g = await aplicarPedidoLido(n, {});
+      await prisma.pedidoDeVenda.update({ where: { id: g.id }, data: { status, emSeparacao: status === "EM_SEPARACAO", statusDoEnvio: status === "ENVIADO" ? "POSTADO" : "A_POSTAR", despacharAte: prazo, ...extra } });
+      await prisma.itemDoPedidoDeVenda.updateMany({ where: { pedidoId: g.id }, data: { produtoId: pA.id, quantidade: 1, quantidadeDoKit: 1 } });
+      return g;
+    };
+    const statusDe = async (ids) => {
+      const achados = await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
+      return ids.map((id) => achados.find((x) => x.id === id)?.status);
+    };
+    const paga = await gravar("ZZ-PED-H1", "PAGO");
+    const semPeca = await gravar("ZZ-PED-H2", "AGUARDANDO_PECAS", { pecas: { falta: true, pecas: [{ produtoId: pA.id, sku: "ZZ-PED-A", falta: 2 }] } });
+    const separando = await gravar("ZZ-PED-H3", "EM_SEPARACAO");
+    const enviada = await gravar("ZZ-PED-H4", "ENVIADO");
+    await prisma.itemDoPedidoDeVenda.create({ data: { pedidoId: semPeca.id, ordem: 1, produtoId: pB.id, codigoNaOrigem: "ZZ-PED-B", titulo: "ZZ Ped B", quantidade: 2, precoUnitario: 5, desconto: 0, total: 10 } });
+    const hojeAntesDeMarcar = await bancoF.contarEnviosDeHoje(agora);
+    conferir("Enviar hoje não conta a venda já em separação", (await listarPedidosDeVenda({ busca: "ZZ-PED-H", despacho: "hoje", agora })).linhas.map((l) => l.numero).sort(), ["ZZ-PED-H1", "ZZ-PED-H2"]);
+    const { total: separandoAntes, atrasadas: atrasadasAntes } = await bancoF.contarEmSeparacao(agora);
+
+    const m = await bancoF.marcarParaAFolha([paga.id, semPeca.id, separando.id, enviada.id, "nao-existe"]);
+    conferir("marca só as pagas e as que aguardam peças", m.marcadas.sort(), [paga.id, semPeca.id].sort());
+    conferir("as marcadas ficam em separação; a enviada não muda", await statusDe([paga.id, semPeca.id, enviada.id]), ["EM_SEPARACAO", "EM_SEPARACAO", "ENVIADO"]);
+    conferir("grava a mesma marca do botão Marcar em separação", (await prisma.pedidoDeVenda.findMany({ where: { id: { in: m.marcadas } }, select: { emSeparacao: true } })).map((x) => x.emSeparacao), [true, true]);
+    await bancoF.desmarcarDaFolha(m.marcadas);
+    conferir("Desfazer devolve cada uma ao status de antes", await statusDe([paga.id, semPeca.id, separando.id]), ["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
+    conferir("Desfazer tira a marca", (await prisma.pedidoDeVenda.findMany({ where: { id: { in: m.marcadas } }, select: { emSeparacao: true } })).map((x) => x.emSeparacao), [false, false]);
+    conferir("lista que não é lista: nada marcado, sem erro", [(await bancoF.marcarParaAFolha(null)).marcadas, (await bancoF.desmarcarDaFolha([null, 7, ""])).desmarcadas], [[], []]);
+    // Review Focus 1
+    const [x, y] = await Promise.all([bancoF.marcarParaAFolha([paga.id]), bancoF.marcarParaAFolha([paga.id])]);
+    conferir("dois cliques ao mesmo tempo: a venda é de um só", [...x.marcadas, ...y.marcadas], [paga.id]);
+    await bancoF.desmarcarDaFolha((x.marcadas.length ? y : x).marcadas);
+    conferir("o Desfazer de quem não marcou não desmarca", await statusDe([paga.id]), ["EM_SEPARACAO"]);
+
+    const deHoje = await listarPedidosDeVenda({ despacho: "hoje", agora, porPagina: 500 });
+    const linhaDeDoisItens = deHoje.linhas.find((l) => l.id === semPeca.id);
+    const comum = await listarPedidosDeVenda({ busca: "ZZ-PED-H", ordenar: "venda", direcao: "desc" });
+    const linhaDaListaComum = comum.linhas.find((l) => l.id === semPeca.id);
+    conferir("Enviar hoje conta só o que falta imprimir", await bancoF.contarEnviosDeHoje(agora), hojeAntesDeMarcar - 1);
+    conferir("Enviar hoje lista sem as vendas em separação", deHoje.linhas.some((l) => l.status === "EM_SEPARACAO"), false);
+    conferir("Enviar hoje traz todos os itens da venda", linhaDeDoisItens.itens.map((i) => i.sku), ["ZZ-PED-A", "ZZ-PED-B"]);
+    conferir("o item da lista tem o formato do primeiro item", Object.keys(linhaDeDoisItens.itens[0]).sort(), Object.keys(linhaDeDoisItens.item).sort());
+    conferir("fora do Enviar hoje a linha não leva a lista de itens", "itens" in linhaDaListaComum, false);
+    conferir("Em separação: total e atrasadas", await bancoF.contarEmSeparacao(agora), { total: separandoAntes + 1, atrasadas: atrasadasAntes });
+    conferir("Em separação com prazo vencido conta como atrasada", (await bancoF.contarEmSeparacao(depoisDoPrazo)).atrasadas, atrasadasAntes + 2);
+    const emSeparacao = await listarPedidosDeVenda({ despacho: "separacao", agora, porPagina: 500, desde: new Date("2020-01-01"), ate: new Date("2020-01-02") });
+    conferir("filtro Em separação lista só elas", emSeparacao.linhas.every((l) => l.status === "EM_SEPARACAO"), true);
+    conferir("filtro Em separação ignora o período e traz as duas de teste", emSeparacao.linhas.filter((l) => l.numero.startsWith("ZZ-PED-H")).map((l) => l.numero).sort(), ["ZZ-PED-H1", "ZZ-PED-H3"]);
+
+    const linha = comum.linhas.find((l) => l.id === paga.id);
+    const n = linha.numeroDaVenda;
+    const numerosEmOrdemDecrescente = (await prisma.pedidoDeVenda.findMany({ where: { numero: { startsWith: "ZZ-PED-H" } }, orderBy: { numeroDaVenda: "desc" }, select: { numeroDaVenda: true } })).map((p) => p.numeroDaVenda);
+    conferir("a linha traz o número da venda", typeof linha.numeroDaVenda, "number");
+    conferir("ordena pela venda", comum.linhas.map((l) => l.numeroDaVenda), numerosEmOrdemDecrescente);
+    conferir("busca pelo número da venda", (await listarPedidosDeVenda({ busca: String(n), porPagina: 500 })).linhas.some((l) => l.id === paga.id), true);
+    conferir("busca por PV + número", (await listarPedidosDeVenda({ busca: `pv${n}` })).linhas.map((l) => l.id), [paga.id]);
+    conferir("busca pelo código lido das barras (maiúsculas e espaço)", (await listarPedidosDeVenda({ busca: ` PV${n} ` })).linhas.map((l) => l.id), [paga.id]);
+    conferir("número do canal com 16 dígitos não dá erro", Array.isArray((await listarPedidosDeVenda({ busca: "2000016453719723" })).linhas), true);
+    const semLocalizacao = (id) => id !== "dado.localizacao";
+    const comLocal = { ...linhaDeDoisItens, item: { ...linhaDeDoisItens.item, localizacao: "A1" }, itens: linhaDeDoisItens.itens.map((i) => ({ ...i, localizacao: "A1" })) };
+    conferir("sem dado.localizacao, nenhum item da linha leva a localização", projetarLinhaDaLista(comLocal, semLocalizacao).itens.map((i) => i.localizacao), [null, null]);
+    conferir("com dado.localizacao a lista de itens vai inteira", projetarLinhaDaLista(comLocal, () => true).itens.map((i) => i.localizacao), ["A1", "A1"]);
+  }
+
   // Marcador: os blocos seguintes entram acima desta linha.
 } finally {
   if (!manter) await limpar();

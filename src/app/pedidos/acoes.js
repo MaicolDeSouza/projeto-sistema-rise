@@ -9,12 +9,15 @@ import {
   aceitarDivergenciaDoLucro,
   buscarClientesParaVincular,
   criarClienteDoPedido,
+  desmarcarDaFolha,
   marcarEmSeparacao,
+  marcarParaAFolha,
   resumoDosCanais,
   salvarCustoDoFreteManual,
   vincularCliente,
 } from "@/lib/pedidos/banco";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
+import { MAXIMO_DA_FOLHA } from "@/lib/pedidos/folha/banco";
 import { conferirPeriodo } from "@/lib/pedidos/periodoDasMetricas";
 import { marcarNotaDeDevolucao } from "@/lib/pedidos/reclamacoesML";
 
@@ -60,6 +63,42 @@ export async function marcarEmSeparacaoAcao(id, ligado) {
   if (negado) return negado;
   if (!ehId(id)) return INVALIDO;
   return protegendo(async () => revalidar(id, await marcarEmSeparacao(id, Boolean(ligado))));
+}
+
+// As vendas marcadas na lista: ids de verdade, e nao mais do que cabe numa folha.
+function conferirIdsDaFolha(ids) {
+  if (!Array.isArray(ids) || ids.length === 0 || !ids.every(ehId)) return INVALIDO;
+  if (ids.length > MAXIMO_DA_FOLHA) return { ok: false, erro: `Marque no máximo ${MAXIMO_DA_FOLHA} vendas por folha.` };
+  return null;
+}
+
+/**
+ * O clique em "Imprimir folha de separacao": marca em separacao as vendas pagas da lista e devolve as que ESTE clique
+ * marcou (o Desfazer do aviso devolve so elas). O PDF abre pelo link do botao, numa rota que so le.
+ */
+export async function imprimirFolhaAcao(ids) {
+  const negado = await negarSemAcesso("acao.pedidos.marcarSeparacao", "executar");
+  if (negado) return negado;
+  const recusa = conferirIdsDaFolha(ids);
+  if (recusa) return recusa;
+  return protegendo(async () => {
+    const resultado = await marcarParaAFolha(ids);
+    revalidatePath("/pedidos");
+    return resultado;
+  });
+}
+
+/** O Desfazer do aviso da folha: as vendas que o clique marcou voltam ao status de antes. */
+export async function desfazerFolhaAcao(ids) {
+  const negado = await negarSemAcesso("acao.pedidos.marcarSeparacao", "executar");
+  if (negado) return negado;
+  const recusa = conferirIdsDaFolha(ids);
+  if (recusa) return recusa;
+  return protegendo(async () => {
+    const resultado = await desmarcarDaFolha(ids);
+    revalidatePath("/pedidos");
+    return resultado;
+  });
 }
 
 export async function salvarCustoDoFreteManualAcao(id, valor) {

@@ -23,6 +23,8 @@ import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
 
 const STATUS_QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
 const STATUS_COM_PECAS = new Set(["PAGO", "EM_SEPARACAO"]);
+// O que a folha de separacao marca, e o que o "Enviar hoje" lista: o que ainda falta imprimir.
+const STATUS_QUE_A_FOLHA_MARCA = ["PAGO", "AGUARDANDO_PECAS"];
 
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 const jsonOuNulo = (valor) => (valor === null || valor === undefined ? Prisma.DbNull : valor);
@@ -415,6 +417,7 @@ const ORDENACOES = {
   total: (d) => ({ total: d }),
   status: (d) => ({ status: d }),
   lucro: (d) => ({ lucroReal: d }),
+  venda: (d) => ({ numeroDaVenda: d }),
 };
 
 function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, agora = new Date() }) {
@@ -425,18 +428,25 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   // "Enviar hoje" (pedido do dono em 08/11/2026): a postar com o prazo do ML ate o fim de hoje, os atrasados juntos. Ignora
   // o periodo: a venda de 40 dias atras que ainda nao saiu tambem e envio de hoje.
   if (despacho === "hoje") {
-    // So o que ainda esta nas maos do operador (pago, em separacao ou esperando peca): o ML, a LI (24 h) e o Bling (data
-    // prevista) podem ter prazo em pedido nao pago, e esse nao e envio de hoje.
-    where.status = { in: [...STATUS_QUE_SEPARAM] };
+    // So o que ainda falta IMPRIMIR (pago ou esperando peca; decisao do dono em 05/12/2026): a venda em separacao ja saiu
+    // na folha e mora no botao "Em separacao". O ML, a LI (24 h) e o Bling (data prevista) podem ter prazo em pedido nao
+    // pago, e esse nao e envio de hoje.
+    where.status = { in: STATUS_QUE_A_FOLHA_MARCA };
     where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
     where.despacharAte = { lte: fimDoDiaEmSaoPaulo(agora) };
     // Servico nao vai a agencia (04/12/2026): o Bling pode dar data prevista ao pedido so de servico.
+    e.push({ NOT: ONDE_SO_SERVICO });
+  } else if (despacho === "separacao") {
+    // "Em separacao" (05/12/2026): as vendas impressas na folha, ate o canal avisar a postagem. Ignora o periodo como o
+    // "Enviar hoje": o pacote separado e esquecido ha 40 dias nao pode sumir da tela.
+    where.status = "EM_SEPARACAO";
+    where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
     e.push({ NOT: ONDE_SO_SERVICO });
   } else if (desde || ate) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
   if (Array.isArray(canais) && canais.length > 0) where.canal = { in: canais };
   if (Array.isArray(status) && status.length > 0) where.status = { in: status };
   else if (typeof status === "string" && status) where.status = status;
-  if (Array.isArray(envio) && envio.length > 0 && despacho !== "hoje") where.statusDoEnvio = { in: envio };
+  if (Array.isArray(envio) && envio.length > 0 && despacho !== "hoje" && despacho !== "separacao") where.statusDoEnvio = { in: envio };
   // A coluna Status (08/11/2026): o status unico, pedido + envio. Varias marcadas valem juntas (OU).
   const condicoes = (Array.isArray(situacoes) ? situacoes : []).map(condicaoDaSituacao).filter(Boolean);
   if (condicoes.length > 0) e.push({ OR: condicoes });
@@ -449,7 +459,11 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   if (Array.isArray(locais) && locais.length > 0) e.push({ itens: { some: { produto: { localizacao: { in: locais } } } } });
   if (soComAviso) where.avisos = { isEmpty: false };
   const texto = String(busca ?? "").trim();
-  if (texto) {
+  // O codigo das barras da folha de separacao ("PV311") e UMA venda, e so ela: misturado com a busca por texto, o "311"
+  // traria tambem todo cliente com 311 no CPF.
+  const daFolha = /^pv\s*(\d{1,9})$/i.exec(texto);
+  if (daFolha) e.push({ numeroDaVenda: Number(daFolha[1]) });
+  else if (texto) {
     const contem = { contains: texto, mode: "insensitive" };
     // A busca acha tambem pelo nome do produto do Rise e pelo codigo ou nome das PECAS dele (pedido do dono em
     // 07/11/2026): as do kit (composicao) e as pecas proprias (ordem de producao), cadastradas ou digitadas.
@@ -470,6 +484,8 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
     ];
     const digitos = texto.replace(/\D/g, "");
     if (digitos.length >= 3) ou.push({ documentoDoComprador: { contains: digitos.replace(/(\d{3})(?=\d)/g, "$1") } }, { documentoDoComprador: { contains: digitos } });
+    // O numero da venda no Rise (05/12/2026). Ate 9 digitos: o numero do canal com 16 nao cabe na coluna inteira.
+    if (/^\d{1,9}$/.test(texto)) ou.push({ numeroDaVenda: Number(texto) });
     e.push({ OR: ou });
   }
   if (e.length > 0) where.AND = e;
@@ -480,6 +496,30 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
 /** Quantos pedidos tem de ir a agencia ate o fim de hoje (atrasados juntos): o numero do botao "Enviar hoje". */
 export async function contarEnviosDeHoje(agora = new Date()) {
   return prisma.pedidoDeVenda.count({ where: filtroDaLista({ despacho: "hoje", agora }) });
+}
+
+/** O numero do botao "Em separacao": quantas vendas impressas ainda nao sairam, e quantas delas ja passaram do prazo. */
+export async function contarEmSeparacao(agora = new Date()) {
+  const where = filtroDaLista({ despacho: "separacao", agora });
+  const [total, atrasadas] = await Promise.all([
+    prisma.pedidoDeVenda.count({ where }),
+    prisma.pedidoDeVenda.count({ where: { ...where, despacharAte: { lt: agora } } }),
+  ]);
+  return { total, atrasadas };
+}
+
+// Qtd. em KITS vendidos (09/11/2026): o "20x Chave" vendido uma vez e 1x, nao 20x (as 20 unidades ficam no estoque e nas pecas).
+function itemDaLinha(item) {
+  return {
+    titulo: item.titulo,
+    quantidade: Math.round(item.quantidade / (item.quantidadeDoKit || 1)),
+    unidades: item.quantidade,
+    unidadesPorKit: item.quantidadeDoKit ?? 1,
+    sku: codigoVendido({ sku: item.produto?.sku, codigoNaOrigem: item.codigoNaOrigem, quantidadeDoKit: item.quantidadeDoKit }),
+    localizacao: item.produto?.localizacao ?? null,
+    produtoId: item.produtoId,
+    foto: fotoDe(item.produto),
+  };
 }
 
 export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso = false, clienteId, despacho, agora, ordenar, direcao, pagina = 1, porPagina = 25 } = {}) {
@@ -497,7 +537,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       take,
       include: {
         cliente: { select: { id: true, nome: true, nivel: true } },
-        itens: { orderBy: { ordem: "asc" }, take: 1, include: { produto: PRODUTO_DA_LINHA } },
+        // No "Enviar hoje" a linha mostra TODOS os produtos da venda (05/12/2026): e a lista de quem vai separar.
+        itens: { orderBy: { ordem: "asc" }, ...(despacho === "hoje" ? {} : { take: 1 }), include: { produto: PRODUTO_DA_LINHA } },
         _count: { select: { itens: true } },
       },
     }),
@@ -517,6 +558,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
     const primeiro = p.itens[0] ?? null;
     return {
       id: p.id,
+      numeroDaVenda: p.numeroDaVenda,
       origem: p.origem,
       canal: p.canal,
       numero: p.numero,
@@ -549,10 +591,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       quantidadeDeItens: p._count.itens,
       doRise: doRise.has(p.id),
       soServico: servicos.has(p.id),
-      // Qtd. em KITS vendidos (09/11/2026): o "20x Chave" vendido uma vez e 1x, nao 20x (as 20 unidades ficam no estoque e nas pecas).
-      item: primeiro
-        ? { titulo: primeiro.titulo, quantidade: Math.round(primeiro.quantidade / (primeiro.quantidadeDoKit || 1)), unidades: primeiro.quantidade, unidadesPorKit: primeiro.quantidadeDoKit ?? 1, sku: codigoVendido({ sku: primeiro.produto?.sku, codigoNaOrigem: primeiro.codigoNaOrigem, quantidadeDoKit: primeiro.quantidadeDoKit }), localizacao: primeiro.produto?.localizacao ?? null, produtoId: primeiro.produtoId, foto: fotoDe(primeiro.produto) }
-        : null,
+      item: primeiro ? itemDaLinha(primeiro) : null,
+      ...(despacho === "hoje" ? { itens: p.itens.map(itemDaLinha) } : {}),
     };
   });
   return { linhas, total };
@@ -838,16 +878,50 @@ export async function recalcularPecasDosPedidosAbertos() {
   return { conferidos: abertos.length, mudados };
 }
 
+// O que "em separacao" grava, numa regra so para o botao do pedido e para a folha de separacao.
+const AO_MARCAR_SEPARACAO = Object.freeze({ emSeparacao: true, status: "EM_SEPARACAO" });
+const aoDesmarcarSeparacao = (pedido) => ({ emSeparacao: false, status: pedido.status === "EM_SEPARACAO" ? (pedido.pecas?.falta ? "AGUARDANDO_PECAS" : "PAGO") : pedido.status });
+
 /** Liga ou desliga "em separacao" (so em PAGO, AGUARDANDO_PECAS e EM_SEPARACAO). */
 export async function marcarEmSeparacao(id, ligado) {
   const pedido = await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { status: true, pecas: true } });
   if (!pedido) return { ok: false, erro: "Pedido não encontrado." };
   if (!STATUS_QUE_SEPARAM.has(pedido.status)) return { ok: false, erro: "Só um pedido pago pode entrar em separação." };
-  let status = pedido.status;
-  if (ligado) status = "EM_SEPARACAO";
-  else if (status === "EM_SEPARACAO") status = pedido.pecas?.falta ? "AGUARDANDO_PECAS" : "PAGO";
-  await prisma.pedidoDeVenda.update({ where: { id }, data: { emSeparacao: Boolean(ligado), status } });
-  return { ok: true, status };
+  const dados = ligado ? AO_MARCAR_SEPARACAO : aoDesmarcarSeparacao(pedido);
+  await prisma.pedidoDeVenda.update({ where: { id }, data: dados });
+  return { ok: true, status: dados.status };
+}
+
+const idsUnicos = (ids) => [...new Set((Array.isArray(ids) ? ids : []).filter((id) => typeof id === "string" && id !== ""))];
+
+/**
+ * Imprimir a folha de separacao marca as vendas (05/12/2026): so as pagas e as que aguardam pecas; a que ja estava em
+ * separacao e a que ja saiu nao mudam. Devolve as que ESTE clique marcou, que sao as que o Desfazer dele devolve. A
+ * condicao do status vai no proprio UPDATE: de dois cliques ao mesmo tempo, a venda e de um so.
+ * @returns {Promise<{ ok: true, marcadas: string[] }>}
+ */
+export async function marcarParaAFolha(ids) {
+  const lista = idsUnicos(ids);
+  if (lista.length === 0) return { ok: true, marcadas: [] };
+  const mudadas = await prisma.pedidoDeVenda.updateManyAndReturn({ where: { id: { in: lista }, status: { in: STATUS_QUE_A_FOLHA_MARCA } }, data: AO_MARCAR_SEPARACAO, select: { id: true } });
+  return { ok: true, marcadas: mudadas.map((p) => p.id) };
+}
+
+/**
+ * O Desfazer da folha: cada venda ainda em separacao volta ao status de antes (aguardando pecas se falta peca, senao paga),
+ * pela regra do botao do pedido. A que ja saiu ou ja foi desmarcada fica como esta.
+ * @returns {Promise<{ ok: true, desmarcadas: string[] }>}
+ */
+export async function desmarcarDaFolha(ids) {
+  const lista = idsUnicos(ids);
+  if (lista.length === 0) return { ok: true, desmarcadas: [] };
+  const emSeparacao = await prisma.pedidoDeVenda.findMany({ where: { id: { in: lista }, status: "EM_SEPARACAO" }, select: { id: true, status: true, pecas: true } });
+  const desmarcadas = [];
+  for (const pedido of emSeparacao) {
+    const { count } = await prisma.pedidoDeVenda.updateMany({ where: { id: pedido.id, status: "EM_SEPARACAO" }, data: aoDesmarcarSeparacao(pedido) });
+    if (count === 1) desmarcadas.push(pedido.id);
+  }
+  return { ok: true, desmarcadas };
 }
 
 /** O real do pedido do Bling com o frete digitado e a etiqueta do Rise, gravado com o aviso de divergencia. */
