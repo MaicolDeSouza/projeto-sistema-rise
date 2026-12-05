@@ -94,3 +94,14 @@ export function sincronizarLinhas(gravadas, daVenda) {
   const apagar = [...porChave.values()].filter((linha) => !vistas.has(linha.chave)).map((linha) => linha.id);
   return { criar, atualizar, apagar };
 }
+
+/**
+ * O retrato sem o que quem confere nao pode ver: sem `dado.localizacao`, sem a prateleira (a mesma regra da folha). O
+ * nome do comprador fica: a lista de Vendas ja o mostra. Devolve copia; o lido nao muda.
+ * @param {(recurso: string, nivel: string) => boolean} pode
+ */
+export function retratoPeloAcesso(retrato, pode) {
+  if (!retrato) return null;
+  if (pode("dado.localizacao", "ver")) return retrato;
+  return { ...retrato, linhas: (retrato.linhas ?? []).map((linha) => ({ ...linha, localizacao: "" })) };
+}

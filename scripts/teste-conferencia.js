@@ -194,6 +194,19 @@ try {
     conferir("venda que mudou", [mudou.conferencia.linhas[0].pedida, mudou.conferencia.linhas[0].bipada, mudou.conferencia.situacao], [10, 0, "ABERTA"]);
     conferir("venda que mudou libera o saquinho", (await prisma.saquinho.findUnique({ where: { id: s20.id } })).linhaDaConferenciaId, null);
   }
+
+  // -------------------------------------------------------------------------
+  // Acesso (o retrato sem o que quem confere nao pode ver)
+  // -------------------------------------------------------------------------
+  console.log("\nAcesso");
+  {
+    const { retratoPeloAcesso } = await import("../src/lib/conferencia/regras.js");
+    const retrato = { linhas: [{ codigo: "ZZ", localizacao: "A12" }] };
+    conferir("sem ver localização", retratoPeloAcesso(retrato, () => false).linhas[0].localizacao, "");
+    conferir("com acesso fica", retratoPeloAcesso(retrato, () => true).linhas[0].localizacao, "A12");
+    conferir("não muda o lido", retrato.linhas[0].localizacao, "A12");
+    conferir("sem retrato", retratoPeloAcesso(null, () => false), null);
+  }
 } finally {
   if (!manter) await limpar().catch((erro) => console.error("limpeza:", erro));
   await prisma.$disconnect();

@@ -1,0 +1,69 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+
+import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { abrirConferencia, aceitarLinha, bipar, desfazerLinha, reabrirConferencia } from "@/lib/conferencia/banco";
+import { retratoPeloAcesso } from "@/lib/conferencia/regras";
+
+/**
+ * As acoes da janela "Conferir vendas" (05/12/2026, spec 2026-12-05-conferencia-de-vendas-design.md). Cada uma confere
+ * `acao.pedidos.conferir` antes; a regra mora em `lib/conferencia/banco.js`, onde o teste a alcanca sem o Next. Nada daqui
+ * escreve no ML, na LI ou no Bling, nem muda o status da venda.
+ */
+
+const ehTexto = (valor) => typeof valor === "string" && valor.trim() !== "" && valor.length <= 200;
+const INVALIDO = { ok: false, erro: "Leitura inválida. Bipe de novo." };
+
+const ACESSO = "acao.pedidos.conferir";
+
+async function protegendo(trabalho) {
+  try {
+    const sessao = await sessaoDeAcessos();
+    const resultado = await trabalho(sessao.login ?? null);
+    // O selo "Conferida" da lista e da venda segue a situacao.
+    if (resultado?.conferencia) {
+      revalidatePath("/pedidos");
+      revalidatePath(`/pedidos/${resultado.conferencia.pedidoId}`);
+    }
+    return { ...resultado, conferencia: retratoPeloAcesso(resultado?.conferencia ?? null, (recurso, nivel) => sessao.pode(recurso, nivel)) };
+  } catch (erro) {
+    console.error("[conferencia de vendas]", erro);
+    return { ok: false, erro: "Não foi possível concluir. Tente de novo." };
+  }
+}
+
+export async function abrirConferenciaAcao(entrada) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(entrada)) return INVALIDO;
+  return protegendo((login) => abrirConferencia(entrada, { login }));
+}
+
+export async function biparAcao(conferenciaId, texto) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId) || !ehTexto(texto)) return INVALIDO;
+  return protegendo((login) => bipar(conferenciaId, texto, { login }));
+}
+
+export async function aceitarLinhaAcao(linhaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(linhaId)) return INVALIDO;
+  return protegendo((login) => aceitarLinha(linhaId, { login }));
+}
+
+export async function desfazerLinhaAcao(linhaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(linhaId)) return INVALIDO;
+  return protegendo((login) => desfazerLinha(linhaId, { login }));
+}
+
+export async function reabrirConferenciaAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo((login) => reabrirConferencia(conferenciaId, { login }));
+}
