@@ -324,6 +324,102 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Passos da venda e "Como vai" (src/lib/conferencia/passos.js, regra pura)
+  // -------------------------------------------------------------------------
+  console.log("\nPassos da venda");
+  {
+    const { passosDaVenda, comoVaiSugerido } = await import("../src/lib/conferencia/passos.js");
+    const LIVRES = { nota: { ok: true }, etiqueta: { ok: true } };
+    const pedidoBling = (extra = {}) => ({ origem: "BLING", envio: {}, nf: null, ...extra });
+    const conf = (extra = {}) => ({ embalagemId: 1, comoVai: null, ...extra });
+    const nota = (status = "autorizada") => ({ numero: "4182", serie: "1", chave: "x", status });
+    const passos = (c, p, envio = null, travas = LIVRES) => passosDaVenda({ conferencia: c, pedido: p, envio, travas });
+    const estados = (lista) => lista.map((x) => `${x.id}:${x.estado}`);
+    const por = (lista, id) => lista.find((x) => x.id === id);
+    const agora = new Date();
+
+    let r = passos(conf(), pedidoBling());
+    conferir("sem nota: gerarNF aberto, os outros fechados", estados(r), ["gerarNF:aberto", "imprimirNF:fechado", "gerarEtiqueta:fechado", "imprimirEtiqueta:fechado"]);
+    conferir("sem nota: motivo dos fechados", r.slice(1).map((x) => x.motivo), Array(3).fill("Gere a nota primeiro."));
+    conferir("rótulos", r.map((x) => x.rotulo), ["Gerar NF", "Imprimir NF", "Gerar etiqueta", "Imprimir etiqueta"]);
+
+    r = passos(conf({ embalagemId: null }), pedidoBling());
+    conferir("sem embalagem: todos fechados", r.map((x) => x.estado), Array(4).fill("fechado"));
+    conferir("sem embalagem: motivo", r.map((x) => x.motivo), Array(4).fill("Escolha a embalagem."));
+
+    r = passos(conf(), pedidoBling({ nf: nota() }));
+    conferir("nota autorizada: estados", estados(r), ["gerarNF:feito", "imprimirNF:aberto", "gerarEtiqueta:fechado", "imprimirEtiqueta:fechado"]);
+    conferir("nota autorizada: detalhe", por(r, "gerarNF").detalhe, "Nota 4182, série 1");
+    conferir("nota autorizada: motivo da etiqueta", por(r, "gerarEtiqueta").motivo, "Imprima a nota primeiro.");
+    conferir("emitida_danfe também vale", por(passos(conf(), pedidoBling({ nf: nota("emitida_danfe") })), "gerarNF").estado, "feito");
+    conferir("authorized (canal) também vale", por(passos(conf(), pedidoBling({ nf: nota("authorized") })), "gerarNF").estado, "feito");
+
+    r = passos(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }));
+    conferir("nota impressa: imprimirNF feito, gerarEtiqueta aberto", [por(r, "imprimirNF").estado, por(r, "gerarEtiqueta").estado, por(r, "imprimirEtiqueta").estado], ["feito", "aberto", "fechado"]);
+    conferir("etiqueta fechada pede gerar antes", por(r, "imprimirEtiqueta").motivo, "Gere a etiqueta primeiro.");
+
+    r = passos(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), { status: "A_POSTAR" });
+    conferir("etiqueta comprada A_POSTAR: gerarEtiqueta feito e imprimir aberto", [por(r, "gerarEtiqueta").estado, por(r, "imprimirEtiqueta").estado], ["feito", "aberto"]);
+    r = passos(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), { status: "POSTADO" });
+    conferir("etiqueta POSTADO também é comprada", por(r, "gerarEtiqueta").estado, "feito");
+    r = passos(conf({ notaImpressaEm: agora, etiquetaImpressaEm: agora }), pedidoBling({ nf: nota() }), { status: "A_POSTAR" });
+    conferir("etiqueta impressa: imprimirEtiqueta feito", por(r, "imprimirEtiqueta").estado, "feito");
+
+    r = passos(conf(), pedidoBling({ nf: nota("enviada_aguardando_protocolo") }));
+    conferir("aguardando protocolo: gerarNF esperando", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["esperando", "Aguardando a Sefaz."]);
+    conferir("pendente sem emissão do Rise ainda é aberto", por(passos(conf(), pedidoBling({ nf: nota("pendente") })), "gerarNF").estado, "aberto");
+    conferir("pendente depois da emissão do Rise é esperando", por(passos(conf({ notaEmissaoEm: agora }), pedidoBling({ nf: nota("pendente") })), "gerarNF").estado, "esperando");
+
+    r = passos(conf({ notaErro: "Rejeição 539: duplicidade" }), pedidoBling({ nf: nota("rejeitada") }));
+    conferir("erro da nota: aberto com o erro no detalhe", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["aberto", "Rejeição 539: duplicidade"]);
+
+    r = passos(conf({ notaIncerta: true }), pedidoBling());
+    conferir("nota incerta vence o aberto", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["incerta", "Não sei se o Bling criou a nota."]);
+    conferir("nota incerta não vence a nota feita", por(passos(conf({ notaIncerta: true }), pedidoBling({ nf: nota() })), "gerarNF").estado, "feito");
+
+    r = passos(conf({ notaImpressaEm: agora, etiquetaManual: { codigo: "AB123" } }), pedidoBling({ nf: nota() }));
+    conferir("etiqueta informada à mão: gerarEtiqueta feito", [por(r, "gerarEtiqueta").estado, por(r, "gerarEtiqueta").detalhe, por(r, "imprimirEtiqueta").estado], ["feito", "Etiqueta informada à mão", "aberto"]);
+
+    // Motoboy: sem compra de etiqueta; a etiqueta do pacote imprime logo depois da nota.
+    r = passos(conf({ comoVai: "MOTOBOY", notaImpressaEm: agora }), pedidoBling({ nf: nota() }));
+    conferir("motoboy: sem gerarEtiqueta, imprimirEtiqueta abre", estados(r), ["gerarNF:feito", "imprimirNF:feito", "imprimirEtiqueta:aberto"]);
+    r = passos(conf({ comoVai: "MOTOBOY" }), pedidoBling({ nf: nota() }));
+    conferir("motoboy: imprimirEtiqueta fechada antes da nota impressa", [por(r, "imprimirEtiqueta").estado, por(r, "imprimirEtiqueta").motivo], ["fechado", "Imprima a nota primeiro."]);
+    // Retirada: nao ha etiqueta nenhuma, so a nota.
+    conferir("retirada: só os passos da nota", passos(conf({ comoVai: "RETIRADA" }), pedidoBling()).map((x) => x.id), ["gerarNF", "imprimirNF"]);
+    conferir("Como vai da conferência vale mais que a sugestão", passos(conf({ comoVai: "MOTOBOY" }), pedidoBling({ envio: { tipo: "retirada" } })).some((x) => x.id === "imprimirEtiqueta"), true);
+    conferir("sem comoVai usa a sugestão (retirada)", passos(conf(), pedidoBling({ envio: { tipo: "retirada" } })).map((x) => x.id), ["gerarNF", "imprimirNF"]);
+
+    // ML e LI: a nota fica para a proxima entrega. Devolvemos os 4 passos, todos fechados.
+    r = passos(conf(), { origem: "MERCADO_LIVRE", envio: {}, nf: null });
+    conferir("ML: nota fechada", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota do Mercado Livre: próxima entrega."]);
+    conferir("ML: lista toda fechada", estados(r), ["gerarNF:fechado", "imprimirNF:fechado", "gerarEtiqueta:fechado", "imprimirEtiqueta:fechado"]);
+    r = passos(conf(), { origem: "LOJA_INTEGRADA", envio: {}, nf: null });
+    conferir("LI: nota fechada", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota da Loja Integrada: próxima entrega."]);
+
+    // Travas (dado calculado por quem chama)
+    const notaNegada = { nota: { ok: false, motivo: "Emissão de nota desligada (NFE_EMISSAO)." }, etiqueta: { ok: true } };
+    r = passos(conf(), pedidoBling(), null, notaNegada);
+    conferir("trava da nota negada: gerarNF fechado com o motivo", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Emissão de nota desligada (NFE_EMISSAO)."]);
+    const negada = { nota: { ok: true }, etiqueta: { ok: false, motivo: "Compra de etiqueta desligada (FRETE_COMPRA)." } };
+    r = passos(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), null, negada);
+    conferir("trava da etiqueta negada: gerarEtiqueta fechado com o motivo", [por(r, "gerarEtiqueta").estado, por(r, "gerarEtiqueta").motivo], ["fechado", "Compra de etiqueta desligada (FRETE_COMPRA)."]);
+    r = passos(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), null, { nota: { ok: true }, etiqueta: { ok: false } });
+    conferir("trava sem motivo usa o texto padrão", por(r, "gerarEtiqueta").motivo, "Compra de etiqueta desligada (FRETE_COMPRA).");
+    r = passos(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), { status: "A_POSTAR" }, negada);
+    conferir("etiqueta já comprada vale mesmo com a trava negada", por(r, "gerarEtiqueta").estado, "feito");
+
+    // Como vai sugerido
+    conferir("sugerido: tipo retirada", comoVaiSugerido({ origem: "BLING", envio: { tipo: "retirada" } }), "RETIRADA");
+    conferir("sugerido: LI a combinar", comoVaiSugerido({ origem: "LOJA_INTEGRADA", envio: { tipo: "a_combinar" } }), "RETIRADA");
+    conferir("sugerido: serviço Motoboy Caxias", comoVaiSugerido({ origem: "BLING", envio: { servico: "Motoboy Caxias" } }), "MOTOBOY");
+    conferir("sugerido: transportadora com motoqueiro", comoVaiSugerido({ origem: "LOJA_INTEGRADA", envio: { transportadora: "Motoqueiro Zé" } }), "MOTOBOY");
+    conferir("sugerido: vazio no Bling", comoVaiSugerido({ origem: "BLING", envio: {} }), "TRANSPORTADORA");
+    conferir("sugerido: sem envio", comoVaiSugerido({ origem: "BLING" }), "TRANSPORTADORA");
+    conferir("sugerido: ML sempre transportadora", comoVaiSugerido({ origem: "MERCADO_LIVRE", envio: { tipo: "retirada", servico: "moto boy" } }), "TRANSPORTADORA");
+  }
+
+  // -------------------------------------------------------------------------
   // Acesso (o retrato sem o que quem confere nao pode ver)
   // -------------------------------------------------------------------------
   console.log("\nAcesso");

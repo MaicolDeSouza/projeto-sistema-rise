@@ -364,7 +364,7 @@ const ENVIO_LI_PELA_SITUACAO = {
 };
 
 /** Formas de envio da LI que nao tem pacote (a loja escreve o `tipo` da forma). */
-const SEM_PACOTE_NA_LI = new Set(["retirada", "combinar", "a_combinar", "sem_envio"]);
+export const SEM_PACOTE_NA_LI = new Set(["retirada", "combinar", "a_combinar", "sem_envio"]);
 
 /** Onde esta o pacote. `envio` e o do pedido normalizado; `devolucao` so vem do ML. */
 export function statusDoEnvio({ origem, envio = {}, devolucao = null }) {
