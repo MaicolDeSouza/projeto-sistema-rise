@@ -104,7 +104,8 @@ function LucroNaBolha({ venda, custo, className = "" }) {
 function FornecedoresDoItem({ importado, custoHoje, venda, fornecedores }) {
   const comVenda = venda > 0;
   return (
-    <span className={`grid ${comVenda ? "grid-cols-[auto_auto_auto_auto_auto]" : "grid-cols-[auto_auto_auto_auto]"} items-baseline gap-x-3 gap-y-0.5 tabular-nums`}>
+    // Uma linha por fornecedor, sem quebrar (pedido do dono em 06/12/2026): a caixa cresce ate caber (`max-w-none`).
+    <span className={`grid ${comVenda ? "grid-cols-[auto_auto_auto_auto_auto]" : "grid-cols-[auto_auto_auto_auto]"} items-baseline gap-x-3 gap-y-0.5 whitespace-nowrap tabular-nums`}>
       <span className="font-semibold">Importado</span>
       <span className="text-right font-semibold">{emDinheiro(importado)}</span>
       <span className="text-slate-400">por unidade do Rise</span>
@@ -618,7 +619,7 @@ export default function AbaComparativo({
                           {l.vale && (
                             <BolhaDeAjuda
                               variante="inline-direita"
-                              largura="max-w-[28rem]"
+                              largura="max-w-none"
                               texto={
                                 <FornecedoresDoItem importado={l.porUnidadeDoRise} custoHoje={l.custoHoje} venda={info?.precoVenda ?? null} fornecedores={info?.fornecedores ?? []} />
                               }
