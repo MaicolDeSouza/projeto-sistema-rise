@@ -1264,6 +1264,51 @@ try {
             const limitada = await enviarEmailsDaNotaPendentes({ desde, agora, transporte: t2, baixar: b, travas: ABERTA, limite: 2 });
             conferir("passada: respeita o limite por volta", [limitada.vistos, t2.chamadas.length, [await mandou(a1), await mandou(a2), await mandou(a3)].filter(Boolean).length], [2, 2, 2]);
 
+            // O relogio de cada venda (rodada 1): numa passada longa a reserva da venda do fim nasce com a hora DELA, nao a do comeco
+            {
+              const t0 = Date.now();
+              const dsd = new Date(t0 + 1000);
+              const A = await vendaComNota({ email: "a-relogio@exemplo.test", conferencia: { concluidaEm: new Date(t0 + 2000) } });
+              const B = await vendaComNota({ email: "b-relogio@exemplo.test", conferencia: { concluidaEm: new Date(t0 + 3000) } });
+              let agoraFalso = t0;
+              const relogio = () => new Date(agoraFalso);
+              let liberarB;
+              const seguraB = new Promise((r) => (liberarB = r));
+              let bNoEnvio;
+              const chegouB = new Promise((r) => (bNoEnvio = r));
+              const enviosDeB = [];
+              const tr = {
+                sendMail: async (m) => {
+                  if (m.to !== "a-relogio@exemplo.test" && m.to !== "b-relogio@exemplo.test") return { messageId: "outra" }; // sobra de outro teste
+                  if (m.to === "a-relogio@exemplo.test") {
+                    agoraFalso += 6 * MIN; // o envio de A levou 6 min
+                    return { messageId: "a" };
+                  }
+                  enviosDeB.push(m.to);
+                  bNoEnvio();
+                  if (enviosDeB.length > 1) return { messageId: "b2" }; // um 2o envio nao fica preso: o teste acusa em vez de travar
+                  await seguraB;
+                  return { messageId: "b" };
+                },
+              };
+              const passada = enviarEmailsDaNotaPendentes({ desde: dsd, agora: t0, relogio, transporte: tr, baixar: baixador(LINKS), travas: ABERTA, limite: 50 });
+              await chegouB;
+              const concorrente = await enviarEmailDaNota(B.conferenciaId, { transporte: tr, baixar: baixador(LINKS), travas: ABERTA, agora: agoraFalso, relogio });
+              const durante = await confDe(B);
+              conferir("relógio por venda: a reserva de B nasce com a hora de B, e uma chamada concorrente é recusada", [concorrente.jaTratado, enviosDeB.length, durante.emailDaNotaResultado, durante.emailDaNotaEm.getTime()], [true, 1, "ENVIANDO", t0 + 6 * MIN]);
+              liberarB();
+              await passada;
+              conferir("relógio por venda: B termina ENVIADO uma vez só", [(await confDe(B)).emailDaNotaResultado, (await confDe(A)).emailDaNotaResultado, enviosDeB.length], ["ENVIADO", "ENVIADO", 1]);
+
+              // A falha de B agenda a proxima tentativa pelo relogio de B
+              let h2 = t0;
+              const C = await vendaComNota({ email: "c-relogio@exemplo.test", conferencia: { concluidaEm: new Date(t0 + 4000) } });
+              const trC = { sendMail: async () => { h2 += 7 * MIN; throw new Error("smtp"); } };
+              await enviarEmailsDaNotaPendentes({ desde: new Date(t0 + 3500), agora: t0, relogio: () => new Date(h2), transporte: trC, baixar: baixador(LINKS), travas: ABERTA, limite: 50 });
+              const cc = await confDe(C);
+              conferir("relógio por venda: a próxima tentativa conta da hora da falha", [cc.emailDaNotaTentativas, cc.emailDaNotaProximaEm.getTime()], [1, t0 + 7 * MIN + 10 * MIN]);
+            }
+
             // A rotina grava o marco do deploy na 1a passada e nao manda as vendas de antes
             await prisma.rotinaDoWorker.deleteMany({ where: { id: "emailsDaNota-desde" } });
             const antes = await vendaComNota({ conferencia: { concluidaEm: new Date(Date.now() - 60 * MIN) } });

@@ -99,7 +99,10 @@ const resposta = (resultado, extra = {}) => ({ ok: resultado === "ENVIADO" || re
  * nao repetem sozinhos; FALHA repete pela agenda). `transporte`, `baixar` e `travas` so o teste passa.
  * @returns {Promise<{ ok: boolean, resultado: string|null, erro?: string, jaTratado?: true }>}
  */
-export async function enviarEmailDaNota(conferenciaId, { reenviar = false, transporte = undefined, baixar = baixarDeVerdade, travas = config.travas, agora = new Date() } = {}) {
+export async function enviarEmailDaNota(conferenciaId, { reenviar = false, transporte = undefined, baixar = baixarDeVerdade, travas = config.travas, agora = undefined, relogio = undefined } = {}) {
+  // O relogio e lido NA HORA de cada marca (reserva, falha, resultado): numa passada longa a reserva de uma venda do fim nao pode
+  // nascer com a hora do comeco, ja vencida. `agora` fixo so o teste passa.
+  const hora = relogio ?? (agora !== undefined ? () => new Date(agora) : () => new Date());
   const conferencia = await prisma.conferenciaDeVenda.findUnique({
     where: { id: String(conferenciaId ?? "") },
     include: { pedido: { include: { cliente: { select: { email: true, emailsRastreio: true, emailsNotaFiscal: true } } } } },
@@ -110,13 +113,14 @@ export async function enviarEmailDaNota(conferenciaId, { reenviar = false, trans
   if (!NOTA_AUTORIZADA.has(String(pedido.nf?.status ?? "").toLowerCase())) return { ok: false, resultado: null, erro: "A nota ainda não está autorizada." };
 
   // A reserva: so quem a ganha segue. O que vale pegar depende do pedido (primeiro envio, nova tentativa, reenvio).
-  const vencida = { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: { lt: new Date(new Date(agora).getTime() - VALIDADE_DA_RESERVA_MS) } };
+  const naReserva = hora();
+  const vencida = { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: { lt: new Date(naReserva.getTime() - VALIDADE_DA_RESERVA_MS) } };
   const podePegar = reenviar
     ? [{ emailDaNotaResultado: null }, { emailDaNotaResultado: { not: "ENVIANDO" } }, vencida]
-    : [{ emailDaNotaResultado: null }, { emailDaNotaResultado: { startsWith: "FALHA" }, emailDaNotaProximaEm: { lte: new Date(agora) }, emailDaNotaTentativas: { lt: TENTATIVAS_DO_EMAIL } }, vencida];
+    : [{ emailDaNotaResultado: null }, { emailDaNotaResultado: { startsWith: "FALHA" }, emailDaNotaProximaEm: { lte: naReserva }, emailDaNotaTentativas: { lt: TENTATIVAS_DO_EMAIL } }, vencida];
   const reservada = await prisma.conferenciaDeVenda.updateMany({
     where: { id: conferencia.id, OR: podePegar },
-    data: { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: new Date(agora) },
+    data: { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: naReserva },
   });
   if (reservada.count === 0) {
     const atual = await prisma.conferenciaDeVenda.findUnique({ where: { id: conferencia.id }, select: { emailDaNotaResultado: true } });
@@ -126,13 +130,14 @@ export async function enviarEmailDaNota(conferenciaId, { reenviar = false, trans
   const tentativasAntes = reenviar ? 0 : (conferencia.emailDaNotaTentativas ?? 0);
   const falhou = async (motivo) => {
     const tentativas = tentativasAntes + 1;
-    const proxima = tentativas < TENTATIVAS_DO_EMAIL ? new Date(new Date(agora).getTime() + ESPERAS_MS[tentativas - 1]) : null;
+    const quando = hora();
+    const proxima = tentativas < TENTATIVAS_DO_EMAIL ? new Date(quando.getTime() + ESPERAS_MS[tentativas - 1]) : null;
     const texto = `FALHA: ${String(motivo).slice(0, 180)}`;
-    await gravar(conferencia.id, { emailDaNotaResultado: texto, emailDaNotaEm: new Date(agora), emailDaNotaTentativas: tentativas, emailDaNotaProximaEm: proxima });
+    await gravar(conferencia.id, { emailDaNotaResultado: texto, emailDaNotaEm: quando, emailDaNotaTentativas: tentativas, emailDaNotaProximaEm: proxima });
     return { ok: false, resultado: "FALHA", erro: texto };
   };
   const registrar = async (resultado) => {
-    await gravar(conferencia.id, { emailDaNotaResultado: resultado, emailDaNotaEm: new Date(agora), emailDaNotaProximaEm: null, emailDaNotaTentativas: tentativasAntes + (resultado === "ENVIADO" ? 1 : 0) });
+    await gravar(conferencia.id, { emailDaNotaResultado: resultado, emailDaNotaEm: hora(), emailDaNotaProximaEm: null, emailDaNotaTentativas: tentativasAntes + (resultado === "ENVIADO" ? 1 : 0) });
     return resposta(resultado);
   };
 
@@ -187,17 +192,20 @@ export async function esperarEmailsDoGancho() {
  * deploy nao manda e-mail das vendas antigas (a rotina grava `desde` na primeira passada). Janela de 7 dias, `limite`
  * por volta; nunca lanca.
  */
-export async function enviarEmailsDaNotaPendentes({ desde, agora = new Date(), limite = 10, transporte = undefined, baixar = undefined, travas = undefined } = {}) {
+export async function enviarEmailsDaNotaPendentes({ desde, agora = undefined, relogio = undefined, limite = 10, transporte = undefined, baixar = undefined, travas = undefined } = {}) {
+  // Cada venda le o relogio na hora da sua propria reserva (ver `enviarEmailDaNota`); aqui o relogio so escolhe quem entra.
+  const hora = relogio ?? (agora !== undefined ? () => new Date(agora) : () => new Date());
+  const inicio = hora();
   const resultado = { vistos: 0, enviados: 0, falhas: 0, erros: [] };
   try {
     const candidatas = await prisma.conferenciaDeVenda.findMany({
       where: {
-        concluidaEm: { gte: new Date(Math.max(new Date(desde).getTime(), new Date(agora).getTime() - 7 * 24 * 60 * 60 * 1000)) },
+        concluidaEm: { gte: new Date(Math.max(new Date(desde).getTime(), inicio.getTime() - 7 * 24 * 60 * 60 * 1000)) },
         pedido: { origem: { in: [...CANAIS_QUE_RECEBEM] } },
         OR: [
           { emailDaNotaResultado: null },
-          { emailDaNotaResultado: { startsWith: "FALHA" }, emailDaNotaProximaEm: { lte: new Date(agora) }, emailDaNotaTentativas: { lt: TENTATIVAS_DO_EMAIL } },
-          { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: { lt: new Date(new Date(agora).getTime() - VALIDADE_DA_RESERVA_MS) } },
+          { emailDaNotaResultado: { startsWith: "FALHA" }, emailDaNotaProximaEm: { lte: inicio }, emailDaNotaTentativas: { lt: TENTATIVAS_DO_EMAIL } },
+          { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: { lt: new Date(inicio.getTime() - VALIDADE_DA_RESERVA_MS) } },
         ],
       },
       orderBy: { concluidaEm: "asc" },
@@ -206,7 +214,7 @@ export async function enviarEmailsDaNotaPendentes({ desde, agora = new Date(), l
     const prontas = candidatas.filter((c) => NOTA_AUTORIZADA.has(String(c.pedido?.nf?.status ?? "").toLowerCase())).slice(0, limite);
     for (const { id } of prontas) {
       resultado.vistos += 1;
-      const r = await enviarEmailDaNota(id, { agora, transporte, ...(baixar ? { baixar } : {}), ...(travas ? { travas } : {}) });
+      const r = await enviarEmailDaNota(id, { relogio: hora, transporte, ...(baixar ? { baixar } : {}), ...(travas ? { travas } : {}) });
       if (r.resultado === "ENVIADO") resultado.enviados += 1;
       else if (r.resultado === "FALHA") {
         resultado.falhas += 1;
@@ -225,13 +233,13 @@ const LINHA_DO_MARCO = "emailsDaNota-desde";
  * A rotina do worker: a 1a passada grava o instante em que o e-mail por estado comecou a valer (o deploy), e dali em diante
  * so as vendas conferidas depois dele entram. Nunca lanca.
  */
-export async function rodarEmailsDaNota({ agora = new Date(), ...opcoes } = {}) {
+export async function rodarEmailsDaNota({ agora = undefined, ...opcoes } = {}) {
   try {
     let linha = await prisma.rotinaDoWorker.findUnique({ where: { id: LINHA_DO_MARCO } });
     if (!linha) {
-      linha = await prisma.rotinaDoWorker.upsert({ where: { id: LINHA_DO_MARCO }, create: { id: LINHA_DO_MARCO, dados: { desde: new Date(agora).toISOString() } }, update: {} });
+      linha = await prisma.rotinaDoWorker.upsert({ where: { id: LINHA_DO_MARCO }, create: { id: LINHA_DO_MARCO, dados: { desde: new Date(agora ?? Date.now()).toISOString() } }, update: {} });
     }
-    return await enviarEmailsDaNotaPendentes({ desde: linha.dados?.desde ?? agora, agora, ...opcoes });
+    return await enviarEmailsDaNotaPendentes({ desde: linha.dados?.desde ?? new Date(agora ?? Date.now()), ...(agora !== undefined ? { agora } : {}), ...opcoes });
   } catch (erro) {
     return { vistos: 0, enviados: 0, falhas: 1, erros: [String(erro?.message ?? erro)] };
   }
