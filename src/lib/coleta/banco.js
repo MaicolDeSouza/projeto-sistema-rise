@@ -381,7 +381,7 @@ export async function atualizarCustosDosVinculos(tx, fonteId) {
        SET "precoFornecedor" = alvo.custo, "precoCusto" = ROUND(alvo.custo / v.fator + COALESCE(v."adicionaisValor", 0), 4),
            "atualizadoEm" = (NOW() AT TIME ZONE 'UTC')
       FROM (
-        SELECT DISTINCT ON (v2.id) v2.id,
+        SELECT DISTINCT ON (v2.id) v2.id, v2."precoFornecedor" AS antigo,
                ${CUSTO_DA_VARREDURA} AS custo
           FROM "ProdutoFornecedor" v2
           JOIN "Fornecedor" f ON f.id = v2."fornecedorId"
@@ -393,8 +393,30 @@ export async function atualizarCustosDosVinculos(tx, fonteId) {
          ORDER BY v2.id, p."vistoEm" DESC
       ) alvo
      WHERE v.id = alvo.id AND v."precoCusto" IS DISTINCT FROM ROUND(alvo.custo / v.fator + COALESCE(v."adicionaisValor", 0), 4)
-    RETURNING v."produtoId"`;
+    RETURNING v."produtoId", v.id AS "vinculoId", alvo.antigo, alvo.custo`;
+  await atualizarRascunhosDeCompra(tx, linhas);
   return linhas.map((linha) => linha.produtoId);
+}
+
+/**
+ * O pedido de compra ainda em RASCUNHO segue o preco novo da lista (pedido do dono em 06/12/2026, Opcao 1: o fator de
+ * importacao da NexMind foi de 2,2 para 3,2 e o PC-0027 ficou com os precos do fator antigo). So muda o item cujo preco
+ * AINDA E o da lista de antes (o `precoFornecedor` do vinculo antes desta gravacao, em 4 casas) e sem IPI: preco
+ * digitado a mao fica, e o item com IPI guarda o preco sem imposto, que o fator nao mexe. Enviado em diante nao muda:
+ * o fornecedor ja recebeu aquele preco. Roda dentro da transacao da gravacao.
+ */
+export async function atualizarRascunhosDeCompra(tx, linhas) {
+  const trocas = linhas.filter((linha) => linha.antigo !== null && linha.antigo !== undefined && linha.custo !== null);
+  for (const { vinculoId, antigo, custo } of trocas) {
+    await tx.$executeRaw`
+      UPDATE "ItemDoPedidoDeCompra" i
+         SET "precoUnitario" = ROUND(${custo}::numeric, 4)
+        FROM "PedidoDeCompra" pc
+       WHERE pc.id = i."pedidoId" AND pc.status = 'RASCUNHO'
+         AND i."vinculoId" = ${vinculoId} AND i."quantidadeLancada" = 0 AND i."ipiPercentual" = 0
+         AND i."precoUnitario" = ROUND(${antigo}::numeric, 4)
+         AND i."precoUnitario" IS DISTINCT FROM ROUND(${custo}::numeric, 4)`;
+  }
 }
 
 /**

@@ -621,6 +621,17 @@ importar?" com até 3 fornecedores), sem migration; 182 s. O ramo foi montado de
 de outra sessão (8 commits de 06/12, com mudança no `schema.prisma`), ainda em revisão: ela **NÃO está no ar**. O próximo deploy da `main`
 leva os dois. Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. A tela não foi vista na VPS (pede login).
 
+**Deploy 06.12.2026.185 (commit `df3a8ef9`, ramo `deploy-importacao`, 06/12/2026):** "Pode subir" do dono; o Comparativo do Estudo de
+importação abria em ~17 s (a leitura do estoque dos fornecedores fazia um OR por vínculo) e passou a uma consulta só
+(`estoqueDosVinculos`, ~50 ms, 371 de 371 iguais na VPS); 120 s. A conferência 3a continua fora do ar.
+
+**Fator de importação do fornecedor relê a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator (e a moeda) só entra quando a
+lista é lida, e salvar o fornecedor não relia nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. Agora o Salvar do
+fornecedor com outra moeda ou outro fator põe a lista dele na fila (`relerListaDoFornecedor` em `app/cadastros/acoes.js`; só fonte
+FORNECEDOR ativa com lista enviada, a de site fica para a próxima varredura), e a gravação, além do custo dos vínculos, refaz o
+preço dos itens dos pedidos de compra em **Rascunho** daquele vínculo (`atualizarRascunhosDeCompra` em `coleta/banco.js`): só o
+item cujo preço ainda é o `precoFornecedor` de antes, sem IPI e sem nada lançado; o digitado à mão e o pedido enviado ficam.
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
@@ -652,7 +663,7 @@ npm run copia:atualizar -- --banco=sistema_rise_ensaio --dump=<arquivo>   # o me
 npm run teste:fonte -- <url>      # avalia um concorrente pela linha de comando
 npm run teste:fonte -- --tipo=FORNECEDOR <url>   # preco deixa de ser exigido
 COLETA_TIMEOUT_MS=90000 npm run teste:fonte -- <url>   # site lento
-npm run teste:coleta              # 112 asserções da gravação no banco, da busca ampla (inclusive pelo nome da fonte), do custo que segue a varredura (também pelo nome, na lista sem código) e do custo adicional do fornecedor (usa o Postgres, SEM rede)
+npm run teste:coleta              # 116 asserções da gravação no banco, da busca ampla (inclusive pelo nome da fonte), do custo que segue a varredura (também pelo nome, na lista sem código; e o rascunho de compra que segue a lista) e do custo adicional do fornecedor (usa o Postgres, SEM rede)
 npm run teste:cadastros           # 149 asserções (com as condições comerciais do cliente: a aba, o ICMS e a senha cifrada do portal com o Histórico): CPF/CNPJ/CEP/telefone, CNPJ obrigatório do fornecedor, a ligação fonte -> cadastro, as indicações dos vínculos salvos e a regra do fornecedor padrão (lista e banco) (Postgres, SEM rede)
 npm run coletar -- <url>          # colhe uma fonte CADASTRADA e grava no banco
 npm run worker                    # supervisor + worker: varre o que "Atualizar dados" enfileira
