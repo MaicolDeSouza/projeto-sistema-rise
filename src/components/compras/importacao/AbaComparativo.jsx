@@ -19,7 +19,9 @@ import { BotaoCadastrarNcms, FotoDoItem, NomeNoRise } from "./AbaItens";
 const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
 const dolar = formatoDeMoeda({ currency: "USD" });
 const botaoDeIcone = "inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1.5 text-sm hover:bg-fundo disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
-const porcento = (n) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: n < 0.1 ? 1 : 0 })}%`;
+// Abaixo de 1%, duas casas (Opcao 2 do dono, 06/12/2026): o TMC2208 ocupa 0,026% do volume e aparecia "0%", como se nao
+// tivesse medida.
+const porcento = (n) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(n) < 0.01 ? 2 : Math.abs(n) < 0.1 ? 1 : 0 })}%`;
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 // O numero refeito pela simulacao (sem os itens marcados): ambar, com o da carga inteira no title.
 const RECALCULADO = "font-medium text-amber-700";
