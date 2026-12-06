@@ -43,8 +43,9 @@ const MARGEM = 6;
  * `children` (09/11/2026, o lucro de Vendas): o proprio valor vira o gatilho no lugar do "i", para a explicacao abrir ao
  * passar o mouse ou clicar no numero (o dono: "nao quero poluir a aba lucro com mensagens"). Sem `children`, o "i" de sempre.
  */
+// `largura`: o teto da caixa do texto (padrao 14rem); a bolha dos fornecedores do Estudo de importacao pede mais (06/12/2026).
 // `cor`: a cor do circulo do "i" (padrao: a de destaque). O "i" de estoque da proposta usa verde e vermelho (17/11/2026).
-export default function BolhaDeAjuda({ texto, variante = "canto", className = "", cor = "text-acento", children = null }) {
+export default function BolhaDeAjuda({ texto, variante = "canto", className = "", cor = "text-acento", children = null, largura = "max-w-56" }) {
   // "inline-direita": igual a "inline", mas o texto abre alinhado pela DIREITA do icone (para a
   // esquerda). E a variante para icone que mora na borda direita de uma janela ou coluna (pedido
   // do dono em 21/09/2026).
@@ -123,7 +124,7 @@ export default function BolhaDeAjuda({ texto, variante = "canto", className = ""
             ref={caixa}
             role="tooltip"
             style={{ position: "fixed", left: 0, top: 0, visibility: "hidden" }}
-            className="pointer-events-none z-[100] w-max max-w-56 rounded-md bg-slate-800 px-2.5 py-1.5 text-left text-[11px] leading-snug font-normal tracking-normal text-white normal-case shadow-lg"
+            className={`pointer-events-none z-[100] w-max ${largura} rounded-md bg-slate-800 px-2.5 py-1.5 text-left text-[11px] leading-snug font-normal tracking-normal text-white normal-case shadow-lg`}
           >
             {texto}
             <span ref={seta} className="absolute h-2 w-2 bg-slate-800" />

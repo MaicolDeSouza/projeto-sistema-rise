@@ -24,6 +24,22 @@ const { readFileSync } = await import("node:fs");
 const { calcularCenario, compararCenarios, DIVISOR_PADRAO } = await import("../src/lib/importacao/calculo.js");
 const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao/${nome}`, import.meta.url), "utf8"));
 
+// ---------- fornecedores do item (bolha do "Vale importar?") ----------
+{
+  const { escolherFornecedores, estoqueDoVinculo, contraOEstudo } = await import("../src/lib/importacao/fornecedoresDoItem.js");
+  const f = (nome, custo, atual = false) => ({ nome, custo, atual });
+  conferir("fornecedores: do menor para o maior, sem custo no fim", escolherFornecedores([f("B", 12), f("S", null), f("A", 10)]).map((x) => x.nome), ["A", "B", "S"]);
+  conferir("fornecedores: no maximo 3", escolherFornecedores([f("D", 4), f("C", 3), f("B", 2), f("A", 1)]).map((x) => x.nome), ["A", "B", "C"]);
+  conferir("fornecedores: o atual entra mesmo fora dos 3 mais baratos", escolherFornecedores([f("D", 4, true), f("C", 3), f("B", 2), f("A", 1)]).map((x) => x.nome), ["A", "B", "D"]);
+  conferir("contra o estudo: fornecedor mais caro e acima", contraOEstudo(22, 20), { direcao: "acima", fracao: 0.1 });
+  conferir("contra o estudo: fornecedor mais barato e abaixo", contraOEstudo(18, 20), { direcao: "abaixo", fracao: 0.1 });
+  conferir("contra o estudo: igual e sem custo", [contraOEstudo(20.001, 20), contraOEstudo(null, 20)], [{ direcao: "igual", fracao: 0 }, null]);
+  conferir("estoque: sem leitura", estoqueDoVinculo(null).estoque, "nao-informado");
+  conferir("estoque: com saldo", estoqueDoVinculo({ quantidade: 350, estoqueStatus: "IN_STOCK", ativo: true }), { estoque: "em-estoque", quantidade: 350, aChegar: null });
+  conferir("estoque: zerado com unidades a chegar", estoqueDoVinculo({ quantidade: 0, aChegar: 40, ativo: true }), { estoque: "a-chegar", quantidade: null, aChegar: 40 });
+  conferir("estoque: zerado", estoqueDoVinculo({ quantidade: 0, ativo: true }).estoque, "sem-estoque");
+}
+
 const { itens: ITENS_CBW } = lerJson("cbw-pr126-26.json");
 const { ncms: NCMS_CBW } = lerJson("ncms-cbw.json");
 
