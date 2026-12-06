@@ -614,6 +614,13 @@ NexMind voltaram ao volume automático na VPS (`volumeManual` false; o mesmo 0,9
 campos que se complementam (um valor e o % ou ajuste que entra na conta dele) ficam dentro de uma faixa que os envolve (`PAR` em
 `AbaCenario.jsx`). A tela não foi vista na VPS (pede login).
 
+**Deploy 06.12.2026.184 (commit `f4d63252`, ramo `deploy-importacao`, 06/12/2026):** "Opção 1" do dono: subiu SÓ o Estudo de
+importação (simulação que recalcula as linhas que ficam, faixa do cenário + ×, os "i" de Pesa no total e Volume e a bolha do "Vale
+importar?" com até 3 fornecedores), sem migration; 182 s. O ramo foi montado de `origin/main` com cherry-pick dos 5 commits
+(`637dd222`, `4787c5d9`, `c6cf5a2e`, `c6f4ff9d`, `eed9c824` da `main`), porque a `main` já tinha a **conferência de vendas, entrega 3a**
+de outra sessão (8 commits de 06/12, com mudança no `schema.prisma`), ainda em revisão: ela **NÃO está no ar**. O próximo deploy da `main`
+leva os dois. Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. A tela não foi vista na VPS (pede login).
+
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
 de o Publicar recusar com "ML_PUBLICACAO está false"; aplicado só no `.env` da VPS (cópia `.env.bak-AAAAMMDD-HHMMSS` ao lado),
