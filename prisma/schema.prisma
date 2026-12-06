@@ -1329,6 +1329,36 @@ model ChamadaMcp {
   @@index([login, quando])
 }
 
+/// Registro de atividades (06/12/2026): quem fez o que, quando e em qual codigo, pela tela ou pelo MCP, para o dono
+/// entender os erros da equipe. So acoes de pessoas; nunca segredo; 12 meses (rotina "atividades" do worker apaga o
+/// resto). Sem chave estrangeira: a linha sobrevive ao produto e ao usuario apagados.
+model Atividade {
+  id           String   @id @default(cuid())
+  quando       DateTime @default(now())
+  login        String
+  /// O nome copiado na hora (o usuario pode ser renomeado ou apagado depois).
+  nome         String
+  /// "tela" ou "mcp".
+  origem       String
+  /// "produto.excluir", "mcp.ajustarEstoque"... (ROTULOS_DAS_ACOES em src/lib/atividades/regras.js)
+  acao         String
+  /// "ok", "recusado" (o Rise barrou e a pessoa viu `mensagem`) ou "erro".
+  resultado    String
+  mensagem     String?
+  alvoTipo     String?
+  alvoId       String?
+  alvoCodigo   String?
+  /// Marcas "tipo:codigo" de tudo o que a acao tocou (o alvo incluido): a busca por codigo procura aqui.
+  relacionados String[]
+  resumo       String
+  antes        Json?
+  depois       Json?
+
+  @@index([relacionados], type: Gin)
+  @@index([login, quando])
+  @@index([quando])
+}
+
 // ---------------------------------------------------------------------------
 // Fornecedores
 // ---------------------------------------------------------------------------
