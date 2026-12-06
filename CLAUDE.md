@@ -630,7 +630,8 @@ importação aplicado sem reler a lista (seção logo abaixo), sem migration; 18
 respondendo e os 6 contêineres de pé. Depois, o fator 3,2 foi aplicado UMA vez na NexMind na VPS (`aplicarFatorNaLista`): 654
 itens da lista, 245 custos de produto (100204 de R$7,15 para R$10,40; 130509 de R$21,30 para R$30,98), 93 s. **Os 150 itens do
 PC-0027 (Rascunho) não mudaram:** foram postos em 07/11 com um dólar mais baixo (~3,4% abaixo da lista de hoje) e a regra só troca
-o item que ainda tem o preço da última lista. O Salvar do fornecedor não espera mais o recálculo (`d3005a73`, SEM deploy).
+o item que ainda tem o preço da última lista. O Salvar do fornecedor não espera mais o recálculo (`d3005a73`, SEM deploy). Em seguida ("Opção 1" do dono) os 150 itens do PC-0027
+foram ao preço de hoje da lista (`precoFornecedor` do vínculo): total de R$31.854,55 para R$47.952,10 (100204 R$10,40).
 
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
