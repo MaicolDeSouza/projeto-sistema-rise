@@ -667,6 +667,18 @@ bolha do "Vale importar?" não quebra linha (`whitespace-nowrap`, `largura="max-
 1% têm duas casas (o volume do TMC2208, 20 peças de 3,6 cm³ em 0,2808 m³, aparecia "0%"; agora "0,03%"). Conferido: as 6 respostas
 de fora, o chat da loja e os 6 contêineres.
 
+**Deploy 06.12.2026.189 (commit `cf64e08d`, a `main`, 06/12/2026):** "Pode subir. Suba também os commits das outras sessões e
+deixe tudo na main como antes" do dono. **Volta ao deploy pela `main`**: o ramo `deploy-importacao` não é mais usado (os commits
+dele são cópias por cherry-pick dos da `main`). Levou os 56 commits da `main` desde o 183: a **conferência de vendas, entrega 3a**
+(travas `NFE_EMISSAO` e `NFE_EMISSAO_CANAIS` continuam fora do `.env` da VPS, então o Gerar NF segue desligado), o **registro de
+atividades, entrega 1**, o cabeçalho fixo das tabelas e o Estudo de importação inteiro (concorrentes na bolha, "Se fechar esta
+importação", riscado gravado, despesas fixas × que variam). Quatro migrations (`20261211_passos_da_conferencia`,
+`20261212_nota_buscada_em`, `20261213_atividades`, `20261214_item_estudo_simulado`), conferidas em `_prisma_migrations`; 431 s.
+Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. Antes, no PC: lint limpo,
+`teste:importacao`, `teste:conferencia`, `teste:atividades` e `teste:pedidos` ok. Depois, o EI-0002 foi gravado na VPS
+(script de uso único): 11 despesas na rota + 5 comuns, total R$9.948,35 igual, fixas R$7.422,62 e variam R$2.525,73. As seções
+acima que dizem "SEM deploy" para esses itens estão obsoletas. A tela não foi vista na VPS (pede login).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
