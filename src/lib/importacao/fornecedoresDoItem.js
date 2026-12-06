@@ -35,13 +35,17 @@ export function escolherFornecedores(lista, maximo = 3) {
 }
 
 /**
- * Quanto o custo do fornecedor esta acima ou abaixo do custo importado do estudo (fracao sobre o importado).
- * "acima": comprar dele sai mais caro que importar; "abaixo": sai mais barato. Diferenca menor que meio centavo e "igual".
+ * O fornecedor contra o custo importado do estudo. "acima": comprar dele sai mais caro que importar; "abaixo": sai mais
+ * barato. Diferenca menor que meio centavo e "igual".
+ * A `fracao` e QUANTO O IMPORTADO CUSTA A MAIS (ou a menos) QUE O FORNECEDOR, sobre o custo do fornecedor (pedido do dono
+ * em 06/12/2026, Opcao 1: "gostaria de saber quanto mais caro esta o produto importado em relacao aos outros
+ * fornecedores"): importado R$14,66 contra a Fortek a R$7,84 = importado +87%. Ate ali era a diferenca sobre o importado
+ * (a Fortek 47% abaixo), que o dono conferiu na calculadora e nao era a pergunta dele.
  * @returns {{ direcao: "acima"|"abaixo"|"igual", fracao: number } | null}
  */
 export function contraOEstudo(custo, importado) {
   if (!(custo > 0) || !(importado > 0)) return null;
   const diferenca = custo - importado;
   if (Math.abs(diferenca) < 0.005) return { direcao: "igual", fracao: 0 };
-  return { direcao: diferenca > 0 ? "acima" : "abaixo", fracao: Math.abs(diferenca) / importado };
+  return { direcao: diferenca > 0 ? "acima" : "abaixo", fracao: Math.abs(diferenca) / custo };
 }

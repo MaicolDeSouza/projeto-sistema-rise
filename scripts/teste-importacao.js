@@ -31,8 +31,9 @@ const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao
   conferir("fornecedores: do menor para o maior, sem custo no fim", escolherFornecedores([f("B", 12), f("S", null), f("A", 10)]).map((x) => x.nome), ["A", "B", "S"]);
   conferir("fornecedores: no maximo 3", escolherFornecedores([f("D", 4), f("C", 3), f("B", 2), f("A", 1)]).map((x) => x.nome), ["A", "B", "C"]);
   conferir("fornecedores: o atual entra mesmo fora dos 3 mais baratos", escolherFornecedores([f("D", 4, true), f("C", 3), f("B", 2), f("A", 1)]).map((x) => x.nome), ["A", "B", "D"]);
-  conferir("contra o estudo: fornecedor mais caro e acima", contraOEstudo(22, 20), { direcao: "acima", fracao: 0.1 });
-  conferir("contra o estudo: fornecedor mais barato e abaixo", contraOEstudo(18, 20), { direcao: "abaixo", fracao: 0.1 });
+  conferir("contra o estudo: fornecedor mais caro e acima, importado 20% abaixo dele", contraOEstudo(25, 20), { direcao: "acima", fracao: 0.2 });
+  conferir("contra o estudo: fornecedor mais barato e abaixo, importado 25% acima dele", contraOEstudo(16, 20), { direcao: "abaixo", fracao: 0.25 });
+  conferir("contra o estudo: a Fortek a R$7,84 contra R$14,66 importado = +87%", Math.round(contraOEstudo(7.84, 14.66).fracao * 100), 87);
   conferir("contra o estudo: igual e sem custo", [contraOEstudo(20.001, 20), contraOEstudo(null, 20)], [{ direcao: "igual", fracao: 0 }, null]);
   conferir("estoque: sem leitura", estoqueDoVinculo(null).estoque, "nao-informado");
   conferir("estoque: com saldo", estoqueDoVinculo({ quantidade: 350, estoqueStatus: "IN_STOCK", ativo: true }), { estoque: "em-estoque", quantidade: 350, aChegar: null });

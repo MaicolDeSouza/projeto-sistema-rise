@@ -115,7 +115,8 @@ function FornecedoresDoItem({ importado, custoHoje, fornecedores }) {
             </span>
             <span className={`text-right ${topo}`}>{f.custo === null ? "—" : emDinheiro(f.custo)}</span>
             <span className={`${topo} ${!contra || contra.direcao === "igual" ? "text-slate-400" : contra.direcao === "acima" ? "text-emerald-300" : "text-red-300"}`}>
-              {!contra ? "" : contra.direcao === "igual" ? "(=)" : `(${contra.direcao === "acima" ? "↑" : "↓"} ${porcento(contra.fracao)})`}
+              {/* Do lado do importado (Opcao 1 do dono, 06/12/2026): fornecedor mais barato = "importado +87%", em vermelho. */}
+              {!contra ? "" : contra.direcao === "igual" ? "(=)" : `(importado ${contra.direcao === "abaixo" ? "+" : "−"}${porcento(contra.fracao)})`}
             </span>
             <span className={`${topo} ${COR_DO_ESTOQUE[f.estoque]}`}>{TEXTO_DO_ESTOQUE[f.estoque](f)}</span>
           </Fragment>
