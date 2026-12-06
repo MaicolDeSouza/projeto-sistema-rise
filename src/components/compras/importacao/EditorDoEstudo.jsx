@@ -35,6 +35,8 @@ import AbaComparativo from "./AbaComparativo";
 import AbaItens from "./AbaItens";
 
 const TIPOS = ["AEREO", "MARITIMO", "COURIER"];
+// O formulario sem a marca do riscado: so o riscado mudou nao segura o PDF/Excel nem o "Tirar do pedido também".
+const semRiscado = (form) => JSON.stringify({ ...form, itens: form.itens.map((i) => ({ ...i, simulado: false })) });
 const rotuloDoNumero = (numero) => `EI-${String(numero).padStart(4, "0")}`;
 const dataCurta = (valor) => (valor ? new Date(valor).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : null);
 const entrada = "rounded-md border border-borda bg-fundo px-2.5 py-1.5 text-sm outline-none focus:border-acento disabled:opacity-60";
@@ -117,7 +119,6 @@ export default function EditorDoEstudo({
   const [erro, setErro] = useState(null);
   const [salvo, setSalvo] = useState(false);
   const [saindo, setSaindo] = useState(false);
-  const [simulados, setSimulados] = useState(() => new Set());
   const [quantosAnexos, setQuantosAnexos] = useState(anexos.length);
   const [ocupado, iniciar] = useTransition();
   const alterado = useMemo(() => JSON.stringify(f) !== JSON.stringify(base), [f, base]);
@@ -142,8 +143,20 @@ export default function EditorDoEstudo({
   const itensConta = useMemo(() => f.itens.map((item) => itemParaConta(item, tabela)), [f.itens, tabela]);
   const automaticos = useMemo(() => automaticosDoFormulario(itensConta, f.percentualEmbalagem, f.percentualAcomodacao), [itensConta, f.percentualEmbalagem, f.percentualAcomodacao]);
   const calculos = useMemo(() => contar({ f, itensConta, taxa, embalagemUsd }), [f, itensConta, taxa, embalagemUsd]);
-  // Item que saiu da lista deixa de ser simulado.
-  const simuladosValidos = useMemo(() => new Set([...simulados].filter((chave) => f.itens.some((i) => i.chave === chave))), [simulados, f.itens]);
+  // O riscado ("Sem") mora no proprio item e e gravado no Salvar (Opcao 1 do dono, 06/12/2026): ao reabrir volta riscado.
+  // Item que saiu da lista leva a marca junto.
+  const simuladosValidos = useMemo(() => new Set(f.itens.filter((i) => i.simulado).map((i) => i.chave)), [f.itens]);
+  const setSimulados = (proximo) => {
+    setSalvo(false);
+    setF((atual) => {
+      const antes = new Set(atual.itens.filter((i) => i.simulado).map((i) => i.chave));
+      const novo = typeof proximo === "function" ? proximo(antes) : proximo;
+      return { ...atual, itens: atual.itens.map((i) => (Boolean(i.simulado) === novo.has(i.chave) ? i : { ...i, simulado: novo.has(i.chave) })) };
+    });
+  };
+  // So o riscado mudou: o Salvar e o "Sair sem salvar?" valem, mas o PDF/Excel e o "Tirar do pedido também" nao esperam o
+  // Salvar (a carga inteira gravada e a mesma).
+  const alteradoAlemDoRiscado = useMemo(() => semRiscado(f) !== semRiscado(base), [f, base]);
   const simulacao = useMemo(
     () => (simuladosValidos.size ? contar({ f, itensConta, taxa, embalagemUsd, fora: simuladosValidos }) : null),
     [simuladosValidos, f, itensConta, taxa, embalagemUsd],
@@ -322,7 +335,7 @@ export default function EditorDoEstudo({
               taxa={taxa ?? 0}
               regime={f.regimeDaVisao}
               aoMudarRegime={(regimeDaVisao) => mudar({ regimeDaVisao })}
-              alterado={alterado}
+              alterado={alteradoAlemDoRiscado}
               simulados={simuladosValidos}
               aoMudarSimulados={setSimulados}
               podeEditar={podeEditar}
@@ -330,7 +343,6 @@ export default function EditorDoEstudo({
               podeEditarPedido={podeEditarPedido}
               aoTirarDoEstudo={(chaves, salvarJunto) => {
                 const novo = { ...f, itens: f.itens.filter((i) => !chaves.has(i.chave)) };
-                setSimulados(new Set());
                 if (salvarJunto) salvar(novo);
                 else mudar({ itens: novo.itens });
               }}

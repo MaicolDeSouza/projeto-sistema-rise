@@ -4380,6 +4380,9 @@ model ItemEstudoImportacao {
   origemAliquotas   String?
   st                Boolean          @default(false)
   mva               Decimal          @default(0) @db.Decimal(7, 4)
+  /// Riscado no Comparativo ("Sem": simular sem o item). Gravado no Salvar para voltar riscado ao reabrir (pedido do dono
+  /// em 06/12/2026, Opcao 1); a conta da carga inteira, o PDF e o Excel nao mudam.
+  simulado          Boolean          @default(false)
 
   @@index([estudoId, ordem])
 }

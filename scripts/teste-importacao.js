@@ -247,7 +247,7 @@ conferir("compararCenarios pula o desligado e ordena", comp.map((c) => c.tipo), 
 
 console.log("Aviso de volume em pt-BR");
 const rVol = calcularCenario({ taxa: 5, itens: [ITENS_CBW[0]], cenario: { tipo: "AEREO", pesoBrutoKg: 83.5, volumeM3: 1.1, tarifaUsd: 1, divisor: 167, despesas: [] } });
-conferir("aviso de volume sem ruido de ponto flutuante", rVol.avisos.find((x) => x.codigo === "COBRADO_POR_VOLUME")?.texto, "Cobrado por volume: 183,7 kg; a carga pesa 83,5 kg.");
+conferir("aviso de volume sem ruido de ponto flutuante", rVol.avisos.find((x) => x.codigo === "COBRADO_POR_VOLUME")?.texto, "Cobrado por volume: 183,7 kg (1,1 m³); a carga pesa 83,5 kg.");
 
 console.log("Aliquota digitada na tela");
 const F = await import("../src/lib/importacao/formulario.js");
@@ -457,6 +457,10 @@ try {
     await banco.salvarEstudo(a.id, { cabecalho: {}, itens: [item({ descricao: "ii zero", ncm: "8473.30.49", ii: 0 })], cenarios: [] });
     const [z] = (await banco.lerEstudo(a.id)).itens;
     conferir("0% digitado no II de NCM da tabela (10,8%) fica 0 e EDITADA", [z.ii, z.ipi, z.origemAliquotas], [0, 0.15, "EDITADA"]);
+
+    // O riscado do Comparativo ("Sem") e gravado e volta ao reabrir (Opcao 1 do dono, 06/12/2026).
+    await banco.salvarEstudo(a.id, { cabecalho: {}, itens: [item({ descricao: "fica" }), item({ descricao: "riscado", simulado: true })], cenarios: [] });
+    conferir("riscado gravado e lido", (await banco.lerEstudo(a.id)).itens.map((i) => [i.descricao, i.simulado]), [["fica", false], ["riscado", true]]);
 
     console.log("NCM sem pontos, casas decimais e cenario com erro");
     await banco.salvarEstudo(a.id, {

@@ -494,6 +494,10 @@ export default function AbaComparativo({
                       <span className="mt-0.5 block whitespace-nowrap text-xs text-suave">
                         Despesas da rota {emDinheiro(rota)} · fixas {emDinheiro(fixas)}
                       </span>
+                      {/* Peso e volume sempre (pedido do dono em 06/12/2026), com o que o frete cobra. */}
+                      <span className="mt-0.5 block whitespace-nowrap text-xs text-suave">
+                        Peso {numeroCurto(r.cobrado.pesoBrutoKg ?? 0)} kg · volume {Number(calculos[r.tipo].volumeM3 ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 })} m³ · frete pelo {r.cobrado.porVolume ? "volume" : "peso"}
+                      </span>
                     </td>
                     {REGIMES.map(([chave]) => {
                       const menor = menores[chave] === r.tipo;
@@ -512,8 +516,33 @@ export default function AbaComparativo({
             </tbody>
           </table>
 
-          {resultados.some((r) => r.avisos.some((a) => a.codigo !== "ITEM_SEM_ALIQUOTA")) && (
+          {(simuladosItens.length > 0 || resultados.some((r) => r.avisos.some((a) => a.codigo !== "ITEM_SEM_ALIQUOTA"))) && (
             <ul className="space-y-1.5">
+              {/* Riscado fica gravado no Salvar (Opcao 1 do dono, 06/12/2026): o aviso diz que ha itens fora da simulacao. */}
+              {simuladosItens.length > 0 && (
+                <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                  <AlertTriangle size={15} className="shrink-0" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1.5">
+                    {simuladosItens.length === 1 ? "1 item riscado no estudo" : `${simuladosItens.length} itens riscados no estudo`}: a simulação e o lucro estão sem{" "}
+                    {simuladosItens.length === 1 ? "ele" : "eles"}.
+                    <BolhaDeAjuda
+                      variante="inline"
+                      texto={
+                        <>
+                          {simuladosItens.map((i) => (
+                            <span key={i.chave} className="block">
+                              {i.descricao || "Sem descrição"}
+                            </span>
+                          ))}
+                        </>
+                      }
+                    />
+                  </span>
+                  <button type="button" onClick={() => aoMudarSimulados(new Set())} className="ml-auto rounded-md border border-amber-300 bg-white px-2.5 py-1 hover:bg-amber-100">
+                    Limpar simulação
+                  </button>
+                </li>
+              )}
               {resultados.flatMap((r) =>
                 r.avisos
                   .filter((a) => a.codigo !== "ITEM_SEM_ALIQUOTA")

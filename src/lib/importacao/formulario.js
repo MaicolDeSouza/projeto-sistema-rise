@@ -60,6 +60,8 @@ export function itemParaFormulario(item, tabela) {
     volume: emTexto(item.volumeM3),
     volumeSistemaM3: item.volumeSistemaM3 ?? null,
     st: Boolean(item.st),
+    // Riscado no Comparativo ("Sem"), gravado no Salvar (Opcao 1 do dono, 06/12/2026).
+    simulado: Boolean(item.simulado),
     mva: Number(item.mva) > 0 ? emPercentual(item.mva) : "",
     aliq: Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, gravadas ? emPercentual(item[campo]) : null])),
     tabelaMudou: mudou.length ? mudou : null,
@@ -192,6 +194,7 @@ export function itemParaEnvio(item, indice) {
     volumeM3: embranco(item.volume) ? null : numeroObrigatorio(item.volume, `O volume do item ${n} precisa ser um número, como 0,0125.`),
     volumeSistemaM3: item.volumeSistemaM3 ?? null,
     st: item.st,
+    simulado: Boolean(item.simulado),
     mva: embranco(item.mva) ? 0 : percentualParaFracao(numeroObrigatorio(item.mva, `O MVA do item ${n} precisa ser um número, como 40.`)),
   };
   for (const [campo, rotulo] of ALIQUOTAS) {

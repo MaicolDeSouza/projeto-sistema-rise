@@ -23,6 +23,7 @@ const emDolar = (d, taxa) => (d.moeda === "USD" ? d.valor : d.valor / taxa);
 const soma = (lista, f) => lista.reduce((s, x) => s + f(x), 0);
 // Texto de aviso: pt-BR com no maximo 3 casas (1,1 m3 x 167 daria 183.70000000000002 no ponto flutuante).
 const emKg = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+const emM3 = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 4 });
 const divisao = (a, b) => (b ? a / b : null);
 
 const ALIQUOTAS = ["ii", "ipi", "pis", "cofins", "icms"];
@@ -71,7 +72,8 @@ export function calcularCenario({ taxa, embalagemUsd = 0, rateio = "VALOR", iten
   if (porVolume && !maritimo) {
     avisos.push({
       codigo: "COBRADO_POR_VOLUME",
-      texto: `Cobrado por volume: ${emKg(quantidadeCobrada)} kg; a carga pesa ${emKg(cenario.pesoBrutoKg || 0)} kg.`,
+      // O volume em m3 junto (pedido do dono em 06/12/2026: "adicione os valores sempre de volume e peso nessa informacao").
+      texto: `Cobrado por volume: ${emKg(quantidadeCobrada)} kg (${emM3(cenario.volumeM3 || 0)} m³); a carga pesa ${emKg(cenario.pesoBrutoKg || 0)} kg.`,
     });
   }
 

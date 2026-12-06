@@ -301,6 +301,7 @@ function prepararItem(bruto, n, tabela) {
     origemAliquotas,
     st: Boolean(bruto.st),
     mva,
+    simulado: Boolean(bruto.simulado),
   };
 }
 
