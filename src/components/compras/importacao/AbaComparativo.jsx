@@ -452,10 +452,22 @@ export default function AbaComparativo({
                       ),
                     )}
                     <Ordenavel coluna="pesa" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
-                      Pesa no total
+                      <span className="inline-flex items-center gap-1">
+                        Pesa no total
+                        <BolhaDeAjuda
+                          variante="inline"
+                          texto="Quanto este item custa na carga inteira: custo por peça × quantidade, já com a parte dele no frete, nos impostos e nas despesas. Embaixo, quanto isso representa (%) do total do estudo."
+                        />
+                      </span>
                     </Ordenavel>
                     <Ordenavel coluna="volume" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
-                      Volume
+                      <span className="inline-flex items-center gap-1">
+                        Volume
+                        <BolhaDeAjuda
+                          variante="inline"
+                          texto="Quanto do espaço da carga este item ocupa (%), pelas medidas da peça × quantidade. Em âmbar quando ocupa bem mais espaço do que pesa no custo: é o item que encarece o frete cobrado por volume."
+                        />
+                      </span>
                     </Ordenavel>
                     <th className="w-px whitespace-nowrap py-2 pl-3 text-center font-medium">
                       <span className="inline-flex items-center gap-1">
