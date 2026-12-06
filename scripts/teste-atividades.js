@@ -55,6 +55,30 @@ conferir("rotulo: acao conhecida", regras.rotuloDaAcao("produto.excluir"), "Excl
 conferir("rotulo: acao do MCP", regras.rotuloDaAcao("mcp.ajustarEstoque"), "Claude: ajustarEstoque");
 conferir("dataEmSP: 13:02Z e 10:02 em SP", regras.dataEmSP(new Date("2026-12-06T13:02:11Z")), "06/12/2026 10:02:11");
 
+// --- o MCP (puro): o que vira linha e o que nao vira ----------------------------------------------------------------
+const { atividadeDaChamadaMcp } = await import("../src/lib/mcp/atividades.js");
+const doAjuste = (argumentos, extra = {}) =>
+  atividadeDaChamadaMcp({ nome: "ajustarEstoque", argumentos, resultado: { ok: true }, gravadora: true, temConfirmo: true, ...extra });
+conferir("mcp: previa (sem confirmo) nao vira linha", doAjuste({ sku: "ZZ-AT-9", quantidade: 2 }), null);
+const doMcp = doAjuste({ sku: "ZZ-AT-9", quantidade: 2, confirmo: true });
+conferir("mcp: com confirmo vira linha do produto, origem mcp", [doMcp?.relacionados, doMcp?.origem, doMcp?.acao, doMcp?.resultado], [["produto:ZZ-AT-9"], "mcp", "mcp.ajustarEstoque", "ok"]);
+conferir("mcp: ferramenta de leitura nao vira linha", doAjuste({ sku: "ZZ-AT-9", confirmo: true }, { gravadora: false }), null);
+conferir("mcp: anotarDuvida nao vira linha", atividadeDaChamadaMcp({ nome: "anotarDuvida", argumentos: {}, resultado: { ok: true }, gravadora: true, temConfirmo: false }), null);
+const recusadaMcp = atividadeDaChamadaMcp({ nome: "gravarSecao", argumentos: { sku: "ZZ-AT-9" }, resultado: { ok: false, erro: "Sem permissão" }, gravadora: true, temConfirmo: false });
+conferir("mcp: recusa guarda a mensagem", [recusadaMcp?.resultado, recusadaMcp?.mensagem], ["recusado", "Sem permissão"]);
+const doPedido = atividadeDaChamadaMcp({ nome: "marcarPedidoEmSeparacao", argumentos: { pedido: "311", confirmo: true }, resultado: { ok: true }, gravadora: true, temConfirmo: true });
+conferir("mcp: pedido de venda pelo argumento pedido", doPedido?.relacionados, ["pedidoDeVenda:311"]);
+const deItens = atividadeDaChamadaMcp({
+  nome: "montarPedidoDeCompra",
+  argumentos: { fornecedor: "X", itens: [{ sku: "A1" }, { codigo: "B2" }] },
+  resultado: { ok: true, resultado: { pedido: { codigo: "PC-0043" } } },
+  gravadora: true,
+  temConfirmo: false,
+});
+conferir("mcp: itens e o pedido de compra que a resposta trouxe", deItens?.relacionados, ["produto:A1", "produto:B2", "pedidoDeCompra:PC-0043"]);
+const daProposta = atividadeDaChamadaMcp({ nome: "gerarPedidoDeVendaDaProposta", argumentos: { numero: 2038, confirmo: true }, resultado: { ok: true }, gravadora: true, temConfirmo: true });
+conferir("mcp: o numero da proposta nao vira pedido de venda", daProposta?.relacionados, []);
+
 // --- registrador e consulta no banco --------------------------------------------------------------------------------
 const { prisma } = await import("../src/lib/db.js");
 const banco = await import("../src/lib/atividades/banco.js");

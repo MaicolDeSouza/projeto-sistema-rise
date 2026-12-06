@@ -1,7 +1,9 @@
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 
 import { FERRAMENTAS, executarFerramenta } from "@/lib/riseAi/ferramentas";
+import { registrarAtividade } from "@/lib/atividades/banco";
 import { FERRAMENTAS_DA_ANALISE_DE_FORNECEDOR } from "./analiseFornecedor.js";
+import { FERRAMENTAS_DE_ATIVIDADES, atividadeDaChamadaMcp } from "./atividades.js";
 import { FERRAMENTA_ANOTAR } from "./anotacoes.js";
 import { FERRAMENTAS_DE_CADASTRO } from "./cadastros.js";
 import { FERRAMENTAS_DE_CANAIS } from "./canais.js";
@@ -72,7 +74,7 @@ const ANOTACAO = { readOnlyHint: false, destructiveHint: false, idempotentHint: 
  * fornecedores e concorrentes coletados, os filtros do catalogo, os anuncios, o historico de preco, os cadastros e a
  * anotacao da duvida. Conferem o `pode()` do login por conta propria. So a anotacao escreve.
  */
-const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FERRAMENTAS_DE_CADASTRO, ...FERRAMENTAS_DE_COMPRAS_LEITURA, ...FERRAMENTAS_DE_PEDIDOS_DE_VENDA, ...FERRAMENTAS_DE_PROPOSTAS_PARA_CLIENTE, ...FERRAMENTAS_DE_FRETE_LEITURA, ...FERRAMENTAS_DE_LICENCAS_LEITURA, ...FERRAMENTAS_DE_PRODUCAO_LEITURA, ...FERRAMENTAS_DE_INSUMOS];
+const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FERRAMENTAS_DE_CADASTRO, ...FERRAMENTAS_DE_COMPRAS_LEITURA, ...FERRAMENTAS_DE_PEDIDOS_DE_VENDA, ...FERRAMENTAS_DE_PROPOSTAS_PARA_CLIENTE, ...FERRAMENTAS_DE_FRETE_LEITURA, ...FERRAMENTAS_DE_LICENCAS_LEITURA, ...FERRAMENTAS_DE_PRODUCAO_LEITURA, ...FERRAMENTAS_DE_INSUMOS, ...FERRAMENTAS_DE_ATIVIDADES];
 // O Atendimento do ML (24/11/2026): ler as perguntas e responder em dois passos (preparar, confirmar com o codigo). Todas
 // conferem acao.atendimentoML.mcp (so o dono; a Andrea quando ele liberar) e o envio passa pela trava ML_RESPONDER_PERGUNTAS.
 // Sao trabalho do dono, nao duvida de atendimento: sem o lembrete de anotar, inclusive as duas de leitura.
@@ -113,6 +115,10 @@ const PROPOSTAS = [
   ...FERRAMENTAS_DA_LOJA_INTEGRADA_MARKETING,
 ];
 const SO_DO_MCP = [...SO_LEITURA_DO_MCP, FERRAMENTA_ANOTAR, ...PROPOSTAS];
+// O registro de atividades (06/12/2026): as que gravam viram linha da historia; a previa dos dois passos (sem confirmo), nao.
+const GRAVADORAS = new Map(
+  PROPOSTAS.filter((ferramenta) => ferramenta.anotacoes?.readOnlyHint !== true).map((ferramenta) => [ferramenta.nome, Boolean(ferramenta.esquema?.shape?.confirmo)]),
+);
 // A proposta de produto (spec 2026-10-21) nao e pergunta de atendimento: sem o lembrete de anotar, como a propria anotacao.
 const SEM_LEMBRETE = new Set([FERRAMENTA_ANOTAR.nome, ...PROPOSTAS.map((ferramenta) => ferramenta.nome)]);
 
@@ -171,6 +177,8 @@ export function montarServidorMcp(autenticacao, { agora, registrar = registrarCh
       erro: resultado.ok ? null : resultado.erro,
       duracaoMs: Date.now() - inicio,
     });
+    const atividade = atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora: GRAVADORAS.has(nome), temConfirmo: GRAVADORAS.get(nome) === true });
+    if (atividade) await registrarAtividade(atividade, { quem: { login: autenticacao.login } });
     if (!resultado.ok) return respostaDeErro(resultado.erro);
     // A folha de contato da proposta volta como imagem do MCP, nao como texto JSON.
     if (doMcp?.paraConteudo) return { content: doMcp.paraConteudo(resultado.resultado) };

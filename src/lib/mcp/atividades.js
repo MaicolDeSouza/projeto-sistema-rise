@@ -1,0 +1,105 @@
+import { z } from "zod";
+
+import { listarAtividades } from "@/lib/atividades/banco";
+import { TIPOS, dataEmSP, marca, rotuloDaAcao } from "@/lib/atividades/regras";
+import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
+
+import { resumoDaChamada } from "./consultas.js";
+
+/**
+ * O registro de atividades no MCP (spec 2026-12-06): toda ferramenta que GRAVA vira uma linha (o "Pelo Claude" da
+ * historia do produto), e `consultarAtividades` conta a historia ao dono pelo chat.
+ *
+ * A previa dos dois passos nao vira linha: nada mudou, e o registro e do que aconteceu. As leituras e a anotacao da
+ * duvida ja ficam na ChamadaMcp.
+ */
+
+const PRODUTO_DIRETO = ["sku", "codigo"];
+const PRODUTO_EM_LISTA = ["skus", "codigos"];
+const ehCodigo = (valor) => typeof valor === "string" || typeof valor === "number";
+
+function codigosDeProduto(argumentos) {
+  const codigos = [];
+  for (const chave of PRODUTO_DIRETO) if (ehCodigo(argumentos?.[chave])) codigos.push(argumentos[chave]);
+  for (const chave of PRODUTO_EM_LISTA) if (Array.isArray(argumentos?.[chave])) codigos.push(...argumentos[chave]);
+  if (Array.isArray(argumentos?.itens)) for (const item of argumentos.itens) codigos.push(item?.sku ?? item?.codigo);
+  return codigos.filter(ehCodigo);
+}
+
+/*
+ * O pedido: as ferramentas de pedido recebem `pedido` (o codigo PC-0012 ou o numero do canal/Bling). As de proposta
+ * recebem `numero`, que e o da PROPOSTA (o pedido de venda dela ainda nem existe) e por isso ficam de fora. O pedido de
+ * compra recem-criado so vem na resposta (montarPedidoDeCompra).
+ */
+function pedidos(nome, argumentos, resultado) {
+  if (/Proposta/.test(nome)) return [];
+  if (/PedidoDeCompra/.test(nome)) return [argumentos?.pedido, resultado?.resultado?.pedido?.codigo].map((codigo) => marca("pedidoDeCompra", codigo));
+  if (ehCodigo(argumentos?.pedido)) return [marca("pedidoDeVenda", argumentos.pedido)];
+  return [];
+}
+
+/**
+ * A linha de uma chamada do MCP, ou null quando ela nao muda nada.
+ * @param {{ nome: string, argumentos: object, resultado: { ok: boolean, erro?: string, resultado?: any }, gravadora: boolean, temConfirmo: boolean }} chamada
+ */
+export function atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora, temConfirmo }) {
+  if (!gravadora || nome === "anotarDuvida") return null;
+  if (temConfirmo && argumentos?.confirmo !== true) return null;
+  const relacionados = [...codigosDeProduto(argumentos).map((codigo) => marca("produto", codigo)), ...pedidos(nome, argumentos, resultado)].filter(Boolean);
+  return {
+    acao: `mcp.${nome}`,
+    origem: "mcp",
+    resultado: resultado?.ok ? "ok" : "recusado",
+    mensagem: resultado?.ok ? null : (resultado?.erro ?? null),
+    relacionados: [...new Set(relacionados)],
+    resumo: `Pelo Claude: ${resumoDaChamada(nome, argumentos)}`,
+    depois: argumentos ?? null,
+  };
+}
+
+const LEITURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+
+async function consultarAtividades({ codigo, tipo, login, acao, resultado, de, ate, limite = 100 }, { pode }) {
+  if (typeof pode !== "function" || !pode("tela.configuracoes.usuarios", "ver")) throw new ErroDeFerramenta("Só o Administrador consulta as atividades.");
+  const lista = await listarAtividades({ codigo, tipo, login, acao, resultado, de, ate, porPagina: limite, direcao: "asc" });
+  return {
+    total: lista.total,
+    linhas: lista.linhas.map((linha) => ({
+      quando: dataEmSP(linha.quando),
+      quem: linha.nome,
+      origem: linha.origem,
+      acao: rotuloDaAcao(linha.acao),
+      codigo: linha.alvoCodigo,
+      resumo: linha.resumo,
+      resultado: linha.resultado,
+      mensagem: linha.mensagem,
+      antes: linha.antes,
+      depois: linha.depois,
+    })),
+  };
+}
+
+const DIA = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+export const FERRAMENTAS_DE_ATIVIDADES = [
+  {
+    nome: "consultarAtividades",
+    descricao: [
+      "O registro de atividades do Rise: quem fez o quê, quando e o que mudou (excluir, salvar, preço, estoque, Bling, Loja Integrada, e o que o Claude gravou), na ordem em que aconteceu, com o dia e a hora de Brasília.",
+      "Use para perguntas como 'o produto 101001 foi excluído, o que aconteceu?': chame com codigo e conte o fluxo em ordem, com quem, dia e hora.",
+      "Recusado = a pessoa tentou e o Rise não deixou (a mensagem diz por quê); erro = falhou no meio. Só o Administrador consulta.",
+    ].join(" "),
+    esquema: z.object({
+      codigo: z.string().trim().min(1).max(60).optional().describe("O código do produto, do pedido de venda ou de compra (acha também pelo código antigo, se o SKU mudou)"),
+      tipo: z.enum(TIPOS).optional().describe("Limita o código a um tipo"),
+      login: z.string().trim().max(60).optional().describe("Só as de uma pessoa (o login dela)"),
+      acao: z.string().trim().max(80).optional().describe('Só uma ação, ex.: "produto.excluir"'),
+      resultado: z.enum(["ok", "recusado", "erro"]).optional(),
+      de: DIA.optional().describe("AAAA-MM-DD, desde o começo desse dia"),
+      ate: DIA.optional().describe("AAAA-MM-DD, até o fim desse dia"),
+      limite: z.number().int().min(1).max(300).optional().describe("Quantas devolver (padrão 100). O total vem junto"),
+    }),
+    anotacoes: LEITURA,
+    executar: consultarAtividades,
+  },
+];

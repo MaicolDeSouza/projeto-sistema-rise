@@ -79,6 +79,7 @@ const RESUMOS = {
   listarFaixasLI: () => "Loja Integrada: faixas",
   publicarFaixaLI: (a) => `Loja Integrada: faixa "${a.nome}" (${a.confirmo ? "publicou" : "prévia"})`,
   removerFaixaLI: (a) => `Loja Integrada: faixa "${a.nome}" (${a.confirmo ? "removeu" : "prévia"})`,
+  consultarAtividades: (a) => `atividades${a.codigo ? ` de ${a.codigo}` : ""}${a.login ? ` de ${a.login}` : ""}`,
   listaDeEsperaLI: (a) => `Loja Integrada: lista de espera${a.termo ? `: ${a.termo}` : ""}`,
 };
 const ROTULOS_CORTADOS = { buscarProdutos: "buscou", buscarNoMercado: "mercado", buscarConhecimento: "conhecimento" };

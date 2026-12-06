@@ -142,6 +142,7 @@ async function limpar() {
   // As propostas do teste da escrita do dia a dia (os itens saem junto) antes do produto e do cliente delas (Restrict).
   await prisma.propostaParaCliente.deleteMany({ where: { criadoPor: { startsWith: "zz-mcp-" } } });
   await prisma.chamadaMcp.deleteMany({ where: { login: { startsWith: "zz-mcp-" } } });
+  await prisma.atividade.deleteMany({ where: { login: { startsWith: "zz-mcp-" } } });
   await prisma.correcaoDaDescricao.deleteMany({ where: { criadoPor: { startsWith: "zz-mcp-" } } });
   await prisma.clienteMcp.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
   await prisma.conversaIA.deleteMany({ where: { usuario: { startsWith: "zz-mcp-" } } });
@@ -809,14 +810,15 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, "consultarAtividades"].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
         // +2 de leitura do Atendimento do ML (listar e ler), 24/11/2026.
         // +1 de leitura dos insumos (listarInsumos), 04/12/2026.
         // +3 de leitura da Loja Integrada (cupons, faixas e lista de espera), 05/12/2026.
-        54,
+        // +1 de leitura do registro de atividades (consultarAtividades), 06/12/2026.
+        55,
         true,
       ],
     );
@@ -1841,7 +1843,14 @@ try {
       [true, CPF, "(54) 98899-0008", 0],
     );
     conferir("cadastrarCliente com telefone invalido e recusado", erroDe(await chamar("cadastrarCliente", { nome: "ZZ-MCP X", documento: CPF, telefone: "123" }))?.includes("Telefone inválido"), true);
+    conferir("a previa do cadastrarCliente nao vira atividade", await prisma.atividade.count({ where: { login: "zz-mcp-dia", acao: "mcp.cadastrarCliente" } }), 0);
     const criado = lerJson(await chamar("cadastrarCliente", { nome: "ZZ-MCP Andrelina", documento: "29481400808", confirmo: true }));
+    const atividadeDoCadastro = await prisma.atividade.findFirst({ where: { login: "zz-mcp-dia", acao: "mcp.cadastrarCliente" } });
+    conferir(
+      "cadastrarCliente com confirmo vira atividade do MCP com o login",
+      [atividadeDoCadastro?.origem, atividadeDoCadastro?.resultado, atividadeDoCadastro?.resumo?.startsWith("Pelo Claude: ")],
+      ["mcp", "ok", true],
+    );
     const gravado = await prisma.cliente.findUnique({ where: { documento: CPF }, select: { nome: true, tipoPessoa: true } });
     conferir("cadastrarCliente com confirmo grava pessoa fisica", [criado.gravado, gravado?.nome, gravado?.tipoPessoa], [true, "ZZ-MCP Andrelina", "FISICA"]);
     conferir("cadastrarCliente com documento repetido e recusado", erroDe(await chamar("cadastrarCliente", { nome: "ZZ-MCP Outra", documento: CPF, confirmo: true }))?.includes("Já existe"), true);
@@ -1943,6 +1952,20 @@ try {
     await prisma.produto.create({ data: { sku: "ZZ-MCP-RIB", tituloBase: "ZZ-MCP Ribbon", insumo: true, insumoTipo: "RIBBON", insumoRendimento: 1000, insumoUsado: 250, estoque: 3, estoqueMinimo: 1 } });
     await prisma.produto.create({ data: { sku: "ZZ-MCP-INS2", tituloBase: "ZZ-MCP Etiqueta", insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", estoque: 5, estoqueMinimo: 50 } });
     await prisma.produto.create({ data: { sku: "ZZ-MCP-COMUM", tituloBase: "ZZ-MCP Comum", conferido: true, estoque: 1, estoqueMinimo: 5 } });
+
+    // ---- consultarAtividades (o registro de atividades, 06/12/2026)
+    const listaDasAtividades = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), tudo)))?.result?.tools ?? [];
+    conferir("consultarAtividades esta no tools/list como so leitura", listaDasAtividades.find((f) => f.name === "consultarAtividades")?.annotations?.readOnlyHint, true);
+    await prisma.atividade.create({
+      data: { quando: new Date("2026-12-06T13:02:11Z"), login: "zz-mcp-dia", nome: "Andrea", origem: "tela", acao: "produto.excluir", resultado: "ok", alvoTipo: "produto", alvoCodigo: "ZZ-MCP-AT1", relacionados: ["produto:ZZ-MCP-AT1"], resumo: "Excluiu o produto ZZ-MCP-AT1" },
+    });
+    conferir("consultarAtividades sem o acesso de Usuarios e recusado", erroDe(await chamar("consultarAtividades", { codigo: "ZZ-MCP-AT1" }, sem("tela.configuracoes.usuarios")))?.includes("Administrador"), true);
+    const historia = lerJson(await chamar("consultarAtividades", { codigo: "ZZ-MCP-AT1" }));
+    conferir(
+      "consultarAtividades pelo codigo: quem, quando em SP, rotulo e resumo",
+      [historia.total, historia.linhas?.[0]?.quem, historia.linhas?.[0]?.quando, historia.linhas?.[0]?.acao, historia.linhas?.[0]?.resumo],
+      [1, "Andrea", "06/12/2026 10:02:11", "Excluir produto", "Excluiu o produto ZZ-MCP-AT1"],
+    );
 
     // ---- listarInsumos
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), tudo)))?.result?.tools ?? [];
