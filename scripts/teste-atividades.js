@@ -146,6 +146,11 @@ conferir("listar: com outro tipo nao acha", (await banco.listarAtividades({ codi
 await prisma.atividade.create({ data: { login: "zz-at-noite", nome: "Noite", origem: "tela", acao: "produto.preco", resultado: "ok", resumo: "tarde da noite", relacionados: [], quando: new Date("2026-12-07T02:30:00Z") } });
 conferir("listar: 23:30 de SP entra no dia 06", (await banco.listarAtividades({ login: "zz-at-noite", de: "2026-12-06", ate: "2026-12-06" })).total, 1);
 conferir("listar: e nao entra no dia 07", (await banco.listarAtividades({ login: "zz-at-noite", de: "2026-12-07", ate: "2026-12-07" })).total, 0);
+conferir(
+  "listar: varios logins (o menu de marcar da tela)",
+  (await banco.listarAtividades({ login: ["zz-at-noite", "zz-at-andrea"] })).total > (await banco.listarAtividades({ login: "zz-at-noite" })).total,
+  true,
+);
 
 const AGORA = Date.now();
 await prisma.atividade.createMany({
@@ -239,6 +244,24 @@ for (const [arquivo, nomes] of Object.entries(ACOES_QUE_REGISTRAM)) {
   }
 }
 conferir("guarda: as acoes de Produtos registram", semRegistro, []);
+
+// --- --manter: um conjunto variado para conferir a tela Configuracoes > Atividades --------------------------------------
+if (MANTER) {
+  const agora = Date.now();
+  const linha = (minutos, login, nome, acao, resultado, codigo, resumo, extra = {}) => ({
+    quando: new Date(agora - minutos * 60 * 1000), login, nome, origem: acao.startsWith("mcp.") ? "mcp" : "tela", acao, resultado,
+    alvoTipo: "produto", alvoCodigo: codigo, relacionados: [`produto:${codigo}`], resumo, ...extra,
+  });
+  await prisma.atividade.createMany({
+    data: [
+      linha(300, "zz-at-andrea", "Andrea", "produto.salvar", "ok", "ZZ-AT-T1", "Salvou o produto ZZ-AT-T1", { antes: { precoVenda: "10.00", localizacao: "A1" }, depois: { precoVenda: "12.50", localizacao: "B3" } }),
+      linha(240, "zz-at-ana", "Ana", "produto.ajustarEstoque", "recusado", "ZZ-AT-T1", "Tentou ajustar o estoque do ZZ-AT-T1", { mensagem: "Sem permissão para ajustar o estoque." }),
+      linha(120, "zz-at-maicol", "Maicol", "mcp.alterarPrecoDeVenda", "ok", "ZZ-AT-T2", "Pelo Claude: preço de ZZ-AT-T2", { depois: { sku: "ZZ-AT-T2", preco: 19.9, confirmo: true } }),
+      linha(60, "zz-at-andrea", "Andrea", "produto.bling.sincronizar", "erro", "ZZ-AT-T2", "Sincronizou o ZZ-AT-T2 com o Bling", { mensagem: "Bling fora do ar (503)." }),
+      linha(5, "zz-at-andrea", "Andrea", "produto.excluir", "ok", "ZZ-AT-T1", "Excluiu o produto ZZ-AT-T1 (PLACA DE TESTE)", { antes: { sku: "ZZ-AT-T1", nome: "PLACA DE TESTE", estoque: 4, precoVenda: "12.50" } }),
+    ],
+  });
+}
 
 // --- fim ------------------------------------------------------------------------------------------------------------
 if (!MANTER) await limparDados();

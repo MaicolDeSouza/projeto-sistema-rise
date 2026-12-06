@@ -1,4 +1,4 @@
-import { Building2, Cable, HeartPulse, PackageCheck, Printer, Sparkles, SpellCheck, UsersRound } from "lucide-react";
+import { Building2, Cable, HeartPulse, History, PackageCheck, Printer, Sparkles, SpellCheck, UsersRound } from "lucide-react";
 
 /**
  * Os cartoes da pagina Configuracoes (spec de Acessos, §5.2), no desenho de Ferramentas: o cartao inteiro e o link.
@@ -16,6 +16,14 @@ export const CARTOES_DE_CONFIGURACOES = [
     rotulo: "Usuários e funções",
     icone: UsersRound,
     resumo: "Quem entra no Rise e o que cada um vê e edita.",
+  },
+  {
+    // Registro de atividades (06/12/2026): quem fez o que no Rise e quando. So o Administrador.
+    href: "/configuracoes/atividades",
+    recurso: "tela.configuracoes.usuarios",
+    rotulo: "Atividades",
+    icone: History,
+    resumo: "Quem fez o quê no Rise, e quando.",
   },
   {
     href: "/integracoes",

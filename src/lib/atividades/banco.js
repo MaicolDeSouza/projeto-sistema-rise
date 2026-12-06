@@ -106,9 +106,17 @@ function onde({ codigo, tipo, login, acao, resultado, de, ate }) {
     const tipos = tipo ? [tipo] : TIPOS;
     filtro.relacionados = { hasSome: tipos.map((t) => marca(t, codigo)).filter(Boolean) };
   }
-  if (login) filtro.login = String(login).toLowerCase();
-  if (acao) filtro.acao = acao;
-  if (resultado) filtro.resultado = resultado;
+  // Um valor (o MCP) ou varios (o menu de marcar da tela, `?quem=A&quem=B`); lista vazia = todos.
+  const umOuVarios = (valor, ajustar = (v) => v) => {
+    const valores = [valor].flat().filter(Boolean).map((v) => ajustar(String(v)));
+    return valores.length === 0 ? undefined : valores.length === 1 ? valores[0] : { in: valores };
+  };
+  const logins = umOuVarios(login, (v) => v.toLowerCase());
+  if (logins) filtro.login = logins;
+  const acoes = umOuVarios(acao);
+  if (acoes) filtro.acao = acoes;
+  const resultados = umOuVarios(resultado);
+  if (resultados) filtro.resultado = resultados;
   if (de || ate) {
     filtro.quando = {};
     if (de) filtro.quando.gte = inicioDoDiaEmSP(de);
