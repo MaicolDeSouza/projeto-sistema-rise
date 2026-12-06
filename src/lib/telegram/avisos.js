@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { prisma } from "@/lib/db";
+import { contarConferidasParadas } from "@/lib/conferencia/paradas";
 import { caminhoDe } from "@/lib/arquivos";
 import { permissoesDoLogin } from "@/lib/acessos/banco";
 import { pcSemResposta, sinalDoVigiaDoPc } from "@/lib/coleta/fila";
@@ -242,13 +243,15 @@ export async function resumoDoDia({ agora = Date.now(), config } = {}) {
   const dia = hojeEmSaoPaulo(new Date(agora));
   const { inicio, fim } = janelaDoResumo(dia);
   const naJanela = { gte: inicio, lt: fim };
-  const [vendas, consultas, anotadas, zerados, ia] = await Promise.all([
+  const [vendas, consultas, anotadas, zerados, ia, paradas] = await Promise.all([
     vendasDoDia({ inicio, fim }),
     prisma.chamadaMcp.count({ where: { quando: naJanela } }),
     prisma.chamadaMcp.count({ where: { quando: naJanela, ferramenta: "anotarDuvida" } }),
     // Com o aviso "Produto que zerou" desmarcado na aba Canais ninguem anota os zerados: o resumo sai sem o bloco.
     config?.telegram?.avisos?.produtoZerou === false ? null : zeradosDaJanela(naJanela),
     estadoDoOrcamento("CLIENTES", { agora, config }),
+    // A mesma conta do filtro "Conferidas paradas" da lista de Vendas; so le o banco.
+    contarConferidasParadas(),
   ]);
   return {
     dia: diaEMes(dia),
@@ -257,6 +260,7 @@ export async function resumoDoDia({ agora = Date.now(), config } = {}) {
     anotadas,
     zerados,
     ia: { gastoBrl: ia.gastoBrl, tetoBrl: ia.tetoBrl },
+    paradas,
   };
 }
 

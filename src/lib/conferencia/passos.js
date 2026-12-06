@@ -85,7 +85,8 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   // Sem embalagem nada mais avanca, mas o que ja foi feito continua feito.
   const semEmbalagem = { estado: "fechado", motivo: "Escolha a embalagem." };
-  const comMotivo = (id, rotulo, p) => passo(id, rotulo, p.estado, { ...(p.detalhe && { detalhe: p.detalhe }), ...(p.motivo && { motivo: p.motivo }) });
+  // `deFora`: passo que o Rise nao faz (a etiqueta e do canal); a conferida parada nao conta esse passo (`etapaParada`).
+  const comMotivo = (id, rotulo, p) => passo(id, rotulo, p.estado, { ...(p.detalhe && { detalhe: p.detalhe }), ...(p.motivo && { motivo: p.motivo }), ...(p.deFora && { deFora: true }) });
 
   const lista = [gerarNF];
 
@@ -108,7 +109,7 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
     if (c.etiquetaManual) g = { estado: "feito", detalhe: "Etiqueta informada à mão" };
     else if (ETIQUETA_COMPRADA.has(envio?.status)) g = { estado: "feito", detalhe: "Etiqueta comprada" };
     else if (!embalagem) g = semEmbalagem;
-    else if (etiquetaDeFora) g = { estado: "fechado", motivo: etiquetaDeFora };
+    else if (etiquetaDeFora) g = { estado: "fechado", motivo: etiquetaDeFora, deFora: true };
     else if (!notaImpressa) g = { estado: "fechado", motivo: motivoDaNota };
     else if (travas?.etiqueta && travas.etiqueta.ok === false) g = { estado: "fechado", motivo: travas.etiqueta.motivo ?? MOTIVO_ETIQUETA_TRAVADA };
     else g = { estado: "aberto" };
@@ -121,12 +122,39 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   // Etiqueta comprada fora do Rise: quem a informou ja a imprimiu la (a tela pede a confirmacao); a do ML e dele.
   else if (c.etiquetaManual && comoVai === "TRANSPORTADORA" && origem !== "MERCADO_LIVRE") imprimirEtiqueta = { estado: "feito", detalhe: "Já impressa fora do Rise" };
   else if (!embalagem) imprimirEtiqueta = semEmbalagem;
-  else if (origem === "MERCADO_LIVRE") imprimirEtiqueta = { estado: "fechado", motivo: etiquetaDeFora };
+  else if (origem === "MERCADO_LIVRE") imprimirEtiqueta = { estado: "fechado", motivo: etiquetaDeFora, deFora: true };
   else if (comoVai !== "TRANSPORTADORA") {
     // Sem compra: a etiqueta do Rise abre logo que a nota esta impressa.
     imprimirEtiqueta = notaImpressa ? { estado: "aberto" } : { estado: "fechado", motivo: motivoDaNota };
-  } else imprimirEtiqueta = etiquetaGerada ? { estado: "aberto" } : { estado: "fechado", motivo: notaImpressa && !etiquetaDeFora ? "Gere a etiqueta primeiro." : notaImpressa ? etiquetaDeFora : motivoDaNota };
+  } else if (etiquetaGerada) imprimirEtiqueta = { estado: "aberto" };
+  else if (notaImpressa && etiquetaDeFora) imprimirEtiqueta = { estado: "fechado", motivo: etiquetaDeFora, deFora: true };
+  else imprimirEtiqueta = { estado: "fechado", motivo: notaImpressa ? "Gere a etiqueta primeiro." : motivoDaNota };
   lista.push(comMotivo("imprimirEtiqueta", "Imprimir etiqueta", imprimirEtiqueta));
 
   return lista;
+}
+
+// O que cada passo parado vira (a etapa gravada na lista de Vendas e usada pelo filtro e pelo resumo do Telegram).
+const ETAPA_DO_PASSO = { gerarNF: "SEM_NOTA", imprimirNF: "NOTA_SEM_IMPRESSAO", gerarEtiqueta: "SEM_ETIQUETA", imprimirEtiqueta: "ETIQUETA_SEM_IMPRESSAO" };
+
+/**
+ * Onde a venda conferida parou (Tarefa 7b: nenhuma venda some no meio): o PRIMEIRO passo, na ordem da lista, que nao esta
+ * "feito", ou null com tudo feito. O passo `deFora` (a etiqueta do canal) nao conta: o Rise nao tem o que fazer nele.
+ * O e-mail da nota nao e passo: `conferencia.emailDaNotaResultado` com "FALHA..." (o worker ja tentou 3 vezes) vira
+ * "EMAIL_PENDENTE" quando o resto esta feito. TRAVA (config fechada de proposito), SEM_EMAIL, ENVIANDO e ENVIADO nao
+ * sao parada: contar a TRAVA marcaria toda venda enquanto o e-mail estiver desligado.
+ */
+/** O texto curto de cada etapa, como a linha da lista de Vendas o mostra (puro: a tela cliente tambem o le). */
+export const TEXTO_DA_ETAPA = {
+  SEM_NOTA: "Sem nota",
+  NOTA_SEM_IMPRESSAO: "Nota sem impressão",
+  SEM_ETIQUETA: "Sem etiqueta",
+  ETIQUETA_SEM_IMPRESSAO: "Etiqueta sem impressão",
+  EMAIL_PENDENTE: "E-mail pendente",
+};
+
+export function etapaParada(passos, conferencia = null) {
+  const parado = (passos ?? []).find((p) => p.estado !== "feito" && !p.deFora);
+  if (parado) return ETAPA_DO_PASSO[parado.id] ?? null;
+  return String(conferencia?.emailDaNotaResultado ?? "").startsWith("FALHA") ? "EMAIL_PENDENTE" : null;
 }

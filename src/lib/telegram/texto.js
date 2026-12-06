@@ -21,7 +21,8 @@ export const LIMITE_DE_LINHAS_DA_VENDA = MAXIMO_DE_ITENS_DA_VENDA + 5;
 /// resumo fecha com os produtos que zeraram: uma linha de titulo, ate 15 produtos e "e mais N".
 export const MAXIMO_DE_CANAIS_DO_RESUMO = 4;
 export const MAXIMO_DE_ZERADOS_DO_RESUMO = 15;
-export const LIMITE_DE_LINHAS_DO_RESUMO = MAXIMO_DE_CANAIS_DO_RESUMO + 5 + MAXIMO_DE_ZERADOS_DO_RESUMO + 2;
+/// Mais uma linha desde a Tarefa 7b: "N vendas conferidas paradas", so quando ha alguma.
+export const LIMITE_DE_LINHAS_DO_RESUMO = MAXIMO_DE_CANAIS_DO_RESUMO + 5 + 1 + MAXIMO_DE_ZERADOS_DO_RESUMO + 2;
 /// O relatorio de parados (04/12/2026): titulo, total, novos, cabecalho + 10 produtos, cabecalho + 5 sem venda + "e mais N".
 export const LIMITE_DE_LINHAS_DOS_PARADOS = 22;
 const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO, produtosParados: LIMITE_DE_LINHAS_DOS_PARADOS };
@@ -234,7 +235,7 @@ const TIPOS = {
   }),
   // Desde 19/11/2026 (pedido do dono) abre com as vendas do dia: o total, cada canal e o lucro. Os canais vem de quem
   // calculou (Mercado Livre, Loja Integrada e Bling sempre, mesmo com zero). Sem a linha das varreduras desde 20/11/2026.
-  resumoDoDia: ({ dia, vendas = VENDAS_VAZIAS, consultas, anotadas, zerados, ia }) => ({
+  resumoDoDia: ({ dia, vendas = VENDAS_VAZIAS, consultas, anotadas, zerados, ia, paradas = 0 }) => ({
     linhas: [
       `Resumo de ${dia}`,
       `Vendas do dia: ${vendas.pedidos} · R$${formatarReais(vendas.valor)}`,
@@ -242,6 +243,8 @@ const TIPOS = {
       `Lucro do dia: R$${formatarReais(vendas.lucro)}${vendas.semLucro > 0 ? ` (fora ${quantasVendas(vendas.semLucro)} sem custo)` : ""}`,
       `Consultas pelo Claude/ChatGPT: ${consultas} (${anotadas} anotadas)`,
       `IA no mês: R$${formatarReais(ia.gastoBrl)} de R$${formatarReais(ia.tetoBrl)}`,
+      // As vendas conferidas que pararam no meio das etapas (nota, etiqueta, e-mail): a mesma conta do filtro de Vendas.
+      ...(Number(paradas) > 0 ? [Number(paradas) === 1 ? "1 venda conferida parada" : `${Number(paradas)} vendas conferidas paradas`] : []),
       ...linhasDosZerados(zerados),
     ],
     caminho: "/rise-ai/revisao",

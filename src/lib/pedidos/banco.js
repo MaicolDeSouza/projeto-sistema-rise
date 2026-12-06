@@ -426,7 +426,7 @@ const ORDENACOES = {
   venda: (d) => ({ numeroDaVenda: d }),
 };
 
-function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, agora = new Date() }) {
+function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, paradas, agora = new Date() }) {
   const where = {};
   // A aba Pedidos do cadastro do cliente lista so os dele.
   if (clienteId) where.clienteId = clienteId;
@@ -453,7 +453,7 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
     where.status = "EM_SEPARACAO";
     where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
     e.push({ NOT: ONDE_SO_SERVICO });
-  } else if ((desde || ate) && !daFolha) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
+  } else if ((desde || ate) && !daFolha && !paradas) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
   if (Array.isArray(canais) && canais.length > 0) where.canal = { in: canais };
   if (Array.isArray(status) && status.length > 0) where.status = { in: status };
   else if (typeof status === "string" && status) where.status = status;
@@ -469,6 +469,9 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   }
   if (Array.isArray(locais) && locais.length > 0) e.push({ itens: { some: { produto: { localizacao: { in: locais } } } } });
   if (soComAviso) where.avisos = { isEmpty: false };
+  // "Conferidas paradas" (Tarefa 7b): os ids que a conta de `conferencia/paradas.js` achou; ignora o periodo, como o
+  // "Enviar hoje" (a venda parada ha 40 dias tem de aparecer). A busca e os outros filtros continuam valendo.
+  if (Array.isArray(paradas)) where.id = { in: paradas };
   if (daFolha) e.push({ numeroDaVenda: Number(daFolha[1]) });
   else if (texto) {
     const contem = { contains: texto, mode: "insensitive" };
@@ -529,8 +532,8 @@ function itemDaLinha(item) {
   };
 }
 
-export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso = false, clienteId, despacho, agora, ordenar, direcao, pagina = 1, porPagina = 25 } = {}) {
-  const where = filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, agora });
+export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso = false, clienteId, despacho, paradas, etapas, agora, ordenar, direcao, pagina = 1, porPagina = 25 } = {}) {
+  const where = filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, paradas, agora });
   const sentido = direcao === "asc" ? "asc" : "desc";
   const orderBy = ORDENACOES[ordenar] ? [ORDENACOES[ordenar](sentido), { dataDaVenda: "desc" }] : [{ dataDaVenda: "desc" }];
   const take = Math.max(1, Number(porPagina) || 25);
@@ -601,6 +604,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       doRise: doRise.has(p.id),
       soServico: servicos.has(p.id),
       conferida: p.conferencia?.situacao === "CONCLUIDA",
+      // Onde a conferida parou (`etapasDasConferidasParadas`, que a tela calcula uma vez); sem o mapa, nunca se sabe.
+      etapaParada: etapas?.get(p.id) ?? null,
       item: primeiro ? itemDaLinha(primeiro) : null,
       ...(despacho === "hoje" ? { itens: p.itens.map(itemDaLinha) } : {}),
     };

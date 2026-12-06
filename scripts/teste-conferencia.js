@@ -335,6 +335,7 @@ try {
   {
     const { passosDaVenda, comoVaiSugerido } = await import("../src/lib/conferencia/passos.js");
     const LIVRES = { nota: { ok: true }, etiqueta: { ok: true } };
+    const negadaDaEtiqueta = { nota: { ok: true }, etiqueta: { ok: false } };
     const pedidoBling = (extra = {}) => ({ origem: "BLING", envio: {}, nf: null, ...extra });
     const conf = (extra = {}) => ({ embalagemId: 1, comoVai: null, ...extra });
     const nota = (status = "autorizada") => ({ numero: "4182", serie: "1", chave: "x", status });
@@ -446,6 +447,104 @@ try {
     conferir("sugerido: vazio no Bling", comoVaiSugerido({ origem: "BLING", envio: {} }), "TRANSPORTADORA");
     conferir("sugerido: sem envio", comoVaiSugerido({ origem: "BLING" }), "TRANSPORTADORA");
     conferir("sugerido: ML sempre transportadora", comoVaiSugerido({ origem: "MERCADO_LIVRE", envio: { tipo: "retirada", servico: "moto boy" } }), "TRANSPORTADORA");
+
+    // Conferidas paradas (Tarefa 7b): a 1a etapa que nao esta feita, na ordem dos passos; a de fora (etiqueta do canal) nao conta.
+    const { etapaParada } = await import("../src/lib/conferencia/passos.js");
+    const etapa = (c, p, envio = null, travas = LIVRES, conferenciaDoEmail) => etapaParada(passos(c, p, envio, travas), conferenciaDoEmail);
+    conferir("parada: sem nota", etapa(conf(), pedidoBling()), "SEM_NOTA");
+    conferir("parada: nota esperando a Sefaz tambem e a etapa da nota", etapa(conf(), pedidoBling({ nf: nota("enviada_aguardando_protocolo") })), "SEM_NOTA");
+    conferir("parada: nota feita e nao impressa", etapa(conf(), pedidoBling({ nf: nota() })), "NOTA_SEM_IMPRESSAO");
+    conferir("parada: nota impressa e sem etiqueta", etapa(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() })), "SEM_ETIQUETA");
+    conferir("parada: etiqueta comprada e nao impressa", etapa(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), { status: "A_POSTAR" }), "ETIQUETA_SEM_IMPRESSAO");
+    conferir("parada: motoboy com a nota impressa so falta a etiqueta do Rise", etapa(conf({ comoVai: "MOTOBOY", notaImpressaEm: agora }), pedidoBling({ nf: nota() })), "ETIQUETA_SEM_IMPRESSAO");
+    const tudoFeito = [conf({ notaImpressaEm: agora, etiquetaImpressaEm: agora }), pedidoBling({ nf: nota() }), { status: "A_POSTAR" }];
+    conferir("parada: tudo feito nao e parada", etapa(...tudoFeito), null);
+    conferir("parada: tudo feito sem o e-mail informado nao e parada", etapa(...tudoFeito, LIVRES, null), null);
+    const comEmail = (resultado) => etapa(...tudoFeito, LIVRES, { emailDaNotaResultado: resultado });
+    conferir("parada: e-mail com FALHA e pendente", comEmail("FALHA: SMTP fora do ar"), "EMAIL_PENDENTE");
+    conferir("parada: e-mail ENVIADO, TRAVA, SEM_EMAIL, ENVIANDO e nulo nao sao parada", ["ENVIADO", "TRAVA", "SEM_EMAIL", "ENVIANDO", null].map(comEmail), Array(5).fill(null));
+    conferir("parada: a etapa do passo vence o e-mail", etapa(conf(), pedidoBling(), null, LIVRES, { emailDaNotaResultado: "FALHA: x" }), "SEM_NOTA");
+    conferir("parada: aceita a linha inteira da conferencia", etapa(...tudoFeito, LIVRES, { emailDaNotaResultado: "FALHA: x", situacao: "CONCLUIDA" }), "EMAIL_PENDENTE");
+    // O que o Rise nao faz nao e parada: a etiqueta do ML e a do Enviali (LI transportadora).
+    conferir("parada: ML com a nota feita e a etiqueta do ML (de fora) nao e parada", etapa(conf(), pedidoML({ nf: nota() })), null);
+    conferir("parada: ML sem a nota continua parada na nota", etapa(conf(), pedidoML()), "SEM_NOTA");
+    conferir("parada: LI transportadora, nota impressa, etiqueta do Enviali (de fora) nao e parada", etapa(conf({ notaImpressaEm: agora }), pedidoLI({ nf: nota() })), null);
+    conferir("parada: LI motoboy com a nota impressa so falta a etiqueta do Rise", etapa(conf({ comoVai: "MOTOBOY", notaImpressaEm: agora }), pedidoLI({ nf: nota() })), "ETIQUETA_SEM_IMPRESSAO");
+    conferir("parada: trava da compra de etiqueta fechada continua parada (e config do Rise, nao do canal)", etapa(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), null, negadaDaEtiqueta), "SEM_ETIQUETA");
+    conferir("parada: so a etiqueta do canal leva a marca de fora", [passos(conf({ notaImpressaEm: agora }), pedidoML({ nf: nota() })).filter((x) => x.deFora).map((x) => x.id), passos(conf(), pedidoBling()).some((x) => x.deFora)], [["gerarEtiqueta", "imprimirEtiqueta"], false]);
+    conferir("parada: lista vazia ou sem a lista", [etapaParada([]), etapaParada(undefined)], [null, null]);
+  }
+
+  // -------------------------------------------------------------------------
+  // Conferidas paradas no banco (Tarefa 7b, src/lib/conferencia/paradas.js): so le o banco e a configuracao
+  // -------------------------------------------------------------------------
+  console.log("\nConferidas paradas");
+  {
+    const { etapasDasConferidasParadas, contarConferidasParadas, TEXTO_DA_ETAPA } = await import("../src/lib/conferencia/paradas.js");
+    const TRAVAS = { nfe: true, nfeCanais: ["BLING"], freteCompra: true };
+    const P = await prisma.produto.create({ data: { sku: "ZZ-CONF-PAR", tituloBase: "PRODUTO ZZ-CONF-PAR", conferido: true, ativo: true, estoque: 0 } });
+    const caixaP = await prisma.caixaDeEnvio.create({ data: { numero: 985, nome: "CX ZZ-CONF PAR", pesoVazioKg: 0.2, comprimentoCm: 20, larguraCm: 20, alturaCm: 20 } });
+    let np = 0;
+    const nfOk = { numero: "4182", serie: "1", chave: "x", status: "autorizada" };
+    const venda = async ({ origem = "BLING", status = "EM_SEPARACAO", nf = null, situacao = "CONCLUIDA", conferencia = {} } = {}) => {
+      np += 1;
+      const v = await prisma.pedidoDeVenda.create({
+        data: {
+          canal: origem, origem, idExterno: `2000099${np}`, numero: `ZZ-CONF-PAR${np}`, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), enderecoDeEntrega: {}, status,
+          statusDaOrigem: "zz", pagamento: [], envio: {}, nf: nf ?? undefined, totalProdutos: 0, desconto: 0, freteCobrado: 0, total: 0, historico: [], nomeDoComprador: "ZZ Conf",
+          itens: { create: [{ ordem: 0, produtoId: P.id, titulo: P.tituloBase, quantidade: 1, precoUnitario: 0, desconto: 0, total: 0 }] },
+          conferencia: { create: { situacao, concluidaPor: "zz", concluidaEm: new Date(), embalagemId: caixaP.id, pesoKg: 1, ...conferencia } },
+        },
+      });
+      return v.id;
+    };
+    const feitas = { notaImpressaEm: new Date(), etiquetaImpressaEm: new Date(), etiquetaManual: { codigo: "AB123" } };
+    const semNota = await venda();
+    const semImpressao = await venda({ nf: nfOk });
+    const semEtiqueta = await venda({ nf: nfOk, conferencia: { notaImpressaEm: new Date() } });
+    const etiquetaSemImpressao = await venda({ nf: nfOk, conferencia: { notaImpressaEm: new Date(), comoVai: "MOTOBOY" } });
+    const emailFalhou = await venda({ nf: nfOk, conferencia: { ...feitas, emailDaNotaResultado: "FALHA: SMTP" } });
+    const tudoCerto = await venda({ nf: nfOk, conferencia: feitas });
+    const emailTrava = await venda({ nf: nfOk, conferencia: { ...feitas, emailDaNotaResultado: "TRAVA" } });
+    const mlSoComEtiquetaDoCanal = await venda({ origem: "MERCADO_LIVRE", nf: nfOk });
+    const jaSaiu = await venda({ status: "ENVIADO" });
+    const entregue = await venda({ status: "ENTREGUE" });
+    const finalizado = await venda({ status: "FINALIZADO" });
+    const cancelado = await venda({ status: "CANCELADO" });
+    const devolvido = await venda({ status: "DEVOLVIDO" });
+    const aguardando = await venda({ status: "AGUARDANDO_PECAS" });
+    const aberta = await venda({ situacao: "ABERTA" });
+
+    const mapa = await etapasDasConferidasParadas({ travas: TRAVAS });
+    const dos = (...ids) => ids.map((id) => mapa.get(id) ?? null);
+    conferir("cada etapa sai da regra do banco", dos(semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou), ["SEM_NOTA", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "ETIQUETA_SEM_IMPRESSAO", "EMAIL_PENDENTE"]);
+    conferir("a venda com tudo feito, o e-mail travado e o ML so com a etiqueta do canal nao entram", dos(tudoCerto, emailTrava, mlSoComEtiquetaDoCanal), [null, null, null]);
+    conferir("a venda que ja saiu, a cancelada e a devolvida nao entram", dos(jaSaiu, entregue, finalizado, cancelado, devolvido), Array(5).fill(null));
+    conferir("a conferencia ainda aberta nao entra, e o aguardando pecas entra", dos(aberta, aguardando), [null, "SEM_NOTA"]);
+    const nossas = new Set([semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou, aguardando]);
+    conferir("o filtro conta as nossas seis (e so elas entre as ZZ)", [...mapa.keys()].filter((id) => nossas.has(id)).length, 6);
+    conferir("a contagem do Telegram e a mesma conta do filtro", await contarConferidasParadas({ travas: TRAVAS }), mapa.size);
+    conferir("texto curto de cada etapa", Object.values(TEXTO_DA_ETAPA), ["Sem nota", "Nota sem impressão", "Sem etiqueta", "Etiqueta sem impressão", "E-mail pendente"]);
+    // Sem a trava de emissao a nota fica fechada, mas a etapa segue a mesma (a pessoa ve o motivo na janela).
+    const semTrava = await etapasDasConferidasParadas({ travas: { nfe: false, nfeCanais: [], freteCompra: false } });
+    conferir("com as travas fechadas a venda sem nota segue parada na nota", semTrava.get(semNota), "SEM_NOTA");
+
+    // A lista de Vendas: o filtro `?parada=1` entra como os ids da conta acima e a linha leva a etapa.
+    const { listarPedidosDeVenda } = await import("../src/lib/pedidos/banco.js");
+    const filtrada = await listarPedidosDeVenda({ busca: "ZZ-CONF-PAR", paradas: [...mapa.keys()], etapas: mapa, porPagina: 100 });
+    conferir("filtro Conferidas paradas: so as seis, cada uma com a sua etapa", [filtrada.total, filtrada.linhas.map((l) => l.etapaParada).sort()], [6, ["EMAIL_PENDENTE", "ETIQUETA_SEM_IMPRESSAO", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "SEM_NOTA", "SEM_NOTA"]]);
+    // O periodo nao vale no filtro: uma venda parada de ha 40 dias aparece mesmo com o periodo de hoje.
+    await prisma.pedidoDeVenda.update({ where: { id: semNota }, data: { dataDaVenda: new Date(Date.now() - 40 * 86_400_000) } });
+    const hojeApenas = { busca: "ZZ-CONF-PAR", desde: new Date(Date.now() - 86_400_000), ate: new Date(Date.now() + 86_400_000), porPagina: 100 };
+    const foraDoPeriodo = await listarPedidosDeVenda({ ...hojeApenas, paradas: [...mapa.keys()], etapas: mapa });
+    conferir("filtro Conferidas paradas ignora o periodo", foraDoPeriodo.linhas.some((l) => l.id === semNota), true);
+    const semFiltro = await listarPedidosDeVenda({ ...hojeApenas, etapas: mapa });
+    conferir("sem o filtro o periodo vale, e a linha das que aparecem leva a etapa ou null", [semFiltro.linhas.some((l) => l.id === semNota), semFiltro.linhas.find((l) => l.id === tudoCerto)?.etapaParada ?? null, semFiltro.linhas.find((l) => l.id === semImpressao)?.etapaParada], [false, null, "NOTA_SEM_IMPRESSAO"]);
+    conferir("sem a conta das paradas a linha nao inventa etapa", (await listarPedidosDeVenda({ busca: "ZZ-CONF-PAR", porPagina: 100 })).linhas.every((l) => l.etapaParada === null), true);
+    const { readFileSync: lerArq } = await import("node:fs");
+    const filtrosTela = lerArq(new URL("../src/components/pedidos/FiltrosDePedidos.jsx", import.meta.url), "utf8");
+    const paginaTela = lerArq(new URL("../src/app/pedidos/page.jsx", import.meta.url), "utf8");
+    conferir("a tela liga o botao a ?parada=1 (a navegacao copia os parametros: sobrevive a pagina e ao 100 por pagina)", [filtrosTela.includes('params.set("parada", "1")'), paginaTela.includes('params?.parada'), /new URLSearchParams\(searchParams\)/.test(filtrosTela)], [true, true, true]);
   }
 
   // -------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { PackageCheck, Truck } from "lucide-react";
+import { CirclePause, PackageCheck, Truck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import CampoBusca from "@/components/ui/CampoBusca";
@@ -31,7 +31,7 @@ function diasAntes(dia, n) {
  * !" (`aviso=1`). Cada mudanca volta a pagina 1. `navegacao` e a paginacao do topo, posta no canto direito da 1a linha;
  * `acaoPrincipal` (o botao de imprimir a folha de separacao, quando ha venda marcada) vem logo antes dela.
  */
-export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, acaoPrincipal = null, navegacao = null }) {
+export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, paradas = null, acaoPrincipal = null, navegacao = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -181,6 +181,22 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
             {emSeparacao.total > 0 && (
               <span className={`rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums ${emSeparacao.atrasadas > 0 ? "bg-red-600 text-white" : "bg-amber-400 text-amber-950"}`}>{emSeparacao.total}</span>
             )}
+          </button>
+        )}
+
+        {/* "Conferidas paradas" (Tarefa 7b): a venda conferida que parou no meio (nota, etiqueta, e-mail) e ainda nao saiu.
+            Ignora o periodo: a parada de 40 dias atras nao pode sumir. A etapa de cada uma aparece na linha. */}
+        {paradas && (
+          <button
+            type="button"
+            onClick={() => ir((params) => (paradas.ativo ? params.delete("parada") : params.set("parada", "1")))}
+            aria-pressed={paradas.ativo}
+            title="Vendas conferidas que pararam no meio das etapas (nota, etiqueta ou e-mail) e ainda não saíram"
+            className={`inline-flex items-center gap-1.5 ${chip(paradas.ativo)}`}
+          >
+            <CirclePause size={14} aria-hidden="true" />
+            Conferidas paradas
+            {paradas.total > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{paradas.total}</span>}
           </button>
         )}
 

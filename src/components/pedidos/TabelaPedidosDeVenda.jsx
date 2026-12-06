@@ -16,6 +16,7 @@ import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 import { horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
+import { TEXTO_DA_ETAPA } from "@/lib/conferencia/passos";
 
 // O prazo de envio (08/11/2026): vermelho atrasado, ambar hoje, o resto discreto.
 const COR_DO_DESPACHO = { atrasado: "font-semibold text-red-700", hoje: "font-semibold text-amber-700", amanha: "text-suave", depois: "text-suave" };
@@ -394,7 +395,14 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 <td className="truncate px-2 py-2 font-semibold tabular-nums" title={linha.numeroDaVenda ? `Venda ${linha.numeroDaVenda} no Rise (o número da folha de separação)` : undefined}>
                   <span className="block">{linha.numeroDaVenda ?? "—"}</span>
                   {/* Conferencia de vendas, entrega 1: a venda bipada e fechada na janela "Conferir vendas". */}
-                  {linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>}
+                  {/* Conferida que parou no meio (Tarefa 7b): a etapa no lugar do selo, em ambar (pede acao). */}
+                  {linha.conferida && linha.etapaParada ? (
+                    <span className="block text-[11px] font-medium text-amber-700" title="Conferida, mas parou nesta etapa">
+                      {TEXTO_DA_ETAPA[linha.etapaParada] ?? "Parada"}
+                    </span>
+                  ) : (
+                    linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>
+                  )}
                 </td>
                 <td className="truncate px-2 py-2 text-left font-mono text-xs font-semibold">
                   {noCanal ? (

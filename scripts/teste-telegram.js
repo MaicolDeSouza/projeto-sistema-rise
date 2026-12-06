@@ -146,8 +146,14 @@ try {
     conferir("resumo: o nome do produto zerado e cortado em 50", comZerados(muitosZerados(1)).at(-1), `• 900000 ${"N".repeat(50)}…`);
     conferir("resumo: sem a linha das varreduras, mesmo se quem calcula ainda mandar", mensagemDoAviso("resumoDoDia", { ...restoDoResumo, vendas: vendasDoResumo, varreduras: { concluidas: 3, falhas: 1 } }).texto.includes("Varredura"), false);
     conferir("resumo: venda sem custo fica fora do lucro, e o texto diz", mensagemDoAviso("resumoDoDia", { ...restoDoResumo, vendas: { ...vendasDoResumo, semLucro: 2 } }).texto.split("\n")[5], "Lucro do dia: R$321,00 (fora 2 vendas sem custo)");
-    conferir("resumo com 5 canais com venda e 18 zerados ainda cabe no limite", mensagemDoAviso("resumoDoDia", { ...restoDoResumo, zerados: muitosZerados(18), vendas: { ...vendasDoResumo, canais: ["MERCADO_LIVRE", "LOJA_INTEGRADA", "BLING", "SHOPEE", "OUTRO"].map((canal) => ({ canal, pedidos: 1, valor: 1 })) } }).texto.split("\n").length, LIMITE_DE_LINHAS_DO_RESUMO);
+    conferir("resumo com 5 canais com venda e 18 zerados ainda cabe no limite (sem a linha das paradas, que e a 27a)", mensagemDoAviso("resumoDoDia", { ...restoDoResumo, zerados: muitosZerados(18), vendas: { ...vendasDoResumo, canais: ["MERCADO_LIVRE", "LOJA_INTEGRADA", "BLING", "SHOPEE", "OUTRO"].map((canal) => ({ canal, pedidos: 1, valor: 1 })) } }).texto.split("\n").length, LIMITE_DE_LINHAS_DO_RESUMO - 1);
     conferir("resumo sem as vendas (aviso antigo): zeros, sem quebrar", mensagemDoAviso("resumoDoDia", restoDoResumo).texto.split("\n").slice(0, 3), ["Resumo de 22/10", "Vendas do dia: 0 · R$0,00", "Lucro do dia: R$0,00"]);
+    // Conferidas paradas (Tarefa 7b): uma linha so quando ha venda conferida parada no meio das etapas.
+    const comParadas = (paradas) => mensagemDoAviso("resumoDoDia", { ...restoDoResumo, vendas: vendasDoResumo, paradas }).texto.split("\n");
+    conferir("resumo: sem venda parada nao ha a linha", [comParadas(0), comParadas(undefined), comParadas(null)].map((l) => l.some((x) => /parada/.test(x))), [false, false, false]);
+    conferir("resumo: 1 venda conferida parada, no singular, antes dos zerados", [comParadas(1)[8], comParadas(1)[9]], ["1 venda conferida parada", "Produtos que zeraram: 2"]);
+    conferir("resumo: 3 vendas conferidas paradas", comParadas(3)[8], "3 vendas conferidas paradas");
+    conferir("resumo com paradas, 5 canais e 18 zerados ainda cabe no limite", mensagemDoAviso("resumoDoDia", { ...restoDoResumo, paradas: 2, zerados: muitosZerados(18), vendas: { ...vendasDoResumo, canais: ["MERCADO_LIVRE", "LOJA_INTEGRADA", "BLING", "SHOPEE", "OUTRO"].map((canal) => ({ canal, pedidos: 1, valor: 1 })) } }).texto.split("\n").length, LIMITE_DE_LINHAS_DO_RESUMO);
     conferir("resumo vai a revisao do dia", resumo.caminho, "/rise-ai/revisao");
     conferir("falha com trecho neutralizado", mensagemDoAviso("varreduraFalhou", { fonteNome: "Loja X", erro: "HTTP 403 em https://loja.x/p" }), { texto: "Varredura falhou: Loja X\nHTTP 403 em https:∕∕loja.x/p", caminho: "/mercados/fontes" });
     conferir("varredura pelo PC esperando", mensagemDoAviso("varreduraPeloPc", { fonteNome: "Oceantech", pedidoHa: "7 min" }), { texto: "Varredura pelo PC esperando: Oceantech\nPedida há 7 min; o Rise do PC não responde.", caminho: "/mercados/fontes" });
@@ -183,7 +189,7 @@ try {
     const muitos = mensagemDoAviso("novaVenda", { ...venda, canal: "LOJA_INTEGRADA", envio: { transportadora: "T".repeat(60), servico: "S".repeat(60) }, itens: Array.from({ length: 11 }, (_, i) => ({ quantidade: 1, sku: `10010${i}`, nome: "N".repeat(80), total: 1 })) }).texto.split("\n");
     conferir("nova venda com 11 itens: 8 linhas de item, 'e mais 3 itens', o envio e o total", [muitos.length, muitos.at(-3), muitos.at(-2).length, muitos.at(-1), muitos.length <= LIMITE_DE_LINHAS_DA_VENDA], [13, "e mais 3 itens", "Envio: ".length + 31 + 2 + 31 + 1, "Total: R$85,70", true]);
     conferir("nova venda com 11 itens cabe na legenda de uma foto (1.024)", muitos.join("\n").length + "\nAbrir no Rise".length <= 1024, true);
-    conferir("so a nova venda e o resumo passam de 4 linhas", [limiteDeLinhasDoTipo("novaVenda"), limiteDeLinhasDoTipo("resumoDoDia"), limiteDeLinhasDoTipo("produtoZerou"), limiteDeLinhasDoTipo("orcamento")], [13, 26, 4, 4]);
+    conferir("so a nova venda e o resumo passam de 4 linhas", [limiteDeLinhasDoTipo("novaVenda"), limiteDeLinhasDoTipo("resumoDoDia"), limiteDeLinhasDoTipo("produtoZerou"), limiteDeLinhasDoTipo("orcamento")], [13, 27, 4, 4]);
     conferir("link sem base e nulo", [linkAbrirNoRise("", "/produtos/p1"), linkAbrirNoRise(undefined, "/p")], [null, null]);
     conferir("link tira a barra final da base", linkAbrirNoRise("https://rise.4hobby.com.br/", "/produtos/p1"), "https://rise.4hobby.com.br/produtos/p1");
     let lancou = null;
@@ -589,6 +595,9 @@ try {
       canais: [{ canal: "MERCADO_LIVRE", pedidos: 2, valor: 150.5 }, { canal: "LOJA_INTEGRADA", pedidos: 2, valor: 55 }, { canal: "BLING", pedidos: 1, valor: 40 }],
     });
     conferir("resumo: quem calcula nao manda mais as varreduras", "varreduras" in resumoComVendas, false);
+    // A linha das paradas usa a MESMA conta do filtro da lista de Vendas (uma fonte so).
+    const { contarConferidasParadas } = await import("../src/lib/conferencia/paradas.js");
+    conferir("resumo: traz a contagem das conferidas paradas, a mesma do filtro", resumoComVendas.paradas, await contarConferidasParadas());
     const resumoDoDiaSeguinte = await a.resumoDoDia({ agora: sp2030("2025-03-21") });
     conferir("a venda depois das 20h entra no resumo do dia seguinte, e so nele", [resumoDoDiaSeguinte.dia, resumoDoDiaSeguinte.vendas.pedidos, resumoDoDiaSeguinte.vendas.valor, resumoDoDiaSeguinte.vendas.canais.find((c) => c.canal === "BLING")], ["21/03", 2, 103, { canal: "BLING", pedidos: 1, valor: 88 }]);
     conferir("LI paga depois das 20h entra no dia seguinte; a nao paga nao entra em dia nenhum", [resumoDoDiaSeguinte.vendas.canais.find((c) => c.canal === "LOJA_INTEGRADA"), resumoDoDiaSeguinte.vendas.lucro, (await a.vendasDoDia({ inicio: new Date("2025-03-01T00:00:00.000Z"), fim: new Date("2025-04-01T00:00:00.000Z") })).canais.find((c) => c.canal === "LOJA_INTEGRADA")], [{ canal: "LOJA_INTEGRADA", pedidos: 1, valor: 15 }, 12, { canal: "LOJA_INTEGRADA", pedidos: 3, valor: 70 }]);
