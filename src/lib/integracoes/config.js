@@ -105,6 +105,10 @@ export const config = {
   travas: {
     // Emissao de NF pelo Rise (Pedidos de venda). Enquanto false, o botao "Criar NF" fica desabilitado.
     nfe: lerBooleano("NFE_EMISSAO"),
+    // Segunda trava da nota, por canal (BLING, LOJA_INTEGRADA, MERCADO_LIVRE). ATENCAO: aqui a lista VAZIA nega todos,
+    // ao contrario das outras listas deste arquivo (vazia = todos): nota e ato fiscal e nao tem Desfazer, entao
+    // esquecer a variavel tem de deixar tudo fechado, nunca aberto.
+    nfeCanais: separarLista(ler("NFE_EMISSAO_CANAIS")),
     mlPublicacao: lerBooleano("ML_PUBLICACAO"),
     // Segunda trava do Mercado Livre, no molde da do Bling: com ML_PUBLICACAO ligada, so os codigos
     // desta lista (o SKU do anuncio, ou o codigo do kit) podem ser publicados. Vazia = todos.
@@ -128,6 +132,17 @@ export const config = {
     emailEnvio: lerBooleano("EMAIL_ENVIO"),
   },
 };
+
+/**
+ * A nota fiscal pode ser emitida para este canal? Precisa de NFE_EMISSAO ligada E do canal na lista NFE_EMISSAO_CANAIS.
+ * `travas` e injetavel so para o teste, que nao pode mexer no ambiente (a config e lida uma vez na carga).
+ */
+export function notaLiberada(canal, travas = config.travas) {
+  if (!travas.nfe) return { ok: false, motivo: "Emissão de nota desligada (NFE_EMISSAO)." };
+  const nome = { BLING: "do Bling", LOJA_INTEGRADA: "da Loja Integrada", MERCADO_LIVRE: "do Mercado Livre" }[canal] ?? "deste canal";
+  if (!(travas.nfeCanais ?? []).includes(canal)) return { ok: false, motivo: `Emissão de nota ${nome} desligada (NFE_EMISSAO_CANAIS).` };
+  return { ok: true };
+}
 
 /**
  * Bloqueia qualquer escrita numa API externa enquanto a trava estiver

@@ -122,7 +122,7 @@ const LISTA = [
   acao("acao.pedidos.vincularCliente", "Vincular cliente ao pedido", "tela.pedidos"),
   // "Aceitar divergência" do lucro com o código do Conferido (09/11/2026).
   acao("acao.pedidos.aceitarDivergencia", "Aceitar a divergência do lucro de um pedido", "tela.pedidos"),
-  acao("acao.pedidos.emitirNF", "Criar NF pelo pedido", "tela.pedidos", "Desligada pela trava NFE_EMISSAO."),
+  acao("acao.pedidos.emitirNF", "Emitir NF pela conferência e pelo pedido", "tela.pedidos", "Desligada pela trava NFE_EMISSAO e, por canal, pela NFE_EMISSAO_CANAIS (lista vazia nega todos)."),
   acao("acao.pedidos.baixarNF", "Baixar NF e XML do pedido", "tela.pedidos"),
   acao("acao.pedidos.marcarNotaDeDevolucao", "Marcar a nota de devolução do Mercado Livre", "tela.pedidos"),
   // Cartao MercadoLider das Metricas de faturamento (03/12/2026): a meta e digitada porque o ML nao a publica na API.

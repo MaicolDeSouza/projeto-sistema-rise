@@ -4028,25 +4028,58 @@ model Saquinho {
 /// A conferencia de uma venda (spec 2026-12-05-conferencia-de-vendas-design.md, entrega 1): bipar a folha e as etiquetas.
 /// Uma por venda; nao muda o status da venda nem o saldo de produto.
 model ConferenciaDeVenda {
-  id            String                @id @default(cuid())
-  pedidoId      String                @unique
-  pedido        PedidoDeVenda         @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
-  situacao      SituacaoDaConferencia @default(ABERTA)
-  iniciadaPor   String?
-  iniciadaEm    DateTime              @default(now())
-  concluidaPor  String?
-  concluidaEm   DateTime?
-  linhas        LinhaDaConferencia[]
+  id                    String                @id @default(cuid())
+  pedidoId              String                @unique
+  pedido                PedidoDeVenda         @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  situacao              SituacaoDaConferencia @default(ABERTA)
+  iniciadaPor           String?
+  iniciadaEm            DateTime              @default(now())
+  concluidaPor          String?
+  concluidaEm           DateTime?
+  linhas                LinhaDaConferencia[]
   /// Entrega 2: a embalagem escolhida com tudo verde, o peso do pacote (o da balanca, quando corrigido) e quem escolheu.
-  embalagemId   String?
-  embalagem     CaixaDeEnvio?         @relation(fields: [embalagemId], references: [id], onDelete: SetNull)
-  pesoKg        Decimal?              @db.Decimal(10, 3)
-  embalagemPor  String?
-  embalagemEm   DateTime?
+  embalagemId           String?
+  embalagem             CaixaDeEnvio?         @relation(fields: [embalagemId], references: [id], onDelete: SetNull)
+  pesoKg                Decimal?              @db.Decimal(10, 3)
+  embalagemPor          String?
+  embalagemEm           DateTime?
   /// A chave do consumo do insumo desta escolha (`conferencia:<id>:embalagem:<ms>`); nova a cada escolha, porque a chave
   /// devolvida nao baixa de novo.
-  chaveDoInsumo String?
-  atualizadaEm  DateTime              @updatedAt
+  chaveDoInsumo         String?
+  /// Entrega 3a: como a venda vai (escolha da pessoa) e quem escolheu.
+  comoVai               ComoVaiAVenda?
+  comoVaiPor            String?
+  /// Passo da nota: o erro mostrado em vermelho, "incerta" quando o POST nao teve resposta (botao Verificar), a origem
+  /// (RISE, CANAL ou MANUAL) e os caminhos do XML e do PDF do Informar nota. Numero, serie, chave e situacao ficam em
+  /// PedidoDeVenda.nf.
+  notaErro              String?
+  notaIncerta           Boolean               @default(false)
+  notaOrigem            String?
+  notaArquivos          Json?
+  /// Trava do clique duplo da emissao, e quem/quando emitiu.
+  notaEmissaoEm         DateTime?
+  notaPor               String?
+  notaEm                DateTime?
+  /// Impressao da nota e da etiqueta, e a chave do insumo 10x15 da etiqueta do Rise (consome uma vez so).
+  notaImpressaPor       String?
+  notaImpressaEm        DateTime?
+  etiquetaImpressaPor   String?
+  etiquetaImpressaEm    DateTime?
+  chaveDaEtiquetaRise   String?
+  /// E-mail da nota ao cliente: quando, o resultado (ENVIADO, TRAVA, SEM_EMAIL ou "FALHA: ..."), as tentativas e a proxima.
+  emailDaNotaEm         DateTime?
+  emailDaNotaResultado  String?
+  emailDaNotaTentativas Int                   @default(0)
+  emailDaNotaProximaEm  DateTime?
+  /// Rastreio informado a mao quando a etiqueta nao e do Melhor Envio.
+  etiquetaManual        Json?
+  atualizadaEm          DateTime              @updatedAt
+}
+
+enum ComoVaiAVenda {
+  TRANSPORTADORA
+  MOTOBOY
+  RETIRADA
 }
 
 /// Uma linha da folha na conferencia: a `chave` e a de `linhasDaVenda` (o produto, ou `fora:codigo|titulo`).
@@ -4262,24 +4295,24 @@ model EstudoImportacao {
   pedidoDeCompraOrigemId String?
   pedidoDeCompraOrigem   PedidoDeCompra? @relation(fields: [pedidoDeCompraOrigemId], references: [id], onDelete: SetNull)
 
-  cotacao             Decimal          @db.Decimal(12, 6)
-  cotacaoData         DateTime?
-  cotacaoOrigem       String?
-  embalagemUsd        Decimal          @default(0) @db.Decimal(12, 2)
-  rateio              RateioImportacao @default(VALOR)
-  regimeDaVisao       String           @default("SIMPLES")
-  observacao          String?
+  cotacao              Decimal          @db.Decimal(12, 6)
+  cotacaoData          DateTime?
+  cotacaoOrigem        String?
+  embalagemUsd         Decimal          @default(0) @db.Decimal(12, 2)
+  rateio               RateioImportacao @default(VALOR)
+  regimeDaVisao        String           @default("SIMPLES")
+  observacao           String?
   /// Acrescimo de embalagem sobre a soma dos pesos e volumes dos itens (fracao; 0.15 = 15%), para o peso bruto e o
   /// volume automaticos dos cenarios (05/12/2026).
-  percentualEmbalagem Decimal          @default(0.15) @db.Decimal(7, 4)
+  percentualEmbalagem  Decimal          @default(0.15) @db.Decimal(7, 4)
   /// Acrescimo de ACOMODACAO sobre a soma dos volumes dos itens (fracao; 2.5 = 250%): a peca nua vira saquinho, caixa e
   /// folga. So o volume automatico dos cenarios usa; o peso segue o percentualEmbalagem (05/12/2026).
-  percentualAcomodacao Decimal         @default(2.5) @db.Decimal(7, 4)
+  percentualAcomodacao Decimal          @default(2.5) @db.Decimal(7, 4)
   /// Despesas fixas comuns aos 3 cenarios (despachante, consultoria): [{ id, nome, moeda, valor, entra }].
-  despesasFixas       Json             @default("[]")
-  excluidoEm          DateTime?
-  criadoEm            DateTime         @default(now())
-  atualizadoEm        DateTime         @updatedAt
+  despesasFixas        Json             @default("[]")
+  excluidoEm           DateTime?
+  criadoEm             DateTime         @default(now())
+  atualizadoEm         DateTime         @updatedAt
 
   itens    ItemEstudoImportacao[]
   cenarios CenarioEstudoImportacao[]

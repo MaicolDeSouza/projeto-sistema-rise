@@ -306,6 +306,24 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Trava da nota por canal (entrega 3a)
+  // -------------------------------------------------------------------------
+  console.log("\nTrava da nota");
+  {
+    const { notaLiberada } = await import("../src/lib/integracoes/config.js");
+    const bling = notaLiberada("BLING", { nfe: true, nfeCanais: [] });
+    conferir("trava da nota: lista vazia nega todos", [bling.ok, /NFE_EMISSAO_CANAIS/.test(bling.motivo ?? "")], [false, true]);
+    const desligada = notaLiberada("BLING", { nfe: false, nfeCanais: ["BLING"] });
+    conferir("trava da nota: NFE_EMISSAO false nega mesmo com o canal na lista", [desligada.ok, /NFE_EMISSAO\)/.test(desligada.motivo ?? "")], [false, true]);
+    const travas = { nfe: true, nfeCanais: ["BLING"] };
+    conferir(
+      "trava da nota: BLING na lista libera só o Bling",
+      [notaLiberada("BLING", travas).ok, notaLiberada("LOJA_INTEGRADA", travas).ok, notaLiberada("MERCADO_LIVRE", travas).ok],
+      [true, false, false],
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Acesso (o retrato sem o que quem confere nao pode ver)
   // -------------------------------------------------------------------------
   console.log("\nAcesso");
