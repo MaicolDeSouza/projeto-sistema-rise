@@ -1583,6 +1583,100 @@ try {
           conferir("etiqueta informada à mão: já está impressa, nada a abrir", [mm.ok, mm.url ?? null], [true, null]);
         }
 
+        // ---- Etiqueta do Rise (10x15) para motoboy e retirada, e os arquivos da nota informada a mao (Task 6)
+        {
+          const { dadosDaEtiquetaDoRise, pdfDaEtiquetaDoRise } = await import("../src/lib/conferencia/etiquetaDoRise.js");
+          const rotaEtiqueta = await import("../src/app/pedidos/conferencia/[id]/etiqueta/route.js");
+          const rotaNota = await import("../src/app/pedidos/conferencia/[id]/nota/route.js");
+          const { informarNotaPeloXml } = await import("../src/lib/conferencia/banco.js");
+          const { writeFileSync, mkdirSync, existsSync: existe, rmSync: apagar } = await import("node:fs");
+          const ctx = (id) => ({ params: Promise.resolve({ id }) });
+          const pedidoDe = (v) => prisma.pedidoDeVenda.findUnique({ where: { id: v.pedidoId } });
+          const comTelefone = async (v) => prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { telefoneDoComprador: "54988990008", observacoes: "Entregar na portaria" } });
+
+          // Dados: motoboy com endereco e CEP, retirada sem os dois, nota so quando ha
+          const moto = await venda({ conferencia: { notaImpressaEm: new Date(), comoVai: "MOTOBOY" } });
+          await comTelefone(moto);
+          const dm = dadosDaEtiquetaDoRise({ pedido: await pedidoDe(moto), conferencia: await confDe(moto) });
+          conferir("etiqueta do Rise, motoboy: título, venda e código", [dm.titulo, dm.venda, dm.codigoDaVenda], ["MOTOBOY", `Venda ${(await pedidoDe(moto)).numeroDaVenda}`, `PV${(await pedidoDe(moto)).numeroDaVenda}`]);
+          conferir("etiqueta do Rise, motoboy: endereço, CEP, cliente, telefone formatado e observações", [dm.endereco, dm.cep, dm.cliente, dm.telefone, dm.observacoes], [["Rua A, 1", "Caxias do Sul/RS"], "95090-899", "ZZ Conf", "(54) 98899-0008", "Entregar na portaria"]);
+          conferir("etiqueta do Rise, motoboy: nota autorizada vai com número e chave", dm.nota, { numero: "4182", chave: CHAVE });
+          const ret = await venda({ nf: null, conferencia: { comoVai: "RETIRADA" } });
+          await comTelefone(ret);
+          const dr = dadosDaEtiquetaDoRise({ pedido: await pedidoDe(ret), conferencia: await confDe(ret) });
+          conferir("etiqueta do Rise, retirada: título, sem endereço, sem CEP e sem nota", [dr.titulo, dr.endereco ?? null, dr.cep ?? null, dr.nota ?? null, dr.telefone], ["RETIRAR NA LOJA", null, null, null, "(54) 98899-0008"]);
+          conferir("etiqueta do Rise: transportadora não tem etiqueta do Rise", dadosDaEtiquetaDoRise({ pedido: await pedidoDe(ret), conferencia: { comoVai: "TRANSPORTADORA" } }), null);
+
+          // PDF: comeca com %PDF, 1 pagina de 283x425 pt
+          const pdf = await pdfDaEtiquetaDoRise(dm);
+          const texto = pdf.toString("latin1");
+          conferir("PDF da etiqueta: começa com %PDF e tem 1 página de 283×425 pt", [texto.startsWith("%PDF"), (texto.match(/\/Type \/Page\b(?!s)/g) ?? []).length, /\/MediaBox \[0 0 283 425\]/.test(texto)], [true, 1, true]);
+          conferir("PDF da etiqueta de retirada sem nota também sai", (await pdfDaEtiquetaDoRise(dr)).toString("latin1").startsWith("%PDF"), true);
+          mkdirSync("dados/diag", { recursive: true });
+          writeFileSync("dados/diag/etiqueta-rise-motoboy.pdf", pdf);
+          writeFileSync("dados/diag/etiqueta-rise-retirada.pdf", await pdfDaEtiquetaDoRise(dr));
+
+          // A rota: PDF inline, e a 10x15 do estoque baixa UMA vez (a chave e a da conferencia)
+          const antigos = (await prisma.produto.findMany({ where: { insumo: true, ativo: true, insumoTipo: "ETIQUETA_DE_ENVIO", NOT: { sku: { startsWith: "ZZ-CONF" } } }, select: { id: true } })).map((p) => p.id);
+          try {
+            if (antigos.length) await prisma.produto.updateMany({ where: { id: { in: antigos } }, data: { ativo: false } });
+            const e10 = await prisma.produto.create({ data: { sku: "ZZ-CONF-E10", tituloBase: "PRODUTO ZZ-CONF-E10", conferido: true, ativo: true, insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date(), estoque: 10 } });
+            const estoqueDe = async () => (await prisma.produto.findUnique({ where: { id: e10.id } })).estoque;
+            const r1 = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx(moto.conferenciaId));
+            const b1 = Buffer.from(await r1.arrayBuffer());
+            conferir("rota da etiqueta: PDF inline", [r1.status, r1.headers.get("content-type"), /^inline;/.test(r1.headers.get("content-disposition") ?? ""), b1.subarray(0, 4).toString("latin1")], [200, "application/pdf", true, "%PDF"]);
+            conferir("rota da etiqueta: baixa 1 etiqueta 10×15 com a chave da conferência", [await estoqueDe(), (await prisma.consumoDeInsumo.findMany({ where: { produtoId: e10.id } })).map((c) => [c.chave, c.baixado])], [9, [[`conferencia:${moto.conferenciaId}:etiquetaRise`, 1]]]);
+            const r2 = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx(moto.conferenciaId));
+            conferir("2ª impressão não baixa de novo", [r2.status, await estoqueDe(), await prisma.consumoDeInsumo.count({ where: { produtoId: e10.id } })], [200, 9, 1]);
+            const rt = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx((await venda({ conferencia: { comoVai: "TRANSPORTADORA" } })).conferenciaId));
+            conferir("rota da etiqueta: venda que vai por transportadora é 404 e não baixa", [rt.status, await estoqueDe()], [404, 9]);
+            const rn = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx("nao-existe"));
+            conferir("rota da etiqueta: conferência inexistente é 404", rn.status, 404);
+            const aberta = await venda({ conferencia: { comoVai: "MOTOBOY", situacao: "ABERTA" } });
+            conferir("rota da etiqueta: conferência não concluída é 404", (await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx(aberta.conferenciaId))).status, 404);
+          } finally {
+            if (antigos.length) await prisma.produto.updateMany({ where: { id: { in: antigos } }, data: { ativo: true } });
+          }
+          const fonteEtiqueta = (await import("node:fs")).readFileSync(new URL("../src/app/pedidos/conferencia/[id]/etiqueta/route.js", import.meta.url), "utf8");
+          const fonteNota = (await import("node:fs")).readFileSync(new URL("../src/app/pedidos/conferencia/[id]/nota/route.js", import.meta.url), "utf8");
+          conferir("as duas rotas exigem acao.pedidos.conferir", [/acao\.pedidos\.conferir/.test(fonteEtiqueta), /acao\.pedidos\.conferir/.test(fonteNota)], [true, true]);
+
+          // Nota informada pelo XML, sem urlPdf: o passo Imprimir nota aponta para a rota que serve os arquivos
+          const chaveN = `8888${"7".repeat(40)}`;
+          const empresaN = String((await (await import("../src/lib/compras/empresa.js")).lerDadosDaEmpresa())?.cnpj ?? "").replace(/\D/g, "");
+          const xmlN = Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${chaveN}" versao="4.00"><ide><serie>1</serie><nNF>7788</nNF><dhEmi>2026-12-06T10:00:00-03:00</dhEmi></ide><emit><CNPJ>${empresaN}</CNPJ><xNome>4HOBBY</xNome></emit><total><ICMSTot><vNF>150.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`);
+          const pdfN = Buffer.from("%PDF-1.4\n% zz nota\n");
+          try {
+            const man = await venda({ nf: null, conferencia: { comoVai: "MOTOBOY" } });
+            await prisma.pedidoDeVenda.update({ where: { id: man.pedidoId }, data: { total: 150 } });
+            const inf = await informarNotaPeloXml(man.conferenciaId, { xml: xmlN, pdf: pdfN }, { login: "zz" });
+            conferir("nota manual com PDF: informada", inf.ok, true);
+            const imp = await marcarNotaImpressa(man.conferenciaId, { login: "ana" });
+            conferir("imprimir nota manual sem urlPdf: devolve a rota dos arquivos e marca", [imp.ok, imp.url, (await confDe(man)).notaImpressaPor], [true, `/pedidos/conferencia/${man.conferenciaId}/nota?tipo=pdf`, "ana"]);
+            const rp = await rotaNota.GET(new Request("http://x/nota?tipo=pdf"), ctx(man.conferenciaId));
+            conferir("rota da nota, PDF: inline com os bytes gravados", [rp.status, rp.headers.get("content-type"), /^inline;/.test(rp.headers.get("content-disposition") ?? ""), Buffer.from(await rp.arrayBuffer()).equals(pdfN)], [200, "application/pdf", true, true]);
+            const rx = await rotaNota.GET(new Request("http://x/nota?tipo=xml"), ctx(man.conferenciaId));
+            conferir("rota da nota, XML: anexo NF-<número>.xml", [rx.status, rx.headers.get("content-disposition"), (await rx.text()).includes(chaveN)], [200, 'attachment; filename="NF-7788.xml"', true]);
+            const rs = await rotaNota.GET(new Request(`http://x/nota?tipo=pdf&chave=${"0".repeat(44)}&caminho=../../.env`), ctx(man.conferenciaId));
+            conferir("rota da nota: chave e caminho da consulta são ignorados", [rs.status, Buffer.from(await rs.arrayBuffer()).equals(pdfN)], [200, true]);
+            // A leitura do canal traz outra chave: os arquivos da chave antiga nao se oferecem mais
+            await prisma.pedidoDeVenda.update({ where: { id: man.pedidoId }, data: { nf: { ...(await nfDe(man)), chave: "5".repeat(44), manual: false } } });
+            conferir("rota da nota com a chave trocada: 404 nos dois", [(await rotaNota.GET(new Request("http://x/nota?tipo=pdf"), ctx(man.conferenciaId))).status, (await rotaNota.GET(new Request("http://x/nota?tipo=xml"), ctx(man.conferenciaId))).status], [404, 404]);
+            conferir("rota da nota: conferência sem arquivos (nota do Bling) é 404", (await rotaNota.GET(new Request("http://x/nota?tipo=pdf"), ctx(moto.conferenciaId))).status, 404);
+            // Arquivo que sumiu do disco: 404, nao 500
+            const sem = await venda({ nf: null, conferencia: { comoVai: "MOTOBOY" } });
+            await prisma.pedidoDeVenda.update({ where: { id: sem.pedidoId }, data: { nf: { ...NF_OK, chave: "4".repeat(44) } } });
+            await prisma.conferenciaDeVenda.update({ where: { id: sem.conferenciaId }, data: { notaArquivos: { chave: "4".repeat(44), xml: `dados/notas/${"4".repeat(44)}.xml`, pdf: `dados/notas/${"4".repeat(44)}.pdf` } } });
+            conferir("rota da nota: arquivo que sumiu do disco é 404", (await rotaNota.GET(new Request("http://x/nota?tipo=pdf"), ctx(sem.conferenciaId))).status, 404);
+            const fora = await venda({ nf: null, conferencia: { comoVai: "MOTOBOY" } });
+            await prisma.pedidoDeVenda.update({ where: { id: fora.pedidoId }, data: { nf: { ...NF_OK, chave: "3".repeat(44) } } });
+            await prisma.conferenciaDeVenda.update({ where: { id: fora.conferenciaId }, data: { notaArquivos: { chave: "3".repeat(44), xml: "../.env", pdf: "../.env" } } });
+            conferir("rota da nota: caminho gravado fora de dados/notas nunca é lido", (await rotaNota.GET(new Request("http://x/nota?tipo=pdf"), ctx(fora.conferenciaId))).status, 404);
+          } finally {
+            for (const c of [chaveN]) for (const ext of ["xml", "pdf"]) if (existe(`dados/notas/${c}.${ext}`)) apagar(`dados/notas/${c}.${ext}`);
+          }
+        }
+
         // ---- Reabrir mantem a nota, o Como vai e a etiqueta
         {
           const em = new Date();

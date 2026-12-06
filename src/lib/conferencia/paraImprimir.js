@@ -1,0 +1,57 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+
+import { prisma } from "@/lib/db";
+import { arquivosDaNota } from "@/lib/conferencia/banco";
+import { comoVaiSugerido } from "@/lib/conferencia/passos";
+import { dadosDaEtiquetaDoRise, pdfDaEtiquetaDoRise } from "@/lib/conferencia/etiquetaDoRise";
+import { consumirInsumo, insumoDoTipo } from "@/lib/insumos/consumo";
+
+/**
+ * O que as rotas de impressao da conferencia servem (entrega 3a, Task 6). Fica fora de `banco.js` (que ja e enorme) e so
+ * LE a conferencia: quem marca "impressa" e o clique em `marcarEtiquetaImpressa` / `marcarNotaImpressa`.
+ */
+
+const PASTA_DAS_NOTAS = path.resolve(process.cwd(), "dados", "notas");
+
+/**
+ * O PDF da etiqueta do Rise da conferencia, ou null quando nao ha (conferencia que nao existe, que nao foi concluida ou cuja
+ * venda vai por transportadora). A 10x15 do estoque baixa AQUI, quando o PDF e de fato pedido (e quando a pessoa imprime, nao
+ * quando clica), com a chave `conferencia:<id>:etiquetaRise`: reabrir a etiqueta e imprimir de novo nao baixa outra. Faltar
+ * etiqueta no estoque nunca impede de imprimir (`consumirInsumo` nao lanca; so devolve o erro).
+ * @returns {Promise<Buffer|null>}
+ */
+export async function etiquetaDoRiseDaConferencia(conferenciaId, { consumir = consumirInsumo, insumo = insumoDoTipo } = {}) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: true } });
+  if (!conferencia || conferencia.situacao !== "CONCLUIDA") return null;
+  const comoVai = conferencia.comoVai ?? comoVaiSugerido(conferencia.pedido);
+  const dados = dadosDaEtiquetaDoRise({ pedido: conferencia.pedido, conferencia: { ...conferencia, comoVai } });
+  if (!dados) return null;
+  const bytes = await pdfDaEtiquetaDoRise(dados);
+  // Mesmo insumo que o frete baixa na compra da etiqueta do Melhor Envio (`aoComprarEtiqueta`): a 10x15.
+  const etiqueta = await insumo("ETIQUETA_DE_ENVIO").catch(() => null);
+  if (etiqueta) await consumir({ chave: `conferencia:${conferencia.id}:etiquetaRise`, produtoId: etiqueta.id, quantidade: 1, origem: "conferencia" });
+  return bytes;
+}
+
+/**
+ * Um dos arquivos (XML ou PDF) da nota informada a mao, ou null. O arquivo e SEMPRE derivado da conferencia (e so vale com a
+ * chave igual a da nota atual da venda: `arquivosDaNota`); nunca de um caminho ou chave vindo de fora. O caminho gravado
+ * ainda tem de cair dentro de `dados/notas`.
+ * @param {"pdf"|"xml"} tipo
+ * @returns {Promise<{ bytes: Buffer, numero: string } | null>}
+ */
+export async function arquivoDaNotaDaConferencia(conferenciaId, tipo) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: { select: { nf: true } } } });
+  if (!conferencia) return null;
+  const arquivos = arquivosDaNota(conferencia, conferencia.pedido);
+  const relativo = tipo === "xml" ? arquivos?.xml : arquivos?.pdf;
+  if (!relativo) return null;
+  const completo = path.resolve(process.cwd(), relativo);
+  if (!completo.startsWith(PASTA_DAS_NOTAS + path.sep)) return null;
+  try {
+    return { bytes: await readFile(completo), numero: String(conferencia.pedido.nf?.numero ?? "") };
+  } catch {
+    return null;
+  }
+}
