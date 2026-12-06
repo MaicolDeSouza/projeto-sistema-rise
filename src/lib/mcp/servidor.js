@@ -162,7 +162,8 @@ export function montarServidorMcp(autenticacao, { agora, registrar = registrarCh
         resultado = { ok: true, resultado: await doMcp.executar(doMcp.esquema.parse(argumentos ?? {}), contexto) };
       } catch (erro) {
         if (erro?.name !== "ErroDeFerramenta") console.error(`[mcp] falha na ferramenta ${nome}:`, erro);
-        resultado = { ok: false, erro: erro?.name === "ErroDeFerramenta" ? erro.message : "Não foi possível concluir agora. Tente de novo em instantes." };
+        const interno = erro?.name !== "ErroDeFerramenta";
+        resultado = { ok: false, erro: interno ? "Não foi possível concluir agora. Tente de novo em instantes." : erro.message, interno };
       }
     } else {
       resultado = await executarFerramenta(nome, argumentos, contexto);

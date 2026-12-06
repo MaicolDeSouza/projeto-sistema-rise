@@ -100,12 +100,30 @@ export async function comAtividade(acao, { ler, linha }, trabalho, opcoes = {}) 
   return resultado;
 }
 
-function onde({ codigo, tipo, login, acao, resultado, de, ate }) {
-  const filtro = {};
-  if (codigo) {
-    const tipos = tipo ? [tipo] : TIPOS;
-    filtro.relacionados = { hasSome: tipos.map((t) => marca(t, codigo)).filter(Boolean) };
+// O codigo como foi digitado, em maiusculas e em minusculas: o Rise compara SKU sem caixa (121503_10Z e 121503_10z).
+const grafias = (codigo) => [...new Set([codigo, String(codigo).toUpperCase(), String(codigo).toLowerCase()])];
+
+/**
+ * As marcas que contam a historia de um codigo. Produto que trocou de SKU: a linha do Salvar tem o antigo e o novo, e o
+ * que veio depois so tem o novo; sem seguir a troca, perguntar pelo antigo mostraria o Salvar e esconderia a exclusao
+ * (revisao final de 06/12/2026). Segue ate 3 trocas encadeadas.
+ */
+async function marcasDoCodigo(codigo, tipo) {
+  const tipos = tipo ? [tipo] : TIPOS;
+  const marcas = new Set(tipos.flatMap((t) => grafias(codigo).map((g) => marca(t, g))).filter(Boolean));
+  if (!tipos.includes("produto")) return [...marcas];
+  for (let volta = 0; volta < 3; volta++) {
+    const trocas = await prisma.atividade.findMany({ where: { acao: "produto.salvar", relacionados: { hasSome: [...marcas] } }, select: { relacionados: true } });
+    const antes = marcas.size;
+    for (const { relacionados } of trocas) for (const item of relacionados) if (item.startsWith("produto:")) marcas.add(item);
+    if (marcas.size === antes) break;
   }
+  return [...marcas];
+}
+
+function onde({ codigo, marcas, login, acao, resultado, de, ate }) {
+  const filtro = {};
+  if (codigo) filtro.relacionados = { hasSome: marcas };
   // Um valor (o MCP) ou varios (o menu de marcar da tela, `?quem=A&quem=B`); lista vazia = todos.
   const umOuVarios = (valor, ajustar = (v) => v) => {
     const valores = [valor].flat().filter(Boolean).map((v) => ajustar(String(v)));
@@ -127,7 +145,8 @@ function onde({ codigo, tipo, login, acao, resultado, de, ate }) {
 
 /** A lista do registro, mais recente primeiro (ou em ordem de tempo, `direcao: "asc"`, para contar a historia). */
 export async function listarAtividades({ pagina = 1, porPagina = 100, direcao = "desc", ...filtros } = {}) {
-  const where = onde(filtros);
+  const marcas = filtros.codigo ? await marcasDoCodigo(filtros.codigo, filtros.tipo) : null;
+  const where = onde({ ...filtros, marcas });
   const total = await prisma.atividade.count({ where });
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const atual = Math.min(Math.max(Number.parseInt(pagina, 10) || 1, 1), totalPaginas);

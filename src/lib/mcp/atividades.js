@@ -49,7 +49,8 @@ export function atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora, 
   return {
     acao: `mcp.${nome}`,
     origem: "mcp",
-    resultado: resultado?.ok ? "ok" : "recusado",
+    // Falha do proprio Rise (nao a regra da ferramenta recusando) e "erro", como na tela: o dono le o recusado como erro da pessoa.
+    resultado: resultado?.ok ? "ok" : resultado?.interno ? "erro" : "recusado",
     mensagem: resultado?.ok ? null : (resultado?.erro ?? null),
     relacionados: [...new Set(relacionados)],
     resumo: `Pelo Claude: ${resumoDaChamada(nome, argumentos)}`,

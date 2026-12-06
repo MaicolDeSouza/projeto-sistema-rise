@@ -66,6 +66,8 @@ conferir("mcp: ferramenta de leitura nao vira linha", doAjuste({ sku: "ZZ-AT-9",
 conferir("mcp: anotarDuvida nao vira linha", atividadeDaChamadaMcp({ nome: "anotarDuvida", argumentos: {}, resultado: { ok: true }, gravadora: true, temConfirmo: false }), null);
 const recusadaMcp = atividadeDaChamadaMcp({ nome: "gravarSecao", argumentos: { sku: "ZZ-AT-9" }, resultado: { ok: false, erro: "Sem permissão" }, gravadora: true, temConfirmo: false });
 conferir("mcp: recusa guarda a mensagem", [recusadaMcp?.resultado, recusadaMcp?.mensagem], ["recusado", "Sem permissão"]);
+const falhaInterna = atividadeDaChamadaMcp({ nome: "gravarSecao", argumentos: { sku: "ZZ-AT-9" }, resultado: { ok: false, erro: "Não foi possível concluir agora.", interno: true }, gravadora: true, temConfirmo: false });
+conferir("mcp: falha interna e erro, nao recusa", falhaInterna?.resultado, "erro");
 const doPedido = atividadeDaChamadaMcp({ nome: "marcarPedidoEmSeparacao", argumentos: { pedido: "311", confirmo: true }, resultado: { ok: true }, gravadora: true, temConfirmo: true });
 conferir("mcp: pedido de venda pelo argumento pedido", doPedido?.relacionados, ["pedidoDeVenda:311"]);
 const deItens = atividadeDaChamadaMcp({
@@ -146,6 +148,15 @@ conferir("listar: com outro tipo nao acha", (await banco.listarAtividades({ codi
 await prisma.atividade.create({ data: { login: "zz-at-noite", nome: "Noite", origem: "tela", acao: "produto.preco", resultado: "ok", resumo: "tarde da noite", relacionados: [], quando: new Date("2026-12-07T02:30:00Z") } });
 conferir("listar: 23:30 de SP entra no dia 06", (await banco.listarAtividades({ login: "zz-at-noite", de: "2026-12-06", ate: "2026-12-06" })).total, 1);
 conferir("listar: e nao entra no dia 07", (await banco.listarAtividades({ login: "zz-at-noite", de: "2026-12-07", ate: "2026-12-07" })).total, 0);
+// Revisao final: o SKU trocado e depois excluido. Perguntar pelo codigo ANTIGO tem de trazer tambem o que veio depois.
+await prisma.atividade.createMany({
+  data: [
+    { login: "zz-at-andrea", nome: "Andrea", origem: "tela", acao: "produto.salvar", resultado: "ok", alvoTipo: "produto", alvoCodigo: "ZZ-AT-V2", relacionados: ["produto:ZZ-AT-V1", "produto:ZZ-AT-V2"], resumo: "Trocou o SKU", quando: new Date(Date.now() - 60000) },
+    { login: "zz-at-andrea", nome: "Andrea", origem: "tela", acao: "produto.excluir", resultado: "ok", alvoTipo: "produto", alvoCodigo: "ZZ-AT-V2", relacionados: ["produto:ZZ-AT-V2"], resumo: "Excluiu" },
+  ],
+});
+conferir("listar: o codigo antigo segue a troca de SKU", (await banco.listarAtividades({ codigo: "ZZ-AT-V1", direcao: "asc" })).linhas.map((l) => l.acao), ["produto.salvar", "produto.excluir"]);
+conferir("listar: o codigo sem diferenca de maiusculas", (await banco.listarAtividades({ codigo: "zz-at-v2" })).total, 2);
 conferir(
   "listar: varios logins (o menu de marcar da tela)",
   (await banco.listarAtividades({ login: ["zz-at-noite", "zz-at-andrea"] })).total > (await banco.listarAtividades({ login: "zz-at-noite" })).total,
@@ -219,7 +230,8 @@ async function comAtividadeTrocandoSku(id) {
   );
 }
 const trocou = (await linhasDe("ZZ-AT-6")).find((l) => l.acao === "produto.salvar");
-conferir("salvar: SKU trocado acha pelo antigo e pelo novo", [trocou?.antes?.sku, trocou?.depois?.sku, (await linhasDe("ZZ-AT-6B")).length], ["ZZ-AT-6", "ZZ-AT-6B", 1]);
+// Desde a revisao final o codigo novo tambem traz o que veio antes da troca (preco, localizacao e o Salvar).
+conferir("salvar: SKU trocado acha pelo antigo e pelo novo", [trocou?.antes?.sku, trocou?.depois?.sku, (await linhasDe("ZZ-AT-6B")).length], ["ZZ-AT-6", "ZZ-AT-6B", 3]);
 
 const recusaDoSalvar = await noNext(() => acoes.salvarProduto(editado.id, null, new FormData()));
 const salvarRecusado = (await linhasDe("ZZ-AT-6B")).filter((l) => l.resultado === "recusado");
