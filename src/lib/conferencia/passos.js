@@ -13,7 +13,8 @@ import { SEM_PACOTE_NA_LI } from "../pedidos/status.js";
 const NOTA_AUTORIZADA = new Set(["autorizada", "emitida_danfe", "authorized"]);
 
 // Situacoes em que a Sefaz (ou o Bling) ainda nao fechou a nota. "pendente" e ambigua: o Bling a usa para a nota ainda
-// em digitacao, entao so conta como espera depois que o Rise mandou emitir (`notaEmissaoEm`).
+// em digitacao, entao so conta como espera depois que o Rise mandou a nota a Sefaz (`notaEm`, ruling R9; o `notaEmissaoEm`
+// e so a trava do clique, solta no fim da emissao).
 const NOTA_ESPERANDO = new Set(["enviada_aguardando_protocolo", "aguardando_recibo", "registrada", "consulta_situacao", "processing"]);
 const NOTA_ESPERANDO_SE_EMITIDA = new Set(["pendente", "pending"]);
 
@@ -51,7 +52,7 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   if (NOTA_AUTORIZADA.has(status)) {
     return { estado: "feito", detalhe: `Nota ${nf.numero}, série ${nf.serie}` };
   }
-  if (NOTA_ESPERANDO.has(status) || (NOTA_ESPERANDO_SE_EMITIDA.has(status) && conferencia.notaEmissaoEm)) {
+  if (NOTA_ESPERANDO.has(status) || (NOTA_ESPERANDO_SE_EMITIDA.has(status) && conferencia.notaEm)) {
     return { estado: "esperando", detalhe: "Aguardando a Sefaz." };
   }
   if (!embalagem) return { estado: "fechado", motivo: "Escolha a embalagem." };

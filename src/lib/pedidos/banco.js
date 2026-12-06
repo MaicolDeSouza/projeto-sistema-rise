@@ -315,8 +315,12 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
   const { doEnvio, vendidoEm, ...aplicado } = await transacao(async (tx) => {
     if (n.origem === "MERCADO_LIVRE" && (n.pedidosDoCarrinho?.length ?? 0) > 1) await juntarCarrinhoNoBanco(tx, n);
     const chave = { origem_idExterno: { origem: n.origem, idExterno: String(n.idExterno) } };
-    const existente = await tx.pedidoDeVenda.findUnique({ where: chave, select: { id: true, clienteId: true, dataDaVenda: true } });
+    const existente = await tx.pedidoDeVenda.findUnique({ where: chave, select: { id: true, clienteId: true, dataDaVenda: true, nf: true } });
     const cabecalho = cabecalhoDe(n);
+    // Leitura sem nota NAO apaga a nota gravada (ruling R8, 06/12/2026): o "Gerar NF" da conferencia grava o id da nota no
+    // pedido logo depois do gerar-nfe, e o pedido do Bling pode ainda nao mostra-la (nao medido). Apagar aqui faria o
+    // proximo clique gerar uma SEGUNDA nota fiscal. Leitura que traz nota substitui, como sempre.
+    if (!n.nf && existente?.nf?.idExterno) delete cabecalho.nf;
     // O Bling so tem a data (30/11/2026): a hora e a de quando a proposta gerou o pedido ou a da 1a leitura no mesmo dia.
     if (n.origem === "BLING") {
       const proposta = await tx.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(n.idExterno) }, select: { pedidoDeVendaEm: true } });

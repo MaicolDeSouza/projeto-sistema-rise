@@ -711,6 +711,22 @@ try {
     conferir("Bling: frete manual recalcula o real", [(await salvarCustoDoFreteManual(bl.id, 25)).ok, (await prisma.pedidoDeVenda.findUnique({ where: { id: bl.id } })).real.fontes.frete], [true, "manual"]);
     conferir("frete manual recusado fora do Bling", (await salvarCustoDoFreteManual(a1.id, 25)).ok, false);
     conferir("releitura nao apaga o frete manual", Number((await (async () => { await aplicarPedidoLido(nbling, { agora }); return prisma.pedidoDeVenda.findUnique({ where: { id: bl.id } }); })()).custoDoFreteManual), 25);
+    // Ruling R8 (06/12/2026): a conferencia grava o id da nota logo depois do gerar-nfe; uma releitura do pedido do Bling
+    // sem `notaFiscal` (o Bling ainda nao ligou a nota) nao pode apaga-lo, senao o proximo clique gera a 2a nota fiscal.
+    {
+      const guardada = { origem: "BLING", idExterno: "21000000777", numero: null, serie: null, chave: null, emitidaEm: null, status: "pendente", urlPdf: null, urlXml: null, xml: null };
+      await prisma.pedidoDeVenda.update({ where: { id: bl.id }, data: { nf: guardada } });
+      await aplicarPedidoLido(nbling, { agora });
+      conferir("R8: releitura sem nota mantém a nota gravada", (await prisma.pedidoDeVenda.findUnique({ where: { id: bl.id } })).nf?.idExterno, "21000000777");
+      const comNota = normalizarPedidoBling({ pedido: fx("bling-pedido")[0], formas: fx("bling-formas").data, situacoes: fx("bling-situacoes").situacoes["98310"], nfe: { id: 21000000777, numero: 4182, serie: 1, situacao: 5, chaveAcesso: "4".repeat(44) } });
+      comNota.idExterno = comNota.numero = comNota.blingPedidoId = comNota.blingNumero = "ZZ-PED-103";
+      await aplicarPedidoLido(comNota, { agora });
+      const atualizada = (await prisma.pedidoDeVenda.findUnique({ where: { id: bl.id } })).nf;
+      conferir("R8: releitura com nota substitui", [atualizada?.numero, atualizada?.status], ["4182", "autorizada"]);
+      await prisma.pedidoDeVenda.update({ where: { id: bl.id }, data: { nf: Prisma.DbNull } });
+      await aplicarPedidoLido(nbling, { agora });
+      conferir("R8: sem nota gravada continua sem", (await prisma.pedidoDeVenda.findUnique({ where: { id: bl.id } })).nf, null);
+    }
     const semCliente = await aplicarPedidoLido({ ...nbling, idExterno: "ZZ-PED-104", numero: "ZZ-PED-104", comprador: { ...nbling.comprador, documento: null } }, { agora });
     conferir("vincular cliente tira o aviso", [semCliente.avisos.includes("clienteSemDocumento"), (await vincularCliente(semCliente.id, g1.clienteId)).ok, (await prisma.pedidoDeVenda.findUnique({ where: { id: semCliente.id } })).avisos.includes("clienteSemDocumento")], [true, true, false]);
     // Reconferir (09/11/2026): o produto ganhou custo depois da venda; a rotina so le o que mudou na origem, entao o pedido

@@ -259,6 +259,13 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
       }
       if (SEM_VOLTA[situacao]) return falhar(M.semVolta(nfe.numero, SEM_VOLTA[situacao]), { nf: nfDoBling(nfe) });
       await gravar(id, { nf: nfDoBling(nfe) });
+    } else if (conferencia.notaEm) {
+      // Ruling R8: o Rise ja mandou uma nota desta venda a Sefaz (`notaEm`) e agora nem o pedido do Bling nem o id gravado
+      // a acham. Nota enviada nao some (cancelada continua no Bling), entao o mais provavel e o Rise ter perdido o id:
+      // gerar de novo seria a 2a nota fiscal. Fica "incerta" (Verificar); sem a nota, resolve-se no painel do Bling e no
+      // Buscar/Informar nota.
+      await gravar(id, { notaIncerta: true, notaErro: null });
+      return { erro: M.verifiqueAntes };
     } else {
       // Sem nota: cria. "Incerta" e a trava renovada ANTES do POST, na mesma escrita: se o processo cair aqui, ninguem
       // gera outra ate o Verificar, mesmo depois que a trava do clique vencer.

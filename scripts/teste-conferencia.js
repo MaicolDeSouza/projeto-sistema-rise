@@ -368,7 +368,9 @@ try {
     r = passos(conf(), pedidoBling({ nf: nota("enviada_aguardando_protocolo") }));
     conferir("aguardando protocolo: gerarNF esperando", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["esperando", "Aguardando a Sefaz."]);
     conferir("pendente sem emissão do Rise ainda é aberto", por(passos(conf(), pedidoBling({ nf: nota("pendente") })), "gerarNF").estado, "aberto");
-    conferir("pendente depois da emissão do Rise é esperando", por(passos(conf({ notaEmissaoEm: agora }), pedidoBling({ nf: nota("pendente") })), "gerarNF").estado, "esperando");
+    // Ruling R9: a emissao do Rise registrada e o `notaEm`; o `notaEmissaoEm` e so a trava do clique (solta no fim).
+    conferir("pendente depois da emissão do Rise é esperando", por(passos(conf({ notaEm: agora }), pedidoBling({ nf: nota("pendente") })), "gerarNF").estado, "esperando");
+    conferir("pendente com só a trava do clique é aberto", por(passos(conf({ notaEmissaoEm: agora }), pedidoBling({ nf: nota("pendente") })), "gerarNF").estado, "aberto");
 
     r = passos(conf({ notaErro: "Rejeição 539: duplicidade" }), pedidoBling({ nf: nota("rejeitada") }));
     conferir("erro da nota: aberto com o erro no detalhe", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["aberto", "Rejeição 539: duplicidade"]);
@@ -584,6 +586,16 @@ try {
       const velha = await vendaBling({ conferencia: { notaEmissaoEm: new Date(Date.now() - 3 * 60_000) } });
       const falsoVelha = criarBlingFalso({ pedidosDeVenda: [noBling(velha.blingId)] });
       conferir("emissão de 3 min atrás (caiu) libera", [(await emitir(velha, falsoVelha)).ok, gerou(falsoVelha)], [true, 1]);
+    }
+
+    // Ruling R8: o Rise ja enviou uma nota desta venda (`notaEm`) e nem o pedido do Bling nem o id gravado a acham: nao
+    // gera outra; fica "incerta" (Verificar)
+    {
+      const v = await vendaBling({ conferencia: { notaEm: new Date(), notaPor: "zz", notaOrigem: "RISE" } });
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
+      const r = await emitir(v, falso);
+      const c = await confDe(v);
+      conferir("R8: já emitida pelo Rise e sem nota no pedido: recusa sem POST", [r.ok, r.erro, posts(falso), c.notaIncerta, c.notaEmissaoEm], [false, "Verifique antes: não sei se o Bling criou a nota.", 0, true, null]);
     }
 
     // 401, 403 e 503 no gerar-nfe: a frase de cada um, sem "incerta"
