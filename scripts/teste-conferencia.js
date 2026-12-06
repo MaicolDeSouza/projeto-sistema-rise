@@ -892,6 +892,110 @@ try {
         conferir("fila gira: as 5 que sobraram também foram lidas na 2a volta", semLeitura, 0);
       }
 
+      // -------------------------------------------------------------------------
+      // Informar nota pelo XML (entrega 3a, Task 3c): a nota emitida onde o Rise nao le (painel da LI, canal fora do ar)
+      // -------------------------------------------------------------------------
+      console.log("\nInformar nota pelo XML");
+      {
+        const { informarNotaPeloXml } = await import("../src/lib/conferencia/banco.js");
+        const { lerDadosDaEmpresa } = await import("../src/lib/compras/empresa.js");
+        const { lerPedidoDaOrigem } = await import("../src/lib/pedidos/leitura.js");
+        const { aplicarPedidoLido } = await import("../src/lib/pedidos/banco.js");
+        const { clienteML } = await import("../src/lib/canaisDeVenda/ml/cliente.js");
+        const { existsSync, rmSync, readFileSync: lerArq } = await import("node:fs");
+        const empresa = await lerDadosDaEmpresa();
+        const cnpjDaEmpresa = String(empresa?.cnpj ?? "").replace(/\D/g, "");
+        conferir("a empresa de teste tem CNPJ", cnpjDaEmpresa.length, 14);
+        const CHAVES = [];
+        const chaveNova = (n) => {
+          const c = `9999${String(n).padStart(40, "0")}`;
+          CHAVES.push(c);
+          return c;
+        };
+        const xmlDe = ({ chave, numero = "4521", serie = "1", cnpj = cnpjDaEmpresa, valor = "150.00" }) =>
+          Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${chave}" versao="4.00"><ide><serie>${serie}</serie><nNF>${numero}</nNF><dhEmi>2026-12-06T10:00:00-03:00</dhEmi></ide><emit><CNPJ>${cnpj}</CNPJ><xNome>4HOBBY</xNome></emit><total><ICMSTot><vNF>${valor}</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`);
+        const pdfOk = Buffer.from("%PDF-1.4\n% zz\n");
+        const comTotal = async (v, total = 150) => {
+          await prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { total } });
+          return v;
+        };
+        const ganchos = [];
+        const aoAutorizar = async (id) => ganchos.push(id);
+        const informar = (v, arquivos, opcoes = {}) => informarNotaPeloXml(v.conferenciaId, arquivos, { login: "zz", aoAutorizar, ...opcoes });
+        try {
+          // XML valido, sem PDF: grava numero, serie e chave, o aviso e o gancho (Bling)
+          {
+            const v = await comTotal(await vendaBling());
+            const chave = chaveNova(1);
+            const r = await informar(v, { xml: xmlDe({ chave }) });
+            const nf = await nfDe(v);
+            const c = await confDe(v);
+            conferir("informar: grava número, série, chave e situação", [r.ok, nf?.numero, nf?.serie, nf?.chave, nf?.status, nf?.origem, nf?.manual], [true, "4521", "1", chave, "autorizada", "BLING", true]);
+            conferir("informar: origem MANUAL, quem, quando, sem erro", [c.notaOrigem, c.notaPor, c.notaEm !== null, c.notaErro, c.notaIncerta], ["MANUAL", "zz", true, null, false]);
+            conferir("informar: arquivos gravados e o aviso do PDF", [existsSync(`dados/notas/${chave}.xml`), existsSync(`dados/notas/${chave}.pdf`), c.notaArquivos?.xml, c.notaArquivos?.pdf, r.aviso], [true, false, `dados/notas/${chave}.xml`, null, "PDF não informado."]);
+            conferir("informar: gancho do e-mail uma vez", ganchos, [v.conferenciaId]);
+
+            // A leitura de 5 min do pedido (sem nota no canal) nao apaga a nota informada a mao, que nao tem idExterno
+            const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId)] });
+            const lido = await lerPedidoDaOrigem("BLING", String(v.blingId), { bling: falso });
+            await aplicarPedidoLido(lido, { cliente: clienteML() });
+            const depois = await nfDe(v);
+            conferir("a leitura sem nota não apaga a nota manual (R8)", [depois?.numero, depois?.chave, depois?.manual, depois?.idExterno], ["4521", chave, true, null]);
+          }
+
+          // Com PDF: os dois arquivos; LI tambem recebe o gancho; ML nao
+          {
+            const antes = ganchos.length;
+            const v = await comTotal(await vendaBling({ origem: "LOJA_INTEGRADA" }));
+            const chave = chaveNova(2);
+            const r = await informar(v, { xml: xmlDe({ chave }), pdf: pdfOk });
+            const c = await confDe(v);
+            conferir("informar com PDF: sem aviso e os dois arquivos", [r.ok, r.aviso ?? null, c.notaArquivos?.pdf, existsSync(`dados/notas/${chave}.pdf`), lerArq(`dados/notas/${chave}.pdf`).subarray(0, 4).toString()], [true, null, `dados/notas/${chave}.pdf`, true, "%PDF"]);
+            conferir("informar LI: nf da LI e gancho", [(await nfDe(v))?.origem, ganchos.length - antes], ["LOJA_INTEGRADA", 1]);
+            const vml = await comTotal(await vendaBling({ origem: "MERCADO_LIVRE" }));
+            const rml = await informar(vml, { xml: xmlDe({ chave: chaveNova(3) }) });
+            conferir("informar ML: grava e não dispara o e-mail", [rml.ok, (await nfDe(vml))?.origem, ganchos.length - antes], [true, "MERCADO_LIVRE", 1]);
+          }
+
+          // Recusas
+          {
+            const v = await comTotal(await vendaBling());
+            const chave = chaveNova(4);
+            const outraEmpresa = await informar(v, { xml: xmlDe({ chave, cnpj: "11222333000181" }) });
+            conferir("CNPJ de outra empresa recusado, nada gravado", [outraEmpresa.ok, /CNPJ/.test(outraEmpresa.erro ?? ""), await nfDe(v), existsSync(`dados/notas/${chave}.xml`)], [false, true, null, false]);
+            const semForcar = await informar(v, { xml: xmlDe({ chave, valor: "199.90" }) });
+            conferir("valor diferente recusado com o motivo", [semForcar.ok, /199,90/.test(semForcar.erro ?? ""), /150,00/.test(semForcar.erro ?? ""), semForcar.podeForcar, await nfDe(v)], [false, true, true, true, null]);
+            const dentro = await informar(v, { xml: xmlDe({ chave, valor: "150.04" }) });
+            conferir("diferença de até R$0,05 passa", dentro.ok, true);
+            const v2 = await comTotal(await vendaBling());
+            const chave2 = chaveNova(5);
+            const forcado = await informar(v2, { xml: xmlDe({ chave: chave2, valor: "199.90" }) }, { forcarValor: true });
+            conferir("Usar assim mesmo grava o valor diferente", [forcado.ok, (await nfDe(v2))?.chave], [true, chave2]);
+            const v3 = await comTotal(await vendaBling());
+            const cnpjForcado = await informar(v3, { xml: xmlDe({ chave: chaveNova(6), cnpj: "11222333000181" }) }, { forcarValor: true });
+            conferir("Usar assim mesmo nunca vale para o CNPJ", [cnpjForcado.ok, await nfDe(v3)], [false, null]);
+            const repetida = await informar(v3, { xml: xmlDe({ chave }) }, { forcarValor: true });
+            conferir("chave que já está em outra venda recusada, nem forçando", [repetida.ok, /outra venda/.test(repetida.erro ?? ""), repetida.podeForcar ?? false, await nfDe(v3)], [false, true, false, null]);
+            const mesmaVenda = await informar(v, { xml: xmlDe({ chave, numero: "4522" }) });
+            conferir("a mesma venda pode informar de novo a sua nota", [mesmaVenda.ok, (await nfDe(v))?.numero], [true, "4522"]);
+            const naoXml = await informar(v3, { xml: Buffer.from("nao sou xml") });
+            const outroXml = await informar(v3, { xml: Buffer.from('<?xml version="1.0"?><outro/>') });
+            const semXml = await informar(v3, {});
+            conferir("não é XML / não é NF-e / sem XML recusados", [naoXml.erro, outroXml.erro, semXml.erro], ["O arquivo não é um XML.", "O XML não é de uma NF-e.", "Anexe o XML da nota."]);
+            const pdfRuim = await informar(v3, { xml: xmlDe({ chave: chaveNova(7) }), pdf: Buffer.from("isto nao e pdf") });
+            conferir("PDF que não começa por %PDF recusado, nada gravado", [pdfRuim.erro, await nfDe(v3)], ["O PDF não é um PDF.", null]);
+            const grande = await informar(v3, { xml: Buffer.concat([xmlDe({ chave: chaveNova(8) }), Buffer.alloc(5 * 1024 * 1024)]) });
+            conferir("arquivo acima de 5 MB recusado", [grande.ok, /5 MB/.test(grande.erro ?? "")], [false, true]);
+            const emCurso = await comTotal(await vendaBling({ conferencia: { notaEmissaoEm: new Date(Date.now() - 20_000) } }));
+            const rEmCurso = await informar(emCurso, { xml: xmlDe({ chave: chaveNova(9) }) });
+            conferir("emissão do Rise em curso recusa", [rEmCurso.ok, rEmCurso.erro, await nfDe(emCurso)], [false, M.emAndamento, null]);
+            conferir("conferência inexistente", (await informarNotaPeloXml("nao-existe", { xml: xmlDe({ chave: chaveNova(10) }) }, {})).erro, M.naoAchada);
+          }
+        } finally {
+          for (const c of CHAVES) for (const ext of ["xml", "pdf"]) rmSync(`dados/notas/${c}.${ext}`, { force: true });
+        }
+      }
+
       // O espaco de 15 minutos entre as voltas da rotina
       conferir("a cada 15 min: o intervalo", INTERVALO_RELER_NOTAS_MS, 15 * 60 * 1000);
       const t0 = new Date("2026-12-06T12:00:00Z");

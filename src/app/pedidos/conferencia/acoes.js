@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
-import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherEmbalagem, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
+import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherEmbalagem, informarNotaPeloXml, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -92,4 +92,23 @@ export async function buscarNotaAcao(conferenciaId) {
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo(() => buscarNotaDaConferencia(conferenciaId));
+}
+
+/**
+ * Entrega 3a: "Informar nota" pelo XML (e o PDF, se houver), para a nota emitida onde o Rise nao le. FormData com `xml`,
+ * `pdf` (opcional) e `forcarValor` ("1" no "Usar assim mesmo"; so o valor diferente pode ser forcado). Quem informa a nota
+ * e quem a emite: a mesma permissao do Gerar NF. O e-mail ao cliente entra pelo gancho da Task 4.
+ */
+export async function informarNotaAcao(conferenciaId, formData) {
+  const negado = (await negarSemAcesso("acao.pedidos.emitirNF", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId) || !(formData instanceof FormData)) return INVALIDO;
+  const arquivo = async (campo) => {
+    const dado = formData.get(campo);
+    return dado && typeof dado === "object" && typeof dado.arrayBuffer === "function" && dado.size > 0 ? Buffer.from(await dado.arrayBuffer()) : null;
+  };
+  const xml = await arquivo("xml");
+  const pdf = await arquivo("pdf");
+  const forcarValor = formData.get("forcarValor") === "1";
+  return protegendo((login) => informarNotaPeloXml(conferenciaId, { xml, pdf }, { login, forcarValor }));
 }

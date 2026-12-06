@@ -319,8 +319,9 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
     const cabecalho = cabecalhoDe(n);
     // Leitura sem nota NAO apaga a nota gravada (ruling R8, 06/12/2026): o "Gerar NF" da conferencia grava o id da nota no
     // pedido logo depois do gerar-nfe, e o pedido do Bling pode ainda nao mostra-la (nao medido). Apagar aqui faria o
-    // proximo clique gerar uma SEGUNDA nota fiscal. Leitura que traz nota substitui, como sempre.
-    if (!n.nf && existente?.nf?.idExterno) delete cabecalho.nf;
+    // proximo clique gerar uma SEGUNDA nota fiscal. Leitura que traz nota substitui, como sempre. A nota informada a mao
+    // pelo XML (`nf.manual`, sem idExterno) tem a mesma protecao: o canal que nao a le nunca a apaga.
+    if (!n.nf && (existente?.nf?.idExterno || existente?.nf?.manual)) delete cabecalho.nf;
     // O Bling so tem a data (30/11/2026): a hora e a de quando a proposta gerou o pedido ou a da 1a leitura no mesmo dia.
     if (n.origem === "BLING") {
       const proposta = await tx.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(n.idExterno) }, select: { pedidoDeVendaEm: true } });

@@ -1,4 +1,10 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+
 import { prisma } from "@/lib/db";
+import { lerDadosDaEmpresa } from "@/lib/compras/empresa";
+import { lerXmlDaNfe, pareceXml } from "@/lib/compras/notaFiscalXml";
+import { emDinheiro } from "@/lib/dinheiro";
 import { urlDe } from "@/lib/arquivos";
 import { lerCodigoBipado } from "@/lib/etiquetas/codigo";
 import { enviosDoRiseDasVendas, produtosDasVendas } from "@/lib/pedidos/folha/banco";
@@ -492,4 +498,127 @@ export async function buscarNotaDaConferencia(conferenciaId, { ml = null, li = n
     }
   }
   return { ok: true, achou: true, conferencia: await retrato(pedido.id) };
+}
+
+// ---- Informar nota pelo XML (entrega 3a, Task 3c) ----
+
+const PASTA_DAS_NOTAS = ["dados", "notas"];
+const LIMITE_DO_ARQUIVO = 5 * 1024 * 1024;
+const TOLERANCIA_DO_VALOR = 0.05;
+const MENSAGENS_DO_XML = Object.freeze({
+  semXml: "Anexe o XML da nota.",
+  naoEhXml: "O arquivo não é um XML.",
+  naoEhNfe: "O XML não é de uma NF-e.",
+  semChave: "O XML não traz a chave da nota.",
+  pdfRuim: "O PDF não é um PDF.",
+  grande: "Cada arquivo pode ter até 5 MB.",
+  semEmpresa: "Cadastre o CNPJ em Configurações › Dados da empresa.",
+  outraEmpresa: "A nota foi emitida por outro CNPJ, não o da empresa.",
+  repetida: "Esta chave já está em outra venda.",
+  outraNota: (numero) => `Esta venda já tem a nota ${numero ?? ""} autorizada.`.replace("  ", " "),
+});
+
+const emBytes = (valor) => (valor ? Buffer.from(valor) : null);
+
+/**
+ * "Informar nota pelo XML": a nota foi emitida onde o Rise nao le (o painel da Loja Integrada, o canal fora do ar) e a
+ * pessoa anexa o XML (e, se tiver, o PDF). O XML e conferido (e NF-e, e do CNPJ da empresa, o total bate com o da venda
+ * em ate R$0,05 e a chave nao esta em outra venda) e vira a nota da venda, na mesma forma que as leituras do canal gravam
+ * (`PedidoDeVenda.nf`), com `status` "autorizada" para o fluxo seguir. Diferencas:
+ *  - `nf.manual: true` e a marca que protege esta nota da leitura de 5 min dos pedidos (`aplicarPedidoLido`): a nota
+ *    informada a mao nao tem `idExterno`, e sem a marca uma leitura sem nota a apagaria;
+ *  - `nf.xml` fica null (o texto fica em `dados/notas/<chave>.xml`, apontado por `ConferenciaDeVenda.notaArquivos`), para
+ *    o JSON do pedido nao carregar o arquivo inteiro. O e-mail ao cliente anexa esses arquivos (ruling R4).
+ * So o valor diferente pode ser forcado (`forcarValor`, o "Usar assim mesmo"): CNPJ de outra empresa e chave repetida nunca.
+ * Recusa enquanto uma emissao do Rise estiver em curso. `aoAutorizar` e o gancho do e-mail (Bling e Loja Integrada).
+ * @param {{ xml?: Buffer|Uint8Array|null, pdf?: Buffer|Uint8Array|null }} arquivos
+ * @returns {Promise<{ ok: true, aviso?: string, conferencia: object|null } | { ok: false, erro: string, podeForcar?: boolean, conferencia?: object|null }>}
+ */
+export async function informarNotaPeloXml(conferenciaId, arquivos = {}, { login = null, forcarValor = false, aoAutorizar = async () => {} } = {}) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({
+    where: { id: String(conferenciaId ?? "") },
+    include: { pedido: { select: { id: true, origem: true, total: true, nf: true } } },
+  });
+  if (!conferencia) return { ok: false, erro: MENSAGENS_DA_NOTA.naoAchada };
+  const { pedido } = conferencia;
+  const refazer = async (erro, extra = {}) => ({ ok: false, erro, ...extra, conferencia: await retrato(pedido.id) });
+  if (emissaoEmCurso(conferencia)) return refazer(MENSAGENS_DA_NOTA.emAndamento);
+
+  const xml = emBytes(arquivos?.xml);
+  const pdf = emBytes(arquivos?.pdf);
+  if (!xml || xml.length === 0) return refazer(MENSAGENS_DO_XML.semXml);
+  if (xml.length > LIMITE_DO_ARQUIVO || (pdf?.length ?? 0) > LIMITE_DO_ARQUIVO) return refazer(MENSAGENS_DO_XML.grande);
+  if (!pareceXml(xml)) return refazer(MENSAGENS_DO_XML.naoEhXml);
+  const nota = lerXmlDaNfe(xml.toString("utf8"));
+  if (!nota) return refazer(MENSAGENS_DO_XML.naoEhNfe);
+  if (!/^\d{44}$/.test(nota.chave ?? "")) return refazer(MENSAGENS_DO_XML.semChave);
+  if (pdf && pdf.length > 0 && pdf.subarray(0, 4).toString("latin1") !== "%PDF") return refazer(MENSAGENS_DO_XML.pdfRuim);
+
+  const empresa = await lerDadosDaEmpresa();
+  const cnpjDaEmpresa = String(empresa?.cnpj ?? "").replace(/\D/g, "");
+  if (!cnpjDaEmpresa) return refazer(MENSAGENS_DO_XML.semEmpresa);
+  if (nota.emitenteCnpj !== cnpjDaEmpresa) return refazer(MENSAGENS_DO_XML.outraEmpresa);
+
+  // O parametro vai pelo template do Prisma ($queryRaw), nunca concatenado.
+  const repetida = await prisma.$queryRaw`SELECT "id" FROM "PedidoDeVenda" WHERE "nf"->>'chave' = ${nota.chave} AND "id" <> ${pedido.id} LIMIT 1`;
+  if (repetida.length > 0) return refazer(MENSAGENS_DO_XML.repetida);
+
+  // Nota autorizada que ja esta na venda so e trocada quando e a mesma chave (informar de novo) ou uma nota informada a mao.
+  const guardada = pedido.nf;
+  if (guardada && NOTA_AUTORIZADA.has(String(guardada.status ?? "").toLowerCase()) && !guardada.manual && guardada.chave !== nota.chave) {
+    return refazer(MENSAGENS_DO_XML.outraNota(guardada.numero));
+  }
+
+  const totalDaVenda = Number(pedido.total ?? 0);
+  if (nota.valorTotal !== null && Math.abs(nota.valorTotal - totalDaVenda) > TOLERANCIA_DO_VALOR + 1e-9 && !forcarValor) {
+    return refazer(`O total da nota (${emDinheiro(nota.valorTotal)}) é diferente do da venda (${emDinheiro(totalDaVenda)}).`, { podeForcar: true });
+  }
+
+  const pasta = path.join(process.cwd(), ...PASTA_DAS_NOTAS);
+  await mkdir(pasta, { recursive: true });
+  const caminhoXml = [...PASTA_DAS_NOTAS, `${nota.chave}.xml`].join("/");
+  const caminhoPdf = pdf && pdf.length > 0 ? [...PASTA_DAS_NOTAS, `${nota.chave}.pdf`].join("/") : null;
+  await writeFile(path.join(pasta, `${nota.chave}.xml`), xml);
+  if (caminhoPdf) await writeFile(path.join(pasta, `${nota.chave}.pdf`), pdf);
+
+  const antesAutorizada = NOTA_AUTORIZADA.has(String(guardada?.status ?? "").toLowerCase());
+  const gravou = await prisma.$transaction(async (tx) => {
+    await travar(tx, conferencia.id);
+    const atual = await tx.conferenciaDeVenda.findUnique({ where: { id: conferencia.id }, select: { notaEmissaoEm: true } });
+    // Uma emissao do Rise pode ter comecado entre a leitura do topo e a trava.
+    if (emissaoEmCurso(atual ?? {})) return false;
+    await tx.pedidoDeVenda.update({
+      where: { id: pedido.id },
+      data: {
+        nf: {
+          origem: pedido.origem,
+          idExterno: null,
+          numero: nota.numero,
+          serie: nota.serie,
+          chave: nota.chave,
+          emitidaEm: nota.emitidaEm ? nota.emitidaEm.toISOString() : null,
+          status: "autorizada",
+          urlPdf: null,
+          urlXml: null,
+          xml: null,
+          manual: true,
+        },
+      },
+    });
+    await tx.conferenciaDeVenda.update({
+      where: { id: conferencia.id },
+      data: { notaOrigem: "MANUAL", notaArquivos: { xml: caminhoXml, pdf: caminhoPdf }, notaErro: null, notaIncerta: false, notaEm: new Date(), notaPor: login },
+    });
+    return true;
+  });
+  if (!gravou) return refazer(MENSAGENS_DA_NOTA.emAndamento);
+
+  if (!antesAutorizada && CANAIS_QUE_RECEBEM_O_EMAIL.has(pedido.origem)) {
+    try {
+      await aoAutorizar(conferencia.id);
+    } catch (erro) {
+      console.error("[conferencia] depois da nota informada", conferencia.id, erro?.message ?? erro);
+    }
+  }
+  return { ok: true, ...(caminhoPdf ? {} : { aviso: "PDF não informado." }), conferencia: await retrato(pedido.id) };
 }
