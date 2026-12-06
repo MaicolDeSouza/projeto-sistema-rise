@@ -12,6 +12,7 @@ import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
 import { totalEmReais, volumesDosItens } from "@/lib/importacao/automaticos";
 import { emMultiplicador, menorPorRegime, REGIMES } from "@/lib/importacao/comparativo";
+import { resultadoDaImportacao } from "@/lib/importacao/resultadoDaImportacao";
 import { NOME_DO_CENARIO } from "@/lib/importacao/formulario";
 import { formatarNcm } from "@/lib/importacao/numeros";
 import { BotaoCadastrarNcms, FotoDoItem, NomeNoRise } from "./AbaItens";
@@ -62,6 +63,106 @@ function composicao(r, regime) {
   const despesas = r.totais.acessorias + r.totais.outras;
   const impostos = total - r.totais.mercadoria - r.totais.freteSeguro - despesas;
   return { mercadoria: r.totais.mercadoria / total, frete: r.totais.freteSeguro / total, impostos: impostos / total, despesas: despesas / total };
+}
+
+const comDuasCasas = (n) => `${n.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+// Fundo claro: os tons escuros da mesma regra da bolha (verde a partir de 60%, ambar de 30% a 60%).
+const corDoLucro = (markup) => (markup === null ? "" : markup >= 60 ? "text-emerald-700" : markup >= 30 ? "text-amber-700" : "text-red-600");
+
+/** Um numero da faixa; na simulacao, o da carga inteira -> o que fica (em ambar, como as linhas refeitas). */
+function AntesDepois({ antes, depois, formatar, className = "" }) {
+  if (depois === undefined) return <span className={`tabular-nums ${className}`}>{formatar(antes)}</span>;
+  return (
+    <span className="tabular-nums">
+      {formatar(antes)} → <span className={`${RECALCULADO} ${className}`}>{formatar(depois)}</span>
+    </span>
+  );
+}
+
+/**
+ * "Se fechar esta importacao" (Opcao 1 do dono, 06/12/2026): faturamento, custo, lucro e % de vender tudo pelo preco de
+ * hoje, no cenario do ranking e no regime escolhido. Na simulacao mostra a carga inteira -> o que fica.
+ */
+function SeFecharAImportacao({ cenario, regimeRotulo, antes, depois }) {
+  const atual = depois ?? antes;
+  const semVenda = atual.fora.filter((f) => f.motivo === "sem-venda");
+  const semCusto = atual.fora.filter((f) => f.motivo === "sem-custo");
+  const dinheiro = (v) => emDinheiro(v);
+  const pct = (m) => (m === null ? "—" : comDuasCasas(m));
+  const d = (campo) => (depois ? depois[campo] : undefined);
+  const listaDeFora = (lista) => (
+    <>
+      {lista.map((f) => (
+        <span key={f.id} className="block">
+          {f.descricao || "Sem descrição"}
+        </span>
+      ))}
+    </>
+  );
+  return (
+    <div className="mb-2 rounded-md border border-borda bg-fundo/60 px-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="inline-flex items-center gap-1.5 font-medium">
+          Se fechar esta importação · {cenario} · {regimeRotulo}
+          <BolhaDeAjuda
+            variante="inline"
+            texto={
+              <>
+                <span className="block">Faturamento: quantidade × fator × o preço de venda de hoje no Rise.</span>
+                <span className="block">Custo: a soma do “Pesa no total” (com frete, impostos e despesas).</span>
+                <span className="block">% de lucro sobre o custo, a regra do Rise.</span>
+                <span className="block">Não desconta comissão, frete até o cliente nem imposto da venda.</span>
+              </>
+            }
+          />
+        </span>
+        {atual.contados === 0 ? (
+          <span className="text-suave">Nenhum item com preço de venda.</span>
+        ) : (
+          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span>
+              Faturamento <AntesDepois antes={antes.faturamento} depois={d("faturamento")} formatar={dinheiro} />
+            </span>
+            <span className="text-suave">·</span>
+            <span>
+              Custo <AntesDepois antes={antes.custo} depois={d("custo")} formatar={dinheiro} />
+            </span>
+            <span className="text-suave">·</span>
+            <span>
+              Lucro <AntesDepois antes={antes.lucro} depois={d("lucro")} formatar={dinheiro} className="font-semibold" />
+            </span>
+            <span className="text-suave">·</span>
+            {/* O % leva a cor do lucro nos dois lados (o ambar do refeito brigaria com ela). */}
+            <span className="font-semibold tabular-nums">
+              <span className={corDoLucro(antes.markup)}>{pct(antes.markup)}</span>
+              {depois && (
+                <>
+                  {" → "}
+                  <span className={corDoLucro(depois.markup)}>{pct(depois.markup)}</span>
+                </>
+              )}
+            </span>
+          </span>
+        )}
+      </div>
+      {(semVenda.length > 0 || semCusto.length > 0) && (
+        <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-suave">
+          {semVenda.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              {semVenda.length === 1 ? "1 item sem preço de venda fica" : `${semVenda.length} itens sem preço de venda ficam`} fora da conta
+              <BolhaDeAjuda variante="inline" texto={listaDeFora(semVenda)} />
+            </span>
+          )}
+          {semCusto.length > 0 && (
+            <span className="inline-flex items-center gap-1">
+              {semCusto.length === 1 ? "1 item sem custo calculado fica" : `${semCusto.length} itens sem custo calculado ficam`} fora da conta
+              <BolhaDeAjuda variante="inline" texto={listaDeFora(semCusto)} />
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Cabecalho que ordena: nada -> maior primeiro -> menor primeiro -> nada (o ranking quer o maior em cima). */
@@ -235,6 +336,12 @@ export default function AbaComparativo({
       vale: porUnidadeDoRise === null || !(custoHoje > 0) ? null : porUnidadeDoRise < custoHoje - 0.005 ? "SIM" : porUnidadeDoRise > custoHoje + 0.005 ? "NAO" : null,
     };
   });
+  // "Se fechar esta importacao": a carga inteira no cenario de referencia e, na simulacao, so as linhas que ficam (refeitas).
+  const paraOResultado = (item, info, custo) => ({ id: item.chave, descricao: item.descricao, quantidade: item.quantidade, fator: info?.fator ?? 1, venda: info?.precoVenda ?? null, custo });
+  const resultadoInteiro = referencia
+    ? resultadoDaImportacao(linhas.map((l) => paraOResultado(l.item, l.info, referencia.itens.find((i) => i.id === l.item.chave)?.[regime] ?? null)))
+    : null;
+  const resultadoQueFica = refDaSimulacao ? resultadoDaImportacao(linhas.filter((l) => l.recalculado).map((l) => paraOResultado(l.item, l.info, l.pesa))) : null;
   const valorDaOrdem = { preco: (l) => l.unitario, vezes: (l) => l.vezes, volume: (l) => l.volumeParte, pesa: (l) => l.pesa };
   const ordenadas = ordem
     ? [...linhas].sort((a, b) => {
@@ -452,6 +559,15 @@ export default function AbaComparativo({
                 </label>
               )}
             </div>
+
+            {resultadoInteiro && (
+              <SeFecharAImportacao
+                cenario={NOME_DO_CENARIO[referencia.tipo]}
+                regimeRotulo={REGIMES.find(([c]) => c === regime)?.[1]}
+                antes={resultadoInteiro}
+                depois={resultadoQueFica}
+              />
+            )}
 
             {simuladosItens.length > 0 && referencia && (
               <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-acento/40 bg-acento/5 px-3 py-2 text-sm">

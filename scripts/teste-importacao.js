@@ -43,6 +43,17 @@ const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao
   );
   conferir("concorrentes: no maximo 3", concorrentesMaisBaratos([c("A", 1), c("B", 2), c("C", 3), c("D", 4)], 10).map((x) => x.nome), ["A", "B", "C"]);
   conferir("concorrentes: igual ao importado nao entra, sem importado nada", [concorrentesMaisBaratos([c("A", 20.001)], 20), concorrentesMaisBaratos([c("A", 1)], null)], [[], []]);
+  const { resultadoDaImportacao } = await import("../src/lib/importacao/resultadoDaImportacao.js");
+  const r = resultadoDaImportacao([
+    { id: "a", quantidade: 10, fator: 1, venda: 20, custo: 100 }, // fatura 200
+    { id: "b", quantidade: 2, fator: 10, venda: 3.5, custo: 30 }, // pacote de 10: 2 x 10 x 3,50 = 70
+    { id: "c", descricao: "Sem venda", quantidade: 5, fator: 1, venda: null, custo: 40 },
+    { id: "d", descricao: "Sem custo", quantidade: 5, fator: 1, venda: 9, custo: null },
+  ]);
+  conferir("resultado: faturamento pelo fator, custo e lucro", [r.faturamento, r.custo, r.lucro, r.contados], [270, 130, 140, 2]);
+  conferir("resultado: % e markup sobre o custo", Math.round(r.markup * 100) / 100, 107.69);
+  conferir("resultado: sem venda e sem custo ficam fora das duas contas", r.fora.map((x) => `${x.id}:${x.motivo}`), ["c:sem-venda", "d:sem-custo"]);
+  conferir("resultado: nada contado nao tem %", resultadoDaImportacao([{ id: "x", quantidade: 1, venda: null, custo: 5 }]).markup, null);
   conferir("estoque: sem leitura", estoqueDoVinculo(null).estoque, "nao-informado");
   conferir("estoque: com saldo", estoqueDoVinculo({ quantidade: 350, estoqueStatus: "IN_STOCK", ativo: true }), { estoque: "em-estoque", quantidade: 350, aChegar: null });
   conferir("estoque: zerado com unidades a chegar", estoqueDoVinculo({ quantidade: 0, aChegar: 40, ativo: true }), { estoque: "a-chegar", quantidade: null, aChegar: 40 });
