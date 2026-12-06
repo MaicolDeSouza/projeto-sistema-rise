@@ -19,6 +19,8 @@ const dolar = formatoDeMoeda({ currency: "USD" });
 const botaoDeIcone = "inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1.5 text-sm hover:bg-fundo disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 const porcento = (n) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: n < 0.1 ? 1 : 0 })}%`;
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
+// O numero refeito pela simulacao (sem os itens marcados): ambar, com o da carga inteira no title.
+const RECALCULADO = "font-medium text-amber-700";
 const AJUDA_CUSTO_POR_PECA =
   "Custo de cada peça já na loja, no regime escolhido acima. Soma o preço do fornecedor, a parte do frete e do seguro, os impostos da importação e as despesas (armazenagem, despachante, consultoria, transporte até a loja), dividido pela quantidade. No Lucro Presumido e no Real já descontados os créditos de impostos que o regime aproveita. Não inclui o frete até o cliente nem as taxas de venda.";
 
@@ -113,10 +115,17 @@ export default function AbaComparativo({
   const volumeTotal = volumes.reduce((s, v) => s + (v.valor ?? 0), 0);
 
   // As linhas do Custo por peca com os numeros do ranking (cenario de referencia, regime escolhido).
+  // Na simulacao, a linha que FICA mostra a conta refeita sem os itens marcados (frete e rateio mudam para todos), em ambar;
+  // a linha marcada segue com o numero da carga inteira, riscado.
+  const refDaSimulacao = simulados.size > 0 && referencia ? (simulacao?.[referencia.tipo]?.resultado ?? null) : null;
+  const volumeQueFica = volumes.reduce((s, v, n) => s + (simulados.has(itens[n]?.chave) ? 0 : (v.valor ?? 0)), 0);
   const linhas = itens.map((item, n) => {
     const conta = itensConta[n];
-    const doRef = referencia?.itens.find((i) => i.id === item.chave) ?? null;
+    const recalculado = Boolean(refDaSimulacao) && !simulados.has(item.chave);
+    const base = recalculado ? refDaSimulacao : referencia;
+    const doRef = base?.itens.find((i) => i.id === item.chave) ?? null;
     const unitario = doRef?.unitario[regime] ?? null;
+    const volumeDaConta = recalculado ? volumeQueFica : volumeTotal;
     const precoReais = (conta?.precoUsd ?? 0) * taxa;
     const info = infoDoItem(item);
     const fator = info?.fator ?? 1;
@@ -129,8 +138,9 @@ export default function AbaComparativo({
       unitario,
       vezes: unitario !== null && precoReais > 0 ? unitario / precoReais : null,
       pesa: doRef ? doRef[regime] : null,
-      pesaParte: doRef && referencia.totais[regime] > 0 ? doRef[regime] / referencia.totais[regime] : null,
-      volumeParte: volumeTotal > 0 && volumes[n]?.valor !== null ? volumes[n].valor / volumeTotal : null,
+      recalculado,
+      pesaParte: doRef && base.totais[regime] > 0 ? doRef[regime] / base.totais[regime] : null,
+      volumeParte: volumeDaConta > 0 && volumes[n]?.valor !== null ? volumes[n].valor / volumeDaConta : null,
       porUnidadeDoRise,
       custoHoje,
       vale: porUnidadeDoRise === null || !(custoHoje > 0) ? null : porUnidadeDoRise < custoHoje - 0.005 ? "SIM" : porUnidadeDoRise > custoHoje + 0.005 ? "NAO" : null,
@@ -470,10 +480,15 @@ export default function AbaComparativo({
                         </td>
                         <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">{item.quantidade}</td>
                         {resultados.map((r) => {
-                          const linha = r.itens.find((i) => i.id === item.chave);
-                          const valor = linha?.unitario[regime];
+                          const inteira = r.itens.find((i) => i.id === item.chave)?.unitario[regime];
+                          const refeito = l.recalculado ? simulacao?.[r.tipo]?.resultado : null;
+                          const valor = refeito ? refeito.itens.find((i) => i.id === item.chave)?.unitario[regime] : inteira;
                           return (
-                            <td key={r.tipo} className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${simulado ? "line-through" : ""}`}>
+                            <td
+                              key={r.tipo}
+                              className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${simulado ? "line-through" : ""} ${refeito ? RECALCULADO : ""}`}
+                              title={refeito && inteira !== null && inteira !== undefined ? `Com a carga inteira: ${emDinheiro(inteira)}` : undefined}
+                            >
                               {valor === null || valor === undefined ? (
                                 "—"
                               ) : (
@@ -485,8 +500,8 @@ export default function AbaComparativo({
                             </td>
                           );
                         })}
-                        <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">{l.vezes === null ? "—" : emMultiplicador(l.vezes)}</td>
-                        <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">
+                        <td className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${l.recalculado ? RECALCULADO : ""}`}>{l.vezes === null ? "—" : emMultiplicador(l.vezes)}</td>
+                        <td className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${l.recalculado ? RECALCULADO : ""}`}>
                           {l.pesa === null ? (
                             "—"
                           ) : (
