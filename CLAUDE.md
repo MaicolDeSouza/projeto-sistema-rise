@@ -742,6 +742,7 @@ npm run teste:ia-isolamento       # 95 asserções do usuário de banco `rise_ia
 npm run teste:atendimento-ml      # 330 asserções do Atendimento do ML, fases 1 (perguntas), 3 (mensagens das reclamações: retrato com o mediador, chegada pela rotina e pela notificação, envio único que confere a etapa e o que a pessoa viu, contexto e prompt sem oferta de resolução, tela, Telegram e MCP) e 2 (mensagens de pós-venda: retrato da conversa, chegada pela notificação e pelas não lidas, reabertura, envio único com a trava própria, conversa bloqueada, mensagem nova no meio, contexto do pedido sem dado pessoal, Telegram e MCP): banco, filtro e etiquetas de link, chegada pela notificação e pela rotina, envio único (dois ao mesmo tempo, respondida fora, trava), contexto sem dado interno, sugestão da IA, acessos, o bot que escuta e o vínculo pelo ouvinte, a pergunta no Telegram (botões, resposta escrita, texto solto) e o MCP em dois passos. ML, Telegram e IA FALSOS (SEM rede, SEM gasto); Postgres local, só escreve ZZ-ATD-* / zz-atd-* e devolve o estado do bot do dono; `-- --manter` deixa 3 perguntas ZZ-ATD-T* e 2 conversas ZZ-ATD-TP* para conferir a tela
 npm run teste:saude               # 80 asserções da Saúde do Rise (com a linha "Assistente da loja"): regras (rotinas, worker, disco, backup, memória, banco, integrações, orçamento, varreduras, PC, healthchecks, certificado digital), o aviso do Telegram, a gravação em RotinaDoWorker e a coleta nos modos PC e VPS. Postgres local, SEM rede; só escreve zz-saude-*
 npm run teste:acessos             # 209 asserções de Acessos: catálogo, resolução, sessão (segredo de borda, PC simulado), invólucro, semeadura, gravação com auditoria, matriz, o cadastro de Produto por poder de edição, as projeções do lançamento 2 (Painel, lista de Produtos, Cadastros, canais, Scraper, Indicadores), "Ver como", Histórico e o guarda estático de src/app (sem lista de exceções). Postgres local, SEM rede; só escreve zz-ac-* e ZZ-AC *
+npm run teste:atividades          # 45 asserções do registro de atividades: regras puras (marca, mudanças, limite com dado pessoal mascarado e código do ML de fora, 8 KB, rótulos, hora de SP), o registrador que nunca lança, a consulta (código, tipo, dia em SP, vários logins), as ações de Produtos de verdade (excluir, salvar com SKU trocado, recusa, erro) e o guarda estático de que toda ação da lista passa pelo `comAtividade`, e o que vira linha no MCP (prévia não, confirmo sim). Postgres local, SEM rede; só escreve ZZ-AT-* e zz-at-*; `-- --manter` grava um conjunto variado para conferir a tela
 npm run teste:proposta            # 341 asserções da proposta automática de produto (com as seções de categorias e SEO da loja e as Correções da descrição no banco): regras de preço/medidas/NCM, validação do plano, gravação por seção (fotos padronizadas em proposta/), aplicar ao formulário, Salvar marcando aplicadas, fotos para a reserva, Conferido com pergunta e o script de verdade (Postgres local, SEM rede; só escreve produtos ZZ-PROP-* e as pastas deles)
 npm run acessos:admin -- <login>  # torna um login Administrador do Rise (cria ou reativa e liga à função). Na VPS, por SSH, dentro do contêiner do app
 npm run ia:pc                     # NO PC: abre o túnel SSH reverso do LM Studio (127.0.0.1:1234) até a VPS e o religa sozinho se cair; o estado vai para `dados/ia-pc.estado.json` (cartão "Servidor VPS"). Ctrl+C encerra. Ver "Rise AI (Entrega 1)"
@@ -9862,6 +9863,33 @@ qualquer escrita; o PC segue com tudo fechado.
 ATIVA depende do `DELETE` real; a janela lê as tarifas do ML a cada abertura (lenta com muitos kits); `riseAi/busca.js` filtra
 `precoMaximo` pelo `precoVenda`; promoção ML cujo id o ML normaliza sem id e fora da tolerância de datas encerra sem aviso. Lista
 completa no ledger `.superpowers/sdd/2026-12-04-central-de-promocoes/progress.md`.
+
+## Registro de atividades (06/12/2026, entrega 1, SEM deploy)
+
+Pedido do dono: "entender quais erros os funcionários estão cometendo e ajustar no Rise ou instruir os mesmos", e perguntar
+pelo chat "O produto 101001 foi excluído, me mostre o que aconteceu". Spec `docs/superpowers/specs/2026-12-06-registro-de-atividades-design.md`,
+plano `docs/superpowers/plans/2026-12-06-registro-de-atividades-entrega-1.md`. Usuários: Maicol, Andrea e Ana (a Ana o dono cria na VPS,
+login `ana`; o login é sempre minúsculo, o nome de entrada "Ana").
+
+- **Tabela `Atividade`** (migration `20261213_atividades`): quando, login e nome (copiado na hora), origem (`tela`, `mcp`), `acao`,
+  resultado (`ok`, `recusado` = `{ ok: false }` com a frase que a pessoa viu, `erro` = lançou), alvo (tipo, id, código), `relacionados`
+  (`String[]` com índice GIN, marcas `produto:101001`, `pedidoDeVenda:311`...; SKU trocado guarda o antigo e o novo), resumo, antes e
+  depois (só o que mudou). Cada valor cortado em 300 caracteres, dado pessoal mascarado (menos as chaves de código: sku, ean, idExterno,
+  ncm...), segredo fora, linha acima de 8 KB guarda só a lista dos campos. ~1 KB por linha; **12 meses**: a rotina diária `atividades`
+  do worker apaga o resto (linha "Limpeza do registro de atividades" na Saúde).
+- **O registrador nunca lança** (`registrarAtividade` em `src/lib/atividades/banco.js`): falhar no registro não pode derrubar o trabalho.
+  As ações passam pelo `comAtividade(acao, descritor, trabalho)`: lê o antes, roda, grava a linha. Padrão nas ações: a exportada é um
+  invólucro de uma linha e o corpo antigo virou `XSemRegistro`; os descritores moram em `src/lib/atividades/produtos.js`.
+- **Entrega 1 = Produtos:** `produto.excluir` (com a cópia: estoque, preço, custo, fornecedor padrão e anúncios), `produto.salvar`,
+  preço, localização, ajustar estoque, conferido, não anunciar, fornecedores e concorrentes do produto, arquivo e foto principal, e os
+  envios ao Bling e à Loja Integrada (rótulos em `ROTULOS_DAS_ACOES`, `regras.js`). **Ação nova de Produtos entra na lista
+  `ACOES_QUE_REGISTRAM` do `teste:atividades`**, que falha se ela não passar pelo `comAtividade`.
+- **MCP:** toda ferramenta que grava (as de `PROPOSTAS` sem `readOnlyHint`) vira linha `mcp.<ferramenta>` com o login da conexão; a
+  prévia dos dois passos (sem `confirmo`) não. `consultarAtividades` (só leitura, só o Administrador: `tela.configuracoes.usuarios`)
+  devolve a história de um código em ordem de tempo, com a hora de SP.
+- **Tela Configurações › Atividades** (`/configuracoes/atividades`, mesmo acesso): Quando (ordena), Quem, Ação e Resultado (filtro no
+  cabeçalho), Onde (link para o produto), Resumo; código e período no topo; a linha abre o antes/depois.
+- **Fica para as entregas 2 e 3:** pedidos de venda e de compra, clientes e anúncios, e as rotinas do worker.
 
 ## Trabalho em paralelo: worktrees
 

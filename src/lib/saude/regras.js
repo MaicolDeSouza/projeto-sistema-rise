@@ -27,6 +27,7 @@ export const ROTINAS_DO_WORKER = [
   { id: "rotinaSemanal", rotulo: "Rodada semanal e relatório" },
   { id: "fotoMensal", rotulo: "Foto mensal de preço e estoque" },
   { id: "temporarios", rotulo: "Limpeza dos temporários" },
+  { id: "atividades", rotulo: "Limpeza do registro de atividades" },
 ];
 
 const ORDEM = { ok: 0, info: 0, aguardando: 0, atencao: 1, falha: 2 };

@@ -51,6 +51,7 @@ const { ultimaRespostaDe } = await import("../src/lib/coleta/buscar.js");
 const fila = await import("../src/lib/coleta/fila.js");
 const { tirarFotoMensal } = await import("../src/lib/coleta/fotos.js");
 const { limparTemporariosAntigos } = await import("../src/lib/arquivos.js");
+const { limparAtividadesAntigas } = await import("../src/lib/atividades/banco.js");
 const { servidorEhWindows } = await import("../src/lib/copiaLocal.js");
 const { rodarSincronizacaoDeEstoque } = await import("../src/lib/riseAi/estoqueAutomatico.js");
 const { conferirRotinaSemanal } = await import("../src/lib/relatorios/rotina.js");
@@ -189,6 +190,11 @@ let memoriaRegistradaEm = 0;
 /// disco da VPS. A primeira volta do worker ja limpa (`0`), que cobre o que sobrou de antes de ele ligar.
 const LIMPA_TEMPORARIOS_MS = 60 * 60 * 1000;
 let temporariosLimposEm = 0;
+
+/// O registro de atividades guarda 12 meses (spec 2026-12-06): uma vez por dia sai o que passou disso. A primeira volta ja
+/// limpa (`0`), como a dos temporarios.
+const LIMPA_ATIVIDADES_MS = 24 * 60 * 60 * 1000;
+let atividadesLimpasEm = 0;
 
 /// De quanto em quanto tempo o worker le o estoque do Bling e o grava no Rise (pedido do dono em 11/10/2026, para o Rise AI
 /// responder estoque com um numero recente). So LEITURA do Bling; `ESTOQUE_AUTOMATICO_BLING=false` desliga.
@@ -627,6 +633,12 @@ async function laco() {
         temporariosLimposEm = Date.now();
         const apagados = await rodarRotina("temporarios", LIMPA_TEMPORARIOS_MS, () => limparTemporariosAntigos());
         if (apagados > 0) log(`temporarios: ${apagados} pasta(s) de cadastro abandonado apagada(s)`);
+      }
+      // O registro de atividades com mais de 12 meses. So o worker normal (o do PC grava no banco da VPS e nao precisa).
+      if (!FONTES && !SO_NO_PC && Date.now() - atividadesLimpasEm >= LIMPA_ATIVIDADES_MS) {
+        atividadesLimpasEm = Date.now();
+        const apagadas = await rodarRotina("atividades", LIMPA_ATIVIDADES_MS, () => limparAtividadesAntigas());
+        if (apagadas > 0) log(`atividades: ${apagadas} linha(s) com mais de 12 meses apagada(s)`);
       }
       // O estoque do Bling (fora do `coletaPausada`, como a foto): so o worker normal. O de teste e o do PC nao mexem nos
       // produtos do banco da VPS. `rodarSincronizacaoDeEstoque` nunca lanca e nao faz nada com o Bling desconectado.
