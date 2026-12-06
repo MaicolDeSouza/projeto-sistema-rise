@@ -125,47 +125,35 @@ export async function fontesParaCadastroRapidoConcorrente() {
 // Fornecedores, concorrentes e transportadoras
 // ---------------------------------------------------------------------------
 
+/** O fator de importacao do fornecedor mudou? (`Decimal` do Prisma compara pelo numero; vazio vale 1.) */
+function mudouOFator(antes, depois) {
+  const fator = (valor) => (valor === null || valor === undefined ? 1 : Number(valor));
+  return fator(antes.fatorImportacao) !== fator(depois.fatorImportacao);
+}
+
+/**
+ * O fator de importacao so entrava quando a lista era lida (`converterParaReais` em coleta/moeda.js), e salvar o
+ * fornecedor nao mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. Agora o Salvar com outro fator
+ * refaz no banco o preco com impostos dos itens ja convertidos, o custo dos vinculos e os rascunhos de compra
+ * (`aplicarFatorNaLista`), SEM reler a lista nem o site (pedido do dono em 06/12/2026, Opcao 1).
+ *
+ * @returns {Promise<number|null>} custos de produto atualizados, ou null se falhou
+ */
+async function aplicarFatorNovo(fornecedor) {
+  try {
+    const { aplicarFatorNaLista } = await import("@/lib/coleta/banco");
+    return (await aplicarFatorNaLista(fornecedor)).custosAtualizados;
+  } catch (erro) {
+    // O cadastro ja foi salvo; o recalculo e um extra e nunca desfaz o Salvar.
+    console.error("[cadastros] fator de importacao nao aplicado:", erro?.message ?? erro);
+    return null;
+  }
+}
+
 /**
  * Cria (`id` nulo) ou atualiza um fornecedor, concorrente ou transportadora.
  * `slug` e o trecho da URL.
  */
-/** A moeda ou o fator de importacao do fornecedor mudou? (`Decimal` do Prisma compara pelo numero.) */
-function mudouOCambio(antes, depois) {
-  const fator = (valor) => (valor === null || valor === undefined ? null : Number(valor));
-  return antes.moedaLista !== depois.moedaLista || fator(antes.fatorImportacao) !== fator(depois.fatorImportacao);
-}
-
-/**
- * O fator de importacao so entra quando a lista e lida (`cambioDoFornecedor` em coleta/coletar.js), e salvar o
- * fornecedor nao relia nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2 (pedido do dono em 06/12/2026,
- * Opcao 1). Agora a troca da moeda ou do fator poe a lista dele na fila; a gravacao refaz o custo dos vinculos e os
- * rascunhos de compra (`atualizarCustosDosVinculos`). So a fonte com LISTA enviada, que se rele em segundos: a de site
- * seria uma varredura de horas disparada por um Salvar, e fica para a proxima varredura dela.
- *
- * @returns {Promise<boolean>} se a lista foi posta na fila
- */
-async function relerListaDoFornecedor(fornecedor) {
-  try {
-    const fonte = await prisma.fonteColeta.findFirst({
-      where: {
-        tipo: "FORNECEDOR",
-        ativa: true,
-        ...(fornecedor.fonteId
-          ? { id: fornecedor.fonteId }
-          : { nome: { equals: fornecedor.nome, mode: "insensitive" } }),
-      },
-      select: { id: true, nome: true, listaArquivos: true },
-    });
-    if (!fonte || !(fonte.listaArquivos?.length > 0)) return false;
-    const { enfileirar } = await import("@/lib/coleta/fila");
-    return (await enfileirar([fonte])) > 0;
-  } catch (erro) {
-    // O cadastro ja foi salvo; a releitura e um extra e nunca desfaz o Salvar.
-    console.error("[cadastros] releitura da lista do fornecedor:", erro?.message ?? erro);
-    return false;
-  }
-}
-
 export async function salvarParceiro(slug, id, _anterior, formData) {
   // O recurso sai do tipo da URL; tipo desconhecido cai no bloco inteiro e, logo abaixo, em "Cadastro desconhecido".
   const negado = await negarSemAcesso(recursoDaSecao(slug) ?? "tela.cadastros", "editar");
@@ -201,16 +189,16 @@ export async function salvarParceiro(slug, id, _anterior, formData) {
     }
     const antes =
       slug === "fornecedores" && id
-        ? await prisma.fornecedor.findUnique({ where: { id }, select: { moedaLista: true, fatorImportacao: true } })
+        ? await prisma.fornecedor.findUnique({ where: { id }, select: { fatorImportacao: true } })
         : null;
     const salvo = id
       ? await modelo.update({ where: { id }, data: dados })
       : await modelo.create({ data: dados });
 
-    const relendoLista = antes && mudouOCambio(antes, salvo) ? await relerListaDoFornecedor(salvo) : false;
+    const custosPeloFator = antes && mudouOFator(antes, salvo) ? await aplicarFatorNovo(salvo) : null;
 
     revalidarCadastros();
-    return { ok: true, id: salvo.id, relendoLista };
+    return { ok: true, id: salvo.id, custosPeloFator };
   } catch (erro) {
     if (erro?.code === "P2002") {
       return {
