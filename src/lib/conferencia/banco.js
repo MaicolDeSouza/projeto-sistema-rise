@@ -712,18 +712,54 @@ export async function escolherComoVai(conferenciaId, comoVai, { login = null } =
   const lido = await lerParaAgir(conferenciaId);
   if (lido.erro) return recusar(lido, lido.erro);
   if (!COMO_VAI.has(comoVai)) return recusar(lido, "Escolha como a venda vai.");
-  if (comoVai !== "TRANSPORTADORA" && lido.envio && lido.envio.status !== "RASCUNHO") return recusar(lido, "Cancele a etiqueta antes.");
+  const presa = comoVai !== "TRANSPORTADORA" ? etiquetaComprada(lido.envio) : null;
+  if (presa) return recusar(lido, presa);
   await prisma.conferenciaDeVenda.update({ where: { id: lido.conferencia.id }, data: { comoVai, comoVaiPor: login } });
   return responder({ pedidoId: lido.pedido.id });
 }
 
 const LIMITE_DO_TEXTO = 60;
+const COMPRA_PELA_METADE = "Há uma compra de etiqueta pela metade: conclua ou cancele antes.";
+const SEM_SERVICO_VENDIDO = "Escolha o serviço na cotação do frete da venda.";
+
+/**
+ * A etiqueta do Melhor Envio ja comprada ou comprada pela metade, ou null. Um RASCUNHO com `idNoProvedor` e o carrinho criado
+ * (e talvez pago) no Melhor Envio: a compra falhou depois e a retomada continua dele; trocar o Como vai ou informar outra
+ * etiqueta o esqueceria la, pago. Uma so regra para as tres funcoes.
+ */
+function etiquetaComprada(envio, { comprada = "Cancele a etiqueta antes." } = {}) {
+  if (!envio) return null;
+  if (envio.status !== "RASCUNHO") return comprada;
+  return envio.idNoProvedor ? COMPRA_PELA_METADE : null;
+}
+
+const semAcento = (texto) => String(texto ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+const palavras = (texto) => semAcento(texto).split(/[^a-z0-9]+/).filter(Boolean);
+
+/**
+ * O servico cotado que e o que o cliente comprou, pelo nome (sem caixa nem acento): o nome igual primeiro; depois o que tem
+ * TODAS as palavras do nome da cotacao entre as do vendido ("SEDEX Hoje" serve ao SEDEX). Nunca por pedaco de palavra: o PAC
+ * esta dentro de "Package" e nao e o mesmo servico.
+ */
+function servicoVendido(servicos, vendido) {
+  const alvo = palavras(vendido);
+  if (!alvo.length) return null;
+  const igual = (lista) => lista.length === alvo.length && lista.every((palavra, posicao) => palavra === alvo[posicao]);
+  return (
+    servicos.find((s) => igual(palavras(s.servicoNome)) || igual(palavras(`${s.transportadora ?? ""} ${s.servicoNome ?? ""}`))) ??
+    servicos.find((s) => {
+      const nome = palavras(s.servicoNome);
+      return nome.length > 0 && nome.every((palavra) => alvo.includes(palavra));
+    }) ??
+    null
+  );
+}
 
 /**
  * Prepara a compra da etiqueta do Melhor Envio com a chave da nota: grava o rascunho do envio do pedido com a embalagem e o
  * peso da conferencia e o confere como NF-e. So o passo "Gerar etiqueta" aberto do modelo dos passos (Bling por
  * transportadora) chega aqui; ML, Loja Integrada por transportadora e motoboy/retirada voltam com o motivo do proprio passo.
- * O servico e o que a pessoa ja cotou no pedido, ou o mais barato que se compra pela API; a janela de compra mostra o valor
+ * O servico e o que a pessoa ja cotou no pedido ou o que o cliente comprou (sem igual, nada e escolhido); a janela mostra o valor
  * e o saldo antes de gastar. `travas` so o teste injeta.
  * @returns {Promise<{ ok: true, envioId: string, conferencia: object } | { ok: false, erro: string, conferencia: object|null }>}
  */
@@ -734,6 +770,9 @@ export async function prepararEtiquetaDaConferencia(conferenciaId, { login = nul
   if (!passo) return recusar(lido, "Esta venda não compra etiqueta no Melhor Envio.");
   if (passo.estado === "feito") return recusar(lido, lido.conferencia.etiquetaManual ? "A etiqueta já foi informada à mão." : "A etiqueta já foi comprada.");
   if (passo.estado !== "aberto") return recusar(lido, passo.motivo);
+
+  const meio = etiquetaComprada(lido.envio, { comprada: "A etiqueta já foi comprada." });
+  if (meio) return recusar(lido, meio);
 
   const { conferencia, pedido } = lido;
   const nf = pedido.nf;
@@ -762,9 +801,11 @@ export async function prepararEtiquetaDaConferencia(conferenciaId, { login = nul
     const cep = String(pedido.enderecoDeEntrega?.cep ?? "").replace(/\D/g, "");
     const cotacao = await cotarFrete({ cepDestino: cep, caixaId: embalagem.id, pesoKg, valorDeclarado: pacote.valorDeclarado });
     if (!cotacao.ok) return recusar(lido, cotacao.erro ?? Object.values(cotacao.erros ?? {})[0] ?? "Não foi possível cotar o frete.");
-    // `atendem` ja vem do mais barato ao mais caro; a Azul Cargo nao se compra pela API.
-    servico = cotacao.atendem.find((item) => servicoCompravel({ transportadora: item.transportadora }).ok);
-    if (!servico) return recusar(lido, "Nenhum serviço do Melhor Envio atende este pacote.");
+    // So o servico que o cliente comprou (a Azul Cargo nao se compra pela API): escolher outro seria mandar mais lento ou mais
+    // caro sem ninguem ver. Sem servico igual, a pessoa escolhe na cotacao da venda.
+    const compraveis = cotacao.atendem.filter((item) => servicoCompravel({ transportadora: item.transportadora }).ok);
+    servico = servicoVendido(compraveis, pedido.envio?.servico);
+    if (!servico) return { ...(await recusar(lido, SEM_SERVICO_VENDIDO)), link: `/pedidos/${pedido.id}?aba=envio` };
     cotadoEm = cotacao.cotadoEm;
   }
 
@@ -772,7 +813,7 @@ export async function prepararEtiquetaDaConferencia(conferenciaId, { login = nul
   if (!rascunho.ok) return recusar(lido, rascunho.erro);
   const conferido = await conferirPacote(rascunho.envio.id, { tipoDeDocumento: "NFE", chaveNfe: chave, caixaId: embalagem.id, pesoKg }, login);
   if (!conferido.ok) return recusar(lido, conferido.erro ?? Object.values(conferido.erros ?? {})[0] ?? "Não foi possível conferir o pacote.");
-  return { ...(await responder({ pedidoId: pedido.id })), envioId: rascunho.envio.id };
+  return { ...(await responder({ pedidoId: pedido.id })), envioId: rascunho.envio.id, servico: servico.servicoNome };
 }
 
 /**
@@ -785,7 +826,8 @@ export async function informarEtiqueta(conferenciaId, { rastreio, transportadora
   if (lido.erro) return recusar(lido, lido.erro);
   if (lido.pedido.origem === "MERCADO_LIVRE") return recusar(lido, "A etiqueta do Mercado Livre é dele: próxima entrega.");
   if (lido.comoVai !== "TRANSPORTADORA") return recusar(lido, "Só a venda por transportadora tem etiqueta para informar.");
-  if (lido.envio && lido.envio.status !== "RASCUNHO") return recusar(lido, "A etiqueta já foi comprada no Rise.");
+  const presa = etiquetaComprada(lido.envio, { comprada: "A etiqueta já foi comprada no Rise." });
+  if (presa) return recusar(lido, presa);
   const codigo = String(rastreio ?? "").trim().replace(/\s+/g, " ");
   if (!codigo || codigo.length > LIMITE_DO_TEXTO) return recusar(lido, "Informe o código de rastreio.");
   const nome = String(transportadora ?? "").trim().replace(/\s+/g, " ").slice(0, LIMITE_DO_TEXTO);

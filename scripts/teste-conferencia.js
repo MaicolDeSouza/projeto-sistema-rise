@@ -1470,15 +1470,43 @@ try {
 
         // ---- Preparar a etiqueta com a chave da nota
         {
-          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "PAC" } });
           const r = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
           const envio = await lerEnvioDoPedido(v.pedidoId);
           conferir("preparar: grava NFE e a chave no envio do pedido", [r.ok, r.envioId === envio?.id, envio?.tipoDeDocumento, envio?.chaveNfe, envio?.status], [true, true, "NFE", CHAVE, "RASCUNHO"]);
           conferir("preparar: pacote da embalagem e peso da conferência, conferido", [envio?.caixaDeEnvioId, envio?.pesoKg, envio?.medidaConferida, envio?.comprimentoCm], [caixaNF.id, 1, true, 20]);
-          conferir("preparar: serviço mais barato que se compra pela API", [envio?.servicoId, envio?.precoCotado], ["1", 20]);
+          conferir("preparar: o serviço que o cliente comprou (PAC) e o nome na resposta", [envio?.servicoId, envio?.precoCotado, r.servico], ["1", 20, "PAC"]);
           const denovo = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
           conferir("preparar de novo: o mesmo envio, sem outro", [denovo.envioId === envio.id, await prisma.envio.count({ where: { pedidoDeVendaId: v.pedidoId } })], [true, 1]);
           conferir("preparar: devolve o retrato com o envio para a janela", [r.conferencia?.envioDoRise?.id === envio.id, "remetente" in (r.conferencia?.envioDoRise ?? {})], [true, false]);
+        }
+        {
+          // O servico vendido manda, mesmo com outro mais barato; sem igual, nada e escolhido e a venda indica onde escolher.
+          const sedex = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Sedex", transportadora: "Correios" } });
+          const rs = await prepararEtiquetaDaConferencia(sedex.conferenciaId, { login: "ana", travas: travasAbertas });
+          const es = await lerEnvioDoPedido(sedex.pedidoId);
+          conferir("preparar: venda SEDEX recebe SEDEX, mesmo com o PAC mais barato", [rs.ok, es?.servicoId, es?.precoCotado, rs.servico], [true, "2", 30, "SEDEX"]);
+          const jadlog = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Jadlog .Package" } });
+          const rj = await prepararEtiquetaDaConferencia(jadlog.conferenciaId, { login: "ana", travas: travasAbertas });
+          conferir("preparar: sem serviço igual, recusa com o link da aba Envio e nenhum envio", [rj.ok, rj.erro, rj.link, await prisma.envio.count({ where: { pedidoDeVendaId: jadlog.pedidoId } })], [false, "Escolha o serviço na cotação do frete da venda.", `/pedidos/${jadlog.pedidoId}?aba=envio`, 0]);
+          const semServico = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const rn = await prepararEtiquetaDaConferencia(semServico.conferenciaId, { login: "ana", travas: travasAbertas });
+          conferir("preparar: venda sem serviço também não escolhe", [rn.ok, rn.link, await prisma.envio.count({ where: { pedidoDeVendaId: semServico.pedidoId } })], [false, `/pedidos/${semServico.pedidoId}?aba=envio`, 0]);
+          const azul = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Azul" } });
+          conferir("preparar: serviço que não se compra pela API não é escolhido", (await prepararEtiquetaDaConferencia(azul.conferenciaId, { login: "ana", travas: travasAbertas })).ok, false);
+        }
+        {
+          // Compra pela metade (RASCUNHO com carrinho no Melhor Envio): nada troca nem esquece a etiqueta paga.
+          const pela = "Há uma compra de etiqueta pela metade: conclua ou cancele antes.";
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "PAC" } });
+          await envioRise(v, { status: "RASCUNHO", idNoProvedor: "zz-carrinho-pago" });
+          const i = await informarEtiqueta(v.conferenciaId, { rastreio: "X1" }, { login: "ana" });
+          conferir("informar etiqueta com compra pela metade: recusado e nada gravado", [i.ok, i.erro, (await confDe(v)).etiquetaManual], [false, pela, null]);
+          const m = await escolherComoVai(v.conferenciaId, "MOTOBOY", { login: "ana" });
+          conferir("Como vai com compra pela metade: recusado", [m.ok, m.erro, (await confDe(v)).comoVai], [false, pela, null]);
+          const pr = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
+          conferir("preparar com compra pela metade: recusado", [pr.ok, pr.erro], [false, pela]);
+          conferir("continuar na transportadora vale", (await escolherComoVai(v.conferenciaId, "TRANSPORTADORA", { login: "ana" })).ok, true);
         }
         {
           const rascunho = await venda({ conferencia: { notaImpressaEm: new Date() } });
@@ -1569,7 +1597,7 @@ try {
 
         // ---- Saldo curto na compra: o saldo lido e o link
         {
-          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "PAC" } });
           const prep = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
           const antesDaTrava = config.travas.freteCompra;
           config.travas.freteCompra = true;
