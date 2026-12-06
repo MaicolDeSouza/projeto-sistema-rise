@@ -714,11 +714,16 @@ export async function salvarPadraoDasFixas(despesas) {
 
 // ---------- o que a tela mostra de cada item ----------
 
+// O fornecedor de quem o produto e comprado hoje: o vinculo padrao; sem padrao, o fornecedor em rascunho do Bling
+// (a mesma regra da aba Fornecedores, `rascunhoVale`). Vai na bolha do "Vale importar?" ao lado do custo de hoje.
+const SELECAO_DO_FORNECEDOR_ATUAL = { fornecedorRascunho: true, fornecedores: { where: { padrao: true }, take: 1, select: { fornecedor: { select: { nome: true } } } } };
+const fornecedorAtual = (p) => p?.fornecedores?.[0]?.fornecedor?.nome ?? p?.fornecedorRascunho?.nome ?? null;
+
 /**
  * Foto, nome e codigo no Rise, custo de hoje e fator de cada item, so para a tela (nada disso entra na conta).
  * Foto: a primeira do produto do Rise; sem vinculo, a miniatura do item na lista do fornecedor. O fator converte o custo
  * do Rise (por unidade do Rise) para a unidade do fornecedor: o do item do pedido de origem, senao o do vinculo.
- * @returns {Promise<{ [itemId: string]: { fotoUrl, sku, nome, custo, fator } }>}
+ * @returns {Promise<{ [itemId: string]: { fotoUrl, sku, nome, custo, fornecedorAtual, fator } }>}
  */
 export async function infoDosItens(estudoId) {
   const estudo = await prisma.estudoImportacao.findUnique({
@@ -732,7 +737,7 @@ export async function infoDosItens(estudoId) {
     idsProdutos.length
       ? prisma.produto.findMany({
           where: { id: { in: idsProdutos } },
-          select: { id: true, sku: true, tituloBase: true, custo: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
+          select: { id: true, sku: true, tituloBase: true, custo: true, ...SELECAO_DO_FORNECEDOR_ATUAL, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
         })
       : [],
     idsColetados.length ? prisma.produtoColetado.findMany({ where: { id: { in: idsColetados } }, select: { id: true, miniatura: true } }) : [],
@@ -754,6 +759,7 @@ export async function infoDosItens(estudoId) {
           sku: p?.sku ?? null,
           nome: p?.tituloBase ?? null,
           custo: num(p?.custo),
+          fornecedorAtual: fornecedorAtual(p),
           fator,
         },
       ];
@@ -768,7 +774,7 @@ export async function infoDosProdutos(produtoIds, fornecedorId) {
   const [produtos, vinculos] = await Promise.all([
     prisma.produto.findMany({
       where: { id: { in: ids } },
-      select: { id: true, sku: true, tituloBase: true, custo: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
+      select: { id: true, sku: true, tituloBase: true, custo: true, ...SELECAO_DO_FORNECEDOR_ATUAL, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
     }),
     fornecedorId ? prisma.produtoFornecedor.findMany({ where: { fornecedorId, produtoId: { in: ids } }, select: { produtoId: true, fator: true }, orderBy: { criadoEm: "asc" } }) : [],
   ]);
@@ -780,6 +786,7 @@ export async function infoDosProdutos(produtoIds, fornecedorId) {
         sku: p.sku,
         nome: p.tituloBase,
         custo: num(p.custo),
+        fornecedorAtual: fornecedorAtual(p),
         fator: fatorDoItem(vinculos.find((v) => v.produtoId === p.id)),
       },
     ]),

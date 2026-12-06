@@ -492,7 +492,7 @@ export default function AbaComparativo({
                         <td className="py-1 pr-2">
                           <FotoDoItem url={info?.fotoUrl} alt={item.descricao} tamanho="h-8 w-8" />
                         </td>
-                        <td className={`min-w-56 py-1.5 pr-3 ${simulado ? "line-through" : ""}`}>
+                        <td className={`w-full min-w-56 max-w-0 py-1.5 pr-3 ${simulado ? "line-through" : ""}`}>
                           <span className="block">{item.descricao || "—"}</span>
                           <NomeNoRise info={info} produtoId={item.produtoId} />
                         </td>
@@ -539,12 +539,21 @@ export default function AbaComparativo({
                         >
                           {l.volumeParte === null ? "—" : porcento(l.volumeParte)}
                         </td>
-                        <td
-                          className="whitespace-nowrap py-1.5 pl-3 text-center"
-                          title={l.vale ? `Importado: ${emDinheiro(l.porUnidadeDoRise)} por unidade do Rise · custo hoje ${emDinheiro(l.custoHoje)}` : undefined}
-                        >
-                          {l.vale === "SIM" && <span className="font-semibold text-emerald-700">✓</span>}
-                          {l.vale === "NAO" && <span className="font-semibold text-red-600">✗</span>}
+                        <td className="whitespace-nowrap py-1.5 pl-3 text-center">
+                          {l.vale && (
+                            <BolhaDeAjuda
+                              variante="inline-direita"
+                              texto={
+                                <>
+                                  <span className="block">Custo hoje no Rise: {emDinheiro(l.custoHoje)}</span>
+                                  <span className="block">Fornecedor atual: {info?.fornecedorAtual ?? "sem fornecedor padrão"}</span>
+                                  <span className="block">Importado: {emDinheiro(l.porUnidadeDoRise)} por unidade do Rise</span>
+                                </>
+                              }
+                            >
+                              <span className={`cursor-help px-1 font-semibold ${l.vale === "SIM" ? "text-emerald-700" : "text-red-600"}`}>{l.vale === "SIM" ? "✓" : "✗"}</span>
+                            </BolhaDeAjuda>
+                          )}
                         </td>
                       </tr>
                     );
