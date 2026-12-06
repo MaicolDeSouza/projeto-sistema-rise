@@ -6,6 +6,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, FileTe
 import { tirarItensDoPedidoAcao } from "@/app/compras/importacao/acoes";
 import Pergunta from "@/components/compras/Pergunta";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
+import { contraOEstudo } from "@/lib/importacao/fornecedoresDoItem";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
 import { totalEmReais, volumesDosItens } from "@/lib/importacao/automaticos";
@@ -71,6 +72,56 @@ function Ordenavel({ coluna, ordem, aoOrdenar, children, className = "" }) {
         <Icone size={12} aria-hidden="true" className={ativa ? "" : "opacity-40"} />
       </button>
     </th>
+  );
+}
+
+const TEXTO_DO_ESTOQUE = {
+  "em-estoque": (f) => (f.quantidade ? `em estoque (${f.quantidade})` : "em estoque"),
+  "sem-estoque": () => "sem estoque",
+  "a-chegar": (f) => `a chegar (${f.aChegar})`,
+  "fora-da-coleta": () => "fora da lista",
+  "nao-informado": () => "estoque não informado",
+};
+// Fundo escuro da bolha: os tons claros.
+const COR_DO_ESTOQUE = { "em-estoque": "text-emerald-300", "sem-estoque": "text-red-300", "a-chegar": "text-amber-300", "fora-da-coleta": "text-red-300", "nao-informado": "text-slate-400" };
+
+/**
+ * O texto da bolha do "Vale importar?": o custo importado e, embaixo, ate 3 fornecedores do produto do menor para o maior
+ * custo, com o atual marcado, quanto cada um esta acima (seta para cima, verde: importar compensa contra ele) ou abaixo
+ * (seta para baixo, vermelho) do importado, e o estoque da ultima varredura. O dono decide por aqui se ainda compensa
+ * trazer quando o fornecedor mais barato esta sem estoque.
+ */
+function FornecedoresDoItem({ importado, custoHoje, fornecedores }) {
+  return (
+    <span className="grid grid-cols-[auto_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5 tabular-nums">
+      <span className="font-semibold">Importado</span>
+      <span className="text-right font-semibold">{emDinheiro(importado)}</span>
+      <span className="col-span-2 text-slate-400">por unidade do Rise</span>
+      {fornecedores.length === 0 && (
+        <>
+          <span className="mt-1">Custo hoje no Rise</span>
+          <span className="mt-1 text-right">{emDinheiro(custoHoje)}</span>
+          <span className="col-span-2 mt-1 text-slate-400">sem fornecedor vinculado</span>
+        </>
+      )}
+      {fornecedores.map((f, n) => {
+        const contra = contraOEstudo(f.custo, importado);
+        const topo = n === 0 ? "mt-1 border-t border-slate-600 pt-1" : "";
+        return (
+          <Fragment key={`${f.nome}-${n}`}>
+            <span className={topo}>
+              {f.nome}
+              {f.atual && <span className="text-slate-400"> (atual)</span>}
+            </span>
+            <span className={`text-right ${topo}`}>{f.custo === null ? "—" : emDinheiro(f.custo)}</span>
+            <span className={`${topo} ${!contra || contra.direcao === "igual" ? "text-slate-400" : contra.direcao === "acima" ? "text-emerald-300" : "text-red-300"}`}>
+              {!contra ? "" : contra.direcao === "igual" ? "(=)" : `(${contra.direcao === "acima" ? "↑" : "↓"} ${porcento(contra.fracao)})`}
+            </span>
+            <span className={`${topo} ${COR_DO_ESTOQUE[f.estoque]}`}>{TEXTO_DO_ESTOQUE[f.estoque](f)}</span>
+          </Fragment>
+        );
+      })}
+    </span>
   );
 }
 
@@ -543,12 +594,9 @@ export default function AbaComparativo({
                           {l.vale && (
                             <BolhaDeAjuda
                               variante="inline-direita"
+                              largura="max-w-[28rem]"
                               texto={
-                                <>
-                                  <span className="block">Custo hoje no Rise: {emDinheiro(l.custoHoje)}</span>
-                                  <span className="block">Fornecedor atual: {info?.fornecedorAtual ?? "sem fornecedor padrão"}</span>
-                                  <span className="block">Importado: {emDinheiro(l.porUnidadeDoRise)} por unidade do Rise</span>
-                                </>
+                                <FornecedoresDoItem importado={l.porUnidadeDoRise} custoHoje={l.custoHoje} fornecedores={info?.fornecedores ?? []} />
                               }
                             >
                               <span className={`cursor-help px-1 font-semibold ${l.vale === "SIM" ? "text-emerald-700" : "text-red-600"}`}>{l.vale === "SIM" ? "✓" : "✗"}</span>

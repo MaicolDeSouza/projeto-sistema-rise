@@ -1,3 +1,6 @@
+import { estoqueDosFornecedores } from "@/lib/estoqueDoFornecedor";
+import { rascunhoVale } from "@/lib/fornecedorRascunho";
+import { escolherFornecedores, estoqueDoVinculo } from "@/lib/importacao/fornecedoresDoItem";
 import { prisma } from "@/lib/db";
 import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
@@ -714,16 +717,36 @@ export async function salvarPadraoDasFixas(despesas) {
 
 // ---------- o que a tela mostra de cada item ----------
 
-// O fornecedor de quem o produto e comprado hoje: o vinculo padrao; sem padrao, o fornecedor em rascunho do Bling
-// (a mesma regra da aba Fornecedores, `rascunhoVale`). Vai na bolha do "Vale importar?" ao lado do custo de hoje.
-const SELECAO_DO_FORNECEDOR_ATUAL = { fornecedorRascunho: true, fornecedores: { where: { padrao: true }, take: 1, select: { fornecedor: { select: { nome: true } } } } };
-const fornecedorAtual = (p) => p?.fornecedores?.[0]?.fornecedor?.nome ?? p?.fornecedorRascunho?.nome ?? null;
+// Os fornecedores do produto para a bolha do "Vale importar?": custo por unidade do Rise de cada vinculo, qual e o atual
+// (o padrao; sem padrao, o rascunho do Bling, a regra da aba Fornecedores) e o estoque da ultima varredura de cada um.
+const SELECAO_DOS_FORNECEDORES = {
+  fornecedorRascunho: true,
+  fornecedores: { select: { id: true, padrao: true, precoCusto: true, codigo: true, link: true, descricao: true, fornecedor: { select: { nome: true } } } },
+};
+
+/** Por produto, ate 3 fornecedores do menor para o maior custo: { [produtoId]: [{ nome, custo, atual, estoque, quantidade, aChegar }] }. */
+async function fornecedoresDosProdutos(produtos) {
+  const vinculos = produtos.flatMap((p) => p.fornecedores.map((v) => ({ id: v.id, nome: v.fornecedor.nome, codigo: v.codigo, link: v.link, descricao: v.descricao })));
+  // `estoqueDosFornecedores` le no maximo 100 vinculos por chamada.
+  const lotes = [];
+  for (let n = 0; n < vinculos.length; n += 100) lotes.push(vinculos.slice(n, n + 100));
+  const lidos = Object.assign({}, ...(await Promise.all(lotes.map((lote) => estoqueDosFornecedores(lote)))).map((r) => r.itens ?? {}));
+  return Object.fromEntries(
+    produtos.map((p) => {
+      const lista = p.fornecedores.map((v) => ({ nome: v.fornecedor.nome, custo: num(v.precoCusto), atual: v.padrao, ...estoqueDoVinculo(lidos[v.id]) }));
+      if (rascunhoVale(p.fornecedores, p.fornecedorRascunho)) {
+        lista.push({ nome: p.fornecedorRascunho.nome, custo: num(p.fornecedorRascunho.precoCusto), atual: true, ...estoqueDoVinculo(null) });
+      }
+      return [p.id, escolherFornecedores(lista)];
+    }),
+  );
+}
 
 /**
  * Foto, nome e codigo no Rise, custo de hoje e fator de cada item, so para a tela (nada disso entra na conta).
  * Foto: a primeira do produto do Rise; sem vinculo, a miniatura do item na lista do fornecedor. O fator converte o custo
  * do Rise (por unidade do Rise) para a unidade do fornecedor: o do item do pedido de origem, senao o do vinculo.
- * @returns {Promise<{ [itemId: string]: { fotoUrl, sku, nome, custo, fornecedorAtual, fator } }>}
+ * @returns {Promise<{ [itemId: string]: { fotoUrl, sku, nome, custo, fornecedores, fator } }>}
  */
 export async function infoDosItens(estudoId) {
   const estudo = await prisma.estudoImportacao.findUnique({
@@ -737,7 +760,7 @@ export async function infoDosItens(estudoId) {
     idsProdutos.length
       ? prisma.produto.findMany({
           where: { id: { in: idsProdutos } },
-          select: { id: true, sku: true, tituloBase: true, custo: true, ...SELECAO_DO_FORNECEDOR_ATUAL, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
+          select: { id: true, sku: true, tituloBase: true, custo: true, ...SELECAO_DOS_FORNECEDORES, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
         })
       : [],
     idsColetados.length ? prisma.produtoColetado.findMany({ where: { id: { in: idsColetados } }, select: { id: true, miniatura: true } }) : [],
@@ -747,6 +770,7 @@ export async function infoDosItens(estudoId) {
       : [],
   ]);
   const produtoPorId = new Map(produtos.map((p) => [p.id, p]));
+  const fornecedoresPorId = await fornecedoresDosProdutos(produtos);
   const miniaturaPorId = new Map(coletados.map((c) => [c.id, c.miniatura]));
   return Object.fromEntries(
     estudo.itens.map((i) => {
@@ -759,7 +783,7 @@ export async function infoDosItens(estudoId) {
           sku: p?.sku ?? null,
           nome: p?.tituloBase ?? null,
           custo: num(p?.custo),
-          fornecedorAtual: fornecedorAtual(p),
+          fornecedores: p ? fornecedoresPorId[p.id] : [],
           fator,
         },
       ];
@@ -774,10 +798,11 @@ export async function infoDosProdutos(produtoIds, fornecedorId) {
   const [produtos, vinculos] = await Promise.all([
     prisma.produto.findMany({
       where: { id: { in: ids } },
-      select: { id: true, sku: true, tituloBase: true, custo: true, ...SELECAO_DO_FORNECEDOR_ATUAL, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
+      select: { id: true, sku: true, tituloBase: true, custo: true, ...SELECAO_DOS_FORNECEDORES, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } },
     }),
     fornecedorId ? prisma.produtoFornecedor.findMany({ where: { fornecedorId, produtoId: { in: ids } }, select: { produtoId: true, fator: true }, orderBy: { criadoEm: "asc" } }) : [],
   ]);
+  const fornecedoresPorId = await fornecedoresDosProdutos(produtos);
   return Object.fromEntries(
     produtos.map((p) => [
       p.id,
@@ -786,7 +811,7 @@ export async function infoDosProdutos(produtoIds, fornecedorId) {
         sku: p.sku,
         nome: p.tituloBase,
         custo: num(p.custo),
-        fornecedorAtual: fornecedorAtual(p),
+        fornecedores: fornecedoresPorId[p.id],
         fator: fatorDoItem(vinculos.find((v) => v.produtoId === p.id)),
       },
     ]),
