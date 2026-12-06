@@ -518,6 +518,20 @@ const MENSAGENS_DO_XML = Object.freeze({
   outraNota: (numero) => `Esta venda já tem a nota ${numero ?? ""} autorizada.`.replace("  ", " "),
 });
 
+/**
+ * Os arquivos (XML e PDF) da nota informada a mao que VALEM para a nota atual da venda, ou null. `notaArquivos` carrega a
+ * chave dos arquivos; se a nota do pedido mudou depois (a leitura do canal trouxe outra, pela rotina de 5 min, pelo Buscar
+ * nota ou pela releitura), os arquivos sao de outra nota e nunca devem ir ao cliente. Quem usa os arquivos (o e-mail) passa
+ * por aqui, nunca le `notaArquivos` direto. `pedido` so precisa de `nf`.
+ * @returns {{ chave: string, xml: string, pdf: string|null } | null}
+ */
+export function arquivosDaNota(conferencia, pedido) {
+  const arquivos = conferencia?.notaArquivos;
+  const chave = pedido?.nf?.chave;
+  if (!arquivos?.xml || !arquivos.chave || !chave || arquivos.chave !== chave) return null;
+  return { chave: arquivos.chave, xml: arquivos.xml, pdf: arquivos.pdf ?? null };
+}
+
 const emBytes = (valor) => (valor ? Buffer.from(valor) : null);
 
 /**
@@ -607,7 +621,7 @@ export async function informarNotaPeloXml(conferenciaId, arquivos = {}, { login 
     });
     await tx.conferenciaDeVenda.update({
       where: { id: conferencia.id },
-      data: { notaOrigem: "MANUAL", notaArquivos: { xml: caminhoXml, pdf: caminhoPdf }, notaErro: null, notaIncerta: false, notaEm: new Date(), notaPor: login },
+      data: { notaOrigem: "MANUAL", notaArquivos: { chave: nota.chave, xml: caminhoXml, pdf: caminhoPdf }, notaErro: null, notaIncerta: false, notaEm: new Date(), notaPor: login },
     });
     return true;
   });

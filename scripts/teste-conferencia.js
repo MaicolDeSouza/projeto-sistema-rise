@@ -897,7 +897,7 @@ try {
       // -------------------------------------------------------------------------
       console.log("\nInformar nota pelo XML");
       {
-        const { informarNotaPeloXml } = await import("../src/lib/conferencia/banco.js");
+        const { informarNotaPeloXml, arquivosDaNota } = await import("../src/lib/conferencia/banco.js");
         const { lerDadosDaEmpresa } = await import("../src/lib/compras/empresa.js");
         const { lerPedidoDaOrigem } = await import("../src/lib/pedidos/leitura.js");
         const { aplicarPedidoLido } = await import("../src/lib/pedidos/banco.js");
@@ -941,6 +941,16 @@ try {
             await aplicarPedidoLido(lido, { cliente: clienteML() });
             const depois = await nfDe(v);
             conferir("a leitura sem nota não apaga a nota manual (R8)", [depois?.numero, depois?.chave, depois?.manual, depois?.idExterno], ["4521", chave, true, null]);
+
+            // Uma leitura do canal que traz OUTRA nota (chave B) troca a nota da venda: os arquivos da chave A nao podem
+            // continuar valendo (o e-mail ao cliente mandaria os arquivos de outra nota)
+            conferir("arquivos da nota valem enquanto a chave é a mesma", (arquivosDaNota(await confDe(v), { nf: depois }))?.xml, `dados/notas/${chave}.xml`);
+            const falsoB = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId, 21000000995)], notas: [notaAutorizada(21000000995, 4600)] });
+            const achouB = await buscarNotaDaConferencia(v.conferenciaId, { bling: falsoB });
+            const nfB = await nfDe(v);
+            conferir("o canal trouxe outra nota e ela vale", [achouB.achou, nfB?.chave === chave], [true, false]);
+            conferir("depois da troca de chave os arquivos antigos não são oferecidos", arquivosDaNota(await confDe(v), { nf: nfB }), null);
+            conferir("sem nota ou sem arquivos: nada", [arquivosDaNota(null, { nf: nfB }), arquivosDaNota({ notaArquivos: null }, { nf: nfB })], [null, null]);
           }
 
           // Com PDF: os dois arquivos; LI tambem recebe o gancho; ML nao
