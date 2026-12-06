@@ -87,9 +87,12 @@ bloqueio é por produto, em todos os produtos ATIVOS da loja (727 em 06/12/2026,
 - Liga e desliga nos mesmos instantes do ML (22/12 00:00 e 05/01 00:00), uma vez; a cada hora o Rise confere e refaz
   o que tiver sido desfeito (o Bling manda preço à LI).
 - O Sincronizar e o preço da LI pelo Rise (`gravarPreco`, promoções) mantêm `sob_consulta: true` durante as férias.
-- **A medir antes de implementar (no 180905, sensor de falta de filamento, 6 un., ~1 min, com o ok do dono):** se o botão de comprar some
-  na página pública e se o produto ainda entra no carrinho por link direto. Se não bloquear, o plano B é `ativo:
-  false` no produto (bloqueia com certeza, mas a página some por 11 dias).
+- **Medido em 06/12/2026 no 180905 (id 201817573), com o ok do dono, 6 segundos:** `PUT` com `sob_consulta: true` → 200;
+  em 5 s a página pública perdeu o botão de comprar e o preço, e o endereço do carrinho
+  (`/carrinho/produto/{id}/adicionar`) respondeu "Não é possível comprar produtos que estão sob consulta". Devolvido com
+  `sob_consulta: false` → 200, botão e preço de volta. O `promocional` "0.0000" voltou `null` (sem promoção nos dois).
+  O plano B (`ativo: false`) não é necessário.
+- **Não medido:** se o envio de preço do Bling à LI desfaz o `sob_consulta` (por isso a conferência de hora em hora).
 
 ## Shopee (quando a integração existir)
 
