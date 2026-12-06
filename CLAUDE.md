@@ -639,6 +639,11 @@ Levou o Salvar do fornecedor que não espera o recálculo do fator e, na bolha d
 importado, "↓ 47%") e a linha "Venda no Rise" com o lucro (markup) de cada caminho, verde a partir de 60%, âmbar de 30% a 60%,
 vermelho abaixo (`LucroNaBolha`; some sem preço de venda). Conferido: as 6 respostas de fora, o chat da loja e os 6 contêineres.
 
+**Deploy 06.12.2026.188 (commit `6e0b5dc2`, ramo `deploy-importacao`, 06/12/2026):** "Pode subir" do dono, sem migration; 105 s. A
+bolha do "Vale importar?" não quebra linha (`whitespace-nowrap`, `largura="max-w-none"`) e as porcentagens do Comparativo abaixo de
+1% têm duas casas (o volume do TMC2208, 20 peças de 3,6 cm³ em 0,2808 m³, aparecia "0%"; agora "0,03%"). Conferido: as 6 respostas
+de fora, o chat da loja e os 6 contêineres.
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
