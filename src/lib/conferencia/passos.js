@@ -64,9 +64,13 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
 }
 
 /**
- * Os passos da venda, nesta ordem. Quem nao tem o passo nao o recebe: motoboy nao compra etiqueta (sem `gerarEtiqueta`) e
- * retirada nao tem etiqueta nenhuma. Venda do ML ou da LI devolve os quatro passos todos fechados nesta entrega (a nota
- * delas e a proxima), para a lista ter sempre a mesma forma.
+ * Os passos da venda, nesta ordem. Quem nao tem o passo nao o recebe:
+ * - MOTOBOY e RETIRADA nao compram etiqueta (sem `gerarEtiqueta`); `imprimirEtiqueta` e a etiqueta do proprio Rise e abre
+ *   logo que a nota esta impressa (ruling R7).
+ * - ML: sem `imprimirNF` (a nota dele nao se imprime aqui); `gerarEtiqueta` e `imprimirEtiqueta` ficam fechados, porque a
+ *   etiqueta e do ML. `gerarNF` fica feito quando ha nota autorizada no pedido, senao fechado ("proxima entrega").
+ * - LI: `imprimirNF` e a etiqueta do Rise funcionam como no Bling; so a compra da etiqueta de TRANSPORTADORA (Enviali) fica
+ *   fechada.
  */
 export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   const c = conferencia ?? {};
@@ -76,22 +80,26 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   const nota = estadoDaNota({ conferencia: c, nf: pedido?.nf, travas, embalagem, origem });
   const gerarNF = passo("gerarNF", "Gerar NF", nota.estado, { ...(nota.detalhe && { detalhe: nota.detalhe }), ...(nota.motivo && { motivo: nota.motivo }) });
-
   const notaFeita = nota.estado === "feito";
 
   // Sem embalagem nada mais avanca, mas o que ja foi feito continua feito.
   const semEmbalagem = { estado: "fechado", motivo: "Escolha a embalagem." };
+  const comMotivo = (id, rotulo, p) => passo(id, rotulo, p.estado, { ...(p.detalhe && { detalhe: p.detalhe }), ...(p.motivo && { motivo: p.motivo }) });
+
+  const lista = [gerarNF];
 
   let imprimirNF;
   if (c.notaImpressaEm) imprimirNF = { estado: "feito" };
   else if (!embalagem) imprimirNF = semEmbalagem;
-  else if (NOTA_DA_ORIGEM[origem]) imprimirNF = { estado: "fechado", motivo: NOTA_DA_ORIGEM[origem] };
   else if (notaFeita) imprimirNF = { estado: "aberto" };
   else imprimirNF = { estado: "fechado", motivo: "Gere a nota primeiro." };
   const notaImpressa = imprimirNF.estado === "feito";
+  if (origem !== "MERCADO_LIVRE") lista.push(comMotivo("imprimirNF", "Imprimir NF", imprimirNF));
 
-  const lista = [gerarNF, passo("imprimirNF", "Imprimir NF", imprimirNF.estado, imprimirNF.motivo ? { motivo: imprimirNF.motivo } : {})];
-  if (comoVai === "RETIRADA") return lista;
+  const motivoDaNota = notaFeita ? "Imprima a nota primeiro." : "Gere a nota primeiro.";
+
+  // Etiqueta que o Rise nao compra: o ML tem a dele, e a da LI TRANSPORTADORA e do Enviali.
+  const etiquetaDeFora = origem === "MERCADO_LIVRE" ? "Etiqueta do Mercado Livre: próxima entrega." : origem === "LOJA_INTEGRADA" && comoVai === "TRANSPORTADORA" ? "Etiqueta do Enviali: próxima entrega." : null;
 
   let etiquetaGerada = false;
   if (comoVai === "TRANSPORTADORA") {
@@ -99,21 +107,23 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
     if (c.etiquetaManual) g = { estado: "feito", detalhe: "Etiqueta informada à mão" };
     else if (ETIQUETA_COMPRADA.has(envio?.status)) g = { estado: "feito", detalhe: "Etiqueta comprada" };
     else if (!embalagem) g = semEmbalagem;
-    else if (!notaImpressa) g = { estado: "fechado", motivo: NOTA_DA_ORIGEM[origem] ? "Gere a nota primeiro." : notaFeita ? "Imprima a nota primeiro." : "Gere a nota primeiro." };
+    else if (etiquetaDeFora) g = { estado: "fechado", motivo: etiquetaDeFora };
+    else if (!notaImpressa) g = { estado: "fechado", motivo: motivoDaNota };
     else if (travas?.etiqueta && travas.etiqueta.ok === false) g = { estado: "fechado", motivo: travas.etiqueta.motivo ?? MOTIVO_ETIQUETA_TRAVADA };
     else g = { estado: "aberto" };
     etiquetaGerada = g.estado === "feito";
-    lista.push(passo("gerarEtiqueta", "Gerar etiqueta", g.estado, { ...(g.detalhe && { detalhe: g.detalhe }), ...(g.motivo && { motivo: g.motivo }) }));
+    lista.push(comMotivo("gerarEtiqueta", "Gerar etiqueta", g));
   }
 
   let imprimirEtiqueta;
   if (c.etiquetaImpressaEm) imprimirEtiqueta = { estado: "feito" };
   else if (!embalagem) imprimirEtiqueta = semEmbalagem;
-  else if (comoVai === "MOTOBOY") {
-    // Sem compra: a etiqueta do pacote abre logo que a nota esta impressa.
-    imprimirEtiqueta = notaImpressa ? { estado: "aberto" } : { estado: "fechado", motivo: notaFeita ? "Imprima a nota primeiro." : "Gere a nota primeiro." };
-  } else imprimirEtiqueta = etiquetaGerada ? { estado: "aberto" } : { estado: "fechado", motivo: notaImpressa ? "Gere a etiqueta primeiro." : "Gere a nota primeiro." };
-  lista.push(passo("imprimirEtiqueta", "Imprimir etiqueta", imprimirEtiqueta.estado, imprimirEtiqueta.motivo ? { motivo: imprimirEtiqueta.motivo } : {}));
+  else if (origem === "MERCADO_LIVRE") imprimirEtiqueta = { estado: "fechado", motivo: etiquetaDeFora };
+  else if (comoVai !== "TRANSPORTADORA") {
+    // Sem compra: a etiqueta do Rise abre logo que a nota esta impressa.
+    imprimirEtiqueta = notaImpressa ? { estado: "aberto" } : { estado: "fechado", motivo: motivoDaNota };
+  } else imprimirEtiqueta = etiquetaGerada ? { estado: "aberto" } : { estado: "fechado", motivo: notaImpressa && !etiquetaDeFora ? "Gere a etiqueta primeiro." : notaImpressa ? etiquetaDeFora : motivoDaNota };
+  lista.push(comMotivo("imprimirEtiqueta", "Imprimir etiqueta", imprimirEtiqueta));
 
   return lista;
 }

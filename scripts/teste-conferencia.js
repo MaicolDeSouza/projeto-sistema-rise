@@ -385,17 +385,39 @@ try {
     conferir("motoboy: sem gerarEtiqueta, imprimirEtiqueta abre", estados(r), ["gerarNF:feito", "imprimirNF:feito", "imprimirEtiqueta:aberto"]);
     r = passos(conf({ comoVai: "MOTOBOY" }), pedidoBling({ nf: nota() }));
     conferir("motoboy: imprimirEtiqueta fechada antes da nota impressa", [por(r, "imprimirEtiqueta").estado, por(r, "imprimirEtiqueta").motivo], ["fechado", "Imprima a nota primeiro."]);
-    // Retirada: nao ha etiqueta nenhuma, so a nota.
-    conferir("retirada: só os passos da nota", passos(conf({ comoVai: "RETIRADA" }), pedidoBling()).map((x) => x.id), ["gerarNF", "imprimirNF"]);
-    conferir("Como vai da conferência vale mais que a sugestão", passos(conf({ comoVai: "MOTOBOY" }), pedidoBling({ envio: { tipo: "retirada" } })).some((x) => x.id === "imprimirEtiqueta"), true);
-    conferir("sem comoVai usa a sugestão (retirada)", passos(conf(), pedidoBling({ envio: { tipo: "retirada" } })).map((x) => x.id), ["gerarNF", "imprimirNF"]);
+    // Retirada: sem compra de etiqueta; a etiqueta do Rise imprime depois da nota (como o motoboy).
+    conferir("retirada: sem gerarEtiqueta, com imprimirEtiqueta", passos(conf({ comoVai: "RETIRADA" }), pedidoBling()).map((x) => x.id), ["gerarNF", "imprimirNF", "imprimirEtiqueta"]);
+    r = passos(conf({ comoVai: "RETIRADA", notaImpressaEm: agora }), pedidoBling({ nf: nota() }));
+    conferir("retirada: imprimirEtiqueta abre com a nota impressa", estados(r), ["gerarNF:feito", "imprimirNF:feito", "imprimirEtiqueta:aberto"]);
+    conferir("Como vai da conferência vale mais que a sugestão", passos(conf({ comoVai: "MOTOBOY" }), pedidoBling({ envio: { tipo: "retirada" } })).some((x) => x.id === "gerarEtiqueta"), false);
+    conferir("sem comoVai usa a sugestão (retirada)", passos(conf(), pedidoBling({ envio: { tipo: "retirada" } })).map((x) => x.id), ["gerarNF", "imprimirNF", "imprimirEtiqueta"]);
 
-    // ML e LI: a nota fica para a proxima entrega. Devolvemos os 4 passos, todos fechados.
-    r = passos(conf(), { origem: "MERCADO_LIVRE", envio: {}, nf: null });
-    conferir("ML: nota fechada", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota do Mercado Livre: próxima entrega."]);
-    conferir("ML: lista toda fechada", estados(r), ["gerarNF:fechado", "imprimirNF:fechado", "gerarEtiqueta:fechado", "imprimirEtiqueta:fechado"]);
-    r = passos(conf(), { origem: "LOJA_INTEGRADA", envio: {}, nf: null });
-    conferir("LI: nota fechada", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota da Loja Integrada: próxima entrega."]);
+    // ML e LI (ruling R7): sem nota autorizada o gerarNF fecha ("proxima entrega"); com ela fica feito.
+    const pedidoML = (extra = {}) => ({ origem: "MERCADO_LIVRE", envio: {}, nf: null, ...extra });
+    const pedidoLI = (extra = {}) => ({ origem: "LOJA_INTEGRADA", envio: {}, nf: null, ...extra });
+    r = passos(conf(), pedidoML());
+    conferir("ML sem nota: gerarNF fechado", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota do Mercado Livre: próxima entrega."]);
+    conferir("ML: sem o passo imprimirNF", r.map((x) => x.id), ["gerarNF", "gerarEtiqueta", "imprimirEtiqueta"]);
+    conferir("ML: etiquetas fechadas com o motivo do ML", r.slice(1).map((x) => [x.estado, x.motivo]), Array(2).fill(["fechado", "Etiqueta do Mercado Livre: próxima entrega."]));
+    r = passos(conf(), pedidoML({ nf: nota() }));
+    conferir("ML com nota autorizada: gerarNF feito", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["feito", "Nota 4182, série 1"]);
+    r = passos(conf({ notaImpressaEm: agora }), pedidoML({ nf: nota() }));
+    conferir("ML: etiquetas seguem fechadas mesmo com a nota", r.slice(1).map((x) => x.estado), ["fechado", "fechado"]);
+
+    r = passos(conf(), pedidoLI());
+    conferir("LI sem nota: gerarNF fechado", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota da Loja Integrada: próxima entrega."]);
+    conferir("LI sem nota: imprimirNF fechado", [por(r, "imprimirNF").estado, por(r, "imprimirNF").motivo], ["fechado", "Gere a nota primeiro."]);
+    r = passos(conf(), pedidoLI({ nf: nota() }));
+    conferir("LI com nota autorizada: gerarNF feito e imprimirNF aberto", [por(r, "gerarNF").estado, por(r, "imprimirNF").estado], ["feito", "aberto"]);
+    r = passos(conf({ notaImpressaEm: agora }), pedidoLI({ nf: nota() }));
+    conferir("LI nota impressa: imprimirNF feito", por(r, "imprimirNF").estado, "feito");
+    conferir("LI transportadora: gerarEtiqueta fechado com o motivo do Enviali", [por(r, "gerarEtiqueta").estado, por(r, "gerarEtiqueta").motivo], ["fechado", "Etiqueta do Enviali: próxima entrega."]);
+    for (const como of ["MOTOBOY", "RETIRADA"]) {
+      r = passos(conf({ comoVai: como }), pedidoLI({ nf: nota() }));
+      conferir(`LI ${como} sem nota impressa: etiqueta do Rise fechada`, [por(r, "imprimirEtiqueta").estado, por(r, "imprimirEtiqueta").motivo], ["fechado", "Imprima a nota primeiro."]);
+      r = passos(conf({ comoVai: como, notaImpressaEm: agora }), pedidoLI({ nf: nota() }));
+      conferir(`LI ${como} com nota impressa: etiqueta do Rise abre`, estados(r), ["gerarNF:feito", "imprimirNF:feito", "imprimirEtiqueta:aberto"]);
+    }
 
     // Travas (dado calculado por quem chama)
     const notaNegada = { nota: { ok: false, motivo: "Emissão de nota desligada (NFE_EMISSAO)." }, etiqueta: { ok: true } };
