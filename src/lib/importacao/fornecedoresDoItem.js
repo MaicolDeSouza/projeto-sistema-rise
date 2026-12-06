@@ -49,3 +49,18 @@ export function contraOEstudo(custo, importado) {
   if (Math.abs(diferenca) < 0.005) return { direcao: "igual", fracao: 0 };
   return { direcao: diferenca > 0 ? "acima" : "abaixo", fracao: Math.abs(diferenca) / custo };
 }
+
+/**
+ * Os concorrentes que vendem ABAIXO do custo importado e estao em estoque, do mais barato, ate `maximo` (pedido do dono
+ * em 06/12/2026, Opcao 2: aparecem na bolha do "Vale importar?" e acendem o "!" do item). O preco e o de venda deles, o
+ * NORMAL (regra do projeto): abaixo do custo importado, a loja nao compete com eles nem vendendo sem lucro. "Nao
+ * informado" fica de fora: o dono pediu os que "tenham em estoque".
+ * @param {Array<{ nome: string, preco: number|null, estoque: string }>} lista
+ */
+export function concorrentesMaisBaratos(lista, importado, maximo = 3) {
+  if (!(importado > 0)) return [];
+  return (lista ?? [])
+    .filter((c) => c.estoque === "em-estoque" && contraOEstudo(c.preco, importado)?.direcao === "abaixo")
+    .sort((a, b) => a.preco - b.preco)
+    .slice(0, maximo);
+}

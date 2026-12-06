@@ -26,7 +26,7 @@ const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao
 
 // ---------- fornecedores do item (bolha do "Vale importar?") ----------
 {
-  const { escolherFornecedores, estoqueDoVinculo, contraOEstudo } = await import("../src/lib/importacao/fornecedoresDoItem.js");
+  const { escolherFornecedores, estoqueDoVinculo, contraOEstudo, concorrentesMaisBaratos } = await import("../src/lib/importacao/fornecedoresDoItem.js");
   const f = (nome, custo, atual = false) => ({ nome, custo, atual });
   conferir("fornecedores: do menor para o maior, sem custo no fim", escolherFornecedores([f("B", 12), f("S", null), f("A", 10)]).map((x) => x.nome), ["A", "B", "S"]);
   conferir("fornecedores: no maximo 3", escolherFornecedores([f("D", 4), f("C", 3), f("B", 2), f("A", 1)]).map((x) => x.nome), ["A", "B", "C"]);
@@ -35,6 +35,14 @@ const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao
   conferir("contra o estudo: fornecedor mais barato e abaixo, importado 25% acima dele", contraOEstudo(16, 20), { direcao: "abaixo", fracao: 0.25 });
   conferir("contra o estudo: a Fortek a R$7,84 contra R$14,66 importado = +87%", Math.round(contraOEstudo(7.84, 14.66).fracao * 100), 87);
   conferir("contra o estudo: igual e sem custo", [contraOEstudo(20.001, 20), contraOEstudo(null, 20)], [{ direcao: "igual", fracao: 0 }, null]);
+  const c = (nome, preco, estoque = "em-estoque") => ({ nome, preco, estoque });
+  conferir(
+    "concorrentes: so os abaixo do importado e em estoque, do mais barato",
+    concorrentesMaisBaratos([c("Eletropecas", 18.91), c("Casa", 14.99, "nao-informado"), c("Smart", 12.9), c("Zerado", 9, "sem-estoque"), c("Fora", 8, "fora-da-coleta"), c("Barata", 11), c("Sem preco", null)], 14.66).map((x) => x.nome),
+    ["Barata", "Smart"],
+  );
+  conferir("concorrentes: no maximo 3", concorrentesMaisBaratos([c("A", 1), c("B", 2), c("C", 3), c("D", 4)], 10).map((x) => x.nome), ["A", "B", "C"]);
+  conferir("concorrentes: igual ao importado nao entra, sem importado nada", [concorrentesMaisBaratos([c("A", 20.001)], 20), concorrentesMaisBaratos([c("A", 1)], null)], [[], []]);
   conferir("estoque: sem leitura", estoqueDoVinculo(null).estoque, "nao-informado");
   conferir("estoque: com saldo", estoqueDoVinculo({ quantidade: 350, estoqueStatus: "IN_STOCK", ativo: true }), { estoque: "em-estoque", quantidade: 350, aChegar: null });
   conferir("estoque: zerado com unidades a chegar", estoqueDoVinculo({ quantidade: 0, aChegar: 40, ativo: true }), { estoque: "a-chegar", quantidade: null, aChegar: 40 });
@@ -380,8 +388,8 @@ try {
     await prisma.estudoImportacao.deleteMany({ where: { pedidoDeCompraOrigem: { numero: 97000001 } } });
     await prisma.pedidoDeCompra.deleteMany({ where: { numero: 97000001 } });
     await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-IMP-" } } });
-    await prisma.fornecedor.deleteMany({ where: { nome: "ZZ IMP Fornecedor" } });
-    await prisma.fonteColeta.deleteMany({ where: { nome: "ZZ IMP Fonte" } });
+    await prisma.fornecedor.deleteMany({ where: { nome: { in: ["ZZ IMP Fornecedor", "ZZ IMP Outro"] } } });
+    await prisma.fonteColeta.deleteMany({ where: { nome: { in: ["ZZ IMP Fonte", "ZZ IMP Loja", "ZZ IMP 4hobby"] } } });
     await prisma.estudoImportacao.deleteMany({ where: { titulo: { startsWith: "ZZ-IMP" }, ...(deixar ? { NOT: { titulo: "ZZ-IMP cbw" } } : {}) } });
     await prisma.modeloDespesasImportacao.deleteMany({ where: { nome: { startsWith: "ZZ-IMP" } } });
     await prisma.aliquotaNcm.deleteMany({ where: { ncm: { in: [NCM_ZZ, NCM_INEXISTENTE] } } });
@@ -631,6 +639,29 @@ try {
       erroPedido = x.message;
     }
     conferir("pedido inexistente recusa", /pedido/i.test(erroPedido || ""), true);
+
+    // A bolha do "Vale importar?" (06/12/2026): o fornecedor do estudo sai, mesmo padrao; os concorrentes vem com preco
+    // normal e estoque, a propria loja fora.
+    await prisma.produtoFornecedor.update({ where: { id: vincA.id }, data: { padrao: true } });
+    const outro = await prisma.fornecedor.create({ data: { nome: "ZZ IMP Outro" } });
+    await prisma.produtoFornecedor.create({ data: { produtoId: prodA.id, fornecedorId: outro.id, codigo: "ZZ-IMP-O", precoCusto: 7 } });
+    const loja = await prisma.fonteColeta.create({ data: { nome: "ZZ IMP Loja", dominio: "zz-imp-loja.invalid", tipo: "CONCORRENTE" } });
+    const propria = await prisma.fonteColeta.create({ data: { nome: "ZZ IMP 4hobby", dominio: "zz-imp-4h.invalid", tipo: "CONCORRENTE" } });
+    const colLoja = await prisma.produtoColetado.create({ data: { fonteId: loja.id, chave: "codigo:ZZ-L", origem: "site", codigo: "ZZ-L", nome: "ZZ L", precoNormal: 9, precoPromocional: 5, quantidade: 3 } });
+    const colPropria = await prisma.produtoColetado.create({ data: { fonteId: propria.id, chave: "codigo:ZZ-4", origem: "site", codigo: "ZZ-4", nome: "ZZ 4", precoNormal: 4, quantidade: 3 } });
+    await prisma.produtoConcorrente.createMany({ data: [
+      { produtoId: prodA.id, produtoColetadoId: colLoja.id },
+      { produtoId: prodA.id, produtoColetadoId: colPropria.id },
+      { produtoId: prodA.id, fonteManual: "ZZ Manual", precoManual: 3 },
+    ] });
+    const infoA = Object.values(await banco.infoDosItens(doPedido.id)).find((x) => x.sku === "ZZ-IMP-P1");
+    conferir("bolha: o fornecedor do estudo sai, mesmo padrao", infoA.fornecedores.map((f) => [f.nome, f.custo, f.atual]), [["ZZ IMP Outro", 7, false]]);
+    conferir(
+      "bolha: concorrentes com o preco normal e o estoque, a 4hobby fora, o manual nao informado",
+      infoA.concorrentes,
+      [{ nome: "ZZ IMP Loja", preco: 9, estoque: "em-estoque" }, { nome: "ZZ Manual", preco: 3, estoque: "nao-informado" }],
+    );
+    conferir("bolha: fora do estudo (busca na lista) o fornecedor dele tambem sai", (await banco.infoDosProdutos([prodA.id], fornZz.id))[prodA.id].fornecedores.map((f) => f.nome), ["ZZ IMP Outro"]);
   } finally {
     await limpar(manter);
   }

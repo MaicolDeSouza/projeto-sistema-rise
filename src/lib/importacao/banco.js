@@ -1,5 +1,6 @@
 import { rascunhoVale } from "@/lib/fornecedorRascunho";
 import { escolherFornecedores, estoqueDoVinculo } from "@/lib/importacao/fornecedoresDoItem";
+import { DA_PROPRIA_LOJA, situacaoDeEstoque } from "@/lib/estoqueDoConcorrente";
 import { prisma } from "@/lib/db";
 import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
@@ -720,8 +721,34 @@ export async function salvarPadraoDasFixas(despesas) {
 // (o padrao; sem padrao, o rascunho do Bling, a regra da aba Fornecedores) e o estoque da ultima varredura de cada um.
 const SELECAO_DOS_FORNECEDORES = {
   fornecedorRascunho: true,
-  fornecedores: { select: { id: true, padrao: true, precoCusto: true, codigo: true, link: true, descricao: true, fornecedor: { select: { nome: true, fonteId: true } } } },
+  fornecedores: { select: { id: true, fornecedorId: true, padrao: true, precoCusto: true, codigo: true, link: true, descricao: true, fornecedor: { select: { nome: true, fonteId: true } } } },
+  // Os concorrentes do produto (aba Fornecedores / Concorrentes), para os que vendem abaixo do custo importado (06/12/2026).
+  concorrentes: {
+    select: {
+      fonteManual: true,
+      precoManual: true,
+      produtoColetado: { select: { precoNormal: true, precoPromocional: true, quantidade: true, estoqueStatus: true, ausenteDesde: true, fonte: { select: { nome: true } } } },
+    },
+  },
 };
+
+/**
+ * Os concorrentes de um produto com preco e estoque: `[{ nome, preco, estoque }]`. Preco NORMAL, o promocional so na falta
+ * dele (regra do projeto). O digitado a mao nao tem leitura de estoque ("nao-informado"), e a propria loja (4hobby) sai.
+ */
+function concorrentesDoProduto(p) {
+  return (p.concorrentes ?? [])
+    .map((c) => {
+      const pc = c.produtoColetado;
+      const situacao = pc ? { quantidade: pc.quantidade, estoqueStatus: pc.estoqueStatus, ativo: pc.ausenteDesde === null } : null;
+      return {
+        nome: pc?.fonte?.nome ?? c.fonteManual ?? "Concorrente",
+        preco: pc ? num(pc.precoNormal ?? pc.precoPromocional) : num(c.precoManual),
+        estoque: situacaoDeEstoque(situacao),
+      };
+    })
+    .filter((c) => !DA_PROPRIA_LOJA.test(c.nome));
+}
 
 /**
  * O que a ultima varredura diz de cada vinculo, numa leitura so (`{ [vinculoId]: { quantidade, aChegar, estoqueStatus, ativo } }`).
@@ -770,18 +797,30 @@ async function estoqueDosVinculos(vinculos) {
   );
 }
 
-/** Por produto, ate 3 fornecedores do menor para o maior custo: { [produtoId]: [{ nome, custo, atual, estoque, quantidade, aChegar }] }. */
-async function fornecedoresDosProdutos(produtos) {
-  const lidos = await estoqueDosVinculos(produtos.flatMap((p) => p.fornecedores));
+/**
+ * Por produto, ate 3 fornecedores do menor para o maior custo: { [produtoId]: [{ nome, custo, atual, estoque, quantidade, aChegar }] }.
+ * O fornecedor DO ESTUDO fica de fora (pedido do dono em 06/12/2026): o custo dele no Rise e a lista vezes o fator, uma
+ * estimativa da mesma importacao que o estudo calcula de verdade. Sai mesmo sendo o padrao; o rascunho do Bling sai pelo nome.
+ */
+async function fornecedoresDosProdutos(produtos, fornecedorDoEstudo = null) {
+  const doEstudo = (v) => fornecedorDoEstudo && v.fornecedorId === fornecedorDoEstudo.id;
+  const outros = produtos.map((p) => ({ ...p, outros: p.fornecedores.filter((v) => !doEstudo(v)) }));
+  const lidos = await estoqueDosVinculos(outros.flatMap((p) => p.outros));
+  const mesmoNome = (nome) => fornecedorDoEstudo && String(nome ?? "").trim().toLocaleLowerCase("pt-BR") === fornecedorDoEstudo.nome.trim().toLocaleLowerCase("pt-BR");
   return Object.fromEntries(
-    produtos.map((p) => {
-      const lista = p.fornecedores.map((v) => ({ nome: v.fornecedor.nome, custo: num(v.precoCusto), atual: v.padrao, ...estoqueDoVinculo(lidos[v.id]) }));
-      if (rascunhoVale(p.fornecedores, p.fornecedorRascunho)) {
+    outros.map((p) => {
+      const lista = p.outros.map((v) => ({ nome: v.fornecedor.nome, custo: num(v.precoCusto), atual: v.padrao, ...estoqueDoVinculo(lidos[v.id]) }));
+      if (rascunhoVale(p.fornecedores, p.fornecedorRascunho) && !mesmoNome(p.fornecedorRascunho.nome)) {
         lista.push({ nome: p.fornecedorRascunho.nome, custo: num(p.fornecedorRascunho.precoCusto), atual: true, ...estoqueDoVinculo(null) });
       }
       return [p.id, escolherFornecedores(lista)];
     }),
   );
+}
+
+/** O fornecedor do estudo (id e nome), para a bolha nao o mostrar. */
+async function fornecedorDoEstudo(fornecedorId) {
+  return fornecedorId ? prisma.fornecedor.findUnique({ where: { id: fornecedorId }, select: { id: true, nome: true } }) : null;
 }
 
 /**
@@ -812,7 +851,7 @@ export async function infoDosItens(estudoId) {
       : [],
   ]);
   const produtoPorId = new Map(produtos.map((p) => [p.id, p]));
-  const fornecedoresPorId = await fornecedoresDosProdutos(produtos);
+  const fornecedoresPorId = await fornecedoresDosProdutos(produtos, await fornecedorDoEstudo(estudo.fornecedorId));
   const miniaturaPorId = new Map(coletados.map((c) => [c.id, c.miniatura]));
   return Object.fromEntries(
     estudo.itens.map((i) => {
@@ -828,6 +867,7 @@ export async function infoDosItens(estudoId) {
           // O preco de venda normal da loja, para a bolha do "Vale importar?" mostrar o lucro de cada caminho (06/12/2026).
           precoVenda: num(p?.precoVenda),
           fornecedores: p ? fornecedoresPorId[p.id] : [],
+          concorrentes: p ? concorrentesDoProduto(p) : [],
           fator,
         },
       ];
@@ -846,7 +886,7 @@ export async function infoDosProdutos(produtoIds, fornecedorId) {
     }),
     fornecedorId ? prisma.produtoFornecedor.findMany({ where: { fornecedorId, produtoId: { in: ids } }, select: { produtoId: true, fator: true }, orderBy: { criadoEm: "asc" } }) : [],
   ]);
-  const fornecedoresPorId = await fornecedoresDosProdutos(produtos);
+  const fornecedoresPorId = await fornecedoresDosProdutos(produtos, await fornecedorDoEstudo(fornecedorId));
   return Object.fromEntries(
     produtos.map((p) => [
       p.id,
@@ -857,6 +897,7 @@ export async function infoDosProdutos(produtoIds, fornecedorId) {
         custo: num(p.custo),
         precoVenda: num(p.precoVenda),
         fornecedores: fornecedoresPorId[p.id],
+        concorrentes: concorrentesDoProduto(p),
         fator: fatorDoItem(vinculos.find((v) => v.produtoId === p.id)),
       },
     ]),

@@ -6,7 +6,7 @@ import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, FileTe
 import { tirarItensDoPedidoAcao } from "@/app/compras/importacao/acoes";
 import Pergunta from "@/components/compras/Pergunta";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
-import { contraOEstudo } from "@/lib/importacao/fornecedoresDoItem";
+import { concorrentesMaisBaratos, contraOEstudo } from "@/lib/importacao/fornecedoresDoItem";
 import { calcularMarkup } from "@/lib/margem";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
@@ -101,10 +101,12 @@ function LucroNaBolha({ venda, custo, className = "" }) {
  * produto do menor para o maior custo, com o atual marcado, quanto o importado custa a mais (vermelho) ou a menos (verde)
  * que cada um, o lucro de vender pelo preco de hoje comprando de cada caminho e o estoque da ultima varredura. O dono decide
  * por aqui se ainda compensa trazer quando o fornecedor mais barato esta sem estoque (pedidos de 06/12/2026). Sem preco de
- * venda, a linha da venda e a coluna do lucro somem.
+ * venda, a linha da venda e a coluna do lucro somem. O fornecedor do proprio estudo ja vem fora (o servidor tira). Por
+ * ultimo, os concorrentes em estoque que vendem abaixo do custo importado (`concorrentes`, ja filtrados).
  */
-function FornecedoresDoItem({ importado, custoHoje, venda, fornecedores }) {
+function FornecedoresDoItem({ importado, venda, fornecedores, concorrentes }) {
   const comVenda = venda > 0;
+  const colunas = comVenda ? 5 : 4;
   return (
     // Uma linha por fornecedor, sem quebrar (pedido do dono em 06/12/2026): a caixa cresce ate caber (`max-w-none`).
     <span className={`grid ${comVenda ? "grid-cols-[auto_auto_auto_auto_auto]" : "grid-cols-[auto_auto_auto_auto]"} items-baseline gap-x-3 gap-y-0.5 whitespace-nowrap tabular-nums`}>
@@ -118,15 +120,6 @@ function FornecedoresDoItem({ importado, custoHoje, venda, fornecedores }) {
           <span>Venda no Rise</span>
           <span className="text-right">{emDinheiro(venda)}</span>
           <span className="col-span-3" />
-        </>
-      )}
-      {fornecedores.length === 0 && (
-        <>
-          <span className="mt-1">Custo hoje no Rise</span>
-          <span className="mt-1 text-right">{emDinheiro(custoHoje)}</span>
-          <span className="mt-1 text-slate-400">sem fornecedor vinculado</span>
-          {comVenda && <LucroNaBolha venda={venda} custo={custoHoje} className="mt-1" />}
-          <span />
         </>
       )}
       {fornecedores.map((f, n) => {
@@ -148,6 +141,20 @@ function FornecedoresDoItem({ importado, custoHoje, venda, fornecedores }) {
           </Fragment>
         );
       })}
+      {concorrentes.length > 0 && (
+        <span className="mt-1 border-t border-slate-600 pt-1 font-semibold text-amber-300" style={{ gridColumn: `span ${colunas}` }}>
+          Concorrentes mais baratos que o importado
+        </span>
+      )}
+      {concorrentes.map((c, n) => (
+        <Fragment key={`c-${c.nome}-${n}`}>
+          <span>{c.nome}</span>
+          <span className="text-right">{emDinheiro(c.preco)}</span>
+          <span className="text-red-300">(importado +{porcento(contraOEstudo(c.preco, importado).fracao)})</span>
+          {comVenda && <span />}
+          <span className={COR_DO_ESTOQUE[c.estoque]}>{TEXTO_DO_ESTOQUE[c.estoque](c)}</span>
+        </Fragment>
+      ))}
     </span>
   );
 }
@@ -550,7 +557,7 @@ export default function AbaComparativo({
                     <th className="w-px whitespace-nowrap py-2 pl-3 text-center font-medium">
                       <span className="inline-flex items-center gap-1">
                         Vale importar?
-                        <BolhaDeAjuda variante="inline" texto="Custo importado por unidade do Rise (custo por peça ÷ fator) contra o custo de hoje no cadastro. ✓ verde: sai mais barato importando. ✗ vermelho: sai mais caro." />
+                        <BolhaDeAjuda variante="inline" texto="Custo importado por unidade do Rise (custo por peça ÷ fator) contra o custo de hoje no cadastro. ✓ verde: sai mais barato importando. ✗ vermelho: sai mais caro. ! âmbar: um concorrente em estoque vende abaixo do custo importado." />
                       </span>
                     </th>
                   </tr>
@@ -561,6 +568,7 @@ export default function AbaComparativo({
                     const simulado = simulados.has(item.chave);
                     // Volume que pesa bem mais que o valor: candidato a sair do aereo (ou a ir de maritimo).
                     const volumeAlto = l.volumeParte !== null && l.pesaParte !== null && l.volumeParte >= 0.05 && l.volumeParte > l.pesaParte * 2;
+                    const baratos = concorrentesMaisBaratos(info?.concorrentes, l.porUnidadeDoRise);
                     return (
                       <tr key={item.chave} className={`border-b border-borda/60 align-top ${simulado ? "bg-fundo text-suave" : ""}`}>
                         <td className="py-1.5 pr-2 text-center">
@@ -622,11 +630,15 @@ export default function AbaComparativo({
                             <BolhaDeAjuda
                               variante="inline-direita"
                               largura="max-w-none"
-                              texto={
-                                <FornecedoresDoItem importado={l.porUnidadeDoRise} custoHoje={l.custoHoje} venda={info?.precoVenda ?? null} fornecedores={info?.fornecedores ?? []} />
-                              }
+                              texto={<FornecedoresDoItem importado={l.porUnidadeDoRise} venda={info?.precoVenda ?? null} fornecedores={info?.fornecedores ?? []} concorrentes={baratos} />}
                             >
                               <span className={`cursor-help px-1 font-semibold ${l.vale === "SIM" ? "text-emerald-700" : "text-red-600"}`}>{l.vale === "SIM" ? "✓" : "✗"}</span>
+                              {/* Opcao 2 do dono (06/12/2026): concorrente em estoque vendendo abaixo do custo importado acende o "!". */}
+                              {baratos.length > 0 && (
+                                <span className="cursor-help font-bold text-amber-600" aria-label="Concorrente mais barato que o importado">
+                                  !
+                                </span>
+                              )}
                             </BolhaDeAjuda>
                           )}
                         </td>
