@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { enderecoDaLista, listaComParametros, ultimaListaValida } from "../src/lib/ultimaListaDeProdutos.js";
 import { enderecoDaTela, listaDaTelaValida, rolagemGuardada, rolagemParaGuardar, voltaPedidaVale } from "../src/lib/ultimaListaDaTela.js";
 import { aplicarOrdem, ehOrdemPadrao, moverPara, validarOrdem } from "../src/lib/ordemDosCartoes/regras.js";
+import { alfaDaCor, cabeNaCaixa, tipoDaCaixa } from "../src/lib/cabecalhoFixo.js";
 import { CANAIS_DO_FILTRO,condicoesDoFiltroDeCanais, estadosDoCanal, filtroDeCanaisDaUrl, passaNosCalculados, proximoValorDoFiltro, temFiltroCalculado } from "../src/lib/filtroDeCanais.js";
 
 /**
@@ -72,5 +73,15 @@ const ROLAGEM = rolagemParaGuardar("/pedidos?por=100", 1834.6);
 conferir("rolagem: a altura volta so na mesma lista", rolagemGuardada(ROLAGEM, "/pedidos?por=100") === 1835 && rolagemGuardada(ROLAGEM, "/pedidos") === null && rolagemGuardada(ROLAGEM, "/pedidos?por=100&pagina=2") === null);
 conferir("rolagem: nada guardado, texto estragado ou altura invalida abrem no topo", rolagemGuardada(null, "/pedidos") === null && rolagemGuardada("{x", "/pedidos") === null && rolagemGuardada(JSON.stringify({ endereco: "/pedidos", y: "900" }), "/pedidos") === null && rolagemGuardada(rolagemParaGuardar("/pedidos", -50), "/pedidos") === 0);
 conferir("rolagem: o pedido de volta vale so para a lista que abre em seguida", voltaPedidaVale("1000", 1500) && voltaPedidaVale("1000", 30999) && !voltaPedidaVale("1000", 31000) && !voltaPedidaVale(null, 1500) && !voltaPedidaVale("abc", 1500) && !voltaPedidaVale("2000", 1500));
+
+// O cabecalho de toda tabela acompanha a rolagem (06/12/2026): o que cada caixa acima da tabela e para o cabecalho preso.
+conferir("cabecalho: caixa sem rolagem nenhuma deixa o cabecalho seguir a pagina", tipoDaCaixa({ classes: "rounded-lg border", overflowX: "visible", overflowY: "visible" }) === "livre" && tipoDaCaixa({ classes: "overflow-clip rounded-lg", overflowX: "clip", overflowY: "clip" }) === "livre");
+conferir("cabecalho: a caixa que so rola de lado e a que se mede", tipoDaCaixa({ classes: "overflow-x-auto rounded-lg border", overflowX: "auto", overflowY: "auto" }) === "lateral" && tipoDaCaixa({ classes: "relative mt-1.5 overflow-x-auto", overflowX: "auto", overflowY: "auto" }) === "lateral");
+conferir("cabecalho: janela que rola de pe nunca perde a rolagem", tipoDaCaixa({ classes: "min-h-0 flex-1 overflow-y-auto px-5", overflowX: "auto", overflowY: "auto" }) === "outra" && tipoDaCaixa({ classes: "min-h-0 flex-1 overflow-auto", overflowX: "auto", overflowY: "auto" }) === "outra" && tipoDaCaixa({ classes: "overflow-x-auto md:overflow-y-auto", overflowX: "auto", overflowY: "auto" }) === "outra");
+conferir("cabecalho: caixa com overflow-hidden prende o cabecalho (a tela troca por overflow-clip)", tipoDaCaixa({ classes: "overflow-hidden rounded-lg", overflowX: "hidden", overflowY: "hidden" }) === "outra");
+conferir("cabecalho: a caixa ja marcada continua sendo medida, mesmo com o overflow calculado em clip", tipoDaCaixa({ classes: "overflow-x-auto rounded-lg", overflowX: "clip", overflowY: "clip", marcada: true }) === "lateral" && tipoDaCaixa({ classes: "rounded-lg", overflowX: "clip", overflowY: "clip", marcada: true }) === "livre");
+conferir("cabecalho: a classe que solta a rolagem na tela larga (md:overflow-visible) vira caixa livre", tipoDaCaixa({ classes: "mt-2 overflow-x-auto rounded border md:overflow-visible", overflowX: "visible", overflowY: "visible" }) === "livre");
+conferir("cabecalho: cabe com 1 px de folga, e 30 px a mais nao cabe (Produtos em 1440 px)", cabeNaCaixa(1615, 1615) && cabeNaCaixa(1136, 1135) && !cabeNaCaixa(1165, 1135) && cabeNaCaixa(0, 0));
+conferir("cabecalho: so cor opaca serve de fundo", alfaDaCor("rgb(244, 246, 249)") === 1 && alfaDaCor("rgba(0, 0, 0, 0)") === 0 && alfaDaCor("transparent") === 0 && alfaDaCor("rgba(244, 246, 249, 0.7)") === 0.7 && alfaDaCor("color(srgb 0.96 0.97 0.98 / 0.7)") === 0.7 && alfaDaCor("oklab(0.97 0 0 / 50%)") === 0.5 && alfaDaCor("oklch(0.9 0.1 20)") === 1 && alfaDaCor("") === 0);
 
 console.log(`\n${contagem} asserções ok`);

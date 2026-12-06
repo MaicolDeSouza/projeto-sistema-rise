@@ -162,8 +162,9 @@ export default function Sidebar({ sessao = null, hrefsOcultos = [], ordemSalva =
 
   return (
     <>
-      {/* Barra superior — so no mobile, onde a sidebar vira gaveta */}
-      <header className="sticky top-0 z-30 flex items-center gap-3 border-b border-borda bg-superficie px-4 py-3 lg:hidden">
+      {/* Barra superior — so no mobile, onde a sidebar vira gaveta. O `data-barra-do-topo` e por onde o
+          CabecalhoFixoDasTabelas acha a altura dela, para o cabecalho das tabelas prender logo abaixo. */}
+      <header data-barra-do-topo className="sticky top-0 z-30 flex items-center gap-3 border-b border-borda bg-superficie px-4 py-3 lg:hidden">
         <button
           type="button"
           onClick={() => setAberta(true)}

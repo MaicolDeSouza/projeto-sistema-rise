@@ -219,7 +219,8 @@ export default function CotacaoDolar({ inicial, periodoInicial }) {
 
       {/* ---------- Ultimos dias ---------- */}
       {ptax.ok && (
-        <div className="overflow-hidden rounded-lg border border-borda bg-superficie">
+        // `overflow-clip`, e nao `overflow-hidden`: o hidden prende nele o cabecalho da tabela, que deixa de seguir a pagina.
+        <div className="overflow-clip rounded-lg border border-borda bg-superficie">
           <div className="overflow-x-auto">
             <table className="w-full text-sm tabular-nums">
               <caption className="border-b border-borda px-3 py-2.5 text-left text-xs font-medium tracking-wide text-suave uppercase">

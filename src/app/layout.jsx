@@ -2,6 +2,7 @@ import { Geist } from "next/font/google";
 import { headers } from "next/headers";
 
 import Sidebar from "@/components/Sidebar";
+import CabecalhoFixoDasTabelas from "@/components/ui/CabecalhoFixoDasTabelas";
 import TextoCortadoAoClicar from "@/components/ui/TextoCortadoAoClicar";
 import TravaDaRolagem from "@/components/ui/TravaDaRolagem";
 import { blocos } from "@/lib/blocos";
@@ -57,6 +58,8 @@ export default async function RootLayout({ children }) {
         <TextoCortadoAoClicar />
         {/* Janela aberta: a tela de tras nao rola (pedido do dono em 23/10/2026). */}
         <TravaDaRolagem />
+        {/* O cabecalho de toda tabela acompanha a rolagem (pedido do dono em 06/12/2026). */}
+        <CabecalhoFixoDasTabelas />
       </body>
     </html>
   );

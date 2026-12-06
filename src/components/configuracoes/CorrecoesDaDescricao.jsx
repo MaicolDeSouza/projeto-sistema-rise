@@ -67,7 +67,8 @@ export default function CorrecoesDaDescricao({ correcoes, prompts, busca, aviso,
         somenteLeitura={podeEditar ? null : "Você pode ver as correções, mas só quem edita o cadastro de Produtos as muda."}
       />
 
-      <div className="overflow-hidden rounded-lg border border-borda bg-superficie">
+      {/* `overflow-clip`, e nao `overflow-hidden`: o hidden prende nele o cabecalho da tabela, que deixa de seguir a pagina. */}
+      <div className="overflow-clip rounded-lg border border-borda bg-superficie">
         <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
           <CampoBusca valorInicial={busca} rotulo="Buscar no texto ou no porquê" className="w-full max-w-sm" />
           <BolhaDeAjuda

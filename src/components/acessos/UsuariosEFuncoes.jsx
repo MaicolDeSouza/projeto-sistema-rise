@@ -73,7 +73,8 @@ export default function UsuariosEFuncoes({ abaInicial, busca, inativos, meuLogin
     <>
       <PageHeader titulo="Usuários e funções" voltarPara="/configuracoes" voltarRotulo="Configurações" acao={acao} />
 
-      <div className="overflow-hidden rounded-lg border border-borda bg-superficie">
+      {/* `overflow-clip`, e nao `overflow-hidden`: o hidden prende nele o cabecalho das tabelas, que deixa de seguir a pagina. */}
+      <div className="overflow-clip rounded-lg border border-borda bg-superficie">
         <BarraDeAbas abas={ABAS} aba={aba} aoMudar={mudarAba} comErro={() => false} />
 
         <Painel id="usuarios" aba={aba}>

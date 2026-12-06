@@ -316,6 +316,29 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   `overflow-*-auto`, para a rolagem não vazar ao chegar no fim, com `scrollbar-gutter: stable` no `<html>`. **Janela nova
   precisa do `role`**; nenhuma outra mudança. Na mesma leva, "Fotos da proposta" mantém a rolagem ao escolher uma foto
   (grade com `overflow-anchor: none` e a posição devolvida depois da troca).
+- **Cabeçalho de TODA tabela acompanha a rolagem** (pedido do dono em 06/12/2026, Opção 1: "os títulos das tabelas não
+  acompanham a rolagem da página em tabelas grandes ... deve ser sempre assim nas próximas"; SEM deploy). Duas peças
+  globais, e **nenhuma tela precisou mudar; tabela nova já nasce assim, sem classe nenhuma**:
+  - **`globals.css`:** todo `table > thead` é `position: sticky; top: 0; z-index: 20` (em `@layer base`, então a tela
+    que já tem o seu `sticky top-0 bg-...` continua mandando); tabela dentro de célula de outra tabela fica parada; a
+    linha de baixo do cabeçalho é uma **sombra interna nas células** da última linha do `<thead>` (com a borda juntada
+    do preflight a `border-b` do `thead`/`tr` não acompanha o cabeçalho preso, por isso ela é zerada).
+  - **`CabecalhoFixoDasTabelas`** (`src/components/ui/`, no `layout.jsx`; regras puras em `src/lib/cabecalhoFixo.js`,
+    testadas no `teste:navegacao`): o sticky prende na primeira caixa de rolagem acima, e quase toda tabela mora numa
+    `div` com `overflow-x-auto`. O componente mede cada caixa: **tabela que cabe** ganha `data-tabela-cabe` (o CSS troca
+    por `overflow: clip`, que não prende o sticky) e o cabeçalho segue a página; **tabela que não cabe** (Produtos em
+    1440 px passa 30 px; quase tudo no celular) mantém a rolagem de lado e o cabeçalho acompanha por **animação ligada
+    à rolagem** (`view-timeline` na caixa, `animation-timeline` no `thead`, sem script por rolagem; navegador sem isso
+    fica como era). Também dá ao cabeçalho sem cor o fundo opaco de trás (`--fundo-do-cabecalho`), desce a altura da
+    barra do menu no celular (`data-barra-do-topo`, no `Sidebar`) e, dentro de janela, desfaz o preenchimento do fundo
+    que rola (o sticky pararia 46 px abaixo do alto).
+  - **O que fica por conta da tela:** caixa arredondada em volta da tabela usa **`overflow-clip`, nunca
+    `overflow-hidden`** (o hidden prende o cabeçalho nela; trocado em Usuários e funções, Correções da descrição e
+    Cotação do dólar); `<thead>` com cor usa cor **opaca** (`bg-fundo/70` deixava as linhas aparecerem por trás; trocado
+    nos itens da proposta); e painel com `overflow-y-auto` próprio prende o cabeçalho nele, o que é o certo.
+  - Conferido no PC em 1440 e 1920 px, no celular (375 px), numa janela e no Comparativo do Estudo de importação (a
+    tela do pedido). **Não visto:** a suavidade da animação com a mão na roda do mouse (painel do navegador oculto: só
+    posições e capturas) e a VPS.
 - **Texto da tela COM acento** (decidido pelo dono em 07/10/2026; até ali era sem acento): `Pessoa Física`,
   `Última varredura`, `Não foi possível salvar.`. Vale para tudo o que a pessoa lê: rótulos, botões, bolhas,
   mensagens de erro e avisos que as ações devolvem. **Continuam sem acento:** identificadores, ids de aba e chaves,

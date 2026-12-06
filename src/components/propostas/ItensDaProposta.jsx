@@ -471,7 +471,9 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
               {veCusto && <col className="w-26" />}
               <col className="w-11" />
             </colgroup>
-            <thead className="bg-fundo/70 text-xs text-suave">
+            {/* Cor OPACA (a mesma de `bg-fundo/70` sobre o branco): o cabecalho prende no alto ao rolar e, meio
+                transparente, as linhas apareceriam por tras dele. */}
+            <thead className="bg-[#f7f9fb] text-xs text-suave">
               {editar && itens.length > 1 && (
                 <tr className="border-b border-borda">
                   <th colSpan={8} className="px-2 py-1.5 text-right font-medium">

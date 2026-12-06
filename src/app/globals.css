@@ -44,6 +44,67 @@ html {
 }
 
 /*
+  O CABECALHO DE TODA TABELA ACOMPANHA A ROLAGEM (pedido do dono em 06/12/2026, padrao do projeto): os titulos das
+  colunas ficam presos no alto enquanto a pagina, ou a janela, rola. Vale para toda tabela, sem classe nenhuma na tela.
+  A outra metade e o `CabecalhoFixoDasTabelas` (components/ui, montado no layout): ele marca com `data-tabela-cabe` a
+  caixa de rolagem lateral em que a tabela cabe, da o fundo do cabecalho (`--fundo-do-cabecalho`) e o desconto da barra
+  do celular.
+
+  Na camada `base` de proposito: as classes da tela continuam mandando (`bg-fundo` no <thead>, `static` para soltar um).
+  O `z-index` fica acima do que ha nas linhas e abaixo da barra do celular (30) e dos pop-ups (40 ou mais).
+*/
+@layer base {
+  table > thead {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background-color: var(--fundo-do-cabecalho, transparent);
+  }
+  /* Tabela dentro de celula de outra: fica parada, senao prenderia por cima do cabecalho de fora. */
+  table table > thead {
+    position: static;
+  }
+  /* A LINHA DE BAIXO do cabecalho e uma sombra por dentro das celulas, e nao a borda: a tabela junta as bordas
+     (`border-collapse`), e a borda juntada e desenhada pela tabela, entao ficava para tras quando o cabecalho prendia
+     (visto na tela em 06/12/2026: o cabecalho preso sem linha nenhuma embaixo). A sombra vai junto com a celula. */
+  table:not(.border-separate) > thead > tr:last-child > * {
+    box-shadow: inset 0 -1px 0 var(--color-borda);
+  }
+}
+/* ...e a borda de baixo que a tela pos no <thead> (ou na linha dele) sai, senao seriam duas linhas com o cabecalho
+   parado e uma com ele preso. Fora de camada, para vencer o `border-b` da tela. */
+table:not(.border-separate) > thead,
+table:not(.border-separate) > thead > tr:last-child {
+  border-bottom-width: 0;
+}
+/* A caixa lateral em que a tabela cabe: `clip` nao e caixa de rolagem (o sticky passa por ela e segue a pagina) e ainda
+   corta os cantos arredondados, como o `overflow-x-auto` cortava. Fora de camada, para vencer a utilidade do Tailwind. */
+[data-tabela-cabe] {
+  overflow: clip;
+}
+/* A caixa lateral em que a tabela NAO cabe (Produtos em 1440 px): a rolagem de lado fica, e o cabecalho desce junto com
+   a rolagem por uma animacao que o navegador liga a posicao da caixa na tela (sem script a cada rolagem). Comeca
+   quando o alto do cabecalho chega ao alto da area visivel e para no fim da tabela; o inicio e o curso vem do
+   CabecalhoFixoDasTabelas. Navegador sem `animation-timeline` ignora o bloco e o cabecalho fica parado, como era. */
+@keyframes cabecalho-acompanha {
+  to {
+    transform: translateY(var(--curso-do-cabecalho, 0px));
+  }
+}
+@supports (animation-timeline: view()) {
+  [data-tabela-rola-de-lado] {
+    view-timeline: --caixa-da-tabela block;
+    view-timeline-inset: var(--topo-do-cabecalho, 0px) 0px;
+  }
+  thead[data-cabecalho-acompanha] {
+    animation: cabecalho-acompanha linear both;
+    animation-timeline: --caixa-da-tabela;
+    animation-range: exit-crossing var(--inicio-do-cabecalho, 0px)
+      exit-crossing calc(var(--inicio-do-cabecalho, 0px) + var(--curso-do-cabecalho, 0px));
+  }
+}
+
+/*
   CODIGO DO PRODUTO MAIOR (pedido do dono em 25/10/2026: o codigo em 12px ficava pequeno ao lado do nome). Os ~70 usos de
   `font-mono` pequeno (text-xs e text-[11px]) sobem para o tamanho do texto comum da tabela, num lugar so. Fora de camada,
   para vencer a utilidade do Tailwind sem trocar classe tela a tela.
