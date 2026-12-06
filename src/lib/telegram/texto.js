@@ -214,6 +214,11 @@ const TIPOS = {
     ],
     caminho: `/pedidos/${pedidoId}`,
   }),
+  // E-mail da nota fiscal que falhou nas 3 tentativas (06/12/2026): so o numero da venda, nunca o e-mail nem o nome do cliente.
+  emailDaNota: ({ pedidoId, numeroDaVenda }) => ({
+    linhas: [`E-mail da nota não saiu: venda ${trechoSeguro(numeroDaVenda, 20)}`, "Falhou 3 vezes. Reenvie pelo Rise ou mande a nota ao cliente."],
+    caminho: `/pedidos/${pedidoId}`,
+  }),
   // Saldo da carteira do Melhor Envio abaixo do limite (23/11/2026): o botao "Adicionar saldo" abre a recarga do Rise.
   saldoFrete: ({ saldo, limite }) => ({
     linhas: [`Saldo do Melhor Envio baixo: R$${formatarReais(saldo)}`, `Limite do aviso: R$${formatarReais(limite)}. Sem saldo a etiqueta não é comprada.`],

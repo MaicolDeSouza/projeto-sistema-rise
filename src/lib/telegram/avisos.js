@@ -394,6 +394,16 @@ async function devolucoesSemNota({ agora }) {
   return postadas.map((r) => ({ chave: `nota-devolucao:${r.pedido.id}:${r.id}`, dados: { pedidoId: r.pedido.id, numero: r.pedido.numero, total: Number(r.pedido.total) } }));
 }
 
+/// O e-mail da nota fiscal que falhou nas 3 tentativas (06/12/2026): UM aviso por venda (a chave e a venda), nos ultimos 3 dias.
+async function emailsDaNotaQueFalharam({ agora }) {
+  const falhas = await prisma.conferenciaDeVenda.findMany({
+    where: { emailDaNotaResultado: { startsWith: "FALHA" }, emailDaNotaTentativas: { gte: 3 }, emailDaNotaEm: { gte: new Date(agora - TRES_DIAS_MS) } },
+    orderBy: { emailDaNotaEm: "asc" },
+    select: { pedido: { select: { id: true, numeroDaVenda: true } } },
+  });
+  return falhas.map((f) => ({ chave: `email-nota:${f.pedido.id}`, dados: { pedidoId: f.pedido.id, numeroDaVenda: f.pedido.numeroDaVenda } }));
+}
+
 /// O item como o cliente comprou: a `quantidade` do banco e em unidades do produto, entao 1 "Kit de 20" esta gravado
 /// como 20; o aviso mostra 1 (o titulo do anuncio ja diz que e kit).
 function itemDoAviso(item) {
@@ -622,6 +632,7 @@ const CALCULO = {
   clienteBloqueado: vendasDeClienteBloqueado,
   reclamacaoML: reclamacoesAbertas,
   notaDevolucao: devolucoesSemNota,
+  emailDaNota: emailsDaNotaQueFalharam,
   saldoFrete: saldoDoFreteBaixo,
   aguardandoPecas: pedidosAguardandoPecas,
   catalogoML: () => catalogosDoML(),
@@ -647,7 +658,7 @@ export function avisosDevidos(tipo, contexto) {
 /** O caminho do botao "Abrir no Rise", tirado da chave (o texto gravado nao guarda o link). */
 export function caminhoDoAviso(chave) {
   const [fato, id] = chave.split(":");
-  if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao" || fato === "cliente-bloqueado") return `/pedidos/${id}`;
+  if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao" || fato === "email-nota" || fato === "cliente-bloqueado") return `/pedidos/${id}`;
   if (fato === "produto-zerou") return `/produtos/${id}`;
   if (fato === "orcamento") return "/rise-ai/configuracoes";
   if (fato === "pc-esperando" || fato === "varredura-falhou") return "/mercados/fontes";

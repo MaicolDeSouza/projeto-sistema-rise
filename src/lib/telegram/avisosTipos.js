@@ -4,7 +4,7 @@
  * `avisosDevidos` (avisos.js).
  */
 
-export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "produtosParados", "clienteBloqueado"];
+export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "produtosParados", "clienteBloqueado", "emailDaNota"];
 
 export const ROTULO_DO_AVISO = {
   resumoDoDia: "Resumo do dia às 20h",
@@ -33,6 +33,8 @@ export const ROTULO_DO_AVISO = {
   produtosParados: "Produtos parados há mais de 90 dias (domingo 20h)",
   // Pos-venda (04/12/2026): o pedido NOVO de um cliente que o dono bloqueou por reclamacoes.
   clienteBloqueado: "Venda de cliente bloqueado",
+  // Conferencia de vendas (06/12/2026): o e-mail da nota fiscal que falhou nas 3 tentativas; um aviso por venda.
+  emailDaNota: "E-mail da nota fiscal que não saiu",
 };
 
 /**

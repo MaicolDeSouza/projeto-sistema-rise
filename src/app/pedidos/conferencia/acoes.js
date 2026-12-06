@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherEmbalagem, informarNotaPeloXml, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
+import { aoAutorizarDaNota } from "@/lib/conferencia/emailDaNota";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -85,19 +86,19 @@ export async function tirarEmbalagemAcao(conferenciaId) {
 
 /**
  * Entrega 3a: "Buscar nota" (a nota emitida fora do Rise, a mao no painel do Bling ou do ML). So le a venda no canal; nada e
- * escrito la. O e-mail ao cliente (Bling e Loja Integrada) entra pelo gancho da Task 4.
+ * escrito la. O e-mail ao cliente (Bling e Loja Integrada) sai pelo gancho `aoAutorizarDaNota`, sem esperar.
  */
 export async function buscarNotaAcao(conferenciaId) {
   const negado = await negarSemAcesso(ACESSO, "executar");
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
-  return protegendo(() => buscarNotaDaConferencia(conferenciaId));
+  return protegendo(() => buscarNotaDaConferencia(conferenciaId, { aoAutorizar: aoAutorizarDaNota }));
 }
 
 /**
  * Entrega 3a: "Informar nota" pelo XML (e o PDF, se houver), para a nota emitida onde o Rise nao le. FormData com `xml`,
  * `pdf` (opcional) e `forcarValor` ("1" no "Usar assim mesmo"; so o valor diferente pode ser forcado). Quem informa a nota
- * e quem a emite: a mesma permissao do Gerar NF. O e-mail ao cliente entra pelo gancho da Task 4.
+ * e quem a emite: a mesma permissao do Gerar NF. O e-mail ao cliente sai pelo gancho `aoAutorizarDaNota`, sem esperar.
  */
 export async function informarNotaAcao(conferenciaId, formData) {
   const negado = (await negarSemAcesso("acao.pedidos.emitirNF", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
@@ -110,5 +111,5 @@ export async function informarNotaAcao(conferenciaId, formData) {
   const xml = await arquivo("xml");
   const pdf = await arquivo("pdf");
   const forcarValor = formData.get("forcarValor") === "1";
-  return protegendo((login) => informarNotaPeloXml(conferenciaId, { xml, pdf }, { login, forcarValor }));
+  return protegendo((login) => informarNotaPeloXml(conferenciaId, { xml, pdf }, { login, forcarValor, aoAutorizar: aoAutorizarDaNota }));
 }

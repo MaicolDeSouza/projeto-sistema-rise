@@ -24,14 +24,18 @@ function transporteDoGoogle() {
 }
 
 /**
- * @param {{ para: string, assunto: string, texto: string }} mensagem
- * @param {{ transporte?: { sendMail: Function } }} opcoes o teste passa um transporte falso
+ * @param {{ para: string, assunto: string, texto: string, anexos?: { nome: string, conteudo: Buffer, tipo: string }[] }} mensagem
+ * @param {{ transporte?: { sendMail: Function }, travas?: { emailEnvio: boolean } }} opcoes o teste passa um transporte falso (e,
+ *   para abrir a trava sem mexer no ambiente, as travas)
  * @returns {Promise<{ ok: true, id } | { ok: false, erro: string, trava?: true }>}
  */
-export async function enviarEmail({ para, assunto, texto }, { transporte } = {}) {
-  if (!config.travas.emailEnvio) return { ok: false, trava: true, erro: "Não enviado: trava EMAIL_ENVIO fechada." };
+export async function enviarEmail({ para, assunto, texto, anexos }, { transporte, travas = config.travas } = {}) {
+  if (!travas.emailEnvio) return { ok: false, trava: true, erro: "Não enviado: trava EMAIL_ENVIO fechada." };
   try {
-    const resposta = await (transporte ?? transporteDoGoogle()).sendMail({ from: REMETENTE, to: para, subject: assunto, text: texto });
+    const resposta = await (transporte ?? transporteDoGoogle()).sendMail({ from: REMETENTE, to: para, subject: assunto,
+      text: texto,
+      ...(anexos?.length ? { attachments: anexos.map((anexo) => ({ filename: anexo.nome, content: anexo.conteudo, contentType: anexo.tipo })) } : {}),
+    });
     return { ok: true, id: resposta?.messageId ?? null };
   } catch (erro) {
     return { ok: false, erro: `Não enviado: ${String(erro?.message ?? erro).slice(0, 200)}` };

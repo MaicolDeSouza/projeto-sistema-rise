@@ -63,6 +63,7 @@ const { rodarEspelhoDasPromocoes } = await import("../src/lib/promocoes/espelhoM
 const { rodarAvisosDoTelegram, AVISOS_TELEGRAM_MS } = await import("../src/lib/telegram/avisos.js");
 const { registrarRotina, registrarMemoria } = await import("../src/lib/saude/registro.js");
 const { rodarLeituraDePedidos, processarNotificacoes } = await import("../src/lib/pedidos/leitura.js");
+const { rodarEmailsDaNota } = await import("../src/lib/conferencia/emailDaNota.js");
 const { recalcularPecasDosPedidosAbertos } = await import("../src/lib/pedidos/banco.js");
 const { lerComprasDoML } = await import("../src/lib/compras/mercadoLivre/compras.js");
 const { rodarRastreioDasCompras } = await import("../src/lib/compras/rastreioJT/banco.js");
@@ -154,6 +155,12 @@ let monitorLIEmCurso = false;
 const ESPELHO_PROMOCOES_MS = INTERVALO_DOS_CANAIS_MS;
 let espelhoPromocoesRelidoEm = 0;
 let espelhoPromocoesEmCurso = false;
+
+/// O e-mail da nota fiscal ao cliente (conferencia de vendas, entrega 3a): as vendas conferidas de Bling e Loja Integrada com a nota
+/// autorizada e o e-mail sem resolver, a cada 5 min. SEM `await` e uma por vez (baixa PDF e XML e fala com o SMTP: nao pode segurar o laco).
+const EMAIL_DA_NOTA_MS = 5 * 60 * 1000;
+let emailDaNotaRodadoEm = 0;
+let emailDaNotaEmCurso = false;
 
 /// A Central de promocoes (04/12/2026): aplica a AGENDADA que chegou, devolve a que passou do fim e confere uma vez por dia
 /// as encerradas. A cada 5 min, SEM `await` e uma por vez como o monitorLI: uma volta com muitas promocoes fala com o Bling
@@ -761,6 +768,23 @@ async function laco() {
           .catch((erro) => logErro(`promocoes do ML: ${mensagem(erro)}`))
           .finally(() => {
             espelhoPromocoesEmCurso = false;
+          });
+      }
+      // O e-mail da nota (fora do `coletaPausada`). `rodarEmailsDaNota` nunca lanca.
+      if (!FONTES && !SO_NO_PC && !encerrando && !emailDaNotaEmCurso && Date.now() - emailDaNotaRodadoEm >= EMAIL_DA_NOTA_MS) {
+        emailDaNotaRodadoEm = Date.now();
+        emailDaNotaEmCurso = true;
+        rodarRotina("emailsDaNota", EMAIL_DA_NOTA_MS, async () => {
+          const r = await rodarEmailsDaNota();
+          return r.erros.length ? { ...r, aviso: `${r.erros.length} erro(s)` } : r;
+        })
+          .then((r) => {
+            if (r.enviados || r.falhas) log(`e-mail da nota: ${r.enviados} enviado(s), ${r.falhas} falha(s)`);
+            if (r.erros?.length) logErro(`e-mail da nota: ${r.erros.join("; ")}`);
+          })
+          .catch((erro) => logErro(`e-mail da nota: ${mensagem(erro)}`))
+          .finally(() => {
+            emailDaNotaEmCurso = false;
           });
       }
       // A Central de promocoes (fora do `coletaPausada`). `rodarPromocoes` nunca lanca.

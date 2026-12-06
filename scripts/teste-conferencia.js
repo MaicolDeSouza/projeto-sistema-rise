@@ -32,7 +32,7 @@ async function limpar() {
   await prisma.envio.deleteMany({ where: { numero: { in: [99_700_001, 99_700_002] } } });
   await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-CONF-" } } });
   // A releitura (Buscar nota) troca o numero pelo da origem: as vendas do teste se reconhecem pelo id.
-  await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ origem: "BLING", idExterno: { startsWith: "300000000" } }, { origem: "MERCADO_LIVRE", idExterno: { startsWith: "2000099" } }] } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ origem: "BLING", idExterno: { startsWith: "3000000" } }, { origem: "MERCADO_LIVRE", idExterno: { startsWith: "2000099" } }] } });
   await prisma.caixaDeEnvio.deleteMany({ where: { nome: { contains: "ZZ-CONF" } } });
   await prisma.consumoDeInsumo.deleteMany({ where: { sku: { startsWith: "ZZ-CONF-" } } });
   await prisma.produtoComponente.deleteMany({ where: { kit: ZZ } });
@@ -1003,6 +1003,323 @@ try {
           }
         } finally {
           for (const c of CHAVES) for (const ext of ["xml", "pdf"]) rmSync(`dados/notas/${c}.${ext}`, { force: true });
+        }
+      }
+
+      // -------------------------------------------------------------------------
+      // E-mail da nota ao cliente (entrega 3a, Task 4): PDF e XML anexados, uma vez por nota, pelo estado e pelo gancho
+      // -------------------------------------------------------------------------
+      console.log("\nE-mail da nota");
+      {
+        const { enviarEmailDaNota, enviarEmailsDaNotaPendentes, rodarEmailsDaNota, aoAutorizarDaNota, esperarEmailsDoGancho, destinatariosDaNota } = await import("../src/lib/conferencia/emailDaNota.js");
+        const { enviarEmail } = await import("../src/lib/email/enviar.js");
+        const { avisosDevidos } = await import("../src/lib/telegram/avisos.js");
+        const { writeFileSync, mkdirSync, rmSync, readFileSync: lerSync } = await import("node:fs");
+        const ABERTA = { emailEnvio: true };
+        const FECHADA = { emailEnvio: false };
+        const falsoDeEmail = ({ atraso = 0, falha = null } = {}) => {
+          const f = { chamadas: [] };
+          f.sendMail = async (mensagem) => {
+            f.chamadas.push(mensagem);
+            if (atraso) await new Promise((r) => setTimeout(r, atraso));
+            if (falha) throw new Error(falha);
+            return { messageId: `zz-${f.chamadas.length}` };
+          };
+          return f;
+        };
+        const baixador = (mapa) => {
+          const b = async (url) => {
+            b.urls.push(url);
+            if (!mapa[url]) throw new Error("link fora do ar");
+            return mapa[url];
+          };
+          b.urls = [];
+          return b;
+        };
+        const PDF_B = Buffer.from("%PDF-1.4 do canal");
+        const XML_B = Buffer.from("<nfeProc>do canal</nfeProc>");
+        const LINKS = { "https://exemplo.test/nf.pdf": PDF_B, "https://exemplo.test/nf.xml": XML_B };
+        let ns = 0;
+        const chaveDe = (n) => `8888${String(n).padStart(40, "0")}`;
+        const vendaComNota = async ({ origem = "BLING", email = "cliente@exemplo.test", nf = {}, conferencia = {}, cliente = null } = {}) => {
+          ns += 1;
+          const v = await vendaBling({ origem, conferencia });
+          await prisma.pedidoDeVenda.update({
+            where: { id: v.pedidoId },
+            data: {
+              emailDoComprador: email,
+              nomeDoComprador: "Maria Souza",
+              nf: { origem, idExterno: "1", numero: "4182", serie: "1", chave: chaveDe(ns), status: "autorizada", urlPdf: "https://exemplo.test/nf.pdf", urlXml: "https://exemplo.test/nf.xml", xml: null, ...nf },
+              ...(cliente ? { cliente: { create: cliente } } : {}),
+            },
+          });
+          return v;
+        };
+        const numeroDaVenda = async (v) => (await prisma.pedidoDeVenda.findUnique({ where: { id: v.pedidoId } })).numeroDaVenda;
+        const MIN = 60_000;
+        const arquivosDeTeste = [];
+        try {
+          // Anexos, assunto e texto; resultado gravado
+          {
+            const v = await vendaComNota();
+            const t = falsoDeEmail();
+            const b = baixador(LINKS);
+            const r = await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            const m = t.chamadas[0];
+            const c = await confDe(v);
+            conferir("e-mail: enviado", [r.ok, r.resultado, t.chamadas.length], [true, "ENVIADO", 1]);
+            conferir("e-mail: anexos NF-4182.pdf e NF-4182.xml com o conteúdo", (m?.attachments ?? []).map((a) => [a.filename, a.contentType, a.content.toString()]), [["NF-4182.pdf", "application/pdf", PDF_B.toString()], ["NF-4182.xml", "application/xml", XML_B.toString()]]);
+            conferir("e-mail: assunto e destinatário", [m?.subject, m?.to], [`Nota fiscal da sua compra na 4hobby (Venda ${await numeroDaVenda(v)})`, "cliente@exemplo.test"]);
+            const linhas = String(m?.text ?? "").split("\n\n");
+            conferir("e-mail: 4 linhas (nome, nota, anexos, assinatura)", [linhas.length, linhas[0], /nota fiscal 4182/.test(linhas[1]), /o PDF e o XML/.test(linhas[1]), linhas[3]], [4, "Olá, Maria!", true, true, "Equipe 4hobby"]);
+            conferir("e-mail: resultado, quando, tentativa e sem próxima", [c.emailDaNotaResultado, c.emailDaNotaEm !== null, c.emailDaNotaTentativas, c.emailDaNotaProximaEm], ["ENVIADO", true, 1, null]);
+
+            // Uma vez por nota; reenviar manda de novo
+            const outra = await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("e-mail: segunda chamada não manda", [outra.jaTratado, outra.resultado, t.chamadas.length], [true, "ENVIADO", 1]);
+            const de = await enviarEmailDaNota(v.conferenciaId, { reenviar: true, transporte: t, baixar: b, travas: ABERTA });
+            conferir("e-mail: reenviar manda", [de.resultado, t.chamadas.length], ["ENVIADO", 2]);
+          }
+
+          // Trava fechada, sem e-mail, canal ML e nota que nao esta autorizada
+          {
+            const v = await vendaComNota();
+            const t = falsoDeEmail();
+            const b = baixador(LINKS);
+            const r = await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: FECHADA });
+            conferir("e-mail: trava fechada grava TRAVA e não chama nada", [r.resultado, (await confDe(v)).emailDaNotaResultado, t.chamadas.length, b.urls.length], ["TRAVA", "TRAVA", 0, 0]);
+            const deNovo = await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("e-mail: TRAVA não repete sozinha", [deNovo.jaTratado, t.chamadas.length], [true, 0]);
+
+            const sem = await vendaComNota({ email: null });
+            const rs = await enviarEmailDaNota(sem.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("e-mail: cliente sem e-mail", [rs.resultado, (await confDe(sem)).emailDaNotaResultado, t.chamadas.length], ["SEM_EMAIL", "SEM_EMAIL", 0]);
+
+            const ml = await vendaComNota({ origem: "MERCADO_LIVRE" });
+            const rml = await enviarEmailDaNota(ml.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("e-mail: ML nunca recebe (o ML manda a nota)", [rml.ok, rml.resultado, (await confDe(ml)).emailDaNotaResultado, t.chamadas.length], [false, null, null, 0]);
+
+            const pendente = await vendaComNota({ nf: { status: "pendente" } });
+            const rp = await enviarEmailDaNota(pendente.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("e-mail: nota não autorizada não manda", [rp.ok, (await confDe(pendente)).emailDaNotaResultado, t.chamadas.length], [false, null, 0]);
+            conferir("e-mail: conferência inexistente", (await enviarEmailDaNota("nao-existe", { travas: ABERTA })).ok, false);
+          }
+
+          // Destinatarios: e-mails da nota do cadastro, depois os do aviso de postagem; sem repetir; invalido sai
+          {
+            conferir("destinatários: nota, rastreio, comprador, sem repetir", destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: { email: "c@x.test", emailsRastreio: [], emailsNotaFiscal: ["n@x.test", "A@X.test"] } }), ["n@x.test", "A@X.test"].slice(0, 2).concat(["a@x.test"]).filter((e, i, l) => l.findIndex((x) => x.toLowerCase() === e.toLowerCase()) === i));
+            conferir("destinatários: o rastreio vale no lugar do comprador", destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: { email: "c@x.test", emailsRastreio: ["r@x.test"], emailsNotaFiscal: [] } }), ["r@x.test"]);
+            conferir("destinatários: inválido sai, sem cliente usa o comprador", [destinatariosDaNota({ emailDoComprador: "isto nao e email", cliente: null }), destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: null })], [[], ["a@x.test"]]);
+            const v = await vendaComNota({ email: null, cliente: { nome: "ZZ-CONF Cliente", tipoPessoa: "JURIDICA", emailsNotaFiscal: ["nota@empresa.test", "fiscal@empresa.test"] } });
+            const t = falsoDeEmail();
+            await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: baixador(LINKS), travas: ABERTA });
+            conferir("e-mail: vai a todos os e-mails da nota do cliente", t.chamadas[0]?.to, "nota@empresa.test, fiscal@empresa.test");
+            await prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { clienteId: null } });
+            await prisma.cliente.deleteMany({ where: { nome: "ZZ-CONF Cliente" } });
+          }
+
+          // Links: http e IP interno viram FALHA sem baixar; o padrao passa pelo filtro da rede publica
+          {
+            const t = falsoDeEmail();
+            const b = baixador(LINKS);
+            const http = await vendaComNota({ nf: { urlPdf: "http://exemplo.test/nf.pdf" } });
+            const rh = await enviarEmailDaNota(http.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("link http:// vira FALHA sem baixar", [rh.resultado, /https/.test(rh.erro ?? ""), b.urls.length, t.chamadas.length], ["FALHA", true, 0, 0]);
+            const interno = await vendaComNota({ nf: { urlPdf: "https://127.0.0.1/nf.pdf", urlXml: "https://192.168.0.10/nf.xml" } });
+            const ri = await enviarEmailDaNota(interno.conferenciaId, { transporte: t, travas: ABERTA });
+            conferir("link de IP interno vira FALHA e nada sai", [ri.resultado, t.chamadas.length, (await confDe(interno)).emailDaNotaTentativas], ["FALHA", 0, 1]);
+            const semLink = await vendaComNota({ nf: { urlPdf: null, urlXml: null } });
+            const rsl = await enviarEmailDaNota(semLink.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("sem PDF nem XML: FALHA (a leitura pode trazer depois)", [rsl.resultado, t.chamadas.length], ["FALHA", 0]);
+            const soXml = await vendaComNota({ nf: { urlPdf: null } });
+            const t2 = falsoDeEmail();
+            await enviarEmailDaNota(soXml.conferenciaId, { transporte: t2, baixar: baixador(LINKS), travas: ABERTA });
+            conferir("sem PDF: manda o XML sozinho e o texto diz", [t2.chamadas[0]?.attachments.map((a) => a.filename), /o XML da nota/.test(t2.chamadas[0]?.text ?? ""), /PDF/.test(t2.chamadas[0]?.text ?? "")], [["NF-4182.xml"], true, false]);
+            const nfXml = await vendaComNota({ nf: { urlXml: null, xml: "<nfeProc>no pedido</nfeProc>" } });
+            const t3 = falsoDeEmail();
+            await enviarEmailDaNota(nfXml.conferenciaId, { transporte: t3, baixar: baixador(LINKS), travas: ABERTA });
+            conferir("XML que veio no próprio campo do pedido é anexado", t3.chamadas[0]?.attachments.map((a) => [a.filename, a.content.toString()]), [["NF-4182.pdf", PDF_B.toString()], ["NF-4182.xml", "<nfeProc>no pedido</nfeProc>"]]);
+          }
+
+          // Falha: agenda 10 min, 1 h, e na 3a encerra com o aviso no Telegram; a 4a nao acontece
+          {
+            const v = await vendaComNota();
+            const t = falsoDeEmail({ falha: "SMTP fora do ar" });
+            const b = baixador(LINKS);
+            const t0 = new Date();
+            const tentar = (agora) => enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA, agora });
+            const r1 = await tentar(t0);
+            const c1 = await confDe(v);
+            conferir("falha 1: FALHA, 1 tentativa, próxima em 10 min", [r1.resultado, c1.emailDaNotaTentativas, c1.emailDaNotaProximaEm.getTime() - t0.getTime(), /SMTP fora do ar/.test(c1.emailDaNotaResultado)], ["FALHA", 1, 10 * MIN, true]);
+            const cedo = await tentar(new Date(t0.getTime() + 5 * MIN));
+            conferir("antes da hora não tenta", [cedo.jaTratado, t.chamadas.length], [true, 1]);
+            const t1 = new Date(t0.getTime() + 10 * MIN);
+            await tentar(t1);
+            const c2 = await confDe(v);
+            conferir("falha 2: próxima em 1 h", [t.chamadas.length, c2.emailDaNotaTentativas, c2.emailDaNotaProximaEm.getTime() - t1.getTime()], [2, 2, 60 * MIN]);
+            conferir("sem o 3o: nenhum aviso ainda", (await avisosDevidos("emailDaNota", { agora: Date.now() })).some((a) => a.chave === `email-nota:${v.pedidoId}`), false);
+            const t2 = new Date(t1.getTime() + 60 * MIN);
+            await tentar(t2);
+            const c3 = await confDe(v);
+            conferir("falha 3: encerra, sem próxima", [t.chamadas.length, c3.emailDaNotaTentativas, c3.emailDaNotaProximaEm], [3, 3, null]);
+            await tentar(new Date(t2.getTime() + 7 * 60 * MIN));
+            conferir("a 4ª tentativa não acontece", t.chamadas.length, 3);
+            const avisos = (await avisosDevidos("emailDaNota", { agora: Date.now() })).filter((a) => a.chave === `email-nota:${v.pedidoId}`);
+            const { mensagemDoAviso } = await import("../src/lib/telegram/texto.js");
+            const aviso = avisos[0] ? mensagemDoAviso("emailDaNota", avisos[0].dados).texto : "";
+            conferir("aviso do Telegram: uma vez por venda, sem dado do cliente", [avisos.length, aviso.includes("Maria"), aviso.includes("exemplo.test"), aviso.includes(`venda ${await numeroDaVenda(v)}`)], [1, false, false, true]);
+            const manual = await enviarEmailDaNota(v.conferenciaId, { reenviar: true, transporte: falsoDeEmail(), baixar: b, travas: ABERTA });
+            conferir("depois de encerrar, Reenviar ainda funciona", manual.resultado, "ENVIADO");
+            conferir("e o aviso some quando enviou", (await avisosDevidos("emailDaNota", { agora: Date.now() })).some((a) => a.chave === `email-nota:${v.pedidoId}`), false);
+          }
+
+          // Arquivos informados a mao vencem os links, mas so valem para a chave da nota ATUAL (R4/R12)
+          {
+            const pasta = "dados/notas";
+            mkdirSync(pasta, { recursive: true });
+            const chaveA = chaveDe(9001);
+            const XML_A = Buffer.from("<nfeProc>MANUAL A</nfeProc>");
+            const PDF_A = Buffer.from("%PDF-1.4 MANUAL A");
+            writeFileSync(`${pasta}/${chaveA}.xml`, XML_A);
+            writeFileSync(`${pasta}/${chaveA}.pdf`, PDF_A);
+            arquivosDeTeste.push(`${pasta}/${chaveA}.xml`, `${pasta}/${chaveA}.pdf`);
+            const v = await vendaComNota({ nf: { chave: chaveA, manual: true, urlPdf: null, urlXml: null }, conferencia: { notaOrigem: "MANUAL", notaArquivos: { chave: chaveA, xml: `${pasta}/${chaveA}.xml`, pdf: `${pasta}/${chaveA}.pdf` } } });
+            const t = falsoDeEmail();
+            const b = baixador(LINKS);
+            await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
+            conferir("informada a mão: anexa os arquivos dela, sem baixar nada", [t.chamadas[0]?.attachments.map((a) => a.content.toString()), b.urls.length], [[PDF_A.toString(), XML_A.toString()], 0]);
+
+            // O canal trouxe a nota B (outra chave, com os links dela): os arquivos de A NAO podem ir ao cliente
+            const w = await vendaComNota({ nf: { chave: chaveDe(9002) }, conferencia: { notaOrigem: "MANUAL", notaArquivos: { chave: chaveA, xml: `${pasta}/${chaveA}.xml`, pdf: `${pasta}/${chaveA}.pdf` } } });
+            const t2 = falsoDeEmail();
+            const b2 = baixador(LINKS);
+            await enviarEmailDaNota(w.conferenciaId, { transporte: t2, baixar: b2, travas: ABERTA });
+            const conteudos = (t2.chamadas[0]?.attachments ?? []).map((a) => a.content.toString());
+            conferir("chave trocada (manual A, canal B): vão os arquivos de B, nunca os de A", [conteudos, conteudos.includes(XML_A.toString()), conteudos.includes(PDF_A.toString()), b2.urls.length], [[PDF_B.toString(), XML_B.toString()], false, false, 2]);
+
+            // Manual sem PDF: so o XML vai, sem tentar o PDF do canal
+            rmSync(`${pasta}/${chaveA}.pdf`, { force: true });
+            const x = await vendaComNota({ nf: { chave: chaveA, manual: true, urlPdf: null, urlXml: null }, conferencia: { notaOrigem: "MANUAL", notaArquivos: { chave: chaveA, xml: `${pasta}/${chaveA}.xml`, pdf: null } } });
+            const t3 = falsoDeEmail();
+            await enviarEmailDaNota(x.conferenciaId, { transporte: t3, baixar: baixador(LINKS), travas: ABERTA });
+            conferir("manual sem PDF: só o XML, e o texto não promete o PDF", [t3.chamadas[0]?.attachments.map((a) => a.filename), /PDF/.test(t3.chamadas[0]?.text ?? "")], [["NF-4182.xml"], false]);
+
+            // Caminho gravado fora da pasta das notas nunca e lido
+            const y = await vendaComNota({ nf: { chave: chaveA, manual: true, urlPdf: null, urlXml: null }, conferencia: { notaOrigem: "MANUAL", notaArquivos: { chave: chaveA, xml: "package.json", pdf: null } } });
+            const t4 = falsoDeEmail();
+            const ry = await enviarEmailDaNota(y.conferenciaId, { transporte: t4, baixar: baixador(LINKS), travas: ABERTA });
+            conferir("caminho fora de dados/notas é recusado", [ry.resultado, t4.chamadas.length], ["FALHA", 0]);
+          }
+
+          // Duas chamadas ao mesmo tempo (gancho e worker): o transporte e chamado uma vez
+          {
+            const v = await vendaComNota();
+            const t = falsoDeEmail({ atraso: 80 });
+            const b = baixador(LINKS);
+            const [a, c] = await Promise.all([enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA }), enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: b, travas: ABERTA })]);
+            conferir("concorrência: o transporte é chamado uma vez", [t.chamadas.length, [a, c].filter((r) => r.jaTratado).length, [a, c].filter((r) => r.resultado === "ENVIADO" && !r.jaTratado).length], [1, 1, 1]);
+            const tres = await Promise.all([1, 2, 3].map(() => enviarEmailDaNota(v.conferenciaId, { reenviar: true, transporte: falsoDeEmail({ atraso: 50 }), baixar: b, travas: ABERTA })));
+            conferir("reenviar em corrida: só um ganha a reserva", tres.filter((r) => !r.jaTratado).length, 1);
+            // Reserva que ninguem concluiu volta a valer
+            const preso = await vendaComNota({ conferencia: { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: new Date(Date.now() - 10 * MIN) } });
+            const tp = falsoDeEmail();
+            const rp = await enviarEmailDaNota(preso.conferenciaId, { transporte: tp, baixar: b, travas: ABERTA });
+            const recente = await vendaComNota({ conferencia: { emailDaNotaResultado: "ENVIANDO", emailDaNotaEm: new Date() } });
+            const rr = await enviarEmailDaNota(recente.conferenciaId, { transporte: tp, baixar: b, travas: ABERTA });
+            conferir("reserva velha (processo morto) volta a valer; a recente não", [rp.resultado, rr.jaTratado, tp.chamadas.length], ["ENVIADO", true, 1]);
+          }
+
+          // A passada do worker, por estado (R11)
+          {
+            const desde = new Date(Date.now() + 1000);
+            const noFuturo = (extra = {}) => ({ concluidaEm: new Date(desde.getTime() + 1000), ...extra });
+            const bling = await vendaComNota({ conferencia: noFuturo() });
+            const li = await vendaComNota({ origem: "LOJA_INTEGRADA", conferencia: noFuturo() });
+            const ml = await vendaComNota({ origem: "MERCADO_LIVRE", conferencia: noFuturo() });
+            const pendente = await vendaComNota({ nf: { status: "pendente" }, conferencia: noFuturo() });
+            const antiga = await vendaComNota({ conferencia: { concluidaEm: new Date(desde.getTime() - 60 * MIN) } });
+            const jaEnviada = await vendaComNota({ conferencia: noFuturo({ emailDaNotaResultado: "ENVIADO", emailDaNotaEm: new Date(), emailDaNotaTentativas: 1 }) });
+            const trava = await vendaComNota({ conferencia: noFuturo({ emailDaNotaResultado: "TRAVA", emailDaNotaEm: new Date() }) });
+            const semEmail = await vendaComNota({ conferencia: noFuturo({ emailDaNotaResultado: "SEM_EMAIL", emailDaNotaEm: new Date() }) });
+            const agora = new Date(desde.getTime() + 60 * MIN);
+            const falhaFutura = await vendaComNota({ conferencia: noFuturo({ emailDaNotaResultado: "FALHA: x", emailDaNotaTentativas: 1, emailDaNotaProximaEm: new Date(agora.getTime() + 5 * MIN) }) });
+            const falhaVencida = await vendaComNota({ conferencia: noFuturo({ emailDaNotaResultado: "FALHA: x", emailDaNotaTentativas: 1, emailDaNotaProximaEm: new Date(agora.getTime() - MIN) }) });
+            const falhaEncerrada = await vendaComNota({ conferencia: noFuturo({ emailDaNotaResultado: "FALHA: x", emailDaNotaTentativas: 3, emailDaNotaProximaEm: null }) });
+            const t = falsoDeEmail();
+            const b = baixador(LINKS);
+            const r = await enviarEmailsDaNotaPendentes({ desde, agora, transporte: t, baixar: b, travas: ABERTA, limite: 50 });
+            const mandou = async (v) => (await confDe(v)).emailDaNotaResultado;
+            conferir("passada: Bling e LI autorizadas e a falha vencida saem", [await mandou(bling), await mandou(li), await mandou(falhaVencida)], ["ENVIADO", "ENVIADO", "ENVIADO"]);
+            conferir("passada: ML, nota pendente e venda anterior ao corte ficam", [await mandou(ml), await mandou(pendente), await mandou(antiga)], [null, null, null]);
+            conferir("passada: enviado, TRAVA, SEM_EMAIL, falha futura e falha encerrada não repetem", [await mandou(jaEnviada), await mandou(trava), await mandou(semEmail), await mandou(falhaFutura), await mandou(falhaEncerrada)], ["ENVIADO", "TRAVA", "SEM_EMAIL", "FALHA: x", "FALHA: x"]);
+            conferir("passada: três e-mails e o resumo", [t.chamadas.length, r.enviados, r.falhas, r.vistos], [3, 3, 0, 3]);
+            const segunda = await enviarEmailsDaNotaPendentes({ desde, agora, transporte: t, baixar: b, travas: ABERTA, limite: 50 });
+            conferir("passada de novo: nada a fazer", [segunda.vistos, t.chamadas.length], [0, 3]);
+
+            // limite por volta
+            const a1 = await vendaComNota({ conferencia: noFuturo() });
+            const a2 = await vendaComNota({ conferencia: noFuturo() });
+            const a3 = await vendaComNota({ conferencia: noFuturo() });
+            const t2 = falsoDeEmail();
+            const limitada = await enviarEmailsDaNotaPendentes({ desde, agora, transporte: t2, baixar: b, travas: ABERTA, limite: 2 });
+            conferir("passada: respeita o limite por volta", [limitada.vistos, t2.chamadas.length, [await mandou(a1), await mandou(a2), await mandou(a3)].filter(Boolean).length], [2, 2, 2]);
+
+            // A rotina grava o marco do deploy na 1a passada e nao manda as vendas de antes
+            await prisma.rotinaDoWorker.deleteMany({ where: { id: "emailsDaNota-desde" } });
+            const antes = await vendaComNota({ conferencia: { concluidaEm: new Date(Date.now() - 60 * MIN) } });
+            const t3 = falsoDeEmail();
+            const rotina = await rodarEmailsDaNota({ transporte: t3, baixar: b, travas: ABERTA });
+            const marco = await prisma.rotinaDoWorker.findUnique({ where: { id: "emailsDaNota-desde" } });
+            conferir("rotina: grava o marco e não manda as vendas de antes dele", [typeof marco?.dados?.desde, await mandou(antes), rotina.erros], ["string", null, []]);
+            await prisma.rotinaDoWorker.deleteMany({ where: { id: "emailsDaNota-desde" } });
+          }
+
+          // O gancho: dispara sem esperar, nunca lanca, e duas chamadas dao um e-mail so
+          {
+            const v = await vendaComNota();
+            const t = falsoDeEmail({ atraso: 60 });
+            const b = baixador(LINKS);
+            const gancho = (id) => aoAutorizarDaNota(id, { transporte: t, baixar: b, travas: ABERTA });
+            const devolvido = gancho(v.conferenciaId);
+            gancho(v.conferenciaId);
+            conferir("gancho: devolve na hora, sem esperar o envio", [devolvido, t.chamadas.length, (await confDe(v)).emailDaNotaResultado !== "ENVIADO"], [undefined, 0, true]);
+            await esperarEmailsDoGancho();
+            conferir("gancho disparado duas vezes: um e-mail só", [t.chamadas.length, (await confDe(v)).emailDaNotaResultado], [1, "ENVIADO"]);
+            let lancou = false;
+            try {
+              aoAutorizarDaNota("nao-existe", { travas: ABERTA });
+              aoAutorizarDaNota(v.conferenciaId, { travas: ABERTA, transporte: null, baixar: () => { throw new Error("boom"); } });
+              await esperarEmailsDoGancho();
+            } catch {
+              lancou = true;
+            }
+            conferir("gancho: erro dentro dele não sai", lancou, false);
+
+            // Ligado de verdade em Buscar nota e Informar nota (o mesmo gancho das acoes) e pelo contrato de aoAutorizar
+            const bv = await vendaComNota({ nf: { status: "pendente" } });
+            const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(bv.blingId, 21000000996)], notas: [notaAutorizada(21000000996, 4700)] });
+            const t2 = falsoDeEmail();
+            const achou = await buscarNotaDaConferencia(bv.conferenciaId, { bling: falso, aoAutorizar: (id) => aoAutorizarDaNota(id, { transporte: t2, baixar: baixador({ ...LINKS }), travas: ABERTA }) });
+            await esperarEmailsDoGancho();
+            conferir("Buscar nota com o gancho: acha e manda o e-mail (links da nota lida)", [achou.achou, (await confDe(bv)).emailDaNotaResultado === null ? "sem" : "tratado"], [true, "tratado"]);
+            const { readFileSync: lerTexto } = await import("node:fs");
+            const fonteDasAcoes = lerTexto(new URL("../src/app/pedidos/conferencia/acoes.js", import.meta.url), "utf8");
+            conferir("as ações Buscar nota e Informar nota passam o gancho real", [/buscarNotaDaConferencia\(conferenciaId, \{ aoAutorizar: aoAutorizarDaNota \}\)/.test(fonteDasAcoes), /informarNotaPeloXml\(conferenciaId, \{ xml, pdf \}, \{ login, forcarValor, aoAutorizar: aoAutorizarDaNota \}\)/.test(fonteDasAcoes)], [true, true]);
+          }
+
+          // enviarEmail ganhou anexos sem mudar o retorno
+          {
+            const t = falsoDeEmail();
+            const r = await enviarEmail({ para: "a@x.test", assunto: "s", texto: "t", anexos: [{ nome: "a.pdf", conteudo: Buffer.from("x"), tipo: "application/pdf" }] }, { transporte: t, travas: ABERTA });
+            conferir("enviarEmail: anexos viram attachments e o retorno é o de sempre", [r, t.chamadas[0].attachments], [{ ok: true, id: "zz-1" }, [{ filename: "a.pdf", content: Buffer.from("x"), contentType: "application/pdf" }]]);
+            const sem = falsoDeEmail();
+            await enviarEmail({ para: "a@x.test", assunto: "s", texto: "t" }, { transporte: sem, travas: ABERTA });
+            conferir("enviarEmail: sem anexos não leva attachments", "attachments" in sem.chamadas[0], false);
+            const fechada = await enviarEmail({ para: "a@x.test", assunto: "s", texto: "t" }, { transporte: sem, travas: FECHADA });
+            conferir("enviarEmail: trava fechada como antes", [fechada.ok, fechada.trava, sem.chamadas.length], [false, true, 1]);
+          }
+        } finally {
+          for (const caminho of arquivosDeTeste) rmSync(caminho, { force: true });
         }
       }
 
