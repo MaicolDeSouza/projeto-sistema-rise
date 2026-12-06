@@ -55,3 +55,17 @@ export async function arquivoDaNotaDaConferencia(conferenciaId, tipo) {
     return null;
   }
 }
+
+/** A resposta HTTP da rota da etiqueta (404 quando a venda nao tem etiqueta do Rise). Aqui para o teste injetar o insumo. */
+export async function respostaDaEtiquetaDoRise(conferenciaId, opcoes = {}) {
+  const bytes = await etiquetaDoRiseDaConferencia(conferenciaId, opcoes);
+  if (!bytes) return new Response("Esta venda não tem etiqueta do Rise.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store" } });
+  return new Response(bytes, {
+    headers: {
+      "Content-Type": "application/pdf",
+      "Content-Length": String(bytes.length),
+      "Content-Disposition": 'inline; filename="etiqueta-do-rise.pdf"',
+      "Cache-Control": "private, no-store",
+    },
+  });
+}

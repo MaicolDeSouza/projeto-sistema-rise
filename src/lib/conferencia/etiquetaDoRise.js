@@ -63,17 +63,32 @@ const UTIL = LARGURA - MARGEM * 2;
 const NORMAL = "Helvetica";
 const NEGRITO = "Helvetica-Bold";
 
-/** Code 128 em vetor (barra reduzida de imagem sai borrada), centrado na largura dada. */
-function barras(doc, valor, x, y, largura, altura) {
+// A termica imprime pontos inteiros (203 dpi): modulo de largura fracionaria sai com barras desiguais e o leitor erra.
+const PONTO_EM_PT = 72 / 203;
+const SILENCIO_EM_MODULOS = 10;
+
+/**
+ * Como o Code 128 de `valor` cabe em `largura` pontos do PDF: o modulo e o MAIOR numero inteiro de pontos de 203 dpi que
+ * deixa as barras com a zona de silencio dos dois lados dentro da largura (o `desenho.js` das etiquetas de estoque faz o
+ * mesmo com 2 pontos). A chave de 44 digitos (277 modulos) cai em 2 pontos = 0,25 mm. Centrado em `x`..`x + largura`.
+ */
+export function medidasDasBarras(valor, x, largura) {
   const [codigo] = bwipjs.raw({ bcid: "code128", text: valor });
   const modulos = codigo.sbs.reduce((soma, m) => soma + m, 0);
-  const SILENCIO = 10;
-  const modulo = largura / (modulos + SILENCIO * 2);
-  let cursor = x + SILENCIO * modulo;
+  const pontosPorModulo = Math.max(1, Math.floor(largura / PONTO_EM_PT / (modulos + SILENCIO_EM_MODULOS * 2)));
+  const moduloEmPt = pontosPorModulo * PONTO_EM_PT;
+  const larguraTotal = modulos * moduloEmPt;
+  return { sbs: codigo.sbs, modulos, pontosPorModulo, moduloEmPt, larguraTotal, inicio: x + (largura - larguraTotal) / 2 };
+}
+
+/** Code 128 em vetor (barra reduzida de imagem sai borrada), em modulos de pontos inteiros, centrado. */
+function barras(doc, valor, x, y, largura, altura) {
+  const medidas = medidasDasBarras(valor, x, largura);
+  let cursor = medidas.inicio;
   doc.fillColor("#000000");
-  codigo.sbs.forEach((m, i) => {
-    if (i % 2 === 0) doc.rect(cursor, y, m * modulo, altura).fill();
-    cursor += m * modulo;
+  medidas.sbs.forEach((m, i) => {
+    if (i % 2 === 0) doc.rect(cursor, y, m * medidas.moduloEmPt, altura).fill();
+    cursor += m * medidas.moduloEmPt;
   });
 }
 

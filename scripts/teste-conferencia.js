@@ -1616,26 +1616,38 @@ try {
           writeFileSync("dados/diag/etiqueta-rise-motoboy.pdf", pdf);
           writeFileSync("dados/diag/etiqueta-rise-retirada.pdf", await pdfDaEtiquetaDoRise(dr));
 
-          // A rota: PDF inline, e a 10x15 do estoque baixa UMA vez (a chave e a da conferencia)
-          const antigos = (await prisma.produto.findMany({ where: { insumo: true, ativo: true, insumoTipo: "ETIQUETA_DE_ENVIO", NOT: { sku: { startsWith: "ZZ-CONF" } } }, select: { id: true } })).map((p) => p.id);
-          try {
-            if (antigos.length) await prisma.produto.updateMany({ where: { id: { in: antigos } }, data: { ativo: false } });
+          // Barras em pontos inteiros de 203 dpi, centradas e com a zona de silencio dentro da pagina de 283 pt
+          {
+            const { medidasDasBarras } = await import("../src/lib/conferencia/etiquetaDoRise.js");
+            const PONTO = 72 / 203;
+            for (const [nome, valor] of [["chave de 44 dígitos", CHAVE], ["código da venda", "PV11058"]]) {
+              const m = medidasDasBarras(valor, 12, 259);
+              conferir(`barras da ${nome}: módulo em pontos inteiros`, [Number.isInteger(m.pontosPorModulo), Math.abs(m.moduloEmPt - m.pontosPorModulo * PONTO) < 1e-9], [true, true]);
+              const folga = m.modulos * 0 + 10 * m.moduloEmPt;
+              conferir(`barras da ${nome}: cabem na página com a zona de silêncio e centradas`, [m.inicio - folga >= 12 - 1e-9, m.inicio + m.larguraTotal + folga <= 12 + 259 + 1e-9, Math.abs(m.inicio - 12 - (12 + 259 - (m.inicio + m.larguraTotal))) < 1e-9], [true, true, true]);
+            }
+            const chave = medidasDasBarras(CHAVE, 12, 259);
+            conferir("barras da chave: 2 pontos (0,25 mm), ~69 mm", [chave.pontosPorModulo, Math.round((chave.larguraTotal * 25.4) / 72)], [2, 69]);
+          }
+
+          // A rota e a baixa do insumo: SO com um insumo ZZ injetado, nunca o de verdade (nenhuma linha fora do ZZ e tocada)
+          {
+            const { respostaDaEtiquetaDoRise } = await import("../src/lib/conferencia/paraImprimir.js");
             const e10 = await prisma.produto.create({ data: { sku: "ZZ-CONF-E10", tituloBase: "PRODUTO ZZ-CONF-E10", conferido: true, ativo: true, insumo: true, insumoTipo: "ETIQUETA_DE_ENVIO", insumoDesde: new Date(), estoque: 10 } });
+            const opcoes = { insumo: async (tipo) => (tipo === "ETIQUETA_DE_ENVIO" ? e10 : null) };
             const estoqueDe = async () => (await prisma.produto.findUnique({ where: { id: e10.id } })).estoque;
-            const r1 = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx(moto.conferenciaId));
+            const r1 = await respostaDaEtiquetaDoRise(moto.conferenciaId, opcoes);
             const b1 = Buffer.from(await r1.arrayBuffer());
             conferir("rota da etiqueta: PDF inline", [r1.status, r1.headers.get("content-type"), /^inline;/.test(r1.headers.get("content-disposition") ?? ""), b1.subarray(0, 4).toString("latin1")], [200, "application/pdf", true, "%PDF"]);
             conferir("rota da etiqueta: baixa 1 etiqueta 10×15 com a chave da conferência", [await estoqueDe(), (await prisma.consumoDeInsumo.findMany({ where: { produtoId: e10.id } })).map((c) => [c.chave, c.baixado])], [9, [[`conferencia:${moto.conferenciaId}:etiquetaRise`, 1]]]);
-            const r2 = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx(moto.conferenciaId));
+            const r2 = await respostaDaEtiquetaDoRise(moto.conferenciaId, opcoes);
             conferir("2ª impressão não baixa de novo", [r2.status, await estoqueDe(), await prisma.consumoDeInsumo.count({ where: { produtoId: e10.id } })], [200, 9, 1]);
-            const rt = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx((await venda({ conferencia: { comoVai: "TRANSPORTADORA" } })).conferenciaId));
+            const rt = await respostaDaEtiquetaDoRise((await venda({ conferencia: { comoVai: "TRANSPORTADORA" } })).conferenciaId, opcoes);
             conferir("rota da etiqueta: venda que vai por transportadora é 404 e não baixa", [rt.status, await estoqueDe()], [404, 9]);
-            const rn = await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx("nao-existe"));
-            conferir("rota da etiqueta: conferência inexistente é 404", rn.status, 404);
+            // As rotas de verdade (insumo padrao) so nos caminhos que nao baixam nada
+            conferir("rota da etiqueta: conferência inexistente é 404", (await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx("nao-existe"))).status, 404);
             const aberta = await venda({ conferencia: { comoVai: "MOTOBOY", situacao: "ABERTA" } });
             conferir("rota da etiqueta: conferência não concluída é 404", (await rotaEtiqueta.GET(new Request("http://x/etiqueta"), ctx(aberta.conferenciaId))).status, 404);
-          } finally {
-            if (antigos.length) await prisma.produto.updateMany({ where: { id: { in: antigos } }, data: { ativo: true } });
           }
           const fonteEtiqueta = (await import("node:fs")).readFileSync(new URL("../src/app/pedidos/conferencia/[id]/etiqueta/route.js", import.meta.url), "utf8");
           const fonteNota = (await import("node:fs")).readFileSync(new URL("../src/app/pedidos/conferencia/[id]/nota/route.js", import.meta.url), "utf8");
