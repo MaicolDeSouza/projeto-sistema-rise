@@ -137,7 +137,7 @@ function mudouOFator(antes, depois) {
  * refaz no banco o preco com impostos dos itens ja convertidos, o custo dos vinculos e os rascunhos de compra
  * (`aplicarFatorNaLista`), SEM reler a lista nem o site (pedido do dono em 06/12/2026, Opcao 1).
  *
- * @returns {Promise<number|null>} custos de produto atualizados, ou null se falhou
+ * @returns {Promise<number|null>} custos de produto atualizados, ou null se falhou (so para o log)
  */
 async function aplicarFatorNovo(fornecedor) {
   try {
@@ -195,10 +195,12 @@ export async function salvarParceiro(slug, id, _anterior, formData) {
       ? await modelo.update({ where: { id }, data: dados })
       : await modelo.create({ data: dados });
 
-    const custosPeloFator = antes && mudouOFator(antes, salvo) ? await aplicarFatorNovo(salvo) : null;
+    // Sem esperar: na NexMind (654 itens, 245 custos e o custo ao Bling de quem estava em dia) levou 93 s na VPS, e o
+    // Salvar ficaria parado esse tempo. O servidor e um processo de longa vida (Docker), entao a conta termina sozinha.
+    if (antes && mudouOFator(antes, salvo)) void aplicarFatorNovo(salvo);
 
     revalidarCadastros();
-    return { ok: true, id: salvo.id, custosPeloFator };
+    return { ok: true, id: salvo.id };
   } catch (erro) {
     if (erro?.code === "P2002") {
       return {
