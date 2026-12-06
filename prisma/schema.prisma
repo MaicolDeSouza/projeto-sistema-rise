@@ -4060,6 +4060,8 @@ model ConferenciaDeVenda {
   notaEmissaoEm         DateTime?
   notaPor               String?
   notaEm                DateTime?
+  /// Ultima vez que a rotina do worker (ou o Buscar nota) leu a venda a procura da nota emitida fora do Rise: a fila gira por ela.
+  notaBuscadaEm         DateTime?
   /// Impressao da nota e da etiqueta, e a chave do insumo 10x15 da etiqueta do Rise (consome uma vez so).
   notaImpressaPor       String?
   notaImpressaEm        DateTime?

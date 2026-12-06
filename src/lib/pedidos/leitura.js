@@ -388,9 +388,10 @@ export async function relerConferidasSemNota({ ml = null, li = null, bling = nul
     const candidatas = await prisma.conferenciaDeVenda.findMany({
       // `conferenciaIds` so o teste usa (restringe a lista); a rotina olha todas.
       where: { concluidaEm: { gte: antes(agora, JANELA_DAS_NOTAS_MS) }, notaIncerta: false, ...(Array.isArray(conferenciaIds) ? { id: { in: conferenciaIds } } : {}) },
-      orderBy: { concluidaEm: "asc" },
-      // A nota autorizada mora num JSON do pedido: o filtro final e aqui, numa lista curta.
-      take: 400,
+      // A fila gira: a lida ha mais tempo (ou nunca) vai primeiro, senao as vendas que nunca ganham nota (servico sem NF, nota
+      // nunca emitida, leitura que sempre falha) ocupariam as `limite` vagas por 7 dias. Sem `take`: o filtro da nota autorizada
+      // (um JSON do pedido) vem depois e so entao se corta a lista, senao as mais novas sumiriam antes dele.
+      orderBy: [{ notaBuscadaEm: { sort: "asc", nulls: "first" } }, { concluidaEm: "desc" }],
       select: { id: true, pedido: { select: { nf: true } } },
     });
     lista = candidatas.filter((c) => !NOTA_AUTORIZADA.has(String(c.pedido?.nf?.status ?? "").toLowerCase())).slice(0, limite);
@@ -400,6 +401,8 @@ export async function relerConferidasSemNota({ ml = null, li = null, bling = nul
   }
   for (const { id } of lista) {
     try {
+      // Marca antes de ler: sucesso ou falha, a venda vai para o fim da fila desta volta em diante.
+      await prisma.conferenciaDeVenda.update({ where: { id }, data: { notaBuscadaEm: new Date(agora) } });
       const busca = await buscarNotaDaConferencia(id, { ml, li, bling, ...(aoAutorizar ? { aoAutorizar } : {}) });
       if (!busca.ok) {
         resultado.falhas += 1;

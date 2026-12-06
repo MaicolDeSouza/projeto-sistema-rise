@@ -862,13 +862,34 @@ try {
         const r = await relerConferidasSemNota({ ...comuns, bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
         const comNota = [];
         for (const v of novas) comNota.push((await nfDe(v))?.status === "autorizada");
-        conferir("rotina: relê as 20 mais antigas e para", [r.conferidos, comNota.filter(Boolean).length, comNota.slice(0, 20).every(Boolean), comNota[20], comNota[21]], [20, 20, true, false, false]);
+        // A fila gira: nunca lidas primeiro e, entre elas, a mais nova primeiro (as 2 mais antigas ficam para a volta seguinte).
+        conferir("rotina: relê 20 (as nunca lidas, mais novas primeiro) e para", [r.conferidos, comNota.filter(Boolean).length, comNota.slice(2).every(Boolean), comNota[0], comNota[1]], [20, 20, true, false, false]);
         conferir("rotina: gancho de cada nota achada", ganchos.length, 20);
         conferir("rotina: fora dos 7 dias, em dúvida, já com nota e aberta não são lidas", [await nfDe(velha), await nfDe(duvida), (await nfDe(jaTem))?.numero, await nfDe(aberta)], [null, null, "4402", null]);
         const segunda = await relerConferidasSemNota({ ...comuns, bling: falso });
-        conferir("rotina: a volta seguinte pega as 2 que sobraram", [segunda.conferidos, (await nfDe(novas[20]))?.status, (await nfDe(novas[21]))?.status], [2, "autorizada", "autorizada"]);
+        conferir("rotina: a volta seguinte pega as 2 que sobraram", [segunda.conferidos, (await nfDe(novas[0]))?.status, (await nfDe(novas[1]))?.status], [2, "autorizada", "autorizada"]);
         const erro = await relerConferidasSemNota({ ...comuns, bling: { get: async () => { throw new Error("rede caiu"); } } }).catch((e) => ({ lancou: e.message }));
         conferir("rotina: nunca lança", erro.lancou, undefined);
+      }
+
+      // A fila gira: 25 vendas antigas que nunca ganham nota nao seguram uma venda mais nova com a nota emitida a mao
+      {
+        const agora = new Date();
+        const minutos = (n) => new Date(agora.getTime() - n * 60000);
+        const paradas = [];
+        for (let i = 0; i < 25; i += 1) paradas.push(await vendaBling({ conferencia: { concluidaEm: minutos(5000 + i) } }));
+        const base = paradas.map((v) => noBlingLido(v.blingId));
+        const falso1 = blingComApoio({ pedidosDeVenda: base });
+        const comuns = { ml: criarMLFalso({ pedidos: [] }), li: criarLojaIntegradaFalsa({ pedidos: [] }), agora, limite: 20 };
+        const ids = paradas.map((v) => v.conferenciaId);
+        const v1 = await relerConferidasSemNota({ ...comuns, bling: falso1, conferenciaIds: ids });
+        conferir("fila gira: 1a volta lê 20 das paradas, nada achado", [v1.conferidos, v1.achadas], [20, 0]);
+        const nova = await vendaBling({ conferencia: { concluidaEm: minutos(10) } });
+        const falso2 = blingComApoio({ pedidosDeVenda: [...base, noBlingLido(nova.blingId, 21000002000)], notas: [notaAutorizada(21000002000, 4500)] });
+        const v2 = await relerConferidasSemNota({ ...comuns, bling: falso2, conferenciaIds: [...ids, nova.conferenciaId] });
+        conferir("fila gira: a venda mais nova com a nota à mão entra na 2a volta", [v2.achadas, (await nfDe(nova))?.numero], [1, "4500"]);
+        const semLeitura = await prisma.conferenciaDeVenda.count({ where: { id: { in: ids }, notaBuscadaEm: null } });
+        conferir("fila gira: as 5 que sobraram também foram lidas na 2a volta", semLeitura, 0);
       }
 
       // O espaco de 15 minutos entre as voltas da rotina
