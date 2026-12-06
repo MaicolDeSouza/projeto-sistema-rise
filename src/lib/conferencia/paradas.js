@@ -1,5 +1,6 @@
 import { config } from "@/lib/integracoes/config";
 import { prisma } from "@/lib/db";
+import { lerEnviosDosPedidos } from "@/lib/frete/envios";
 import { passosDaConferencia } from "@/lib/conferencia/dosPassos";
 import { TEXTO_DA_ETAPA, etapaParada } from "@/lib/conferencia/passos";
 
@@ -27,13 +28,28 @@ export async function etapasDasConferidasParadas({ travas = config.travas } = {}
     where: { situacao: "CONCLUIDA", pedido: { status: { notIn: STATUS_QUE_JA_SAIU } } },
     include: { pedido: { select: { id: true, origem: true, nf: true, envio: true } } },
   });
+  // Os envios de todas numa consulta so (nada de uma leitura por venda).
+  const envios = await lerEnviosDosPedidos(conferencias.map((c) => c.pedido.id));
   const mapa = new Map();
   for (const conferencia of conferencias) {
-    const { passos } = await passosDaConferencia(conferencia, conferencia.pedido, { travas });
+    const { passos } = await passosDaConferencia(conferencia, conferencia.pedido, { travas, envio: envios.get(conferencia.pedido.id) ?? null });
     const etapa = etapaParada(passos, conferencia);
     if (etapa) mapa.set(conferencia.pedido.id, etapa);
   }
   return mapa;
+}
+
+/**
+ * A mesma conta, mas que NUNCA derruba quem a usa para enfeitar a tela (linha e numero do botao): falhou, volta o mapa vazio
+ * e o erro vai para o log. `ler` so o teste troca.
+ */
+export async function etapasSemFalhar(ler = etapasDasConferidasParadas) {
+  try {
+    return await ler();
+  } catch (erro) {
+    console.error("[conferidas paradas] nao consegui calcular:", erro);
+    return new Map();
+  }
 }
 
 /** Quantas conferidas estao paradas (a mesma conta do filtro). */

@@ -598,6 +598,17 @@ try {
     // A linha das paradas usa a MESMA conta do filtro da lista de Vendas (uma fonte so).
     const { contarConferidasParadas } = await import("../src/lib/conferencia/paradas.js");
     conferir("resumo: traz a contagem das conferidas paradas, a mesma do filtro", resumoComVendas.paradas, await contarConferidasParadas());
+    // A linha das paradas e opcional: se a conta quebrar, o resumo sai igual, sem a linha.
+    const erroAntes = console.error;
+    let registrou = 0;
+    console.error = () => { registrou += 1; };
+    let semParadas;
+    try {
+      semParadas = await a.resumoDoDia({ agora: sp2030("2025-03-20"), contarParadas: async () => { throw new Error("banco caiu"); } });
+    } finally {
+      console.error = erroAntes;
+    }
+    conferir("resumo: a conta das paradas que falha nao derruba o resumo (sai sem a linha, com o erro no log)", [semParadas.vendas.pedidos === resumoComVendas.vendas.pedidos, semParadas.paradas, (await import("../src/lib/telegram/texto.js")).mensagemDoAviso("resumoDoDia", { dia: "20/03", consultas: 0, anotadas: 0, zerados: [], ia: { gastoBrl: 0, tetoBrl: 70 }, ...semParadas, vendas: semParadas.vendas }).texto.includes("parada"), registrou], [true, null, false, 1]);
     const resumoDoDiaSeguinte = await a.resumoDoDia({ agora: sp2030("2025-03-21") });
     conferir("a venda depois das 20h entra no resumo do dia seguinte, e so nele", [resumoDoDiaSeguinte.dia, resumoDoDiaSeguinte.vendas.pedidos, resumoDoDiaSeguinte.vendas.valor, resumoDoDiaSeguinte.vendas.canais.find((c) => c.canal === "BLING")], ["21/03", 2, 103, { canal: "BLING", pedidos: 1, valor: 88 }]);
     conferir("LI paga depois das 20h entra no dia seguinte; a nao paga nao entra em dia nenhum", [resumoDoDiaSeguinte.vendas.canais.find((c) => c.canal === "LOJA_INTEGRADA"), resumoDoDiaSeguinte.vendas.lucro, (await a.vendasDoDia({ inicio: new Date("2025-03-01T00:00:00.000Z"), fim: new Date("2025-04-01T00:00:00.000Z") })).canais.find((c) => c.canal === "LOJA_INTEGRADA")], [{ canal: "LOJA_INTEGRADA", pedidos: 1, valor: 15 }, 12, { canal: "LOJA_INTEGRADA", pedidos: 3, valor: 70 }]);

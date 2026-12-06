@@ -239,7 +239,7 @@ export async function vendasDoDia({ inicio, fim }) {
  * consultas e os produtos que zeraram seguem a mesma janela das vendas, para o resumo falar de um periodo so. As
  * varreduras sairam da mensagem em 20/11/2026 (pedido do dono).
  */
-export async function resumoDoDia({ agora = Date.now(), config } = {}) {
+export async function resumoDoDia({ agora = Date.now(), config, contarParadas = contarConferidasParadas } = {}) {
   const dia = hojeEmSaoPaulo(new Date(agora));
   const { inicio, fim } = janelaDoResumo(dia);
   const naJanela = { gte: inicio, lt: fim };
@@ -251,7 +251,13 @@ export async function resumoDoDia({ agora = Date.now(), config } = {}) {
     config?.telegram?.avisos?.produtoZerou === false ? null : zeradosDaJanela(naJanela),
     estadoDoOrcamento("CLIENTES", { agora, config }),
     // A mesma conta do filtro "Conferidas paradas" da lista de Vendas; so le o banco.
-    contarConferidasParadas(),
+    // Linha opcional: se a conta falhar, o resumo sai sem ela (nunca deixa de sair por causa dela). `contarParadas` so o teste troca.
+    Promise.resolve()
+      .then(() => contarParadas())
+      .catch((erro) => {
+        console.error("[telegram] conferidas paradas fora do resumo:", erro);
+        return null;
+      }),
   ]);
   return {
     dia: diaEMes(dia),

@@ -541,6 +541,21 @@ try {
     const semFiltro = await listarPedidosDeVenda({ ...hojeApenas, etapas: mapa });
     conferir("sem o filtro o periodo vale, e a linha das que aparecem leva a etapa ou null", [semFiltro.linhas.some((l) => l.id === semNota), semFiltro.linhas.find((l) => l.id === tudoCerto)?.etapaParada ?? null, semFiltro.linhas.find((l) => l.id === semImpressao)?.etapaParada], [false, null, "NOTA_SEM_IMPRESSAO"]);
     conferir("sem a conta das paradas a linha nao inventa etapa", (await listarPedidosDeVenda({ busca: "ZZ-CONF-PAR", porPagina: 100 })).linhas.every((l) => l.etapaParada === null), true);
+    // A conta que so enfeita a lista (a linha e o numero do botao) nunca a derruba: falhou, mapa vazio e erro no log.
+    {
+      const { etapasSemFalhar } = await import("../src/lib/conferencia/paradas.js");
+      const erroAntes = console.error;
+      let registrou = 0;
+      console.error = () => { registrou += 1; };
+      let vazio, bom;
+      try {
+        vazio = await etapasSemFalhar(async () => { throw new Error("banco caiu"); });
+        bom = await etapasSemFalhar(async () => new Map([["x", "SEM_NOTA"]]));
+      } finally {
+        console.error = erroAntes;
+      }
+      conferir("etapasSemFalhar: falha vira mapa vazio com o erro no log, e o que da certo passa", [vazio instanceof Map, vazio.size, registrou, bom.get("x")], [true, 0, 1, "SEM_NOTA"]);
+    }
     const { readFileSync: lerArq } = await import("node:fs");
     const filtrosTela = lerArq(new URL("../src/components/pedidos/FiltrosDePedidos.jsx", import.meta.url), "utf8");
     const paginaTela = lerArq(new URL("../src/app/pedidos/page.jsx", import.meta.url), "utf8");

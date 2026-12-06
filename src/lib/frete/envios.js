@@ -45,6 +45,15 @@ export async function lerEnvioDoPedido(pedidoDeVendaId, db = prisma) {
   return paraTela(envio);
 }
 
+/** O envio de ida vivo de VARIOS pedidos numa consulta so (a mesma regra do `lerEnvioDoPedido`): Map pedido -> envio. */
+export async function lerEnviosDosPedidos(pedidoIds, db = prisma) {
+  const mapa = new Map();
+  if (pedidoIds.length === 0) return mapa;
+  const envios = await db.envio.findMany({ where: { pedidoDeVendaId: { in: pedidoIds }, direcao: "IDA", status: VIVOS }, orderBy: { criadoEm: "desc" }, include: { caixaDeEnvio: { select: { nome: true } } } });
+  for (const envio of envios) if (!mapa.has(envio.pedidoDeVendaId)) mapa.set(envio.pedidoDeVendaId, paraTela(envio));
+  return mapa;
+}
+
 const positivo = (valor) => Number.isFinite(Number(valor)) && Number(valor) > 0;
 
 function remetenteDaEmpresa(empresa) {

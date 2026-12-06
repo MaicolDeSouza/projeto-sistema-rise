@@ -12,7 +12,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import ResumoDosCanais from "@/components/pedidos/ResumoDosCanais";
-import { etapasDasConferidasParadas } from "@/lib/conferencia/paradas";
+import { etapasDasConferidasParadas, etapasSemFalhar } from "@/lib/conferencia/paradas";
 import { contarEmSeparacao, contarEnviosDeHoje, listarPedidosDeVenda, opcoesDasColunas } from "@/lib/pedidos/banco";
 import { projetarLinhaDaLista } from "@/lib/pedidos/projecao";
 import { porPaginaDaUrl } from "@/lib/porPagina";
@@ -91,7 +91,10 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   let emSeparacao = null;
   let erro = null;
   try {
-    etapas = await etapasDasConferidasParadas();
+    // Com o filtro ligado a conta DECIDE a lista: falhou, o erro da lista aparece. Sem ele ela so enfeita (a linha e o numero
+    // do botao): corre junto com as outras leituras e, se falhar, a lista carrega sem ela.
+    if (soParadas) etapas = await etapasDasConferidasParadas();
+    const etapasEmParalelo = soParadas ? null : etapasSemFalhar();
     const filtro = {
       busca,
       // O dia inteiro de Sao Paulo nas duas pontas (o Brasil nao tem horario de verao: -03:00 o ano todo).
@@ -111,15 +114,18 @@ export default async function PedidosDeVendaPage({ searchParams }) {
       direcao,
       porPagina,
     };
-    [resultado, opcoes, enviosDeHoje, emSeparacao] = await Promise.all([
-      listarPedidosDeVenda({ ...filtro, etapas, pagina: paginaPedida }),
+    let lidas;
+    [resultado, opcoes, enviosDeHoje, emSeparacao, lidas] = await Promise.all([
+      listarPedidosDeVenda({ ...filtro, pagina: paginaPedida }),
       opcoesDasColunas(filtro),
       contarEnviosDeHoje(agora),
       contarEmSeparacao(agora),
+      etapasEmParalelo,
     ]);
+    if (lidas) etapas = lidas;
     // Pagina alem do fim (link antigo, filtro que encolheu a lista): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(resultado.total / porPagina));
-    if (paginaPedida > ultima) resultado = await listarPedidosDeVenda({ ...filtro, etapas, pagina: ultima });
+    if (paginaPedida > ultima) resultado = await listarPedidosDeVenda({ ...filtro, pagina: ultima });
   } catch (e) {
     erro = e;
   }
@@ -128,7 +134,7 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const pagina = Math.min(paginaPedida, totalPaginas);
   // Sem `dado.custo`, o lucro nao vai nem no conteudo da pagina (a coluna some, e o numero tambem).
-  const linhas = (resultado?.linhas ?? []).map((linha) => projetarLinhaDaLista(linha, acesso.pode));
+  const linhas = (resultado?.linhas ?? []).map((linha) => projetarLinhaDaLista({ ...linha, etapaParada: etapas.get(linha.id) ?? null }, acesso.pode));
   const filtrando = Boolean(busca || canais.length || status.length || envio.length || situacoes.length || codigos.length || locais.length || soComAviso || soParadas || despacho || umDe(params?.desde) || umDe(params?.ate));
 
   return (

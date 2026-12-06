@@ -22,8 +22,9 @@ export function travasDosPassos(origem, travas = config.travas) {
  * Os passos de uma conferencia (registro do banco com as colunas) e do pedido (`origem`, `nf`, `envio`, `id`).
  * @returns {Promise<{ passos: object[], envio: object|null }>} `envio` e o envio vivo do Rise, ja sem remetente e destinatario.
  */
-export async function passosDaConferencia(conferencia, pedido, { travas = config.travas } = {}) {
-  const envio = await lerEnvioDoPedido(pedido.id);
+export async function passosDaConferencia(conferencia, pedido, { travas = config.travas, envio: envioLido } = {}) {
+  // `envioLido` (opcional): quem calcula muitas vendas de uma vez le os envios numa consulta so (conferidas paradas).
+  const envio = envioLido !== undefined ? envioLido : await lerEnvioDoPedido(pedido.id);
   const passos = passosDaVenda({ conferencia, pedido, envio, travas: travasDosPassos(pedido.origem, travas) });
   return { passos, envio: envioParaATela(envio) };
 }
