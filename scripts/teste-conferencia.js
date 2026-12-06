@@ -595,7 +595,43 @@ try {
       const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
       const r = await emitir(v, falso);
       const c = await confDe(v);
-      conferir("R8: já emitida pelo Rise e sem nota no pedido: recusa sem POST", [r.ok, r.erro, posts(falso), c.notaIncerta, c.notaEmissaoEm], [false, "Verifique antes: não sei se o Bling criou a nota.", 0, true, null]);
+      const PERDIDA = "O Rise já enviou uma nota desta venda e não a acha no Bling. Confira no painel do Bling e use Buscar nota.";
+      conferir("R8: já emitida pelo Rise e sem nota no pedido: recusa sem POST", [r.ok, r.erro, posts(falso), c.notaIncerta, c.notaEmissaoEm, c.notaErro], [false, PERDIDA, 0, true, null, PERDIDA]);
+      // R10: o Verificar nao acha nada, tira a "incerta" e o passo continua dizendo a saida; o Gerar seguinte diz a mesma.
+      const verificar = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
+      const depois = await confDe(v);
+      conferir("R10: Verificar sem nota mantém a saída no passo", [verificar.achou, depois.notaIncerta, depois.notaErro], [false, false, PERDIDA]);
+      const de2 = await emitir(v, falso);
+      conferir("R10: Gerar de novo diz a saída, sem POST", [de2.ok, de2.erro, posts(falso)], [false, PERDIDA, 0]);
+    }
+
+    // Fix round 1: outro clique fez a emissao INTEIRA entre a leitura do topo e a trava deste (id gravado no pedido,
+    // `notaEm`, trava solta) e o pedido do Bling ainda nao mostra a nota: este clique rele e retoma a mesma, sem gerar outra
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)], notas: [{ id: 21000000950, numero: "4190", serie: 1, situacao: 8 }], situacoesAposEnviar: [5] });
+      // A nota da outra emissao esta na Sefaz (8); a leitura deste clique a acha pelo id gravado e espera, sem POST.
+      falso.estado.notas.get(21000000950).situacao = 8;
+      const outraEmissao = async () => {
+        await prisma.conferenciaDeVenda.update({
+          where: { id: v.conferenciaId },
+          data: { notaEm: new Date(), notaPor: "outra aba", notaOrigem: "RISE", pedido: { update: { nf: { origem: "BLING", idExterno: "21000000950", numero: "4190", serie: "1", status: "enviada_aguardando_protocolo" } } } },
+        });
+      };
+      const r = await emitir(v, falso, { _antesDaTrava: outraEmissao });
+      conferir("leitura velha: rele depois da trava e não gera outra", [gerou(falso), posts(falso), (await nfDe(v))?.idExterno], [0, 0, "21000000950"]);
+      conferir("leitura velha: segue esperando a mesma", [r.ok, r.aguardando], [true, true]);
+
+      const v2 = await vendaBling();
+      const falso2 = criarBlingFalso({ pedidosDeVenda: [noBling(v2.blingId)] });
+      const autorizadaNoMeio = () =>
+        prisma.conferenciaDeVenda.update({
+          where: { id: v2.conferenciaId },
+          data: { notaEm: new Date(), notaOrigem: "RISE", pedido: { update: { nf: { origem: "BLING", idExterno: "21000000951", numero: "4191", serie: "1", status: "autorizada" } } } },
+        });
+      const r2 = await emitir(v2, falso2, { _antesDaTrava: autorizadaNoMeio });
+      const ordem2 = falso2.chamadas.filter((ch) => ch.metodo !== "exigirEscrita").length;
+      conferir("leitura velha: autorizada no meio termina sem chamar o Bling", [r2.ok, ordem2, (await confDe(v2)).notaEmissaoEm], [true, 0, null]);
     }
 
     // 401, 403 e 503 no gerar-nfe: a frase de cada um, sem "incerta"

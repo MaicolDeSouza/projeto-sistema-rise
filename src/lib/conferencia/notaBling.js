@@ -26,6 +26,7 @@ export const MENSAGENS_DA_NOTA = Object.freeze({
   semPermissao: "O Bling não deu permissão de nota ao Rise.",
   naoRespondeu: "O Bling não respondeu. Tente de novo em 1 minuto.",
   incerta: "Não sei se o Bling criou a nota. Clique em Verificar.",
+  perdida: "O Rise já enviou uma nota desta venda e não a acha no Bling. Confira no painel do Bling e use Buscar nota.",
   verifiqueAntes: "Verifique antes: não sei se o Bling criou a nota.",
   emAndamento: "Outra emissão desta nota está em andamento.",
   naoEhBling: "Esta venda não é do Bling.",
@@ -184,8 +185,8 @@ function recusaAntes(conferencia, travas) {
  * @param {{ login?: string|null, bling?: object, esperar?: (ms: number) => Promise<void>, travas?: object, aoAutorizar?: (conferenciaId: string) => Promise<void> }} [opcoes]
  * @returns {Promise<{ ok: true, aguardando?: true, conferencia: object } | { ok: false, erro: string, conferencia?: object }>}
  */
-export async function emitirNotaDaConferencia(conferenciaId, { login = null, bling = null, esperar = esperarDeVerdade, travas = config.travas, aoAutorizar = semGancho } = {}) {
-  const conferencia = await lerConferencia(conferenciaId);
+export async function emitirNotaDaConferencia(conferenciaId, { login = null, bling = null, esperar = esperarDeVerdade, travas = config.travas, aoAutorizar = semGancho, _antesDaTrava = null } = {}) {
+  let conferencia = await lerConferencia(conferenciaId);
   if (!conferencia) return { ok: false, erro: M.naoAchada };
   const id = conferencia.id;
   const recusa = recusaAntes(conferencia, travas);
@@ -202,6 +203,9 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
     return { ok: false, erro: erro?.message ?? String(erro), conferencia };
   }
 
+  // So para o teste: o instante entre a leitura acima e a trava (onde outro clique pode ter emitido inteiro).
+  if (_antesDaTrava) await _antesDaTrava();
+
   // So um clique passa: o outro (ou a outra aba) acha a trava gravada e recusa.
   let trava = new Date();
   const pegou = await prisma.conferenciaDeVenda.updateMany({
@@ -216,7 +220,11 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
 
   let resultado;
   try {
-    resultado = await emitir();
+    // Releitura com a trava na mao: entre a leitura do topo e a trava, outro clique pode ter feito uma emissao INTEIRA
+    // (id gravado no pedido, `notaEm`, trava solta). Decidir pela leitura velha, sem o id e sem o `notaEm`, levaria ao
+    // gerar-nfe da 2a nota quando o pedido do Bling ainda nao mostra a primeira.
+    conferencia = await lerConferencia(id);
+    resultado = !conferencia ? { erro: M.naoAchada } : autorizadaNoPedido(conferencia.pedido) ? {} : await emitir();
   } finally {
     // Solta so a trava que este clique pegou: se ela venceu e outro clique pegou a dele, a dele fica.
     await prisma.conferenciaDeVenda.updateMany({ where: { id, notaEmissaoEm: trava }, data: { notaEmissaoEm: null } });
@@ -264,8 +272,9 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
       // a acham. Nota enviada nao some (cancelada continua no Bling), entao o mais provavel e o Rise ter perdido o id:
       // gerar de novo seria a 2a nota fiscal. Fica "incerta" (Verificar); sem a nota, resolve-se no painel do Bling e no
       // Buscar/Informar nota.
-      await gravar(id, { notaIncerta: true, notaErro: null });
-      return { erro: M.verifiqueAntes };
+      // A frase diz a saida (R10): o Verificar so le, e sem a nota o Gerar recusaria de novo sem a pessoa saber por que.
+      await gravar(id, { notaIncerta: true, notaErro: M.perdida });
+      return { erro: M.perdida };
     } else {
       // Sem nota: cria. "Incerta" e a trava renovada ANTES do POST, na mesma escrita: se o processo cair aqui, ninguem
       // gera outra ate o Verificar, mesmo depois que a trava do clique vencer.
@@ -368,7 +377,8 @@ export async function atualizarNotaDaConferencia(conferenciaId, { bling = null, 
     // Condicional: uma emissao que pegou a trava agora grava "incerta" antes do POST, e isto nao pode apaga-la.
     await prisma.conferenciaDeVenda.updateMany({
       where: { id, notaIncerta: true, OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: limite } }] },
-      data: { notaIncerta: false, notaErro: null },
+      // Com `notaEm` (o Rise ja enviou uma nota e ela sumiu), o Gerar continua recusando: o passo mostra a saida.
+      data: { notaIncerta: false, notaErro: conferencia.notaEm ? M.perdida : null },
     });
     return { ok: true, achou: false, conferencia: await lerConferencia(id) };
   }
