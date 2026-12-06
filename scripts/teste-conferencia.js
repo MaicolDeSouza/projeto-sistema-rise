@@ -442,6 +442,260 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Nota do Bling pela conferencia (entrega 3a, src/lib/conferencia/notaBling.js), contra o Bling falso
+  // -------------------------------------------------------------------------
+  console.log("\nNota do Bling");
+  {
+    const { emitirNotaDaConferencia, atualizarNotaDaConferencia, erroDoBling, MENSAGENS_DA_NOTA: M } = await import("../src/lib/conferencia/notaBling.js");
+    const { criarBlingFalso } = await import("./lib/blingFalso.js");
+    const LIVRE = { nfe: true, nfeCanais: ["BLING"] };
+    const semEspera = async () => {};
+
+    // erroDoBling: a resposta (status) ou o erro lancado vira a frase da tela, e diz se repetir e seguro.
+    conferir("erro 401", erroDoBling({ status: 401 }).mensagem, "O acesso ao Bling expirou. Reconecte em Configurações › Integrações.");
+    conferir("erro 403", erroDoBling({ status: 403 }).mensagem, "O Bling não deu permissão de nota ao Rise.");
+    conferir("erro 429 e 503", [erroDoBling({ status: 429 }), erroDoBling({ status: 503 })], Array(2).fill({ mensagem: "O Bling não respondeu. Tente de novo em 1 minuto.", repetirSeguro: true }));
+    conferir("erro 502 pode ter feito", erroDoBling({ status: 502 }).repetirSeguro, false);
+    conferir("tempo esgotado não é seguro", erroDoBling(new Error("Falha ao chamar https://api.bling.com.br/Api/v3/pedidos/vendas/1/gerar-nfe: This operation was aborted")).repetirSeguro, false);
+    conferir("token vencido antes do pedido", erroDoBling(new Error("Token do Bling expirou e não há refresh token. Reconecte.")), { mensagem: "O acesso ao Bling expirou. Reconecte em Configurações › Integrações.", repetirSeguro: true });
+    conferir("400 com a mensagem do Bling", erroDoBling({ status: 400, dados: { error: { description: "Dados inválidos.", fields: [{ msg: "Rejeição 778: Informado NCM inexistente" }] } } }).mensagem, "Rejeição 778: Informado NCM inexistente");
+
+    const NF = await prisma.produto.create({ data: { sku: "ZZ-CONF-NF", tituloBase: "PRODUTO ZZ-CONF-NF", conferido: true, ativo: true, estoque: 0 } });
+    const caixaNF = await prisma.caixaDeEnvio.create({ data: { numero: 984, nome: "CX ZZ-CONF NF", pesoVazioKg: 0.2, comprimentoCm: 20, larguraCm: 20, alturaCm: 20 } });
+    let nb = 0;
+    // Uma venda conferida com a embalagem escolhida; `blingId` e o id do pedido no Bling falso.
+    const vendaBling = async ({ origem = "BLING", embalagem = true, conferencia = {} } = {}) => {
+      nb += 1;
+      const blingId = 30000000000 + nb;
+      const v = await prisma.pedidoDeVenda.create({
+        data: {
+          canal: origem, origem, idExterno: String(blingId), numero: `ZZ-CONF-NF${nb}`, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), enderecoDeEntrega: {}, status: "EM_SEPARACAO",
+          statusDaOrigem: "zz", pagamento: [], envio: {}, totalProdutos: 0, desconto: 0, freteCobrado: 0, total: 0, historico: [], nomeDoComprador: "ZZ Conf",
+          itens: { create: [{ ordem: 0, produtoId: NF.id, titulo: NF.tituloBase, quantidade: 1, precoUnitario: 0, desconto: 0, total: 0 }] },
+          conferencia: { create: { situacao: "CONCLUIDA", concluidaPor: "zz", concluidaEm: new Date(), embalagemId: embalagem ? caixaNF.id : null, pesoKg: 1, ...conferencia } },
+        },
+        include: { conferencia: true },
+      });
+      return { conferenciaId: v.conferencia.id, pedidoId: v.id, blingId };
+    };
+    const noBling = (blingId, notaId = 0) => ({ id: blingId, numero: 9000 + (blingId % 1000), data: "2026-12-06", contato: { id: 1, nome: "ZZ Conf" }, notaFiscal: { id: notaId } });
+    const contar = (falso, metodo, padrao) => falso.chamadas.filter((c) => c.metodo === metodo && padrao.test(c.caminho)).length;
+    const gerou = (falso) => contar(falso, "POST", /\/gerar-nfe$/);
+    const enviou = (falso) => contar(falso, "POST", /\/nfe\/\d+\/enviar/);
+    const posts = (falso) => falso.chamadas.filter((c) => c.metodo === "POST").length;
+    const nfDe = async (v) => (await prisma.pedidoDeVenda.findUnique({ where: { id: v.pedidoId } })).nf;
+    const confDe = (v) => prisma.conferenciaDeVenda.findUnique({ where: { id: v.conferenciaId } });
+    const emitir = (v, falso, extra = {}) => emitirNotaDaConferencia(v.conferenciaId, { login: "zz", bling: falso, esperar: semEspera, travas: LIVRE, ...extra });
+
+    // Emite e grava a nota no pedido
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
+      const ganchos = [];
+      const r = await emitir(v, falso, { aoAutorizar: async (id) => ganchos.push(id) });
+      const nf = await nfDe(v);
+      conferir("emite: grava 4182/1 autorizada", [r.ok, nf?.numero, nf?.serie, nf?.status, nf?.idExterno !== null], [true, "4182", "1", "autorizada", true]);
+      conferir("emite: chave de 44", nf?.chave?.length, 44);
+      const c = await confDe(v);
+      conferir("emite: origem, quem e trava solta", [c.notaOrigem, c.notaPor, c.notaEm !== null, c.notaEmissaoEm, c.notaIncerta, c.notaErro], ["RISE", "zz", true, null, false, null]);
+      conferir("emite: sem o e-mail do Bling", falso.chamadas.some((ch) => ch.metodo === "POST" && /^\/nfe\/\d+\/enviar\?enviarEmail=false$/.test(ch.caminho)), true);
+      conferir("emite: uma nota e o gancho uma vez", [gerou(falso), enviou(falso), ganchos], [1, 1, [v.conferenciaId]]);
+      const ordem = falso.chamadas.map((ch) => `${ch.metodo} ${ch.caminho.replace(/\d{6,}/g, "N")}`);
+      conferir("emite: trava do código antes, lê antes de escrever", ordem, ["exigirEscrita ZZ-CONF-NF", "GET /pedidos/vendas/N", "POST /pedidos/vendas/N/gerar-nfe", "POST /nfe/N/enviar?enviarEmail=false", "GET /nfe/N"]);
+      conferir("emite: devolve a conferência com a nota", r.conferencia?.pedido?.nf?.numero, "4182");
+      const deNovo = await emitir(v, falso);
+      conferir("emite de novo: nota no pedido, nenhuma chamada", [deNovo.ok, falso.chamadas.length], [true, ordem.length]);
+    }
+
+    // Pedido que ja tem a nota autorizada no Bling (emitida no painel): nenhum POST
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId, 21000000901)], notas: [{ id: 21000000901, numero: "4100", serie: 1, situacao: 5, chaveAcesso: "4".repeat(44) }] });
+      const r = await emitir(v, falso);
+      const nf = await nfDe(v);
+      conferir("já autorizada: grava sem escrever", [r.ok, posts(falso), nf?.numero, nf?.status, (await confDe(v)).notaOrigem], [true, 0, "4100", "autorizada", "CANAL"]);
+    }
+
+    // Nota pendente no Bling (criada e nao enviada): reenviada, nao gerada de novo
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId, 21000000902)], notas: [{ id: 21000000902, numero: "4101", serie: 1, situacao: 1 }] });
+      const r = await emitir(v, falso);
+      conferir("pendente: reenvia a mesma", [r.ok, gerou(falso), enviou(falso), (await nfDe(v))?.numero, (await nfDe(v))?.status], [true, 0, 1, "4101", "autorizada"]);
+    }
+
+    // Clique duplo (duas abas): uma nota so
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
+      const [a, b] = await Promise.all([emitir(v, falso), emitir(v, falso)]);
+      conferir("clique duplo: um gerar-nfe", [gerou(falso), falso.estado.notas.size], [1, 1]);
+      conferir("clique duplo: a nota sai", [a.ok || b.ok, (await nfDe(v))?.status], [true, "autorizada"]);
+      const recusa = [a, b].find((x) => !x.ok);
+      if (recusa) conferir("clique duplo: o segundo recusa", recusa.erro, "Outra emissão desta nota está em andamento.");
+    }
+
+    // Sefaz rejeita: o erro fica e o clique seguinte reenvia a MESMA nota
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)], rejeitarEnvio: { mensagem: "Rejeição 778: Informado NCM inexistente" } });
+      const r1 = await emitir(v, falso);
+      const c1 = await confDe(v);
+      conferir("rejeição: erro com o código", [r1.ok, r1.erro, c1.notaErro, (await nfDe(v))?.status, c1.notaEmissaoEm], [false, "Rejeição 778: Informado NCM inexistente", "Rejeição 778: Informado NCM inexistente", "rejeitada", null]);
+      const r2 = await emitir(v, falso);
+      conferir("rejeição: o clique seguinte reenvia a mesma", [r2.ok, gerou(falso), enviou(falso), (await nfDe(v))?.status, (await confDe(v)).notaErro], [true, 1, 2, "autorizada", null]);
+    }
+
+    // Sefaz demora: 5 leituras com 3 s entre elas, a situacao gravada, e o Atualizar acha autorizada depois
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)], situacoesAposEnviar: [8, 8, 8, 8, 8, 5] });
+      const esperas = [];
+      const ganchos = [];
+      const r = await emitir(v, falso, { esperar: async (ms) => esperas.push(ms), aoAutorizar: async (id) => ganchos.push(id) });
+      conferir("aguardando: 5 leituras e 4 esperas de 3 s", [r.ok, r.aguardando, contar(falso, "GET", /^\/nfe\//), esperas], [true, true, 5, [3000, 3000, 3000, 3000]]);
+      conferir("aguardando: situação gravada, sem gancho", [(await nfDe(v))?.status, (await confDe(v)).notaEmissaoEm, ganchos.length], ["enviada_aguardando_protocolo", null, 0]);
+      const antes = posts(falso);
+      const a = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
+      conferir("Atualizar: acha autorizada sem escrever", [a.ok, (await nfDe(v))?.status, posts(falso) - antes, ganchos], [true, "autorizada", 0, [v.conferenciaId]]);
+    }
+
+    // Travas: nenhuma chamada
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
+      const r = await emitir(v, falso, { travas: { nfe: true, nfeCanais: [] } });
+      conferir("trava do canal: recusa sem chamar", [r.ok, /NFE_EMISSAO_CANAIS/.test(r.erro ?? ""), falso.chamadas.length], [false, true, 0]);
+      const r2 = await emitir(v, falso, { travas: { nfe: false, nfeCanais: ["BLING"] } });
+      conferir("trava geral: recusa sem chamar", [r2.ok, /NFE_EMISSAO\)/.test(r2.erro ?? ""), falso.chamadas.length, (await confDe(v)).notaEmissaoEm], [false, true, 0, null]);
+    }
+
+    // Recusas antes de qualquer chamada
+    {
+      const falso = criarBlingFalso();
+      const li = await vendaBling({ origem: "LOJA_INTEGRADA" });
+      conferir("venda da LI recusa", (await emitir(li, falso)).erro, "Esta venda não é do Bling.");
+      const sem = await vendaBling({ embalagem: false });
+      conferir("sem embalagem recusa", (await emitir(sem, falso)).erro, "Escolha a embalagem.");
+      const emCurso = await vendaBling({ conferencia: { notaEmissaoEm: new Date(Date.now() - 30_000) } });
+      conferir("emissão de 30 s atrás recusa", (await emitir(emCurso, falso)).erro, "Outra emissão desta nota está em andamento.");
+      conferir("recusas: nenhuma chamada", falso.chamadas.length, 0);
+      conferir("a trava alheia fica", (await confDe(emCurso)).notaEmissaoEm !== null, true);
+      const velha = await vendaBling({ conferencia: { notaEmissaoEm: new Date(Date.now() - 3 * 60_000) } });
+      const falsoVelha = criarBlingFalso({ pedidosDeVenda: [noBling(velha.blingId)] });
+      conferir("emissão de 3 min atrás (caiu) libera", [(await emitir(velha, falsoVelha)).ok, gerou(falsoVelha)], [true, 1]);
+    }
+
+    // 401, 403 e 503 no gerar-nfe: a frase de cada um, sem "incerta"
+    for (const [status, frase] of [[401, M.expirou], [403, M.semPermissao], [503, M.naoRespondeu]]) {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)], falhas: [{ metodo: "POST", caminho: `/pedidos/vendas/${v.blingId}/gerar-nfe`, status }] });
+      const r = await emitir(v, falso);
+      const c = await confDe(v);
+      conferir(`${status} no gerar-nfe`, [r.ok, r.erro, c.notaIncerta, c.notaEmissaoEm, c.notaErro], [false, frase, false, null, frase]);
+    }
+    conferir("frases", [M.expirou, M.semPermissao, M.naoRespondeu], ["O acesso ao Bling expirou. Reconecte em Configurações › Integrações.", "O Bling não deu permissão de nota ao Rise.", "O Bling não respondeu. Tente de novo em 1 minuto."]);
+
+    // 502 depois do POST: o Bling pode ter criado a nota -> incerta
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)], falhas: [{ metodo: "POST", caminho: `/pedidos/vendas/${v.blingId}/gerar-nfe`, status: 502 }] });
+      const r = await emitir(v, falso);
+      conferir("502 no gerar-nfe fica incerta", [r.ok, r.erro, (await confDe(v)).notaIncerta], [false, M.incerta, true]);
+    }
+
+    // Tempo esgotado no gerar-nfe com a nota criada: incerta; o Gerar recusa ate o Verificar; o Verificar acha sem POST
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({
+        pedidosDeVenda: [noBling(v.blingId)],
+        falhas: [{ metodo: "POST", caminho: `/pedidos/vendas/${v.blingId}/gerar-nfe`, lancar: "Falha ao chamar https://api.bling.com.br/Api/v3/pedidos/vendas/1/gerar-nfe: This operation was aborted", processar: true, vezes: 1 }],
+      });
+      const r = await emitir(v, falso);
+      const c = await confDe(v);
+      conferir("timeout: incerta e trava solta", [r.ok, r.erro, c.notaIncerta, c.notaEmissaoEm], [false, M.incerta, true, null]);
+      const chamadas = falso.chamadas.length;
+      const recusa = await emitir(v, falso);
+      conferir("timeout: Gerar recusado até o Verificar, sem chamar", [recusa.ok, recusa.erro, falso.chamadas.length - chamadas], [false, "Verifique antes: não sei se o Bling criou a nota.", 0]);
+      const antes = posts(falso);
+      const verificar = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
+      conferir("Verificar: acha a nota criada sem POST", [verificar.ok, verificar.achou, posts(falso) - antes, (await confDe(v)).notaIncerta, (await nfDe(v))?.numero], [true, true, 0, false, "4182"]);
+      const r2 = await emitir(v, falso);
+      conferir("depois do Verificar: reenvia a mesma", [r2.ok, gerou(falso), enviou(falso), falso.estado.notas.size, (await nfDe(v))?.status], [true, 1, 1, 1, "autorizada"]);
+    }
+
+    // Tempo esgotado sem a nota criada: o Verificar confirma que nao ha nota e libera o Gerar
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({
+        pedidosDeVenda: [noBling(v.blingId)],
+        falhas: [{ metodo: "POST", caminho: `/pedidos/vendas/${v.blingId}/gerar-nfe`, lancar: "Falha ao chamar https://api.bling.com.br/Api/v3/pedidos/vendas/1/gerar-nfe: fetch failed", vezes: 1 }],
+      });
+      await emitir(v, falso);
+      const verificar = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
+      conferir("Verificar sem nota: libera", [verificar.ok, verificar.achou, (await confDe(v)).notaIncerta], [true, false, false]);
+      const r = await emitir(v, falso);
+      conferir("Gerar depois: uma nota só", [r.ok, falso.estado.notas.size, (await nfDe(v))?.status], [true, 1, "autorizada"]);
+    }
+
+    // O pedido do Bling nao mostra a nota depois do gerar-nfe (nao medido): o id gravado no pedido do Rise segura
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({
+        pedidosDeVenda: [noBling(v.blingId)],
+        ligarNotaAoPedido: false,
+        falhas: [{ metodo: "POST", caminho: "/nfe/", lancar: "Falha ao chamar https://api.bling.com.br/Api/v3/nfe/1/enviar: This operation was aborted", vezes: 1 }],
+      });
+      const r = await emitir(v, falso);
+      conferir("enviar sem resposta: incerta com o id guardado", [r.ok, (await confDe(v)).notaIncerta, (await nfDe(v))?.status, (await nfDe(v))?.idExterno !== null], [false, true, "pendente", true]);
+      const verificar = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
+      conferir("Verificar pelo id guardado", [verificar.achou, (await confDe(v)).notaIncerta], [true, false]);
+      const r2 = await emitir(v, falso);
+      conferir("Gerar retoma pelo id guardado", [r2.ok, gerou(falso), enviou(falso), (await nfDe(v))?.status], [true, 1, 2, "autorizada"]);
+    }
+
+    // Durante o POST do gerar-nfe a venda ja esta "incerta" (se o processo cair ali, ninguem gera outra), e um Verificar
+    // nesse instante nao a apaga (a emissao esta em curso)
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
+      const visto = {};
+      const espiao = {
+        ...falso,
+        post: async (caminho, corpo) => {
+          if (/gerar-nfe$/.test(caminho)) {
+            await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
+            const c = await confDe(v);
+            Object.assign(visto, { incerta: c.notaIncerta, trava: c.notaEmissaoEm !== null });
+          }
+          return falso.post(caminho, corpo);
+        },
+      };
+      const r = await emitir(v, espiao);
+      conferir("no ar do gerar-nfe: incerta e trava gravadas, o Verificar não apaga", [visto, r.ok, (await confDe(v)).notaIncerta], [{ incerta: true, trava: true }, true, false]);
+    }
+
+    // gerar-nfe respondeu sem o id: a nota pode existir -> incerta; `idNotaFiscal` tambem vale
+    {
+      const v = await vendaBling();
+      const falso = criarBlingFalso({ pedidosDeVenda: [noBling(v.blingId)] });
+      const semId = { ...falso, post: async (caminho, corpo) => (/gerar-nfe$/.test(caminho) ? { ok: true, status: 200, dados: { data: {} } } : falso.post(caminho, corpo)) };
+      const r = await emitir(v, semId);
+      conferir("gerar sem id: incerta", [r.ok, (await confDe(v)).notaIncerta], [false, true]);
+      const v2 = await vendaBling();
+      const falso2 = criarBlingFalso({ pedidosDeVenda: [noBling(v2.blingId)] });
+      const comOutroNome = {
+        ...falso2,
+        post: async (caminho, corpo) => {
+          const resposta = await falso2.post(caminho, corpo);
+          return /gerar-nfe$/.test(caminho) ? { ...resposta, dados: { data: { idNotaFiscal: resposta.dados.data.id } } } : resposta;
+        },
+      };
+      conferir("gerar com idNotaFiscal vale", [(await emitir(v2, comOutroNome)).ok, (await nfDe(v2))?.status], [true, "autorizada"]);
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Acesso (o retrato sem o que quem confere nao pode ver)
   // -------------------------------------------------------------------------
   console.log("\nAcesso");

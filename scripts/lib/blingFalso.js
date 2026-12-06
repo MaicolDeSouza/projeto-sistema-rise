@@ -19,6 +19,7 @@ import { createHash } from "node:crypto";
  *   GET   /contatos/tipos              POST /contatos              PUT /contatos/{id}
  *   GET   /depositos
  *   GET   /estoques/saldos?codigos[]= | ?idsProdutos[]=             POST /estoques
+ *   GET   /pedidos/vendas[/{id}]       POST /pedidos/vendas/{id}/gerar-nfe   GET /nfe/{id}   POST /nfe/{id}/enviar
  *
  * Id inexistente: `GET /produtos/{id}` da 404 `RESOURCE_NOT_FOUND` (medido no Bling real em
  * 04/10/2026), enquanto `GET /estoques/saldos?idsProdutos[]=` da 200 com `data: []`.
@@ -170,7 +171,12 @@ function tamanhoDaUrl(rota, consulta) {
  *   a chamada do `metodo` cujo caminho COMECA por `caminho` devolve
  *   `{ ok: false, status, dados: { error: { description: mensagem } } }` e nao muda nada.
  *   `depois` = quantas chamadas correspondentes passam antes (padrao 0); `vezes` = quantas
- *   falham (padrao: todas).
+ *   falham (padrao: todas). Com `lancar` (texto), a chamada LANCA esse erro em vez de responder (tempo esgotado);
+ *   com `processar: true`, o falso faz o pedido antes de lancar (a resposta se perdeu).
+ * @param {number[]} [opcoes.situacoesAposEnviar] situacoes que as leituras de GET /nfe/{id} devolvem depois do
+ *   POST /nfe/{id}/enviar (padrao [5]; a ultima fica). @param {boolean} [opcoes.ligarNotaAoPedido] padrao true: o
+ *   gerar-nfe poe a nota no `notaFiscal` do pedido. @param {{mensagem: string, vezes?: number}} [opcoes.rejeitarEnvio]
+ *   o enviar volta 400 com a rejeicao. @param {number} [opcoes.proximoNumeroDeNota] padrao 4182.
  * @param {string[]} [opcoes.codigosLiberados] se preenchida, `exigirEscrita` recusa os codigos
  *   fora dela (a segunda trava do cliente real). Padrao: aceita todos.
  * @param {number} [opcoes.fotosAposLeituras] quantas leituras de `GET /produtos/{id}` passam antes de o
@@ -219,6 +225,17 @@ export function criarBlingFalso(opcoes = {}) {
   const canaisDeVenda = copia(opcoes.canaisDeVenda ?? []);
   const notas = new Map((opcoes.notas ?? []).map((n) => [Number(n.id), copia(n)]));
 
+  // ---- Nota pela conferencia (06/12/2026, entrega 3a) ----
+  // NADA disto foi medido no Bling real (so a documentacao v3): o gerar-nfe cria a nota pendente (situacao 1) e, com
+  // `ligarNotaAoPedido` (padrao true), poe o id dela no `notaFiscal` do pedido; o enviar programa as situacoes que as
+  // leituras seguintes de GET /nfe/{id} devolvem (`situacoesAposEnviar`, padrao [5]; a ultima fica). `rejeitarEnvio`
+  // ({ mensagem, vezes = 1 }) faz o enviar voltar 400 com a rejeicao e deixa a nota rejeitada (situacao 4).
+  const situacoesAposEnviar = (opcoes.situacoesAposEnviar ?? [5]).map(Number);
+  const ligarNotaAoPedido = opcoes.ligarNotaAoPedido ?? true;
+  const rejeicaoDoEnvio = opcoes.rejeitarEnvio ? { mensagem: opcoes.rejeitarEnvio.mensagem, restantes: opcoes.rejeitarEnvio.vezes ?? 1 } : null;
+  const filaDaNota = new Map(); // id da nota -> situacoes que as proximas leituras devolvem
+  let proximoNumeroDeNota = Number(opcoes.proximoNumeroDeNota ?? 4182);
+
   const produtos = new Map(); // id -> produto como o Bling o guarda (sem o saldo)
   const saldos = new Map(); // id do produto -> { virtual, fisico }
   const contatos = new Map();
@@ -228,7 +245,7 @@ export function criarBlingFalso(opcoes = {}) {
   const lancamentos = [];
 
   // Ids com o tamanho dos reais (10 a 11 digitos): pegaria um erro de coluna de 32 bits.
-  const contadores = { produto: 15000000001, contato: 16000000001, vinculo: 17000000001, lancamento: 18000000001, anuncio: 19000000001, pedidoDeVenda: 20000000001 };
+  const contadores = { produto: 15000000001, contato: 16000000001, vinculo: 17000000001, lancamento: 18000000001, anuncio: 19000000001, pedidoDeVenda: 20000000001, nota: 21000000001 };
   function novoId(tipo, existe) {
     let id = contadores[tipo]++;
     while (existe(id)) id = contadores[tipo]++;
@@ -471,6 +488,16 @@ export function criarBlingFalso(opcoes = {}) {
     return campos.filter((campo) => ausente(corpo?.[campo]));
   }
 
+  /// A situacao nova da nota; autorizada (5 ou 6) ganha a chave de 44 digitos, o link do PDF e o XML.
+  function aplicarSituacao(nota, situacao) {
+    nota.situacao = situacao;
+    if ((situacao === 5 || situacao === 6) && !nota.chaveAcesso) {
+      nota.chaveAcesso = `4326121234567800019955001${String(nota.numero).padStart(9, "0")}1${String(nota.id).slice(-8)}`.slice(0, 44).padEnd(44, "0");
+      nota.linkPDF = `https://www.bling.com.br/doc.view.php?id=falso${nota.id}`;
+      nota.xml = `<nfeProc><NFe><infNFe Id="NFe${nota.chaveAcesso}"/></NFe></nfeProc>`;
+    }
+  }
+
   // A lista do GET /pedidos/vendas e resumida como a real (so o cabecalho do pedido).
   function resumoDoPedidoDeVenda(pedido) {
     const { id, numero, numeroLoja, data, dataSaida, dataPrevista, totalProdutos, total, contato, situacao, loja } = pedido;
@@ -534,7 +561,42 @@ export function criarBlingFalso(opcoes = {}) {
       /^\/nfe\/(\d+)$/,
       ([, id]) => {
         const nota = notas.get(Number(id));
-        return nota ? resposta(200, { data: copia(nota) }) : naoEncontrado();
+        if (!nota) return naoEncontrado();
+        // Nota enviada pelo Rise: cada leitura avanca uma situacao da fila programada (a ultima fica).
+        const fila = filaDaNota.get(nota.id);
+        if (fila?.length) aplicarSituacao(nota, fila.length > 1 ? fila.shift() : fila[0]);
+        return resposta(200, { data: copia(nota) });
+      },
+    ],
+    [
+      "POST",
+      /^\/pedidos\/vendas\/(\d+)\/gerar-nfe$/,
+      ([, id]) => {
+        const pedido = pedidosDeVenda.get(Number(id));
+        if (!pedido) return naoEncontrado();
+        // Gera sempre uma nota NOVA (o pior caso: o falso nao recusa a segunda), para o teste contar as chamadas.
+        const nota = { id: novoId("nota", (candidato) => notas.has(candidato)), numero: String(proximoNumeroDeNota++), serie: 1, situacao: 1, chaveAcesso: "", linkPDF: "", xml: "", contato: copia(pedido.contato ?? null) };
+        notas.set(nota.id, nota);
+        if (ligarNotaAoPedido) pedido.notaFiscal = { id: nota.id };
+        return resposta(200, { data: { id: nota.id } });
+      },
+    ],
+    [
+      "POST",
+      /^\/nfe\/(\d+)\/enviar$/,
+      ([, id]) => {
+        const nota = notas.get(Number(id));
+        if (!nota) return naoEncontrado();
+        if (rejeicaoDoEnvio && rejeicaoDoEnvio.restantes > 0) {
+          rejeicaoDoEnvio.restantes -= 1;
+          aplicarSituacao(nota, 4);
+          filaDaNota.delete(nota.id);
+          return resposta(400, {
+            error: { type: "VALIDATION_ERROR", message: "Não foi possível enviar a nota.", description: "Não foi possível enviar a nota.", fields: [{ code: 1, msg: rejeicaoDoEnvio.mensagem, element: "nfe", namespace: "falso" }] },
+          });
+        }
+        filaDaNota.set(nota.id, [...situacoesAposEnviar]);
+        return resposta(200, { data: { xml: "" } });
       },
     ],
 
@@ -881,6 +943,10 @@ export function criarBlingFalso(opcoes = {}) {
     mensagem: falha.mensagem ?? "Falha simulada pelo Bling falso.",
     depois: falha.depois ?? 0,
     vezes: falha.vezes ?? Number.POSITIVE_INFINITY,
+    // Sem resposta (tempo esgotado, rede caida): LANCA com esta mensagem, como o `requisitar` depois da ultima tentativa.
+    // `processar: true` = o Bling fez o pedido e a resposta se perdeu (o caso que deixa a nota "incerta").
+    lancar: falha.lancar ?? null,
+    processar: falha.processar === true,
     vistas: 0,
     disparadas: 0,
   }));
@@ -916,7 +982,14 @@ export function criarBlingFalso(opcoes = {}) {
     chamadas.push({ metodo, caminho, corpo: copia(segundo) });
 
     const falha = falhaDaChamada(metodo, rota);
-    if (falha) return resposta(falha.status, { error: { description: falha.mensagem } });
+    if (falha && !falha.lancar) return resposta(falha.status, { error: { description: falha.mensagem } });
+    if (falha && !falha.processar) throw new Error(falha.lancar);
+    const resultado = rotear(metodo, rota, daRota, segundo);
+    if (falha) throw new Error(falha.lancar);
+    return resultado;
+  }
+
+  function rotear(metodo, rota, daRota, segundo) {
 
     // O DELETE, como o GET, leva os filtros na URL (`/anuncios/{id}?tipoIntegracao=&idLoja=`) e nao tem corpo.
     const naUrl = metodo === "GET" || metodo === "DELETE";
@@ -987,6 +1060,6 @@ export function criarBlingFalso(opcoes = {}) {
       const produto = acharProduto(idOuCodigo);
       return produto ? saldos.get(produto.id).virtual : null;
     },
-    estado: { pedidosDeVenda, produtos, contatos, vinculos, vinculosDeLoja, anuncios, saldos, lancamentos, depositos, tiposDeContato },
+    estado: { pedidosDeVenda, notas, produtos, contatos, vinculos, vinculosDeLoja, anuncios, saldos, lancamentos, depositos, tiposDeContato },
   };
 }

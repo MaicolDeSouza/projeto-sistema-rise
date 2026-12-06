@@ -23,6 +23,27 @@ export function classificarLojaDoBling(lojaId) {
   return "outra";
 }
 
+/**
+ * A NF-e do Bling (`GET /nfe/{id}`) no formato de `PedidoDeVenda.nf`. Uma forma so: a leitura do pedido e a emissao pela
+ * conferencia (`conferencia/notaBling.js`) gravam a mesma nota, entao a tela e a regra dos passos leem igual as duas.
+ */
+export function nfDoBling(nfe) {
+  if (!nfe) return null;
+  return {
+    origem: "BLING",
+    idExterno: nfe.id === undefined || nfe.id === null ? null : String(nfe.id),
+    numero: nfe.numero === undefined || nfe.numero === null ? null : String(nfe.numero),
+    serie: nfe.serie === undefined || nfe.serie === null ? null : String(nfe.serie),
+    chave: texto(nfe.chaveAcesso),
+    emitidaEm: dataDeSaoPaulo(nfe.dataEmissao),
+    status: SITUACAO_DA_NFE[Number(nfe.situacao)] ?? (nfe.situacao === undefined || nfe.situacao === null ? null : String(nfe.situacao)),
+    urlPdf: texto(nfe.linkPDF) ?? texto(nfe.linkDanfe),
+    // O Bling entrega o XML no proprio campo, nao por link.
+    urlXml: null,
+    xml: texto(nfe.xml),
+  };
+}
+
 /** O `situacao` da NF-e do Bling (medido na documentacao v3). */
 const SITUACAO_DA_NFE = {
   1: "pendente",
@@ -165,21 +186,7 @@ export function normalizarPedidoBling({ pedido, formas = [], situacoes = [], nfe
     ...prazoDeDespachoBling({ dataPrevista: pedido.dataPrevista }),
   };
 
-  p.nf = nfe
-    ? {
-        origem: "BLING",
-        idExterno: nfe.id === undefined || nfe.id === null ? null : String(nfe.id),
-        numero: nfe.numero === undefined || nfe.numero === null ? null : String(nfe.numero),
-        serie: nfe.serie === undefined || nfe.serie === null ? null : String(nfe.serie),
-        chave: texto(nfe.chaveAcesso),
-        emitidaEm: dataDeSaoPaulo(nfe.dataEmissao),
-        status: SITUACAO_DA_NFE[Number(nfe.situacao)] ?? (nfe.situacao === undefined || nfe.situacao === null ? null : String(nfe.situacao)),
-        urlPdf: texto(nfe.linkPDF) ?? texto(nfe.linkDanfe),
-        // O Bling entrega o XML no proprio campo, nao por link.
-        urlXml: null,
-        xml: texto(nfe.xml),
-      }
-    : null;
+  p.nf = nfDoBling(nfe);
 
   p.historico = p.dataDaVenda && p.statusDaOrigem ? [{ em: p.dataDaVenda, statusDaOrigem: p.statusDaOrigem }] : [];
 
