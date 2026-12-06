@@ -625,6 +625,13 @@ leva os dois. Conferido: as 6 respostas de fora, o chat da loja respondendo e os
 importação abria em ~17 s (a leitura do estoque dos fornecedores fazia um OR por vínculo) e passou a uma consulta só
 (`estoqueDosVinculos`, ~50 ms, 371 de 371 iguais na VPS); 120 s. A conferência 3a continua fora do ar.
 
+**Deploy 06.12.2026.186 (commit `e9611644`, ramo `deploy-importacao`, 06/12/2026):** "Pode subir" do dono; levou o fator de
+importação aplicado sem reler a lista (seção logo abaixo), sem migration; 188 s. Conferido: as 6 respostas de fora, o chat da loja
+respondendo e os 6 contêineres de pé. Depois, o fator 3,2 foi aplicado UMA vez na NexMind na VPS (`aplicarFatorNaLista`): 654
+itens da lista, 245 custos de produto (100204 de R$7,15 para R$10,40; 130509 de R$21,30 para R$30,98), 93 s. **Os 150 itens do
+PC-0027 (Rascunho) não mudaram:** foram postos em 07/11 com um dólar mais baixo (~3,4% abaixo da lista de hoje) e a regra só troca
+o item que ainda tem o preço da última lista. O Salvar do fornecedor não espera mais o recálculo (`d3005a73`, SEM deploy).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
