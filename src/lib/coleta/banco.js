@@ -399,6 +399,74 @@ export async function atualizarCustosDosVinculos(tx, fonteId) {
 }
 
 /**
+ * O FATOR DE IMPORTACAO NOVO SEM RELER A LISTA (pedido do dono em 06/12/2026, Opcao 1: "apenas atualize os custos
+ * atuais, mas nao faria a releitura das lista ou site do fornecedor"). O fator so entrava quando a lista era lida
+ * (`converterParaReais` em moeda.js), e a NexMind foi de 2,2 para 3,2 com os custos parados no 2,2. Aqui o preco com
+ * impostos de cada item ja convertido e refeito no banco pela MESMA conta (`normal x fator`, centavos; fator 1 = sem
+ * preco com impostos), com o imposto "Importacao" e o fator guardados, e em seguida o custo dos vinculos e os rascunhos
+ * de compra acompanham (`atualizarCustosDosVinculos`), como no fim de uma varredura. A cotacao continua a da ultima
+ * leitura. A fonte e a do fornecedor (a ligada, ou a de mesmo nome, a regra de `cambioDoFornecedor`).
+ *
+ * @returns {Promise<{ itens: number, custosAtualizados: number }>}
+ */
+export async function aplicarFatorNaLista(fornecedor, { enviarCustos = null } = {}) {
+  const fator = Number(fornecedor.fatorImportacao ?? 1) > 0 ? Number(fornecedor.fatorImportacao ?? 1) : 1;
+  const fontes = await prisma.fonteColeta.findMany({
+    where: fornecedor.fonteId ? { id: fornecedor.fonteId } : { nome: fornecedor.nome },
+    select: { id: true },
+  });
+  let itens = 0;
+  let produtosComCustoNovo = [];
+  const emDiaAntes = new Set();
+  for (const fonte of fontes) {
+    for (const id of await produtosEmDiaDaFonte(fonte.id)) emDiaAntes.add(id);
+    await prisma.$transaction(
+      async (tx) => {
+        itens += await tx.$executeRaw`
+          UPDATE "ProdutoColetado"
+             SET "precoComImpostos" = CASE WHEN ${fator}::numeric = 1 THEN NULL ELSE ROUND("precoNormal" * ${fator}::numeric, 2) END,
+                 "impostos" = CASE WHEN ${fator}::numeric = 1 THEN '[]'::jsonb
+                   ELSE jsonb_build_array(jsonb_build_object('nome', 'Importação', 'percentual', ROUND((${fator}::numeric - 1) * 100, 2))) END,
+                 "precoOriginal" = jsonb_set("precoOriginal", '{fator}', to_jsonb(${fator}::numeric)),
+                 "origens" = CASE WHEN jsonb_typeof("origens"->'price') = 'string'
+                   THEN jsonb_set("origens", '{price}', to_jsonb(
+                     regexp_replace("origens"->>'price', ' × fator [0-9.,]+$', '')
+                     || CASE WHEN ${fator}::numeric = 1 THEN '' ELSE ' × fator ' || replace((${fator}::numeric)::text, '.', ',') END))
+                   ELSE "origens" END
+           WHERE "fonteId" = ${fonte.id}
+             AND "precoNormal" IS NOT NULL
+             AND jsonb_typeof("precoOriginal") = 'object'
+             AND jsonb_typeof("precoOriginal"->'cotacao') = 'number'
+             AND ("precoOriginal"->>'fator')::numeric IS DISTINCT FROM ${fator}::numeric`;
+        produtosComCustoNovo.push(...(await atualizarCustosDosVinculos(tx, fonte.id)));
+      },
+      { maxWait: 30 * 1000, timeout: 5 * 60 * 1000 },
+    );
+  }
+  const custosAtualizados = produtosComCustoNovo.length;
+
+  // Os mesmos passos do fim da gravacao: quem usa estes produtos como adicional e o custo ao Bling de quem estava em dia.
+  if (produtosComCustoNovo.length > 0) {
+    try {
+      const { recalcularQuemUsa } = await import("@/lib/custoAdicional");
+      produtosComCustoNovo = [...produtosComCustoNovo, ...(await recalcularQuemUsa(produtosComCustoNovo))];
+    } catch (erro) {
+      console.error(`[custo adicional] nao recalculado: ${erro.message}`);
+    }
+  }
+  const paraOBling = [...new Set(produtosComCustoNovo)].filter((produtoId) => emDiaAntes.has(produtoId));
+  if (paraOBling.length > 0) {
+    try {
+      const enviar = enviarCustos ?? (await import("@/lib/blingSync/custosDaVarredura")).enviarCustosAoBling;
+      await enviar(paraOBling);
+    } catch (erro) {
+      console.error(`[custos ao Bling] envio nao feito: ${erro.message}`);
+    }
+  }
+  return { itens, custosAtualizados };
+}
+
+/**
  * O pedido de compra ainda em RASCUNHO segue o preco novo da lista (pedido do dono em 06/12/2026, Opcao 1: o fator de
  * importacao da NexMind foi de 2,2 para 3,2 e o PC-0027 ficou com os precos do fator antigo). So muda o item cujo preco
  * AINDA E o da lista de antes (o `precoFornecedor` do vinculo antes desta gravacao, em 4 casas) e sem IPI: preco

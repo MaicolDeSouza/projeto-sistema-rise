@@ -625,12 +625,15 @@ leva os dois. Conferido: as 6 respostas de fora, o chat da loja respondendo e os
 importação abria em ~17 s (a leitura do estoque dos fornecedores fazia um OR por vínculo) e passou a uma consulta só
 (`estoqueDosVinculos`, ~50 ms, 371 de 371 iguais na VPS); 120 s. A conferência 3a continua fora do ar.
 
-**Fator de importação do fornecedor relê a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator (e a moeda) só entra quando a
-lista é lida, e salvar o fornecedor não relia nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. Agora o Salvar do
-fornecedor com outra moeda ou outro fator põe a lista dele na fila (`relerListaDoFornecedor` em `app/cadastros/acoes.js`; só fonte
-FORNECEDOR ativa com lista enviada, a de site fica para a próxima varredura), e a gravação, além do custo dos vínculos, refaz o
-preço dos itens dos pedidos de compra em **Rascunho** daquele vínculo (`atualizarRascunhosDeCompra` em `coleta/banco.js`): só o
-item cujo preço ainda é o `precoFornecedor` de antes, sem IPI e sem nada lançado; o digitado à mão e o pedido enviado ficam.
+**Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
+quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
+não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
+com outro fator chama `aplicarFatorNaLista` (`coleta/banco.js`): no banco, cada item da fonte dele já convertido de moeda
+(`precoOriginal.cotacao` numérico) ganha `precoComImpostos = precoNormal × fator` em centavos (fator 1: nulo), o imposto
+"Importação" e o fator em `precoOriginal` e na origem do preço; a cotação fica a da última leitura. Em seguida, como no fim de uma
+varredura, o custo dos vínculos, os adicionais e o custo ao Bling de quem estava em dia, e os itens dos pedidos de compra em
+**Rascunho** daquele vínculo (`atualizarRascunhosDeCompra`): só o item cujo preço ainda é o `precoFornecedor` de antes, sem IPI e
+sem nada lançado; o digitado à mão e o pedido enviado ficam. Trocar só a moeda continua pedindo uma nova leitura.
 
 **Travas de escrita na VPS (decisão do dono em 22/10/2026):** o dono mandou liberar **o Mercado Livre e o Bling para todos os
 códigos** (`ML_PUBLICACAO=true`, `ML_PUBLICACAO_CODIGOS` ausente, `BLING_ESCRITA=true`, `BLING_ESCRITA_CODIGOS` vazio) depois
@@ -663,7 +666,7 @@ npm run copia:atualizar -- --banco=sistema_rise_ensaio --dump=<arquivo>   # o me
 npm run teste:fonte -- <url>      # avalia um concorrente pela linha de comando
 npm run teste:fonte -- --tipo=FORNECEDOR <url>   # preco deixa de ser exigido
 COLETA_TIMEOUT_MS=90000 npm run teste:fonte -- <url>   # site lento
-npm run teste:coleta              # 116 asserções da gravação no banco, da busca ampla (inclusive pelo nome da fonte), do custo que segue a varredura (também pelo nome, na lista sem código; e o rascunho de compra que segue a lista) e do custo adicional do fornecedor (usa o Postgres, SEM rede)
+npm run teste:coleta              # 129 asserções da gravação no banco, da busca ampla (inclusive pelo nome da fonte), do custo que segue a varredura (também pelo nome, na lista sem código; o rascunho de compra que segue a lista e o fator novo aplicado sem reler) e do custo adicional do fornecedor (usa o Postgres, SEM rede)
 npm run teste:cadastros           # 149 asserções (com as condições comerciais do cliente: a aba, o ICMS e a senha cifrada do portal com o Histórico): CPF/CNPJ/CEP/telefone, CNPJ obrigatório do fornecedor, a ligação fonte -> cadastro, as indicações dos vínculos salvos e a regra do fornecedor padrão (lista e banco) (Postgres, SEM rede)
 npm run coletar -- <url>          # colhe uma fonte CADASTRADA e grava no banco
 npm run worker                    # supervisor + worker: varre o que "Atualizar dados" enfileira

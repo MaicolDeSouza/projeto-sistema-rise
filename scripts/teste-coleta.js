@@ -753,6 +753,76 @@ try {
 }
 
 // ---------------------------------------------------------------------------
+// O FATOR NOVO SEM RELER A LISTA (06/12/2026, Opcao 1: a NexMind de 2,2 para 3,2): o preco com impostos do item em dolar
+// e refeito no banco (normal x fator), o vinculo e o rascunho de compra acompanham, e nada vai a fila.
+const { aplicarFatorNaLista } = await import("@/lib/coleta/banco.js");
+const { converterParaReais } = await import("@/lib/coleta/moeda.js");
+async function limparFator() {
+  const forn = await prisma.fornecedor.findFirst({ where: { nome: "ZZ Fornecedor Fator" }, select: { id: true } });
+  if (forn) await prisma.pedidoDeCompra.deleteMany({ where: { fornecedorId: forn.id } });
+  await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-FATOR-" } } });
+  await prisma.fornecedor.deleteMany({ where: { nome: "ZZ Fornecedor Fator" } });
+  await prisma.fonteColeta.deleteMany({ where: { dominio: "teste-fator.local" } });
+}
+await limparFator();
+try {
+  const fonteF = await prisma.fonteColeta.create({
+    data: { nome: "ZZ Fonte Fator", dominio: "teste-fator.local", tipo: "FORNECEDOR", ativa: false },
+  });
+  const fornF = await prisma.fornecedor.create({
+    data: { nome: "ZZ Fornecedor Fator", fonteId: fonteF.id, moedaLista: "USD", fatorImportacao: 2.2 },
+  });
+  const cambio = { cotacao: { valor: 5.6934, data: "2026-12-05", origem: "ptax" }, fator: 2.2 };
+  const emDolar = (code, valor) => {
+    const item = produto({ code, name: `Led ${code}`, normal: valor });
+    item.prices.moeda = "USD";
+    item.origens = { ...item.origens, price: "lista do fornecedor" };
+    return converterParaReais(item, cambio);
+  };
+  await gravarColeta({ fonte: fonteF, produtos: [emDolar("ZZ-F1", 0.38), produto({ code: "ZZ-F2", name: "Em real", normal: 9 })], origem: "arquivo" });
+  const prodF = await prisma.produto.create({ data: { sku: "ZZ-FATOR-1", tituloBase: "Led fator" } });
+  const vinculo = await prisma.produtoFornecedor.create({
+    data: { produtoId: prodF.id, fornecedorId: fornF.id, codigo: "ZZ-F1", precoFornecedor: 4.75, precoCusto: 4.75, padrao: true },
+  });
+  const pedido = await prisma.pedidoDeCompra.create({ data: { numero: 990000 + Math.floor(Math.random() * 9000), fornecedorId: fornF.id } });
+  const itemF = await prisma.itemDoPedidoDeCompra.create({
+    data: { pedidoId: pedido.id, produtoId: prodF.id, vinculoId: vinculo.id, quantidade: 1, precoUnitario: 4.75 },
+  });
+  const lido = () => prisma.produtoColetado.findFirst({ where: { fonteId: fonteF.id, codigo: "ZZ-F1" } });
+  conferir("fator: a lista gravada com 2,2 tem 4,75", Number((await lido()).precoComImpostos), 4.75);
+
+  const enviadosF = [];
+  await prisma.fornecedor.update({ where: { id: fornF.id }, data: { fatorImportacao: 3.2 } });
+  const aplicado = await aplicarFatorNaLista(await prisma.fornecedor.findUnique({ where: { id: fornF.id } }), {
+    enviarCustos: async (ids) => (enviadosF.push(...ids), { enviados: ids.length, falhas: [] }),
+  });
+  const depoisF = await lido();
+  conferir("fator: 3,2 refaz o preco com impostos (2,16 x 3,2)", Number(depoisF.precoComImpostos), 6.91);
+  conferir("fator: o imposto Importacao vai a 220%", depoisF.impostos, [{ nome: "Importação", percentual: 220 }]);
+  conferir("fator: o fator e a cotacao guardados", [depoisF.precoOriginal.fator, depoisF.precoOriginal.cotacao], [3.2, 5.6934]);
+  conferir("fator: a origem do preco diz o fator novo", depoisF.origens.price.endsWith("× fator 3,2"), true);
+  const emReal = await prisma.produtoColetado.findFirst({ where: { fonteId: fonteF.id, codigo: "ZZ-F2" } });
+  conferir("fator: item em real (sem cotacao) nao muda", emReal.precoComImpostos, null);
+  conferir("fator: so o item em dolar conta", aplicado.itens, 1);
+  const vinculoF = await prisma.produtoFornecedor.findUnique({ where: { id: vinculo.id } });
+  conferir("fator: o custo do vinculo segue", [Number(vinculoF.precoFornecedor), Number(vinculoF.precoCusto)], [6.91, 6.91]);
+  conferir("fator: o rascunho de compra segue",
+    Number((await prisma.itemDoPedidoDeCompra.findUnique({ where: { id: itemF.id } })).precoUnitario), 6.91);
+  conferir("fator: nada vai a fila (sem releitura)", await prisma.job.count({ where: { fonteId: fonteF.id } }), 0);
+  const deNovo = await aplicarFatorNaLista(await prisma.fornecedor.findUnique({ where: { id: fornF.id } }));
+  conferir("fator: o mesmo fator de novo nao regrava nada", [deNovo.itens, deNovo.custosAtualizados], [0, 0]);
+
+  await prisma.fornecedor.update({ where: { id: fornF.id }, data: { fatorImportacao: 1 } });
+  await aplicarFatorNaLista(await prisma.fornecedor.findUnique({ where: { id: fornF.id } }));
+  const semFator = await lido();
+  conferir("fator 1: sem preco com impostos nem imposto", [semFator.precoComImpostos, semFator.impostos], [null, []]);
+  conferir("fator 1: o custo vira o dolar convertido",
+    Number((await prisma.produtoFornecedor.findUnique({ where: { id: vinculo.id } })).precoCusto), 2.16);
+} finally {
+  await limparFator();
+}
+
+// ---------------------------------------------------------------------------
 await prisma.fonteColeta.deleteMany({ where: { dominio: { in: DOMINIOS } } });
 await prisma.$disconnect();
 
