@@ -1,4 +1,3 @@
-import { estoqueDosFornecedores } from "@/lib/estoqueDoFornecedor";
 import { rascunhoVale } from "@/lib/fornecedorRascunho";
 import { escolherFornecedores, estoqueDoVinculo } from "@/lib/importacao/fornecedoresDoItem";
 import { prisma } from "@/lib/db";
@@ -721,16 +720,59 @@ export async function salvarPadraoDasFixas(despesas) {
 // (o padrao; sem padrao, o rascunho do Bling, a regra da aba Fornecedores) e o estoque da ultima varredura de cada um.
 const SELECAO_DOS_FORNECEDORES = {
   fornecedorRascunho: true,
-  fornecedores: { select: { id: true, padrao: true, precoCusto: true, codigo: true, link: true, descricao: true, fornecedor: { select: { nome: true } } } },
+  fornecedores: { select: { id: true, padrao: true, precoCusto: true, codigo: true, link: true, descricao: true, fornecedor: { select: { nome: true, fonteId: true } } } },
 };
+
+/**
+ * O que a ultima varredura diz de cada vinculo, numa leitura so (`{ [vinculoId]: { quantidade, aChegar, estoqueStatus, ativo } }`).
+ * Mesmo casamento de `estoqueDosFornecedores` (a aba Fornecedores): pelo link; senao pelo codigo (sem caixa) na lista do
+ * fornecedor; sem codigo nem link, pela descricao = nome do item na lista. A lista do fornecedor e a fonte ligada ao cadastro
+ * dele ou a fonte FORNECEDOR de mesmo nome. Nao usa `estoqueDosFornecedores` de proposito: ela monta um OR por vinculo com
+ * comparacao sem caixa, e os 371 vinculos do estudo da NexMind levavam ~17 s na VPS (06/12/2026).
+ */
+async function estoqueDosVinculos(vinculos) {
+  if (!vinculos.length) return {};
+  const nomes = [...new Set(vinculos.map((v) => v.fornecedor.nome))];
+  const fontes = await prisma.fonteColeta.findMany({
+    where: { tipo: "FORNECEDOR", OR: [{ id: { in: vinculos.map((v) => v.fornecedor.fonteId).filter(Boolean) } }, ...nomes.map((nome) => ({ nome: { equals: nome, mode: "insensitive" } }))] },
+    select: { id: true, nome: true },
+  });
+  if (!fontes.length) return {};
+  const minusculo = (t) => String(t ?? "").trim().toLocaleLowerCase("pt-BR");
+  // As fontes de cada fornecedor (pelo id do cadastro e pelo nome).
+  const fontesDe = (v) => new Set(fontes.filter((f) => f.id === v.fornecedor.fonteId || minusculo(f.nome) === minusculo(v.fornecedor.nome)).map((f) => f.id));
+  const links = [...new Set(vinculos.map((v) => v.link).filter(Boolean))];
+  const codigos = [...new Set(vinculos.filter((v) => !semCodigo(v.codigo)).map((v) => String(v.codigo).trim()))];
+  const descricoes = [...new Set(vinculos.filter((v) => semCodigo(v.codigo) && !v.link && v.descricao?.trim()).map((v) => v.descricao.trim()))];
+  const coletados = await prisma.produtoColetado.findMany({
+    where: {
+      fonteId: { in: fontes.map((f) => f.id) },
+      OR: [
+        ...(links.length ? [{ url: { in: links } }] : []),
+        ...(codigos.length ? [{ codigo: { in: codigos, mode: "insensitive" } }] : []),
+        ...(descricoes.length ? [{ nome: { in: descricoes, mode: "insensitive" } }] : []),
+      ],
+    },
+    select: { fonteId: true, url: true, codigo: true, nome: true, quantidade: true, aChegar: true, estoqueStatus: true, ausenteDesde: true },
+    orderBy: { vistoEm: "desc" },
+  });
+  return Object.fromEntries(
+    vinculos.map((v) => {
+      const daFonte = fontesDe(v);
+      const doFornecedor = coletados.filter((c) => daFonte.has(c.fonteId));
+      const achado =
+        (v.link && doFornecedor.find((c) => c.url === v.link)) ||
+        (!semCodigo(v.codigo) && doFornecedor.find((c) => minusculo(c.codigo) === minusculo(v.codigo))) ||
+        (semCodigo(v.codigo) && !v.link && v.descricao?.trim() && doFornecedor.find((c) => minusculo(c.nome) === minusculo(v.descricao))) ||
+        null;
+      return [v.id, achado ? { quantidade: achado.quantidade, aChegar: achado.aChegar, estoqueStatus: achado.estoqueStatus, ativo: achado.ausenteDesde === null } : null];
+    }),
+  );
+}
 
 /** Por produto, ate 3 fornecedores do menor para o maior custo: { [produtoId]: [{ nome, custo, atual, estoque, quantidade, aChegar }] }. */
 async function fornecedoresDosProdutos(produtos) {
-  const vinculos = produtos.flatMap((p) => p.fornecedores.map((v) => ({ id: v.id, nome: v.fornecedor.nome, codigo: v.codigo, link: v.link, descricao: v.descricao })));
-  // `estoqueDosFornecedores` le no maximo 100 vinculos por chamada.
-  const lotes = [];
-  for (let n = 0; n < vinculos.length; n += 100) lotes.push(vinculos.slice(n, n + 100));
-  const lidos = Object.assign({}, ...(await Promise.all(lotes.map((lote) => estoqueDosFornecedores(lote)))).map((r) => r.itens ?? {}));
+  const lidos = await estoqueDosVinculos(produtos.flatMap((p) => p.fornecedores));
   return Object.fromEntries(
     produtos.map((p) => {
       const lista = p.fornecedores.map((v) => ({ nome: v.fornecedor.nome, custo: num(v.precoCusto), atual: v.padrao, ...estoqueDoVinculo(lidos[v.id]) }));
