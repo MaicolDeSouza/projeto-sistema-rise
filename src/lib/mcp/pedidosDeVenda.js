@@ -220,6 +220,9 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
           embalagem: p.conferencia.embalagem
             ? { numero: p.conferencia.embalagem.numero, tipo: p.conferencia.embalagem.tipo, nome: p.conferencia.embalagem.nome, pesoKg: p.conferencia.embalagem.pesoKg }
             : null,
+          // Entrega 3a (so leitura): a nota que a conferencia ve e como a venda vai (a escolha ou a sugestao), com a venda concluida.
+          nota: p.conferencia.nota?.numero || p.conferencia.nota?.status ? { numero: p.conferencia.nota.numero ?? null, serie: p.conferencia.nota.serie ?? null, situacao: p.conferencia.nota.status ?? null } : null,
+          comoVai: p.conferencia.comoVai ?? null,
         }
       : null,
     itens: p.itens.map((item) => ({

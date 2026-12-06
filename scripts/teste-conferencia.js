@@ -147,6 +147,7 @@ try {
     // O criterio de pronto da spec: 30 pecas fecham com um saquinho de 20 e um de 10.
     const aberta = await abrirConferencia(`PV${v1.numeroDaVenda}`, { login: "zz" });
     conferir("abre pela folha", [aberta.ok, aberta.conferencia.linhas[0].pedida, aberta.conferencia.linhas[0].situacao], [true, 30, "pendente"]);
+    conferir("o retrato traz o total da venda (a confirmação do Gerar NF)", aberta.conferencia.total, 0);
     const b1 = await bipar(aberta.conferencia.id, s20.codigo, { login: "zz" });
     conferir("saquinho de 20", [b1.ok, b1.som, b1.conferencia.linhas[0].bipada], [true, "certo", 20]);
     const b2 = await bipar(aberta.conferencia.id, s10.codigoDeBarras, { login: "zz" });
@@ -1740,6 +1741,49 @@ try {
         Object.assign(ME, original);
       }
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tela dos passos (regras puras do PassosDaVenda e do rodape da venda, entrega 3a, Task 7)
+  // -------------------------------------------------------------------------
+  console.log("\nTela dos passos");
+  {
+    const t = await import("../src/lib/conferencia/telaDosPassos.js");
+    const { linkDaNotaNoBling } = await import("../src/lib/pedidos/nf.js");
+    const { notaParaATela } = await import("../src/lib/conferencia/dosPassos.js");
+    const p = (id, estado, extra = {}) => ({ id, rotulo: id, estado, ...extra });
+    conferir("destaque: o primeiro aberto", t.passoEmDestaque([p("gerarNF", "feito"), p("imprimirNF", "aberto"), p("gerarEtiqueta", "aberto")]), "imprimirNF");
+    conferir("destaque: o Verificar da nota incerta", t.passoEmDestaque([p("gerarNF", "incerta"), p("imprimirNF", "fechado")]), "gerarNF");
+    conferir("destaque: esperando não leva botão cheio", t.passoEmDestaque([p("gerarNF", "esperando"), p("imprimirNF", "fechado")]), null);
+    conferir("destaque: tudo feito", t.passoEmDestaque([p("gerarNF", "feito")]), null);
+    conferir("destaque: sem passos", t.passoEmDestaque(null), null);
+
+    conferir("e-mail: sem e-mail do cliente", t.avisoDoEmail({ emailResultado: "SEM_EMAIL" }), "Cliente sem e-mail: a nota não foi enviada.");
+    conferir("e-mail: trava", t.avisoDoEmail({ emailResultado: "TRAVA" }), "E-mail da nota não enviado (trava EMAIL_ENVIO).");
+    conferir("e-mail: falha com o motivo numa linha", t.avisoDoEmail({ emailResultado: "FALHA: SMTP recusou." }), "E-mail da nota não enviado: SMTP recusou.");
+    conferir("e-mail: falha sem motivo", t.avisoDoEmail({ emailResultado: "FALHA" }), "E-mail da nota não enviado.");
+    conferir("e-mail: enviado, enviando e não tentado não avisam", [t.avisoDoEmail({ emailResultado: "ENVIADO" }), t.avisoDoEmail({ emailResultado: "ENVIANDO" }), t.avisoDoEmail({ emailResultado: null }), t.avisoDoEmail(null)], [null, null, null, null]);
+
+    const autorizada = { status: "autorizada" };
+    conferir("reenviar: Bling e LI com nota autorizada", [t.podeReenviarEmail("BLING", autorizada), t.podeReenviarEmail("LOJA_INTEGRADA", { status: "Authorized" })], [true, true]);
+    conferir("reenviar: ML nunca, nem sem nota", [t.podeReenviarEmail("MERCADO_LIVRE", autorizada), t.podeReenviarEmail("BLING", { status: "pendente" }), t.podeReenviarEmail("BLING", null)], [false, false, false]);
+
+    conferir("menu da nota: sem nota, Buscar e Informar", t.opcoesDaNota(p("gerarNF", "aberto"), { canal: "BLING" }), ["buscarNota", "informarNota"]);
+    conferir("menu da nota: esperando ainda oferece Buscar e Informar", t.opcoesDaNota(p("gerarNF", "esperando"), { canal: "BLING" }), ["buscarNota", "informarNota"]);
+    conferir("menu da nota: ML fechado também busca e informa", t.opcoesDaNota(p("gerarNF", "fechado"), { canal: "MERCADO_LIVRE" }), ["buscarNota", "informarNota"]);
+    conferir("menu da nota: feita, o Reenviar e-mail", t.opcoesDaNota(p("gerarNF", "feito"), { canal: "BLING", nota: autorizada }), ["reenviarEmail"]);
+    conferir("menu da nota: feita no ML, nada", t.opcoesDaNota(p("gerarNF", "feito"), { canal: "MERCADO_LIVRE", nota: autorizada }), []);
+
+    const g = (estado) => p("gerarEtiqueta", estado);
+    conferir("informar etiqueta: Bling por transportadora", t.podeInformarEtiqueta(g("aberto"), { canal: "BLING", comoVai: "TRANSPORTADORA" }), true);
+    conferir("informar etiqueta: LI fechada pelo Enviali (R18)", t.podeInformarEtiqueta(g("fechado"), { canal: "LOJA_INTEGRADA", comoVai: "TRANSPORTADORA" }), true);
+    conferir("informar etiqueta: nunca no ML, no motoboy ou já feita", [t.podeInformarEtiqueta(g("fechado"), { canal: "MERCADO_LIVRE", comoVai: "TRANSPORTADORA" }), t.podeInformarEtiqueta(g("aberto"), { canal: "BLING", comoVai: "MOTOBOY" }), t.podeInformarEtiqueta(g("feito"), { canal: "BLING", comoVai: "TRANSPORTADORA" }), t.podeInformarEtiqueta(p("imprimirEtiqueta", "aberto"), { canal: "BLING", comoVai: "TRANSPORTADORA" })], [false, false, false, false]);
+    conferir("Como vai some no ML", [t.mostraComoVai("MERCADO_LIVRE"), t.mostraComoVai("BLING"), t.mostraComoVai("LOJA_INTEGRADA")], [false, true, true]);
+    conferir("Como vai: as três opções da tela", t.COMO_VAI_NA_TELA.map((o) => o.rotulo), ["Transportadora", "Motoboy", "Retirar na loja"]);
+
+    conferir("Abrir no Bling: a nota emitida pelo Bling", linkDaNotaNoBling({ origem: "BLING", idExterno: "23456789", status: "autorizada" }), "https://www.bling.com.br/notas.fiscais.php#edit/23456789");
+    conferir("Abrir no Bling: informada à mão, do ML, sem id ou id estranho não têm link", [linkDaNotaNoBling({ origem: "BLING", idExterno: null, manual: true }), linkDaNotaNoBling({ origem: "MERCADO_LIVRE", idExterno: "1" }), linkDaNotaNoBling({ origem: "BLING", idExterno: "1/../x" }), linkDaNotaNoBling(null)], [null, null, null, null]);
+    conferir("a nota da tela leva o link do Bling", notaParaATela({}, { nf: { origem: "BLING", idExterno: "77", numero: "4182", serie: "1", status: "autorizada" } }).noBling, "https://www.bling.com.br/notas.fiscais.php#edit/77");
   }
 
   // -------------------------------------------------------------------------

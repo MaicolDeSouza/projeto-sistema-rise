@@ -10,6 +10,7 @@ import { ligarSom, somLigado, tocar } from "@/lib/conferencia/sons";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
 import BlocoDaEmbalagem from "./BlocoDaEmbalagem";
+import PassosDaVenda from "./PassosDaVenda";
 import { NOME_DO_CANAL } from "./formato";
 
 /**
@@ -41,16 +42,18 @@ export default function JanelaConferencia({ aoFechar }) {
   const campoRef = useRef(null);
   const aceitarRef = useRef(null);
   const embalagemRef = useRef(null);
+  const passosRef = useRef(null);
   // O leitor bipa o saquinho seguinte antes de o servidor responder o anterior: os codigos esperam aqui, em ordem, e o
   // campo ja fica livre. Sem a fila o 2o codigo ficava no campo e grudava no 3o.
   const fila = useRef([]);
   const trabalhando = useRef(false);
 
   // O foco volta ao campo depois de cada resposta e ao fechar a confirmacao; com ela aberta, fica no Aceitar. Quem esta
-  // escolhendo a embalagem ou digitando o peso da balanca fica onde esta.
+  // escolhendo a embalagem, digitando o peso da balanca ou numa janela dos passos (nota, etiqueta) fica onde esta.
   useEffect(() => {
+    const ativo = document.activeElement;
     if (confirmacao) aceitarRef.current?.focus();
-    else if (!ocupado && !embalagemRef.current?.contains(document.activeElement)) campoRef.current?.focus();
+    else if (!ocupado && !embalagemRef.current?.contains(ativo) && !passosRef.current?.contains(ativo)) campoRef.current?.focus();
   }, [confirmacao, conferencia, erro, ocupado]);
 
   useEffect(() => {
@@ -229,6 +232,10 @@ export default function JanelaConferencia({ aoFechar }) {
                   aoVoltarAoBipe={() => campoRef.current?.focus()}
                   blocoRef={embalagemRef}
                 />
+                {/* Entrega 3a: os passos da nota e da etiqueta, so com a embalagem escolhida. */}
+                {conferencia.embalagem && conferencia.passos && (
+                  <PassosDaVenda key={conferencia.id} conferencia={conferencia} ocupado={ocupado} aoMudar={setConferencia} aoVoltarAoBipe={() => campoRef.current?.focus()} blocoRef={passosRef} />
+                )}
               </div>
             )}
 

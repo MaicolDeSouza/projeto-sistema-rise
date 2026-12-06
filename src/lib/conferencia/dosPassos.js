@@ -1,7 +1,7 @@
 import { config, notaLiberada } from "@/lib/integracoes/config";
 import { envioParaATela, lerEnvioDoPedido } from "@/lib/frete/envios";
 import { comoVaiSugerido, passosDaVenda } from "@/lib/conferencia/passos";
-import { destinoDaNF } from "@/lib/pedidos/nf";
+import { destinoDaNF, linkDaNotaNoBling } from "@/lib/pedidos/nf";
 
 /**
  * Os passos da venda conferida lidos do banco (entrega 3a): junta o que `passosDaVenda` (regra pura) precisa, o envio vivo
@@ -40,6 +40,8 @@ export function notaParaATela(conferencia, pedido) {
     manual: Boolean(nf?.manual),
     // O PDF que o canal deu para imprimir (o link em si fica no servidor).
     temPdf: nf ? !destinoDaNF(nf, "pdf").erro : false,
+    // A nota no painel do Bling: o "Abrir no Bling" e a excecao declarada ao Desfazer (cancelar nota e la).
+    noBling: linkDaNotaNoBling(nf),
     erro: conferencia.notaErro ?? null,
     incerta: Boolean(conferencia.notaIncerta),
     origemDaEmissao: conferencia.notaOrigem ?? null,

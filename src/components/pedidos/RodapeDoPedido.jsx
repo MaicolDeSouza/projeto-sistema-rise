@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ExternalLink, FileText, MessageSquareWarning, PackageCheck } from "lucide-react";
+import { Check, ExternalLink, Mail, MessageSquareWarning, PackageCheck } from "lucide-react";
 
 import { marcarEmSeparacaoAcao } from "@/app/pedidos/acoes";
+import { reenviarEmailDaNotaAcao } from "@/app/pedidos/conferencia/acoes";
 import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamacaoLoja";
+import { avisoDoEmail, podeReenviarEmail } from "@/lib/conferencia/telaDosPassos";
 
 import { abrirNoCanal, linkNoBling, linkNoCanal } from "./formato";
 
@@ -12,12 +14,15 @@ const QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
 
 /**
  * O rodape do pedido. A unica acao de estado e "Marcar em separação" (ou Desmarcar), em destaque; os links para o canal
- * e para o Bling ficam discretos; "Criar NF" fica desligado enquanto a trava NFE_EMISSAO estiver fechada.
+ * e para o Bling ficam discretos. A nota sai pela conferencia (entrega 3a); aqui fica so o "Reenviar e-mail da nota", com a
+ * nota autorizada da venda conferida do Bling ou da LI, e o aviso ambar quando o e-mail nao saiu.
  * "Abrir reclamação" (Pos-venda, 04/12/2026) so existe na venda do Bling e da Loja Integrada, com peso de link: a do ML
  * nasce no ML. Com uma reclamacao ja aberta no pedido, o lugar do botao e o selo que leva a ela.
  */
-export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada, reclamacaoLoja = null, podeReclamar = false }) {
+export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = false, reclamacaoLoja = null, podeReclamar = false }) {
   const [erro, setErro] = useState(null);
+  const [emailEnviado, setEmailEnviado] = useState(false);
+  const [enviandoEmail, iniciarEmail] = useTransition();
   const [reclamando, setReclamando] = useState(false);
   const daLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA";
   const [ocupado, iniciar] = useTransition();
@@ -27,6 +32,23 @@ export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada, reclama
   const noCanal = linkNoCanal(pedido);
   const noBling = pedido.origem !== "BLING" ? linkNoBling(pedido) : null;
   const link = "inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm text-suave transition-colors hover:bg-fundo hover:text-texto";
+
+  const conferencia = pedido.conferencia;
+  const comEmail = Boolean(conferencia?.id) && podeReenviarEmail(pedido.canal, conferencia?.nota);
+  const avisoEmail = comEmail && !emailEnviado ? avisoDoEmail(conferencia.nota) : null;
+
+  function reenviarEmail() {
+    setErro(null);
+    iniciarEmail(async () => {
+      try {
+        const resultado = await reenviarEmailDaNotaAcao(conferencia.id);
+        if (resultado?.ok) setEmailEnviado(true);
+        else setErro(resultado?.erro ?? "Não foi possível enviar o e-mail.");
+      } catch {
+        setErro("Não foi possível enviar o e-mail.");
+      }
+    });
+  }
 
   function alternar() {
     setErro(null);
@@ -72,14 +94,23 @@ export default function RodapeDoPedido({ pedido, podeSeparar, nfeLigada, reclama
             {erro}
           </span>
         )}
-        <button
-          type="button"
-          disabled={!nfeLigada}
-          title={nfeLigada ? "Disponível na próxima entrega" : "Emissão desligada (NFE_EMISSAO)"}
-          className="inline-flex items-center gap-1.5 rounded-md border border-borda px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <FileText size={15} aria-hidden="true" /> Criar NF
-        </button>
+        {avisoEmail && (
+          <span className="max-w-xs truncate text-sm text-amber-700" title={avisoEmail}>
+            {avisoEmail}
+          </span>
+        )}
+        {comEmail && (
+          <button
+            type="button"
+            onClick={reenviarEmail}
+            disabled={!podeConferir || enviandoEmail || emailEnviado}
+            title={!podeConferir ? "Sem permissão para conferir vendas" : emailEnviado ? "E-mail enviado ao cliente" : undefined}
+            className="inline-flex items-center gap-1.5 rounded-md border border-borda px-3 py-2 text-sm font-medium transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
+          >
+            {emailEnviado ? <Check size={15} aria-hidden="true" className="text-emerald-700" /> : <Mail size={15} aria-hidden="true" />}
+            {enviandoEmail ? "Enviando…" : emailEnviado ? "E-mail enviado" : "Reenviar e-mail da nota"}
+          </button>
+        )}
         <button
           type="button"
           onClick={alternar}

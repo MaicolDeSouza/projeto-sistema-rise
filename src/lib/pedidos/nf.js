@@ -29,6 +29,17 @@ export function destinoDaNF(nf, tipo) {
   return { erro: "Endereço da NF inválido." };
 }
 
+/**
+ * A nota do Bling no painel do Bling (o "Abrir no Bling" da conferencia): nota emitida nao tem Desfazer no Rise, cancelar e ato
+ * fiscal feito la. So a nota que o Bling emitiu (id numerico); a informada a mao e a do ML/LI nao tem pagina no Bling. Pura.
+ * O endereco segue o molde das outras paginas do painel (`vendas.php#edit/`, `produtos.php#edit/`) e nunca foi aberto.
+ */
+export function linkDaNotaNoBling(nf) {
+  if (!nf || nf.origem !== "BLING" || nf.manual) return null;
+  const id = String(nf.idExterno ?? "");
+  return /^\d+$/.test(id) ? `https://www.bling.com.br/notas.fiscais.php#edit/${id}` : null;
+}
+
 /** Baixa um documento da API do ML com o token do vendedor. Lanca quando o ML recusa. */
 export async function baixarDoML(caminho, { obterToken = obterAccessToken, buscar = fetch } = {}) {
   const token = await obterToken();

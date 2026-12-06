@@ -801,8 +801,10 @@ function itemParaTela(item) {
 /** A conferencia da venda para a tela: o selo e, com a embalagem escolhida, o numero dela, as medidas e o peso do pacote. */
 async function conferenciaParaTela(conferencia, pedido) {
   if (!conferencia) return null;
-  const { situacao, concluidaPor, concluidaEm, embalagem, pesoKg } = conferencia;
+  const { id, situacao, concluidaPor, concluidaEm, embalagem, pesoKg } = conferencia;
   return {
+    // O id leva o "Reenviar e-mail da nota" do rodape da venda a conferencia.
+    id,
     situacao,
     concluidaPor,
     concluidaEm,

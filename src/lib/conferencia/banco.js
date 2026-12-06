@@ -144,6 +144,8 @@ async function retrato(pedidoId) {
     codigo: codigoDaVenda(pedido.numeroDaVenda),
     canal: pedido.canal,
     numero: pedido.numero,
+    // O total da venda vai na confirmacao do "Gerar NF" (a nota sai com ele).
+    total: numero(pedido.total),
     cliente: pedido.nomeDoComprador ?? pedido.enderecoDeEntrega?.nome ?? "",
     envio: envioDaFolha(pedido, enviosDoRise.get(pedido.id) ?? null),
     prazo: prazoDaFolha(pedido.despacharAte),

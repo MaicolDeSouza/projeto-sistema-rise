@@ -52,6 +52,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     baixarNF: acesso.pode("acao.pedidos.baixarNF", "executar"),
     cotarFrete: acesso.pode("acao.envios.cotarNoPedido", "executar"),
     reclamarNaLoja: acesso.pode("acao.posVenda.reclamacaoLoja", "executar"),
+    // O "Reenviar e-mail da nota" do rodape usa a acao da conferencia.
+    conferir: acesso.pode("acao.pedidos.conferir", "executar"),
   };
   // A reclamacao da Loja 4hobby (a mais recente) vira o selo "Reclamacao N" no lugar do botao (so pedido do Bling e da LI).
   const reclamacaoLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA" ? await reclamacaoDoPedido(pedido.id) : null;
@@ -140,7 +142,6 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         veCusto={acesso.pode("dado.custo", "ver")}
         pode={pode}
         frete={frete}
-        nfeLigada={Boolean(config.travas.nfe)}
         abaInicial={typeof abaInicial === "string" ? abaInicial : null}
         reclamacaoLoja={reclamacaoLoja}
       />
