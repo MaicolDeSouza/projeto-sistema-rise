@@ -29,7 +29,9 @@ function conferir(nome, obtido, esperado) {
 const ZZ = { sku: { startsWith: "ZZ-CONF-" } };
 
 async function limpar() {
-  await prisma.envio.deleteMany({ where: { numero: { in: [99_700_001, 99_700_002] } } });
+  await prisma.envio.deleteMany({ where: { numero: { gte: 99_700_001, lt: 99_700_200 } } });
+  // Os envios que o rascunho do frete cria levam o proximo numero da fila: saem pelo pedido (a chave estrangeira so solta o vinculo).
+  await prisma.envio.deleteMany({ where: { pedidoDeVenda: { numero: { startsWith: "ZZ-CONF-" } } } });
   await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-CONF-" } } });
   // A releitura (Buscar nota) troca o numero pelo da origem: as vendas do teste se reconhecem pelo id.
   await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ origem: "BLING", idExterno: { startsWith: "3000000" } }, { origem: "MERCADO_LIVRE", idExterno: { startsWith: "2000099" } }] } });
@@ -304,7 +306,7 @@ try {
     conferir("etiqueta sem conferência baixa a caixa", await saldo(insA), antes[0] - 2);
     await escolherEmbalagem(ml.id, { embalagemId: cxA.id, pesoKg: 1.6 }, { login: "zz" });
     conferir("embalagem depois da etiqueta não baixa de novo", await saldo(insA), antes[0] - 2);
-    await prisma.envio.deleteMany({ where: { numero: { in: [99_700_001, 99_700_002] } } });
+    await prisma.envio.deleteMany({ where: { numero: { gte: 99_700_001, lt: 99_700_200 } } });
   }
 
   // -------------------------------------------------------------------------
@@ -382,7 +384,7 @@ try {
     conferir("nota incerta não vence a nota feita", por(passos(conf({ notaIncerta: true }), pedidoBling({ nf: nota() })), "gerarNF").estado, "feito");
 
     r = passos(conf({ notaImpressaEm: agora, etiquetaManual: { codigo: "AB123" } }), pedidoBling({ nf: nota() }));
-    conferir("etiqueta informada à mão: gerarEtiqueta feito", [por(r, "gerarEtiqueta").estado, por(r, "gerarEtiqueta").detalhe, por(r, "imprimirEtiqueta").estado], ["feito", "Etiqueta informada à mão", "aberto"]);
+    conferir("etiqueta informada à mão: gerarEtiqueta feito e a impressão já feita fora do Rise", [por(r, "gerarEtiqueta").estado, por(r, "gerarEtiqueta").detalhe, por(r, "imprimirEtiqueta").estado, por(r, "imprimirEtiqueta").detalhe], ["feito", "Etiqueta informada à mão", "feito", "Já impressa fora do Rise"]);
 
     // Motoboy: sem compra de etiqueta; a etiqueta do pacote imprime logo depois da nota.
     r = passos(conf({ comoVai: "MOTOBOY", notaImpressaEm: agora }), pedidoBling({ nf: nota() }));
@@ -1375,6 +1377,234 @@ try {
       conferir("a cada 15 min: 5 min depois, espera", precisaRelerNotas(t0.toISOString(), new Date(t0.getTime() + 5 * 60000)), false);
       conferir("a cada 15 min: 15 min depois, roda", precisaRelerNotas(t0.toISOString(), new Date(t0.getTime() + 15 * 60000)), true);
       conferir("a cada 15 min: data estragada, roda", precisaRelerNotas("lixo", t0), true);
+    }
+
+    // -------------------------------------------------------------------------
+    // Passos da venda (entrega 3a, Task 5): imprimir a nota, Como vai, etiqueta do Melhor Envio com a chave, etiqueta
+    // informada a mao, imprimir a etiqueta e a mensagem do saldo. Sem rede: o provedor do Melhor Envio e trocado em memoria.
+    // -------------------------------------------------------------------------
+    console.log("\nPassos da venda");
+    {
+      const { marcarNotaImpressa, escolherComoVai, prepararEtiquetaDaConferencia, informarEtiqueta, tirarEtiquetaInformada, marcarEtiquetaImpressa, reabrirConferencia, retratoDaConferencia } = await import("../src/lib/conferencia/banco.js");
+      const { lerEnvioDoPedido, comprarEtiqueta } = await import("../src/lib/frete/envios.js");
+      const { obterProvedor } = await import("../src/lib/frete/provedores/registro.js");
+      const { config } = await import("../src/lib/integracoes/config.js");
+      const { mensagemDoReenvio } = await import("../src/lib/conferencia/emailDaNota.js");
+      const ME = obterProvedor("MELHOR_ENVIO");
+      const original = { cotar: ME.cotar, saldo: ME.saldo, imprimir: ME.imprimir };
+      const servicos = [
+        { servicoId: "2", servicoNome: "SEDEX", transportadora: "Correios", preco: 30, prazoDias: 2, motivoDaRecusa: null },
+        { servicoId: "1", servicoNome: "PAC", transportadora: "Correios", preco: 20, prazoDias: 6, motivoDaRecusa: null },
+        { servicoId: "9", servicoNome: "Azul", transportadora: "Azul Cargo", preco: 10, prazoDias: 4, motivoDaRecusa: null },
+      ];
+      let saldoFalso = 100;
+      ME.cotar = async () => servicos;
+      ME.saldo = async () => ({ saldo: saldoFalso, reservado: 0 });
+      ME.imprimir = async (envio) => ({ url: `https://falso.melhorenvio.test/imprimir/${envio.idNoProvedor}` });
+      const travasAbertas = { nfe: true, nfeCanais: ["BLING"], freteCompra: true };
+      const CHAVE = "6".repeat(44);
+      const NF_OK = { origem: "BLING", idExterno: "1", numero: "4182", serie: "1", chave: CHAVE, status: "autorizada", urlPdf: "https://exemplo.test/nf.pdf", urlXml: "https://exemplo.test/nf.xml", xml: null };
+      let ne = 0;
+      const venda = async ({ origem = "BLING", nf = NF_OK, conferencia = {}, envio = {}, embalagem = true } = {}) => {
+        const v = await vendaBling({ origem, embalagem, conferencia });
+        await prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { nf, envio, enderecoDeEntrega: { nome: "ZZ Conf", cep: "95090-899", endereco: "Rua A", numero: "1", cidade: "Caxias do Sul", uf: "RS" } } });
+        return v;
+      };
+      const envioRise = async (v, dados = {}) => {
+        const maior = await prisma.envio.aggregate({ _max: { numero: true } });
+        return prisma.envio.create({
+          data: { numero: (maior._max.numero ?? 0) + 1, pedidoDeVendaId: v.pedidoId, remetente: {}, destinatario: {}, comprimentoCm: 20, larguraCm: 20, alturaCm: 20, pesoKg: 1, valorDeclarado: 10, status: "A_POSTAR", idNoProvedor: `zz-ne-${(ne += 1)}`, ...dados },
+        });
+      };
+      const passo = (r, id) => r.conferencia?.passos?.find((p) => p.id === id);
+      try {
+        // ---- Imprimir a nota
+        {
+          const v = await venda({ nf: null });
+          const antes = await marcarNotaImpressa(v.conferenciaId, { login: "ana" });
+          conferir("imprimir antes da nota: recusado e nada gravado", [antes.ok, antes.erro, (await confDe(v)).notaImpressaEm], [false, "Gere a nota primeiro.", null]);
+          const semCaixa = await venda({ embalagem: false });
+          conferir("imprimir sem embalagem: recusado", (await marcarNotaImpressa(semCaixa.conferenciaId, { login: "ana" })).erro, "Escolha a embalagem.");
+        }
+        {
+          const v = await venda();
+          const a = await marcarNotaImpressa(v.conferenciaId, { login: "ana" });
+          const c1 = await confDe(v);
+          conferir("imprimir: 1ª vez grava quem e quando e devolve o link da nota", [a.ok, a.url, c1.notaImpressaPor, c1.notaImpressaEm !== null, passo(a, "imprimirNF")?.estado], [true, "https://exemplo.test/nf.pdf", "ana", true, "feito"]);
+          await new Promise((r) => setTimeout(r, 15));
+          const b = await marcarNotaImpressa(v.conferenciaId, { login: "beto" });
+          const c2 = await confDe(v);
+          conferir("imprimir de novo: só devolve o link, quem e quando não mudam", [b.ok, b.url, c2.notaImpressaPor, c2.notaImpressaEm.getTime() === c1.notaImpressaEm.getTime()], [true, "https://exemplo.test/nf.pdf", "ana", true]);
+        }
+        {
+          const ml = await venda({ origem: "MERCADO_LIVRE", nf: { ...NF_OK, origem: "MERCADO_LIVRE", urlPdf: "/orders/1/invoice" } });
+          const r = await marcarNotaImpressa(ml.conferenciaId, { login: "ana" });
+          conferir("imprimir no ML: recusado (o ML não tem esse passo)", [r.ok, typeof r.erro, (await confDe(ml)).notaImpressaEm], [false, "string", null]);
+          const li = await venda({ origem: "LOJA_INTEGRADA", nf: { ...NF_OK, origem: "LOJA_INTEGRADA" } });
+          conferir("imprimir na LI: funciona", [(await marcarNotaImpressa(li.conferenciaId, { login: "ana" })).ok, (await confDe(li)).notaImpressaPor], [true, "ana"]);
+          const semLink = await venda({ nf: { ...NF_OK, urlPdf: null } });
+          const sl = await marcarNotaImpressa(semLink.conferenciaId, { login: "ana" });
+          conferir("nota sem arquivo para imprimir: recusa e não marca", [sl.ok, (await confDe(semLink)).notaImpressaEm], [false, null]);
+          conferir("conferência inexistente", (await marcarNotaImpressa("nao-existe", {})).ok, false);
+        }
+
+        // ---- Como vai
+        {
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const r = await escolherComoVai(v.conferenciaId, "MOTOBOY", { login: "ana" });
+          const c = await confDe(v);
+          conferir("como vai: grava a escolha e quem", [r.ok, c.comoVai, c.comoVaiPor, r.conferencia.comoVai], [true, "MOTOBOY", "ana", "MOTOBOY"]);
+          conferir("como vai: valor inválido recusado", [(await escolherComoVai(v.conferenciaId, "AVIAO", { login: "ana" })).ok, (await confDe(v)).comoVai], [false, "MOTOBOY"]);
+          conferir("como vai: sem escolha vale o sugerido", (await retratoDaConferencia((await venda()).conferenciaId)).comoVai, "TRANSPORTADORA");
+          const comEtiqueta = await venda();
+          await envioRise(comEtiqueta);
+          const recusa = await escolherComoVai(comEtiqueta.conferenciaId, "RETIRADA", { login: "ana" });
+          conferir("como vai: com etiqueta comprada não vai a retirada", [recusa.ok, recusa.erro, (await confDe(comEtiqueta)).comoVai], [false, "Cancele a etiqueta antes.", null]);
+          const motoboy = await escolherComoVai(comEtiqueta.conferenciaId, "MOTOBOY", { login: "ana" });
+          conferir("como vai: com etiqueta comprada não vai a motoboy", motoboy.erro, "Cancele a etiqueta antes.");
+          conferir("como vai: continuar na transportadora vale", (await escolherComoVai(comEtiqueta.conferenciaId, "TRANSPORTADORA", { login: "ana" })).ok, true);
+          const cancelada = await venda();
+          await envioRise(cancelada, { status: "CANCELADO" });
+          conferir("como vai: etiqueta cancelada não prende", (await escolherComoVai(cancelada.conferenciaId, "RETIRADA", { login: "ana" })).ok, true);
+        }
+
+        // ---- Preparar a etiqueta com a chave da nota
+        {
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const r = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
+          const envio = await lerEnvioDoPedido(v.pedidoId);
+          conferir("preparar: grava NFE e a chave no envio do pedido", [r.ok, r.envioId === envio?.id, envio?.tipoDeDocumento, envio?.chaveNfe, envio?.status], [true, true, "NFE", CHAVE, "RASCUNHO"]);
+          conferir("preparar: pacote da embalagem e peso da conferência, conferido", [envio?.caixaDeEnvioId, envio?.pesoKg, envio?.medidaConferida, envio?.comprimentoCm], [caixaNF.id, 1, true, 20]);
+          conferir("preparar: serviço mais barato que se compra pela API", [envio?.servicoId, envio?.precoCotado], ["1", 20]);
+          const denovo = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
+          conferir("preparar de novo: o mesmo envio, sem outro", [denovo.envioId === envio.id, await prisma.envio.count({ where: { pedidoDeVendaId: v.pedidoId } })], [true, 1]);
+          conferir("preparar: devolve o retrato com o envio para a janela", [r.conferencia?.envioDoRise?.id === envio.id, "remetente" in (r.conferencia?.envioDoRise ?? {})], [true, false]);
+        }
+        {
+          const rascunho = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const cot = { pacote: { caixaId: null, comprimentoCm: 10, larguraCm: 10, alturaCm: 10, pesoKg: 0.5, valorDeclarado: 10 }, servico: { servicoId: "2", servicoNome: "SEDEX", transportadora: "Correios", preco: 30, prazoDias: 2 }, cotadoEm: new Date().toISOString() };
+          const { salvarRascunhoDoPedido } = await import("../src/lib/frete/envios.js");
+          await salvarRascunhoDoPedido(rascunho.pedidoId, cot, "zz");
+          await prepararEtiquetaDaConferencia(rascunho.conferenciaId, { login: "ana", travas: travasAbertas });
+          const e = await lerEnvioDoPedido(rascunho.pedidoId);
+          conferir("preparar: o serviço que a pessoa já cotou no pedido é mantido, com o pacote novo", [e?.servicoId, e?.pesoKg, e?.caixaDeEnvioId, e?.chaveNfe], ["2", 1, caixaNF.id, CHAVE]);
+        }
+        {
+          const semNota = await venda({ nf: null, conferencia: { notaImpressaEm: new Date() } });
+          const r = await prepararEtiquetaDaConferencia(semNota.conferenciaId, { login: "ana", travas: travasAbertas });
+          conferir("preparar sem nota: recusado, nenhum envio", [r.ok, r.erro, await prisma.envio.count({ where: { pedidoDeVendaId: semNota.pedidoId } })], [false, "Gere a nota primeiro.", 0]);
+          const naoImpressa = await venda();
+          conferir("preparar com a nota não impressa: recusado", (await prepararEtiquetaDaConferencia(naoImpressa.conferenciaId, { login: "ana", travas: travasAbertas })).erro, "Imprima a nota primeiro.");
+          const trancada = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          conferir("preparar com FRETE_COMPRA fechada: recusado com o motivo do passo", (await prepararEtiquetaDaConferencia(trancada.conferenciaId, { login: "ana", travas: { ...travasAbertas, freteCompra: false } })).erro, "Compra de etiqueta desligada (FRETE_COMPRA).");
+          const ml = await venda({ origem: "MERCADO_LIVRE", nf: { ...NF_OK, origem: "MERCADO_LIVRE" }, conferencia: { notaImpressaEm: new Date() } });
+          conferir("preparar no ML: recusado com o motivo do passo", (await prepararEtiquetaDaConferencia(ml.conferenciaId, { login: "ana", travas: travasAbertas })).erro, "Etiqueta do Mercado Livre: próxima entrega.");
+          const li = await venda({ origem: "LOJA_INTEGRADA", nf: { ...NF_OK, origem: "LOJA_INTEGRADA" }, conferencia: { notaImpressaEm: new Date() } });
+          conferir("preparar na LI TRANSPORTADORA: recusado com o motivo do passo", (await prepararEtiquetaDaConferencia(li.conferenciaId, { login: "ana", travas: travasAbertas })).erro, "Etiqueta do Enviali: próxima entrega.");
+          const moto = await venda({ conferencia: { notaImpressaEm: new Date(), comoVai: "MOTOBOY" } });
+          conferir("preparar no motoboy: recusado", [(await prepararEtiquetaDaConferencia(moto.conferenciaId, { login: "ana", travas: travasAbertas })).ok, await prisma.envio.count({ where: { pedidoDeVendaId: moto.pedidoId } })], [false, 0]);
+          const comprada = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          await envioRise(comprada);
+          conferir("preparar com etiqueta já comprada: recusado", (await prepararEtiquetaDaConferencia(comprada.conferenciaId, { login: "ana", travas: travasAbertas })).ok, false);
+          conferir("preparar conferência inexistente", (await prepararEtiquetaDaConferencia("nao-existe", { travas: travasAbertas })).ok, false);
+        }
+
+        // ---- Informar etiqueta (comprada fora do Rise)
+        {
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const sem = await informarEtiqueta(v.conferenciaId, { rastreio: "  ", transportadora: "Jadlog" }, { login: "ana" });
+          conferir("informar etiqueta sem rastreio: recusado", [sem.ok, (await confDe(v)).etiquetaManual], [false, null]);
+          const r = await informarEtiqueta(v.conferenciaId, { rastreio: "ZZ123456789BR", transportadora: "Correios" }, { login: "ana" });
+          const c = await confDe(v);
+          conferir("informar etiqueta: grava rastreio, transportadora, quem e quando", [r.ok, c.etiquetaManual?.rastreio, c.etiquetaManual?.transportadora, c.etiquetaManual?.por, typeof c.etiquetaManual?.em], [true, "ZZ123456789BR", "Correios", "ana", "string"]);
+          conferir("informar etiqueta: o passo 3 fica feito à mão e o 4 já impressa fora", [passo(r, "gerarEtiqueta")?.estado, passo(r, "gerarEtiqueta")?.detalhe, passo(r, "imprimirEtiqueta")?.estado, passo(r, "imprimirEtiqueta")?.detalhe], ["feito", "Etiqueta informada à mão", "feito", "Já impressa fora do Rise"]);
+          const { lerPedidoDeVenda } = await import("../src/lib/pedidos/banco.js");
+          const daTela = (await lerPedidoDeVenda(v.pedidoId))?.conferencia;
+          conferir("a tela da venda recebe os passos, o Como vai e a nota", [Array.isArray(daTela?.passos), daTela?.comoVai, daTela?.nota?.numero, daTela?.etiquetaManual?.rastreio, "remetente" in (daTela?.envio ?? {})], [true, "TRANSPORTADORA", "4182", "ZZ123456789BR", false]);
+          const desfeita = await tirarEtiquetaInformada(v.conferenciaId);
+          conferir("Desfazer a etiqueta informada: o passo 3 deixa de estar feito", [desfeita.ok, (await confDe(v)).etiquetaManual, passo(desfeita, "gerarEtiqueta")?.estado !== "feito"], [true, null, true]);
+          const moto = await venda({ conferencia: { comoVai: "MOTOBOY" } });
+          conferir("informar etiqueta no motoboy: recusado", (await informarEtiqueta(moto.conferenciaId, { rastreio: "X1" }, { login: "ana" })).ok, false);
+          const ml = await venda({ origem: "MERCADO_LIVRE", nf: { ...NF_OK, origem: "MERCADO_LIVRE" } });
+          conferir("informar etiqueta no ML: recusado", (await informarEtiqueta(ml.conferenciaId, { rastreio: "X1" }, { login: "ana" })).ok, false);
+          const comprada = await venda();
+          await envioRise(comprada);
+          conferir("informar etiqueta com etiqueta já comprada no Rise: recusado", (await informarEtiqueta(comprada.conferenciaId, { rastreio: "X1" }, { login: "ana" })).ok, false);
+        }
+
+        // ---- Imprimir a etiqueta
+        {
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const fechada = await marcarEtiquetaImpressa(v.conferenciaId, { login: "ana" });
+          conferir("imprimir etiqueta sem comprar: recusado", [fechada.ok, fechada.erro, (await confDe(v)).etiquetaImpressaEm], [false, "Gere a etiqueta primeiro.", null]);
+          const e = await envioRise(v);
+          const a = await marcarEtiquetaImpressa(v.conferenciaId, { login: "ana" });
+          const c1 = await confDe(v);
+          conferir("imprimir etiqueta do Melhor Envio: devolve o link e grava", [a.ok, a.url, c1.etiquetaImpressaPor, c1.etiquetaImpressaEm !== null, passo(a, "imprimirEtiqueta")?.estado], [true, `https://falso.melhorenvio.test/imprimir/${e.idNoProvedor}`, "ana", true, "feito"]);
+          await new Promise((r) => setTimeout(r, 15));
+          const b = await marcarEtiquetaImpressa(v.conferenciaId, { login: "beto" });
+          const c2 = await confDe(v);
+          conferir("imprimir etiqueta de novo: só o link, quem e quando não mudam", [b.ok, b.url === a.url, c2.etiquetaImpressaPor, c2.etiquetaImpressaEm.getTime() === c1.etiquetaImpressaEm.getTime()], [true, true, "ana", true]);
+          const moto = await venda({ conferencia: { notaImpressaEm: new Date(), comoVai: "MOTOBOY" } });
+          const m = await marcarEtiquetaImpressa(moto.conferenciaId, { login: "ana" });
+          conferir("imprimir etiqueta do motoboy: a rota da etiqueta do Rise", [m.ok, m.url, (await confDe(moto)).etiquetaImpressaPor], [true, `/pedidos/conferencia/${moto.conferenciaId}/etiqueta`, "ana"]);
+          const naoImpressa = await venda({ conferencia: { comoVai: "RETIRADA" } });
+          conferir("imprimir etiqueta da retirada com a nota não impressa: recusado", (await marcarEtiquetaImpressa(naoImpressa.conferenciaId, { login: "ana" })).erro, "Imprima a nota primeiro.");
+          const manual = await venda({ conferencia: { notaImpressaEm: new Date(), etiquetaManual: { rastreio: "ZZ1", transportadora: null, por: "ana", em: new Date().toISOString() } } });
+          const mm = await marcarEtiquetaImpressa(manual.conferenciaId, { login: "ana" });
+          conferir("etiqueta informada à mão: já está impressa, nada a abrir", [mm.ok, mm.url ?? null], [true, null]);
+        }
+
+        // ---- Reabrir mantem a nota, o Como vai e a etiqueta
+        {
+          const em = new Date();
+          const v = await venda({ conferencia: { notaOrigem: "RISE", notaPor: "ana", notaEm: em, notaImpressaPor: "ana", notaImpressaEm: em, comoVai: "TRANSPORTADORA", comoVaiPor: "ana", etiquetaImpressaPor: "ana", etiquetaImpressaEm: em, etiquetaManual: { rastreio: "ZZ9", transportadora: null, por: "ana", em: em.toISOString() }, emailDaNotaResultado: "ENVIADO" } });
+          const antes = await confDe(v);
+          const r = await reabrirConferencia(v.conferenciaId, { login: "zz" });
+          const depois = await confDe(v);
+          const iguais = ["notaOrigem", "notaPor", "notaEm", "notaImpressaPor", "notaImpressaEm", "comoVai", "comoVaiPor", "etiquetaImpressaPor", "etiquetaImpressaEm", "emailDaNotaResultado"].every((k) => JSON.stringify(antes[k]) === JSON.stringify(depois[k]));
+          conferir("reabrir: as colunas da nota, do Como vai e da etiqueta ficam", [r.ok, iguais, depois.etiquetaManual?.rastreio, (await nfDe(v))?.numero], [true, true, "ZZ9", "4182"]);
+          conferir("reabrir: só a embalagem sai", [depois.embalagemId, depois.situacao], [null, "ABERTA"]);
+        }
+
+        // ---- Saldo curto na compra: o saldo lido e o link
+        {
+          const v = await venda({ conferencia: { notaImpressaEm: new Date() } });
+          const prep = await prepararEtiquetaDaConferencia(v.conferenciaId, { login: "ana", travas: travasAbertas });
+          const antesDaTrava = config.travas.freteCompra;
+          config.travas.freteCompra = true;
+          try {
+            saldoFalso = 12.4;
+            const r = await comprarEtiqueta(prep.envioId, "zz");
+            conferir("saldo curto: a mensagem traz o saldo lido e o valor", [r.ok, r.erro], [false, "Saldo insuficiente: R$12,40 na carteira para R$20,00."]);
+            conferir("saldo curto: devolve o link Adicionar saldo", r.link, "/envios/saldo");
+            const outroMotivo = await comprarEtiqueta(prep.envioId, "zz");
+            conferir("saldo curto de novo: o mesmo link", outroMotivo.link, "/envios/saldo");
+          } finally {
+            config.travas.freteCompra = antesDaTrava;
+            saldoFalso = 100;
+          }
+        }
+
+        // ---- Reenviar o e-mail: a frase curta que a tela mostra
+        {
+          conferir("reenvio: enviado", mensagemDoReenvio({ ok: true, resultado: "ENVIADO" }), { ok: true, mensagem: "E-mail enviado ao cliente." });
+          conferir("reenvio: trava", mensagemDoReenvio({ ok: true, resultado: "TRAVA" }), { ok: false, erro: "O envio de e-mail está desligado neste ambiente." });
+          conferir("reenvio: sem e-mail", mensagemDoReenvio({ ok: true, resultado: "SEM_EMAIL" }), { ok: false, erro: "O cliente não tem e-mail cadastrado." });
+          conferir("reenvio: falha", mensagemDoReenvio({ ok: false, resultado: "FALHA", erro: "FALHA: smtp fora" }), { ok: false, erro: "Não consegui enviar: smtp fora." });
+          conferir("reenvio: já em andamento", mensagemDoReenvio({ ok: true, resultado: "ENVIANDO", jaTratado: true }), { ok: false, erro: "O e-mail já está sendo enviado." });
+          conferir("reenvio: recusa do envio (nota não autorizada)", mensagemDoReenvio({ ok: false, resultado: null, erro: "A nota ainda não está autorizada." }), { ok: false, erro: "A nota ainda não está autorizada." });
+        }
+
+        // ---- As ações passam o gancho real da nota
+        {
+          const { readFileSync: ler } = await import("node:fs");
+          const fonte = ler(new URL("../src/app/pedidos/conferencia/acoes.js", import.meta.url), "utf8");
+          conferir("as ações emitir e atualizar passam o gancho real", [/emitirNotaDaConferencia\(conferenciaId, \{ login, aoAutorizar: aoAutorizarDaNota \}\)/.test(fonte), /atualizarNotaDaConferencia\(conferenciaId, \{ aoAutorizar: aoAutorizarDaNota \}\)/.test(fonte), /enviarEmailDaNota\(conferenciaId, \{ reenviar: true \}\)/.test(fonte)], [true, true, true]);
+        }
+      } finally {
+        Object.assign(ME, original);
+      }
     }
   }
 

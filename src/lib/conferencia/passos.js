@@ -118,6 +118,8 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   let imprimirEtiqueta;
   if (c.etiquetaImpressaEm) imprimirEtiqueta = { estado: "feito" };
+  // Etiqueta comprada fora do Rise: quem a informou ja a imprimiu la (a tela pede a confirmacao); a do ML e dele.
+  else if (c.etiquetaManual && comoVai === "TRANSPORTADORA" && origem !== "MERCADO_LIVRE") imprimirEtiqueta = { estado: "feito", detalhe: "Já impressa fora do Rise" };
   else if (!embalagem) imprimirEtiqueta = semEmbalagem;
   else if (origem === "MERCADO_LIVRE") imprimirEtiqueta = { estado: "fechado", motivo: etiquetaDeFora };
   else if (comoVai !== "TRANSPORTADORA") {

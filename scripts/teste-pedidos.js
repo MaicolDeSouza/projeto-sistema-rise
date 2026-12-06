@@ -2194,7 +2194,9 @@ try {
     const numeroDe = async (pedido) => (await prisma.pedidoDeVenda.findUnique({ where: { id: pedido.id }, select: { numero: true } })).numero;
     const linhaConferida = async (pedido) => (await listarPedidosDeVenda({ busca: await numeroDe(pedido), desde: new Date("2000-01-01"), ate: new Date("2100-01-01"), porPagina: 500 })).linhas.find((l) => l.id === pedido.id)?.conferida;
     conferir("lista: a conferida vem marcada e a outra não", [await linhaConferida(v), await linhaConferida(paga)], [true, false]);
-    conferir("venda: situação, quem e quando", (await lerPedidoDeVenda(v.id)).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm, embalagem: null });
+    // Os passos da venda (entrega 3a) vem junto; aqui so o que o selo mostra.
+    const { passos: passosDaVenda, ...doSelo } = (await lerPedidoDeVenda(v.id)).conferencia;
+    conferir("venda: situação, quem e quando", [doSelo.situacao, doSelo.concluidaPor, doSelo.concluidaEm, doSelo.embalagem, Array.isArray(passosDaVenda)], ["CONCLUIDA", "zz-ped", concluidaEm, null, true]);
     conferir("venda sem conferência: null", (await lerPedidoDeVenda(paga.id)).conferencia, null);
     conferir("MCP ler: a conferência da venda", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm: concluidaEm.toISOString(), embalagem: null });
     conferir("MCP ler sem conferência: null", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(paga) }, { pode: () => true })).conferencia, null);

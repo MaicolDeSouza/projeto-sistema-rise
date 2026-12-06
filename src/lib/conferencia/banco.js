@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { lerDadosDaEmpresa } from "@/lib/compras/empresa";
 import { lerXmlDaNfe, pareceXml } from "@/lib/compras/notaFiscalXml";
@@ -17,8 +18,13 @@ import { consumirInsumo, devolverConsumo } from "@/lib/insumos/consumo";
 import { aplicarPedidoLido } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
-import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
+import { NOTA_AUTORIZADA, comoVaiSugerido } from "@/lib/conferencia/passos";
 import { MENSAGENS_DA_NOTA, emissaoEmCurso } from "@/lib/conferencia/notaBling";
+import { dadosDosPassos, passosDaConferencia } from "@/lib/conferencia/dosPassos";
+import { conferirPacote, linkDaEtiqueta, lerEnvioDoPedido, salvarRascunhoDoPedido } from "@/lib/frete/envios";
+import { cotarFrete } from "@/lib/frete/cotacao";
+import { servicoCompravel } from "@/lib/frete/regras";
+import { destinoDaNF } from "@/lib/pedidos/nf";
 
 /**
  * Conferencia de vendas, entrega 1 (05/12/2026, spec 2026-12-05-conferencia-de-vendas-design.md): abrir a venda pela folha,
@@ -120,8 +126,19 @@ async function retrato(pedidoId) {
     };
   });
   const concluida = conferencia?.situacao === "CONCLUIDA";
+  // Os passos da venda (nota, etiqueta, Como vai) so existem com a conferencia concluida.
+  const dosPassos = await dadosDosPassos(conferencia, pedido);
   return {
     id: conferencia?.id ?? null,
+    passos: dosPassos?.passos ?? null,
+    comoVai: dosPassos?.comoVai ?? null,
+    comoVaiPor: dosPassos?.comoVaiPor ?? null,
+    nota: dosPassos?.nota ?? null,
+    // O envio da folha (`envio`, abaixo) e o texto do cabecalho; este e o envio do Rise, o que a janela de compra abre.
+    envioDoRise: dosPassos?.envio ?? null,
+    etiquetaManual: dosPassos?.etiquetaManual ?? null,
+    etiquetaImpressaPor: dosPassos?.etiquetaImpressaPor ?? null,
+    etiquetaImpressaEm: dosPassos?.etiquetaImpressaEm ?? null,
     pedidoId: pedido.id,
     numeroDaVenda: pedido.numeroDaVenda,
     codigo: codigoDaVenda(pedido.numeroDaVenda),
@@ -635,4 +652,175 @@ export async function informarNotaPeloXml(conferenciaId, arquivos = {}, { login 
     }
   }
   return { ok: true, ...(caminhoPdf ? {} : { aviso: "PDF não informado." }), conferencia: await retrato(pedido.id) };
+}
+
+// ---- Os passos da venda conferida (entrega 3a, Task 5) ----
+
+const COMO_VAI = new Set(["TRANSPORTADORA", "MOTOBOY", "RETIRADA"]);
+const SEM_CONFERENCIA = "Conferência não encontrada. Bipe a folha de novo.";
+const NOTA_PRIMEIRO = "Gere a nota primeiro.";
+
+/** O retrato da venda pela conferencia (a tela refaz o que mostra depois de uma acao que devolve o registro cru). */
+export async function retratoDaConferencia(conferenciaId) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, select: { pedidoId: true } });
+  return conferencia ? retrato(conferencia.pedidoId) : null;
+}
+
+/**
+ * Le a conferencia concluida e os passos da venda de agora. Quem age confere o passo AQUI, pelo mesmo modelo que a tela usa
+ * (`passosDaVenda`): o servidor recusa o que a tela mostra fechado, com o `motivo` do passo e sem re-derivar a regra.
+ * @returns {Promise<{ erro: string, pedidoId?: string } | { conferencia: object, pedido: object, passos: object[], envio: object|null, passo: (id: string) => object|undefined, comoVai: string }>}
+ */
+async function lerParaAgir(conferenciaId, { travas } = {}) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: true } });
+  if (!conferencia) return { erro: SEM_CONFERENCIA };
+  const { pedido } = conferencia;
+  const { pode, motivo } = podeConferir(pedido.status);
+  if (!pode) return { erro: motivo, pedidoId: pedido.id };
+  if (conferencia.situacao !== "CONCLUIDA") return { erro: RECUSAS_DA_EMBALAGEM.naoConcluida, pedidoId: pedido.id };
+  const { passos, envio } = await passosDaConferencia(conferencia, pedido, travas ? { travas } : {});
+  return { conferencia, pedido, passos, envio, passo: (id) => passos.find((p) => p.id === id), comoVai: conferencia.comoVai ?? comoVaiSugerido(pedido) };
+}
+
+// Uma recusa ja respondida com o retrato atual e, quando ha, o resto do que a acao devolve.
+const recusar = (lido, erro) => responder({ erro, pedidoId: lido.pedido?.id ?? lido.pedidoId });
+
+/**
+ * Imprimir a nota: a 1a vez grava quem e quando; reimprimir so devolve o link (a nota que o canal deu, por `destinoDaNF`).
+ * O ML nao tem este passo (o comprador recebe a nota dele). Sem arquivo para imprimir nao marca nada.
+ * @returns {Promise<{ ok: true, url: string, conferencia: object } | { ok: false, erro: string, conferencia: object|null }>}
+ */
+export async function marcarNotaImpressa(conferenciaId, { login = null } = {}) {
+  const lido = await lerParaAgir(conferenciaId);
+  if (lido.erro) return recusar(lido, lido.erro);
+  const passo = lido.passo("imprimirNF");
+  if (!passo) return recusar(lido, "A nota deste canal não se imprime por aqui.");
+  if (passo.estado === "fechado") return recusar(lido, passo.motivo);
+  const destino = destinoDaNF(lido.pedido.nf, "pdf");
+  if (destino.erro) return recusar(lido, destino.erro);
+  const url = destino.tipo === "redirecionar" ? destino.url : `/api/pedidos/${lido.pedido.id}/nf?tipo=pdf`;
+  // O updateMany condicional e a trava: dois cliques ao mesmo tempo gravam um quem/quando so.
+  await prisma.conferenciaDeVenda.updateMany({ where: { id: lido.conferencia.id, notaImpressaEm: null }, data: { notaImpressaPor: login, notaImpressaEm: new Date() } });
+  return { ...(await responder({ pedidoId: lido.pedido.id })), url };
+}
+
+/**
+ * Como a venda vai (transportadora, motoboy ou retirada). Com etiqueta do Melhor Envio ja comprada no Rise, nao troca para
+ * motoboy ou retirada: a etiqueta teria de ser cancelada antes (e o dinheiro volta so assim).
+ */
+export async function escolherComoVai(conferenciaId, comoVai, { login = null } = {}) {
+  const lido = await lerParaAgir(conferenciaId);
+  if (lido.erro) return recusar(lido, lido.erro);
+  if (!COMO_VAI.has(comoVai)) return recusar(lido, "Escolha como a venda vai.");
+  if (comoVai !== "TRANSPORTADORA" && lido.envio && lido.envio.status !== "RASCUNHO") return recusar(lido, "Cancele a etiqueta antes.");
+  await prisma.conferenciaDeVenda.update({ where: { id: lido.conferencia.id }, data: { comoVai, comoVaiPor: login } });
+  return responder({ pedidoId: lido.pedido.id });
+}
+
+const LIMITE_DO_TEXTO = 60;
+
+/**
+ * Prepara a compra da etiqueta do Melhor Envio com a chave da nota: grava o rascunho do envio do pedido com a embalagem e o
+ * peso da conferencia e o confere como NF-e. So o passo "Gerar etiqueta" aberto do modelo dos passos (Bling por
+ * transportadora) chega aqui; ML, Loja Integrada por transportadora e motoboy/retirada voltam com o motivo do proprio passo.
+ * O servico e o que a pessoa ja cotou no pedido, ou o mais barato que se compra pela API; a janela de compra mostra o valor
+ * e o saldo antes de gastar. `travas` so o teste injeta.
+ * @returns {Promise<{ ok: true, envioId: string, conferencia: object } | { ok: false, erro: string, conferencia: object|null }>}
+ */
+export async function prepararEtiquetaDaConferencia(conferenciaId, { login = null, travas = undefined } = {}) {
+  const lido = await lerParaAgir(conferenciaId, { travas });
+  if (lido.erro) return recusar(lido, lido.erro);
+  const passo = lido.passo("gerarEtiqueta");
+  if (!passo) return recusar(lido, "Esta venda não compra etiqueta no Melhor Envio.");
+  if (passo.estado === "feito") return recusar(lido, lido.conferencia.etiquetaManual ? "A etiqueta já foi informada à mão." : "A etiqueta já foi comprada.");
+  if (passo.estado !== "aberto") return recusar(lido, passo.motivo);
+
+  const { conferencia, pedido } = lido;
+  const nf = pedido.nf;
+  const chave = String(nf?.chave ?? "").replace(/\D/g, "");
+  if (!NOTA_AUTORIZADA.has(String(nf?.status ?? "").toLowerCase()) || chave.length !== 44) return recusar(lido, NOTA_PRIMEIRO);
+  const embalagem = await prisma.caixaDeEnvio.findUnique({ where: { id: String(conferencia.embalagemId ?? "") }, select: { id: true, comprimentoCm: true, larguraCm: true, alturaCm: true } });
+  if (!embalagem) return recusar(lido, RECUSAS_DA_EMBALAGEM.naoAchada);
+
+  const pesoKg = numero(conferencia.pesoKg);
+  const pacote = {
+    caixaId: embalagem.id,
+    comprimentoCm: numero(embalagem.comprimentoCm),
+    larguraCm: numero(embalagem.larguraCm),
+    alturaCm: numero(embalagem.alturaCm),
+    pesoKg,
+    valorDeclarado: Math.max(0, Math.round((numero(pedido.totalProdutos) - numero(pedido.desconto)) * 100) / 100),
+  };
+
+  let servico;
+  let cotadoEm;
+  const jaCotado = lido.envio?.status === "RASCUNHO" && lido.envio.servicoId ? lido.envio : null;
+  if (jaCotado) {
+    servico = { servicoId: jaCotado.servicoId, servicoNome: jaCotado.servicoNome, transportadora: jaCotado.transportadoraNome, prazoDias: jaCotado.prazoDias, preco: jaCotado.precoCotado };
+    cotadoEm = jaCotado.cotadoEm ?? new Date().toISOString();
+  } else {
+    const cep = String(pedido.enderecoDeEntrega?.cep ?? "").replace(/\D/g, "");
+    const cotacao = await cotarFrete({ cepDestino: cep, caixaId: embalagem.id, pesoKg, valorDeclarado: pacote.valorDeclarado });
+    if (!cotacao.ok) return recusar(lido, cotacao.erro ?? Object.values(cotacao.erros ?? {})[0] ?? "Não foi possível cotar o frete.");
+    // `atendem` ja vem do mais barato ao mais caro; a Azul Cargo nao se compra pela API.
+    servico = cotacao.atendem.find((item) => servicoCompravel({ transportadora: item.transportadora }).ok);
+    if (!servico) return recusar(lido, "Nenhum serviço do Melhor Envio atende este pacote.");
+    cotadoEm = cotacao.cotadoEm;
+  }
+
+  const rascunho = await salvarRascunhoDoPedido(pedido.id, { pacote, servico, cotadoEm }, login);
+  if (!rascunho.ok) return recusar(lido, rascunho.erro);
+  const conferido = await conferirPacote(rascunho.envio.id, { tipoDeDocumento: "NFE", chaveNfe: chave, caixaId: embalagem.id, pesoKg }, login);
+  if (!conferido.ok) return recusar(lido, conferido.erro ?? Object.values(conferido.erros ?? {})[0] ?? "Não foi possível conferir o pacote.");
+  return { ...(await responder({ pedidoId: pedido.id })), envioId: rascunho.envio.id };
+}
+
+/**
+ * A etiqueta comprada FORA do Rise (no painel do Melhor Envio, nos Correios...): grava o rastreio, e o passo "Gerar etiqueta"
+ * fica feito "à mão" e o de imprimir, "Já impressa fora do Rise". So venda por transportadora, nunca a do ML (a etiqueta e
+ * dele) e nunca com etiqueta ja comprada no Rise.
+ */
+export async function informarEtiqueta(conferenciaId, { rastreio, transportadora } = {}, { login = null } = {}) {
+  const lido = await lerParaAgir(conferenciaId);
+  if (lido.erro) return recusar(lido, lido.erro);
+  if (lido.pedido.origem === "MERCADO_LIVRE") return recusar(lido, "A etiqueta do Mercado Livre é dele: próxima entrega.");
+  if (lido.comoVai !== "TRANSPORTADORA") return recusar(lido, "Só a venda por transportadora tem etiqueta para informar.");
+  if (lido.envio && lido.envio.status !== "RASCUNHO") return recusar(lido, "A etiqueta já foi comprada no Rise.");
+  const codigo = String(rastreio ?? "").trim().replace(/\s+/g, " ");
+  if (!codigo || codigo.length > LIMITE_DO_TEXTO) return recusar(lido, "Informe o código de rastreio.");
+  const nome = String(transportadora ?? "").trim().replace(/\s+/g, " ").slice(0, LIMITE_DO_TEXTO);
+  await prisma.conferenciaDeVenda.update({ where: { id: lido.conferencia.id }, data: { etiquetaManual: { rastreio: codigo, transportadora: nome || null, por: login, em: new Date().toISOString() } } });
+  return responder({ pedidoId: lido.pedido.id });
+}
+
+/** O Desfazer da etiqueta informada a mao: o passo volta a ser o de antes. */
+export async function tirarEtiquetaInformada(conferenciaId) {
+  const lido = await lerParaAgir(conferenciaId);
+  if (lido.erro) return recusar(lido, lido.erro);
+  await prisma.conferenciaDeVenda.update({ where: { id: lido.conferencia.id }, data: { etiquetaManual: Prisma.DbNull } });
+  return responder({ pedidoId: lido.pedido.id });
+}
+
+/**
+ * Imprimir a etiqueta: Melhor Envio devolve o link da pagina de impressao dele (pedido a cada clique); motoboy e retirada,
+ * a rota da etiqueta do Rise (Task 6). A 1a vez grava quem e quando. A etiqueta informada a mao ja esta impressa: nada a abrir.
+ * @returns {Promise<{ ok: true, url: string|null, conferencia: object } | { ok: false, erro: string, conferencia: object|null }>}
+ */
+export async function marcarEtiquetaImpressa(conferenciaId, { login = null } = {}) {
+  const lido = await lerParaAgir(conferenciaId);
+  if (lido.erro) return recusar(lido, lido.erro);
+  const passo = lido.passo("imprimirEtiqueta");
+  if (passo.estado === "fechado") return recusar(lido, passo.motivo);
+
+  let url = null;
+  if (lido.comoVai !== "TRANSPORTADORA") url = `/pedidos/conferencia/${lido.conferencia.id}/etiqueta`;
+  else if (lido.envio && lido.envio.status !== "RASCUNHO") {
+    const link = await linkDaEtiqueta(lido.envio.id);
+    if (!link.ok) return recusar(lido, link.erro);
+    url = link.url;
+  }
+  if (passo.estado === "aberto") {
+    await prisma.conferenciaDeVenda.updateMany({ where: { id: lido.conferencia.id, etiquetaImpressaEm: null }, data: { etiquetaImpressaPor: login, etiquetaImpressaEm: new Date() } });
+  }
+  return { ...(await responder({ pedidoId: lido.pedido.id })), url };
 }

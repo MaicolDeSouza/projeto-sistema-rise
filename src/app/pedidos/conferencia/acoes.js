@@ -3,8 +3,9 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
-import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherEmbalagem, informarNotaPeloXml, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
-import { aoAutorizarDaNota } from "@/lib/conferencia/emailDaNota";
+import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherComoVai, escolherEmbalagem, informarEtiqueta, informarNotaPeloXml, marcarEtiquetaImpressa, marcarNotaImpressa, prepararEtiquetaDaConferencia, reabrirConferencia, retratoDaConferencia, tirarEmbalagem, tirarEtiquetaInformada } from "@/lib/conferencia/banco";
+import { aoAutorizarDaNota, enviarEmailDaNota, mensagemDoReenvio } from "@/lib/conferencia/emailDaNota";
+import { atualizarNotaDaConferencia, emitirNotaDaConferencia } from "@/lib/conferencia/notaBling";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -112,4 +113,90 @@ export async function informarNotaAcao(conferenciaId, formData) {
   const pdf = await arquivo("pdf");
   const forcarValor = formData.get("forcarValor") === "1";
   return protegendo((login) => informarNotaPeloXml(conferenciaId, { xml, pdf }, { login, forcarValor, aoAutorizar: aoAutorizarDaNota }));
+}
+
+// A emissao e o atualizar devolvem o registro cru da conferencia; a tela trabalha com o retrato (com os passos de agora).
+async function comRetrato(resposta, conferenciaId) {
+  return { ...resposta, conferencia: await retratoDaConferencia(conferenciaId) };
+}
+
+/**
+ * Entrega 3a: "Gerar NF" (so a venda do Bling; a regra e as travas moram em `notaBling.js`). Quem emite a nota tambem
+ * confere, como o Informar nota. O e-mail ao cliente sai pelo gancho `aoAutorizarDaNota`, sem esperar. Uma excecao do banco
+ * ou do Bling vira a frase de sempre do `protegendo`: o botao nunca fica mudo.
+ */
+export async function emitirNotaAcao(conferenciaId) {
+  const negado = (await negarSemAcesso("acao.pedidos.emitirNF", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async (login) => comRetrato(await emitirNotaDaConferencia(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota }), conferenciaId));
+}
+
+/** O "Atualizar" (Sefaz demorando) e o "Verificar" (nota incerta): so le o Bling. */
+export async function atualizarNotaAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async () => comRetrato(await atualizarNotaDaConferencia(conferenciaId, { aoAutorizar: aoAutorizarDaNota }), conferenciaId));
+}
+
+/** "Imprimir NF": grava quem e quando na 1a vez e devolve o link do arquivo que o canal deu. */
+export async function imprimirNotaAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo((login) => marcarNotaImpressa(conferenciaId, { login }));
+}
+
+/** "Reenviar e-mail" da nota ao cliente (Bling e Loja Integrada), com a frase curta do que aconteceu. */
+export async function reenviarEmailDaNotaAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async () => comRetrato(mensagemDoReenvio(await enviarEmailDaNota(conferenciaId, { reenviar: true })), conferenciaId));
+}
+
+/** O "Como vai" da venda: TRANSPORTADORA, MOTOBOY ou RETIRADA. */
+export async function escolherComoVaiAcao(conferenciaId, comoVai) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId) || typeof comoVai !== "string") return INVALIDO;
+  return protegendo((login) => escolherComoVai(conferenciaId, comoVai, { login }));
+}
+
+// As acoes da etiqueta gastam saldo ou mexem no que ja foi comprado: valem as duas permissoes, a de comprar etiqueta e a de conferir.
+const semAcessoAEtiqueta = async () => (await negarSemAcesso("acao.envios.comprarEtiqueta", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
+
+/** Prepara a etiqueta do Melhor Envio com a chave da nota; a compra segue na janela de compra (valor e saldo antes de gastar). */
+export async function prepararEtiquetaAcao(conferenciaId) {
+  const negado = await semAcessoAEtiqueta();
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo((login) => prepararEtiquetaDaConferencia(conferenciaId, { login }));
+}
+
+/** "Informar etiqueta": a comprada fora do Rise (rastreio e transportadora). `FormData` ou objeto. */
+export async function informarEtiquetaAcao(conferenciaId, dados) {
+  const negado = await semAcessoAEtiqueta();
+  if (negado) return negado;
+  const rastreio = dados instanceof FormData ? dados.get("rastreio") : dados?.rastreio;
+  const transportadora = dados instanceof FormData ? dados.get("transportadora") : dados?.transportadora;
+  if (!ehTexto(conferenciaId) || typeof rastreio !== "string" || (transportadora != null && typeof transportadora !== "string")) return INVALIDO;
+  return protegendo((login) => informarEtiqueta(conferenciaId, { rastreio, transportadora }, { login }));
+}
+
+/** O Desfazer da etiqueta informada a mao. */
+export async function tirarEtiquetaInformadaAcao(conferenciaId) {
+  const negado = await semAcessoAEtiqueta();
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(() => tirarEtiquetaInformada(conferenciaId));
+}
+
+/** "Imprimir etiqueta": o link da pagina do Melhor Envio, ou a etiqueta do Rise (motoboy e retirada). */
+export async function imprimirEtiquetaAcao(conferenciaId) {
+  const negado = await semAcessoAEtiqueta();
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo((login) => marcarEtiquetaImpressa(conferenciaId, { login }));
 }

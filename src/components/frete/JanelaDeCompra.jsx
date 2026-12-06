@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Loader2, X } from "lucide-react";
 
@@ -18,6 +19,15 @@ const BOTAO = "inline-flex items-center gap-1.5 rounded px-4 py-2 text-sm font-m
  * pacote real. 2) Confirmacao: valor, prazo e saldo antes e depois; "Comprar por R$ X" so com tudo certo. Linha-guia: o
  * operador ve o valor e o saldo ANTES de gastar (anti-goal da spec: nunca comprar sem ver).
  */
+/** "Adicionar saldo": leva a recarga do Melhor Envio (a pagina nova se abre numa aba, para a compra nao se perder). */
+function LinkDoSaldo({ href = "/envios/saldo" }) {
+  return (
+    <Link href={href} target="_blank" className="ml-2 font-medium underline">
+      Adicionar saldo
+    </Link>
+  );
+}
+
 export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = false, aoFechar, aoConcluir }) {
   const [passo, setPasso] = useState(retomar ? "confirmar" : "pacote");
   // Envio sem caixa cadastrada (medida digitada no cotador) abre em "Outra medida" com as tres medidas. Sem essa opcao o
@@ -68,7 +78,8 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
   function comprar() {
     iniciar(async () => {
       const resposta = await comprarEtiquetaAcao(envio.id);
-      if (!resposta?.ok) return setErros({ geral: resposta?.erro ?? "Não foi possível comprar a etiqueta." });
+      // `link` vem quando o motivo e o saldo curto: a janela o desenha como "Adicionar saldo".
+      if (!resposta?.ok) return setErros({ geral: resposta?.erro ?? "Não foi possível comprar a etiqueta.", link: resposta?.link ?? null });
       setConcluido(resposta.envio);
     });
   }
@@ -194,6 +205,7 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
             {erros.geral && (
               <p role="alert" className="text-sm text-red-600">
                 {erros.geral}
+                {erros.link && <LinkDoSaldo href={erros.link} />}
               </p>
             )}
             <div className="flex justify-end gap-2 border-t border-borda pt-4">
@@ -237,7 +249,10 @@ export default function JanelaDeCompra({ envio, caixas, chaveDaNota, retomar = f
             {motivos.length > 0 && (
               <ul className="space-y-1 rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800">
                 {motivos.map((motivo) => (
-                  <li key={motivo}>{motivo}</li>
+                  <li key={motivo}>
+                    {motivo}
+                    {/^Saldo insuficiente/.test(motivo) && <LinkDoSaldo />}
+                  </li>
                 ))}
               </ul>
             )}

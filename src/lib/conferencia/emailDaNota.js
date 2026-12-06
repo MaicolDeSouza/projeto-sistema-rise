@@ -244,3 +244,17 @@ export async function rodarEmailsDaNota({ agora = undefined, ...opcoes } = {}) {
     return { vistos: 0, enviados: 0, falhas: 1, erros: [String(erro?.message ?? erro)] };
   }
 }
+
+/**
+ * A resposta curta do "Reenviar e-mail" para a tela, a partir do que `enviarEmailDaNota` devolveu. So o ENVIADO e sucesso:
+ * trava, cliente sem e-mail e falha sao frases que a pessoa precisa ler.
+ * @returns {{ ok: true, mensagem: string } | { ok: false, erro: string }}
+ */
+export function mensagemDoReenvio(resposta) {
+  if (resposta?.jaTratado) return { ok: false, erro: "O e-mail já está sendo enviado." };
+  if (resposta?.resultado === "ENVIADO") return { ok: true, mensagem: "E-mail enviado ao cliente." };
+  if (resposta?.resultado === "TRAVA") return { ok: false, erro: "O envio de e-mail está desligado neste ambiente." };
+  if (resposta?.resultado === "SEM_EMAIL") return { ok: false, erro: "O cliente não tem e-mail cadastrado." };
+  if (resposta?.resultado === "FALHA") return { ok: false, erro: `Não consegui enviar: ${String(resposta.erro ?? "").replace(/^FALHA:\s*/, "").replace(/\.$/, "")}.` };
+  return { ok: false, erro: resposta?.erro ?? "Não foi possível enviar o e-mail." };
+}

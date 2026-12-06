@@ -12,6 +12,7 @@ import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
+import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
 import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
 
@@ -798,7 +799,7 @@ function itemParaTela(item) {
 }
 
 /** A conferencia da venda para a tela: o selo e, com a embalagem escolhida, o numero dela, as medidas e o peso do pacote. */
-function conferenciaParaTela(conferencia) {
+async function conferenciaParaTela(conferencia, pedido) {
   if (!conferencia) return null;
   const { situacao, concluidaPor, concluidaEm, embalagem, pesoKg } = conferencia;
   return {
@@ -817,6 +818,8 @@ function conferenciaParaTela(conferencia) {
           pesoKg: numero(pesoKg),
         }
       : null,
+    // Os passos da venda (nota, Como vai, etiqueta), so com a conferencia concluida.
+    ...((await dadosDosPassos(conferencia, pedido)) ?? {}),
   };
 }
 
@@ -838,17 +841,9 @@ export async function lerPedidoDeVenda(id) {
         },
       },
       itens: { orderBy: { ordem: "asc" }, include: { produto: PRODUTO_DA_LINHA } },
-      // A conferencia de vendas: o selo "Conferida" (entrega 1) e a embalagem com o peso (entrega 2); null quando ninguem
-      // conferiu.
-      conferencia: {
-        select: {
-          situacao: true,
-          concluidaPor: true,
-          concluidaEm: true,
-          pesoKg: true,
-          embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } },
-        },
-      },
+      // A conferencia de vendas: o selo "Conferida" (entrega 1), a embalagem com o peso (entrega 2) e os passos da venda
+      // (entrega 3a: as colunas da nota, do Como vai e da etiqueta alimentam `dadosDosPassos`); null quando ninguem conferiu.
+      conferencia: { include: { embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } } } },
     },
   });
   if (!p) return null;
@@ -883,7 +878,7 @@ export async function lerPedidoDeVenda(id) {
     lucroReal: numero(p.lucroReal),
     custoDoFreteManual: numero(p.custoDoFreteManual),
     itens: p.itens.map(itemParaTela),
-    conferencia: conferenciaParaTela(p.conferencia),
+    conferencia: await conferenciaParaTela(p.conferencia, p),
     doRise: p.itens.some((item) => item.anuncioId),
     // So servico (04/12/2026, pedido do dono): sem aba Envio, situacao Em aberto / Concluido.
     soServico: ehPedidoSoDeServico(p.itens),

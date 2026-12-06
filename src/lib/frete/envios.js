@@ -16,6 +16,8 @@ import { linkDoRastreio, motivosParaNaoComprar } from "./regras";
 export { numeroDoEnvio } from "./regras";
 
 const VIVOS = { notIn: ["CANCELADO", "EXPIRADO"] };
+/** A pagina onde se adiciona saldo (recarga Pix ou boleto), citada na mensagem de saldo curto. */
+export const LINK_DO_SALDO = "/envios/saldo";
 const COMPRA_PELA_METADE = "Há uma compra pela metade neste envio: use Comprar etiqueta para continuar.";
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
@@ -285,7 +287,8 @@ export async function comprarEtiqueta(envioId, login, { aoComprar, aoConsumir = 
   const saldo = envio.idNoProvedor ? Number.POSITIVE_INFINITY : await lerSaldo(envio);
   if (saldo === null) return { ok: false, erro: "Não foi possível ler o saldo do Melhor Envio." };
   const motivos = motivosParaNaoComprar({ envio: { ...envio, status: "RASCUNHO", precoCotado: Number(envio.precoCotado ?? 0) }, saldo, travaLiberada: travaLiberada() });
-  if (motivos.length) return { ok: false, erro: motivos[0] };
+  // Saldo curto: o link da recarga vai junto como dado (a janela o desenha), nao dentro do texto.
+  if (motivos.length) return { ok: false, erro: motivos[0], ...(/^Saldo insuficiente/.test(motivos[0]) ? { link: LINK_DO_SALDO } : {}) };
 
   const tomada = await prisma.envio.updateMany({
     where: retomando ? { id: envio.id, status: "COMPRANDO", atualizadoEm: envio.atualizadoEm } : { id: envio.id, status: "RASCUNHO" },
