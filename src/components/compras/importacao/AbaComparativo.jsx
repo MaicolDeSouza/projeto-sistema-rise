@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { Fragment, useMemo, useState, useTransition } from "react";
 import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, FileSpreadsheet, FileText } from "lucide-react";
 
 import { tirarItensDoPedidoAcao } from "@/app/compras/importacao/acoes";
@@ -21,6 +21,10 @@ const porcento = (n) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDi
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 // O numero refeito pela simulacao (sem os itens marcados): ambar, com o da carga inteira no title.
 const RECALCULADO = "font-medium text-amber-700";
+// Campos que se complementam ficam dentro de uma faixa (padrao do dono, 05/12/2026): o custo por peca do cenario de
+// referencia e o "x" dele (custo / preco pago) viram um par de colunas vizinhas, com fundo e borda nos dois lados.
+const PAR_ESQUERDA = "border-l border-borda bg-fundo/60";
+const PAR_DIREITA = "border-r border-borda bg-fundo/60 pr-3";
 const AJUDA_CUSTO_POR_PECA =
   "Custo de cada peça já na loja, no regime escolhido acima. Soma o preço do fornecedor, a parte do frete e do seguro, os impostos da importação e as despesas (armazenagem, despachante, consultoria, transporte até a loja), dividido pela quantidade. No Lucro Presumido e no Real já descontados os créditos de impostos que o regime aproveita. Não inclui o frete até o cliente nem as taxas de venda.";
 
@@ -424,15 +428,20 @@ export default function AbaComparativo({
                       <span className="sr-only">Foto</span>
                     </th>
                     <th className="py-2 text-left font-medium">Item</th>
-                    <th className="w-px whitespace-nowrap py-2 pl-3 text-right font-medium">Qtde</th>
+                    <th className="w-px whitespace-nowrap py-2 pl-3 pr-3 text-right font-medium">Qtde</th>
                     {resultados.map((r) =>
                       r === referencia ? (
-                        <Ordenavel key={r.tipo} coluna="preco" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1">
-                            {NOME_DO_CENARIO[r.tipo]}
-                            <BolhaDeAjuda variante="inline" texto={AJUDA_CUSTO_POR_PECA} />
-                          </span>
-                        </Ordenavel>
+                        <Fragment key={r.tipo}>
+                          <Ordenavel coluna="preco" ordem={ordem} aoOrdenar={ordenar} className={`w-px whitespace-nowrap border-t ${PAR_ESQUERDA}`}>
+                            <span className="inline-flex items-center gap-1">
+                              {NOME_DO_CENARIO[r.tipo]}
+                              <BolhaDeAjuda variante="inline" texto={AJUDA_CUSTO_POR_PECA} />
+                            </span>
+                          </Ordenavel>
+                          <Ordenavel coluna="vezes" ordem={ordem} aoOrdenar={ordenar} className={`w-px whitespace-nowrap border-t ${PAR_DIREITA}`}>
+                            ×
+                          </Ordenavel>
+                        </Fragment>
                       ) : (
                         <th key={r.tipo} className="w-px whitespace-nowrap py-2 pl-3 text-right font-medium">
                           <span className="inline-flex items-center gap-1">
@@ -442,9 +451,6 @@ export default function AbaComparativo({
                         </th>
                       ),
                     )}
-                    <Ordenavel coluna="vezes" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
-                      ×
-                    </Ordenavel>
                     <Ordenavel coluna="pesa" ordem={ordem} aoOrdenar={ordenar} className="w-px whitespace-nowrap">
                       Pesa no total
                     </Ordenavel>
@@ -478,15 +484,16 @@ export default function AbaComparativo({
                           <span className="block">{item.descricao || "—"}</span>
                           <NomeNoRise info={info} produtoId={item.produtoId} />
                         </td>
-                        <td className="whitespace-nowrap py-1.5 pl-3 text-right tabular-nums">{item.quantidade}</td>
+                        <td className="whitespace-nowrap py-1.5 pl-3 pr-3 text-right tabular-nums">{item.quantidade}</td>
                         {resultados.map((r) => {
                           const inteira = r.itens.find((i) => i.id === item.chave)?.unitario[regime];
                           const refeito = l.recalculado ? simulacao?.[r.tipo]?.resultado : null;
                           const valor = refeito ? refeito.itens.find((i) => i.id === item.chave)?.unitario[regime] : inteira;
+                          const par = r === referencia;
                           return (
+                            <Fragment key={r.tipo}>
                             <td
-                              key={r.tipo}
-                              className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${simulado ? "line-through" : ""} ${refeito ? RECALCULADO : ""}`}
+                              className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${simulado ? "line-through" : ""} ${refeito ? RECALCULADO : ""} ${par ? PAR_ESQUERDA : ""}`}
                               title={refeito && inteira !== null && inteira !== undefined ? `Com a carga inteira: ${emDinheiro(inteira)}` : undefined}
                             >
                               {valor === null || valor === undefined ? (
@@ -498,9 +505,12 @@ export default function AbaComparativo({
                                 </>
                               )}
                             </td>
+                            {par && (
+                              <td className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${l.recalculado ? RECALCULADO : ""} ${PAR_DIREITA}`}>{l.vezes === null ? "—" : emMultiplicador(l.vezes)}</td>
+                            )}
+                            </Fragment>
                           );
                         })}
-                        <td className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${l.recalculado ? RECALCULADO : ""}`}>{l.vezes === null ? "—" : emMultiplicador(l.vezes)}</td>
                         <td className={`whitespace-nowrap py-1.5 pl-3 text-right tabular-nums ${l.recalculado ? RECALCULADO : ""}`}>
                           {l.pesa === null ? (
                             "—"
