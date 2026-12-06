@@ -10,7 +10,7 @@ import { concorrentesMaisBaratos, contraOEstudo } from "@/lib/importacao/fornece
 import { calcularMarkup } from "@/lib/margem";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
-import { totalEmReais, volumesDosItens } from "@/lib/importacao/automaticos";
+import { despesasPorNatureza, volumesDosItens } from "@/lib/importacao/automaticos";
 import { emMultiplicador, menorPorRegime, REGIMES } from "@/lib/importacao/comparativo";
 import { resultadoDaImportacao } from "@/lib/importacao/resultadoDaImportacao";
 import { NOME_DO_CENARIO } from "@/lib/importacao/formulario";
@@ -474,14 +474,8 @@ export default function AbaComparativo({
               {resultados.map((r) => {
                 const partes = composicao(r, regime);
                 const doCenario = calculos[r.tipo].despesas ?? [];
-                const rota = totalEmReais(
-                  doCenario.filter((d) => d.grupo === "ROTA"),
-                  taxa,
-                );
-                const fixas = totalEmReais(
-                  doCenario.filter((d) => d.grupo === "FIXA"),
-                  taxa,
-                );
+                // Fixas x variam com a carga (pedido do dono em 06/12/2026; a linha "da rota · fixas" saiu, nao ajudava).
+                const naturezas = despesasPorNatureza(doCenario, taxa);
                 return (
                   <tr key={r.tipo} className="border-b border-borda/60 align-top">
                     <td className="py-2 pr-6">
@@ -489,11 +483,27 @@ export default function AbaComparativo({
                       {partes && (
                         <span className="mt-0.5 block whitespace-nowrap text-xs text-suave" title={`No regime ${REGIMES.find(([c]) => c === regime)?.[1]}`}>
                           Mercadoria {porcento(partes.mercadoria)} · Frete e seguro {porcento(partes.frete)} · Impostos {porcento(partes.impostos)} · Despesas {porcento(partes.despesas)}
+                          {doCenario.length > 0 && (
+                            <BolhaDeAjuda
+                              variante="inline"
+                              className="ml-1 align-middle"
+                              largura="max-w-none"
+                              texto={
+                                <span className="whitespace-nowrap">
+                                  <span className="block">
+                                    Despesas {emDinheiro(naturezas.totalFixas + naturezas.totalVariaveis)}
+                                  </span>
+                                  <span className="block">Fixas {emDinheiro(naturezas.totalFixas)} (não mudam com a quantidade)</span>
+                                  <span className="block">Variam com a carga {emDinheiro(naturezas.totalVariaveis)}</span>
+                                  {naturezas.porNatureza.PESO > 0 && <span className="block pl-3">peso {emDinheiro(naturezas.porNatureza.PESO)}</span>}
+                                  {naturezas.porNatureza.VALOR > 0 && <span className="block pl-3">valor {emDinheiro(naturezas.porNatureza.VALOR)}</span>}
+                                  {naturezas.porNatureza.NCM > 0 && <span className="block pl-3">NCMs {emDinheiro(naturezas.porNatureza.NCM)}</span>}
+                                </span>
+                              }
+                            />
+                          )}
                         </span>
                       )}
-                      <span className="mt-0.5 block whitespace-nowrap text-xs text-suave">
-                        Despesas da rota {emDinheiro(rota)} · fixas {emDinheiro(fixas)}
-                      </span>
                       {/* Peso e volume sempre (pedido do dono em 06/12/2026), com o que o frete cobra. */}
                       <span className="mt-0.5 block whitespace-nowrap text-xs text-suave">
                         Peso {numeroCurto(r.cobrado.pesoBrutoKg ?? 0)} kg · volume {Number(calculos[r.tipo].volumeM3 ?? 0).toLocaleString("pt-BR", { maximumFractionDigits: 4 })} m³ · frete pelo {r.cobrado.porVolume ? "volume" : "peso"}

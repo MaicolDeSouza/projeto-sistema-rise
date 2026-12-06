@@ -6,7 +6,7 @@ import { garantirCotacaoDoDia } from "@/lib/cotacaoDoDia";
 import { compararCenarios, DIVISOR_PADRAO } from "@/lib/importacao/calculo";
 import { fatorDoItem, numeroDoPedido } from "@/lib/compras/regras";
 import { formatarNcm, ncmSoDigitos } from "@/lib/importacao/numeros";
-import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
+import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, NATUREZAS, naturezaDe, PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
 import { urlDe } from "@/lib/arquivos";
 
 /**
@@ -80,7 +80,8 @@ function conferirDespesas(despesas) {
     if (!ENTRA.includes(d.entra)) throw erro(`Onde a despesa "${nome}" entra na conta precisa ser FRETE, BASE_ICMS ou OUTRAS.`);
     const valor = paraNumero(d.valor);
     if (!Number.isFinite(valor) || valor < 0) throw erro(`O valor da despesa "${nome}" precisa ser um número igual ou maior que zero.`);
-    return { nome, moeda: d.moeda, valor, entra: d.entra };
+    if (d.natureza !== undefined && d.natureza !== null && !NATUREZAS.some(([v]) => v === d.natureza)) throw erro(`A despesa "${nome}" precisa ser fixa ou variar com o peso, o valor ou os NCMs.`);
+    return { nome, moeda: d.moeda, valor, entra: d.entra, natureza: naturezaDe(d) };
   });
 }
 

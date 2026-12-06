@@ -77,7 +77,18 @@ export function cenarioComAutomaticos(cenario, automaticos) {
 
 // ---------- despesas fixas ----------
 
-const mesmaDespesa = (a, b, valorDe) => a.nome === b.nome && a.moeda === b.moeda && a.entra === b.entra && valorDe(a.valor) === valorDe(b.valor);
+// Como a despesa se comporta (pedido do dono em 06/12/2026): fixa por processo ou variando com a carga. Sem o campo
+// (gravada antes) conta como fixa: quase 70% das despesas de uma importacao sao por processo (despachante, CBW, taxas).
+export const NATUREZAS = [
+  ["FIXA", "Fixa"],
+  ["PESO", "Varia com o peso"],
+  ["VALOR", "Varia com o valor"],
+  ["NCM", "Varia com os NCMs"],
+];
+export const naturezaDe = (d) => (NATUREZAS.some(([v]) => v === d?.natureza) ? d.natureza : "FIXA");
+
+const mesmaDespesa = (a, b, valorDe) =>
+  a.nome === b.nome && a.moeda === b.moeda && a.entra === b.entra && naturezaDe(a) === naturezaDe(b) && valorDe(a.valor) === valorDe(b.valor);
 
 /**
  * As despesas fixas como um cenario as ve: as comuns do estudo com o que o cenario mudou.
@@ -94,7 +105,7 @@ export function fixasDoCenario(comuns = [], mudancas = [], valorDe = Number) {
     if (m.estado === "REMOVIDA") return { ...c, estado: "REMOVIDA" };
     // Editada igual a comum volta a ser comum (quem desfaz a edicao digitando o mesmo valor).
     if (mesmaDespesa(m, c, valorDe)) return { ...c, estado: "COMUM" };
-    return { id: c.id, nome: m.nome, moeda: m.moeda, valor: m.valor, entra: m.entra, estado: "EDITADA", comum: c };
+    return { id: c.id, nome: m.nome, moeda: m.moeda, valor: m.valor, entra: m.entra, natureza: naturezaDe(m), estado: "EDITADA", comum: c };
   });
   return [...lista, ...mudancas.filter((m) => m.estado === "EXTRA").map((m) => ({ ...m, estado: "EXTRA" }))];
 }
@@ -103,7 +114,7 @@ export function fixasDoCenario(comuns = [], mudancas = [], valorDe = Number) {
 export const mudancasDasFixas = (vistas) =>
   vistas
     .filter((f) => f.estado !== "COMUM")
-    .map((f) => ({ id: f.id, estado: f.estado, nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra }));
+    .map((f) => ({ id: f.id, estado: f.estado, nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, natureza: naturezaDe(f) }));
 
 /** As despesas que entram na conta do cenario: as da rota e as fixas que valem nele, cada uma com o grupo. */
 export function despesasDaConta(rota = [], comuns = [], mudancas = []) {
@@ -111,9 +122,25 @@ export function despesasDaConta(rota = [], comuns = [], mudancas = []) {
     ...rota.map((d) => ({ ...d, grupo: "ROTA" })),
     ...fixasDoCenario(comuns, mudancas)
       .filter((f) => f.estado !== "REMOVIDA")
-      .map((f) => ({ nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, grupo: "FIXA" })),
+      .map((f) => ({ nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, natureza: naturezaDe(f), grupo: "FIXA" })),
   ];
 }
 
 /** Total em reais de uma lista de despesas (dolar pela taxa do estudo). */
 export const totalEmReais = (despesas, taxa) => despesas.reduce((s, d) => s + (Number(d.valor) || 0) * (d.moeda === "USD" ? taxa : 1), 0);
+
+/**
+ * As despesas que entram na conta divididas em fixas e as que variam com a carga, em reais, com o subtotal de cada
+ * natureza (peso, valor, NCMs). Sao as fixas que baixam o custo por peca quando o pedido cresce.
+ */
+export function despesasPorNatureza(despesas, taxa) {
+  const fixas = despesas.filter((d) => naturezaDe(d) === "FIXA");
+  const variaveis = despesas.filter((d) => naturezaDe(d) !== "FIXA");
+  return {
+    fixas,
+    variaveis,
+    totalFixas: totalEmReais(fixas, taxa),
+    totalVariaveis: totalEmReais(variaveis, taxa),
+    porNatureza: Object.fromEntries(NATUREZAS.map(([v]) => [v, totalEmReais(despesas.filter((d) => naturezaDe(d) === v), taxa)])),
+  };
+}

@@ -6,7 +6,7 @@ import { AlertTriangle, Check, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { salvarPadraoDasFixasAcao } from "@/app/compras/importacao/acoes";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { emDinheiro } from "@/lib/dinheiro";
-import { fixasDoCenario, totalEmReais } from "@/lib/importacao/automaticos";
+import { despesasPorNatureza, fixasDoCenario, totalEmReais } from "@/lib/importacao/automaticos";
 import { despesaParaFormulario, emTexto, fixasParaEnvio, NOME_DO_CENARIO, novaChave, valorDaDespesa } from "@/lib/importacao/formulario";
 import { DIVISOR_PADRAO } from "@/lib/importacao/calculo";
 import { lerNumeroBrasileiro } from "@/lib/importacao/numeros";
@@ -29,7 +29,14 @@ const multiplicador = (valor) => (valor === null ? "—" : `×${Number(valor).to
 const numeroCurto = (n) => Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 3 });
 // A faixa em volta de um valor e do % que o completa (peso + embalagem, volume + acomodacao).
 const PAR = "grid grid-cols-[minmax(0,1fr)_6.5rem] items-end gap-2 rounded-md border border-borda bg-fundo/50 p-2.5";
-const LINHA = "grid grid-cols-[minmax(0,1fr)_4.5rem_6.5rem_8rem_3.75rem] items-center gap-1.5";
+const LINHA = "grid grid-cols-[minmax(0,1fr)_4.25rem_5.5rem_6.75rem_5rem_3.75rem] items-center gap-1.5";
+// Fixa por processo ou variando com a carga (pedido do dono em 06/12/2026); o rotulo longo vai no title.
+const COMO_VARIA = [
+  ["FIXA", "Fixa", "Fixa: igual qualquer que seja a carga (despachante, CBW, câmbio, taxas por embarque)"],
+  ["PESO", "Peso", "Varia com o peso ou o volume (capatazia, taxa por kg, transporte)"],
+  ["VALOR", "Valor", "Varia com o valor da carga (armazenagem, ad valorem, seguro)"],
+  ["NCM", "NCMs", "Varia com o número de NCMs (adições do Siscomex)"],
+];
 
 const AJUDA_TARIFA_AEREA =
   'Preço por kg do frete internacional, da cotação do agente de carga. Frete = peso cobrado × tarifa. O peso cobrado é o maior entre o peso bruto e o cubado (volume × divisor). Taxas fixas do agente (combustível, AWB, coleta, manuseio) vão em Despesas, com o tipo "Frete". Ex.: CBW PR126-26: 334 kg × US$8,50 + US$405,08 de taxas = US$3.244,08.';
@@ -65,6 +72,20 @@ function CamposDaDespesa({ d, aoMudar, riscada = false, cor = "" }) {
       <select value={d.entra} onChange={(e) => aoMudar({ entra: e.target.value })} disabled={riscada} aria-label="Onde a despesa entra" className={`${campo} ${cor}`}>
         {ONDE_ENTRA.map(([valor, rotulo]) => (
           <option key={valor} value={valor}>
+            {rotulo}
+          </option>
+        ))}
+      </select>
+      <select
+        value={d.natureza ?? "FIXA"}
+        onChange={(e) => aoMudar({ natureza: e.target.value })}
+        disabled={riscada}
+        aria-label="Fixa ou varia com a carga"
+        title={COMO_VARIA.find(([v]) => v === (d.natureza ?? "FIXA"))?.[2]}
+        className={`${campo} ${cor}`}
+      >
+        {COMO_VARIA.map(([valor, rotulo, dica]) => (
+          <option key={valor} value={valor} title={dica}>
             {rotulo}
           </option>
         ))}
@@ -136,14 +157,14 @@ export default function AbaCenario({
       return;
     }
     // Comum editada aqui vira mudanca deste cenario (ambar); os outros dois continuam com a comum.
-    mudar({ fixas: [...semAMudanca(f.id), { id: f.id, estado: "EDITADA", nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, ...parcial }] });
+    mudar({ fixas: [...semAMudanca(f.id), { id: f.id, estado: "EDITADA", nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, natureza: f.natureza ?? "FIXA", ...parcial }] });
   }
   const voltarAoComum = (id) => mudar({ fixas: semAMudanca(id) });
   const tirarFixa = (f) => mudar({ fixas: f.estado === "EXTRA" ? semAMudanca(f.id) : [...semAMudanca(f.id), { id: f.id, estado: "REMOVIDA" }] });
-  const adicionarFixa = () => mudar({ fixas: [...cenario.fixas, { id: novaChave(), estado: "EXTRA", nome: "", moeda: "BRL", valor: "", entra: "OUTRAS" }] });
+  const adicionarFixa = () => mudar({ fixas: [...cenario.fixas, { id: novaChave(), estado: "EXTRA", nome: "", moeda: "BRL", valor: "", entra: "OUTRAS", natureza: "FIXA" }] });
   // "Aplicar aos 3": o valor deste cenario vira o comum, e a mudanca sai de todos (a linha fica preta nos 3).
   function aplicarAosTres(f) {
-    const linha = { id: f.id, nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra };
+    const linha = { id: f.id, nome: f.nome, moeda: f.moeda, valor: f.valor, entra: f.entra, natureza: f.natureza ?? "FIXA" };
     mudarFormulario((atual) => ({
       fixas: atual.fixas.some((c) => c.id === f.id) ? atual.fixas.map((c) => (c.id === f.id ? { ...c, ...linha } : c)) : [...atual.fixas, { ...linha, chave: novaChave() }],
       cenarios: Object.fromEntries(Object.entries(atual.cenarios).map(([t, c]) => [t, { ...c, fixas: c.fixas.filter((m) => m.id !== f.id) }])),
@@ -170,6 +191,11 @@ export default function AbaCenario({
   );
   const subtotalFixas = totalEmReais(
     vistas.filter((f) => f.estado !== "REMOVIDA").map((f) => ({ ...f, valor: valorDaDespesa(f.valor) })),
+    taxa,
+  );
+  // Todas as despesas deste cenario (rota + comuns que valem nele) divididas em fixas e as que variam com a carga.
+  const naturezas = despesasPorNatureza(
+    [...cenario.despesas, ...vistas.filter((f) => f.estado !== "REMOVIDA")].map((d) => ({ ...d, valor: valorDaDespesa(d.valor) })),
     taxa,
   );
 
@@ -257,6 +283,7 @@ export default function AbaCenario({
                   <span className="block">Frete: soma ao frete e paga imposto.</span>
                   <span className="block">Base do ICMS: entra só na base do ICMS{courier ? " (no courier conta como custo)" : ""}.</span>
                   <span className="block">Outras: custo do estudo, sem imposto.</span>
+                  <span className="block">Última coluna: Fixa (igual qualquer que seja a carga) ou o que a faz variar (Peso, Valor, NCMs).</span>
                 </>
               }
             />
@@ -302,7 +329,7 @@ export default function AbaCenario({
         {/* ---------- Despesas fixas (comuns aos 3) ---------- */}
         <div className="mt-6 flex flex-wrap items-center gap-2 border-t border-borda pt-4">
           <h3 className="mr-auto flex items-center gap-1.5 text-sm font-semibold">
-            Despesas fixas
+            Despesas comuns aos 3 cenários
             <BolhaDeAjuda
               variante="inline"
               texto={
@@ -323,7 +350,7 @@ export default function AbaCenario({
             type="button"
             onClick={salvarComoPadrao}
             disabled={salvandoPadrao || fixas.length === 0}
-            title={fixas.length === 0 ? "Sem despesas fixas comuns para salvar" : "As despesas fixas comuns viram o padrão dos estudos novos"}
+            title={fixas.length === 0 ? "Sem despesas comuns para salvar" : "As despesas comuns viram o padrão dos estudos novos"}
             className="rounded-md border border-borda px-2.5 py-1 text-sm hover:bg-fundo disabled:opacity-50"
           >
             Salvar como padrão
@@ -364,12 +391,20 @@ export default function AbaCenario({
         </ul>
         <div className="mt-2 flex items-center justify-between gap-2">
           <button type="button" onClick={adicionarFixa} className="inline-flex items-center gap-1.5 rounded-md border border-borda px-2.5 py-1 text-sm hover:bg-fundo">
-            <Plus size={14} aria-hidden="true" /> Adicionar despesa fixa
+            <Plus size={14} aria-hidden="true" /> Adicionar despesa comum
           </button>
           <span className="text-sm text-suave">
             Subtotal <span className="font-semibold tabular-nums text-texto">{emDinheiro(subtotalFixas)}</span>
           </span>
         </div>
+        <p className="mt-3 flex flex-wrap justify-end gap-x-3 border-t border-borda pt-3 text-sm text-suave">
+          <span>
+            Fixas <span className="font-semibold tabular-nums text-texto">{emDinheiro(naturezas.totalFixas)}</span>
+          </span>
+          <span>
+            Variam com a carga <span className="font-semibold tabular-nums text-texto">{emDinheiro(naturezas.totalVariaveis)}</span>
+          </span>
+        </p>
       </div>
 
       <div>

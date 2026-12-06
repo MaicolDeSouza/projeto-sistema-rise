@@ -345,6 +345,22 @@ conferir("conta: rota + fixas que valem, removida fora", daConta.map((d) => [d.g
   ["FIXA", "Frete interno", 300],
 ]);
 conferir("total em reais com dolar pela taxa", A.totalEmReais(daConta, 5), 500 + 1800 + 800 + 300);
+// Fixa x varia com a carga (06/12/2026): sem o campo conta como fixa; a natureza segue a mudanca do cenario.
+{
+  const comNatureza = A.despesasDaConta(
+    [
+      { nome: "Capatazia", moeda: "USD", valor: 50, entra: "OUTRAS", natureza: "PESO" },
+      { nome: "Armazenagem", moeda: "BRL", valor: 790, entra: "OUTRAS", natureza: "VALOR" },
+      { nome: "Antiga", moeda: "BRL", valor: 10, entra: "OUTRAS" },
+    ],
+    [{ id: "s", nome: "Siscomex adicoes", moeda: "BRL", valor: 600, entra: "BASE_ICMS", natureza: "NCM" }, { id: "k", nome: "CBW", moeda: "BRL", valor: 2310, entra: "OUTRAS" }],
+    [{ id: "k", estado: "EDITADA", nome: "CBW", moeda: "BRL", valor: 2310, entra: "OUTRAS", natureza: "VALOR" }],
+  );
+  const n = A.despesasPorNatureza(comNatureza, 5);
+  conferir("natureza: fixas (sem campo conta fixa)", n.totalFixas, 10);
+  conferir("natureza: variam (peso, valor e NCMs; a editada vale)", [n.totalVariaveis, n.porNatureza.PESO, n.porNatureza.VALOR, n.porNatureza.NCM], [250 + 790 + 600 + 2310, 250, 790 + 2310, 600]);
+  conferir("natureza: so mudar a natureza deixa a comum editada", A.fixasDoCenario([{ id: "k", nome: "CBW", moeda: "BRL", valor: 1, entra: "OUTRAS" }], [{ id: "k", estado: "EDITADA", nome: "CBW", moeda: "BRL", valor: 1, entra: "OUTRAS", natureza: "PESO" }])[0].estado, "EDITADA");
+}
 // A conta da CBW com as despesas em reais como fixas comuns da o mesmo total: separar em dois grupos nao muda a soma.
 {
   const emReais = DESPESAS_CBW.filter((d) => d.moeda === "BRL").map((d, n) => ({ ...d, id: `f${n}` }));
@@ -571,6 +587,16 @@ try {
       erroModelo = e.message;
     }
     conferir("modelo com moeda invalida recusa", /moeda/i.test(erroModelo || ""), true);
+    const comNatureza = await banco.salvarModelo({ nome: "ZZ-IMP natureza", tipo: "AEREO", despesas: [{ nome: "Capatazia", moeda: "USD", valor: 50, entra: "OUTRAS", natureza: "PESO" }, { nome: "CBW", moeda: "BRL", valor: 2310, entra: "OUTRAS" }] });
+    conferir("despesa grava a natureza (sem ela, fixa)", comNatureza.despesas.map((d) => d.natureza), ["PESO", "FIXA"]);
+    await banco.excluirModelo(comNatureza.id);
+    let erroNatureza = null;
+    try {
+      await banco.salvarModelo({ nome: "ZZ-IMP natureza ruim", tipo: "AEREO", despesas: [{ nome: "x", moeda: "BRL", valor: 1, entra: "OUTRAS", natureza: "DIAS" }] });
+    } catch (e) {
+      erroNatureza = e.message;
+    }
+    conferir("natureza desconhecida recusa", /fixa ou variar/.test(erroNatureza || ""), true);
     await banco.excluirModelo(modelo.id);
     conferir("modelo exclui", (await banco.listarModelos()).some((m) => m.id === modelo.id), false);
     const achadas = await banco.listarAliquotas({ busca: NCM_ZZ });

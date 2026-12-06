@@ -2,7 +2,7 @@ import PDFDocument from "pdfkit";
 
 import { paraFonteDoPdf } from "@/lib/compras/pdf";
 import { emDinheiro } from "@/lib/dinheiro";
-import { totalEmReais } from "@/lib/importacao/automaticos";
+import { despesasPorNatureza, NATUREZAS, naturezaDe } from "@/lib/importacao/automaticos";
 import { emMultiplicador, menorPorRegime, regimeEmMinusculo, REGIMES } from "@/lib/importacao/comparativo";
 import { NOME_DO_CENARIO } from "@/lib/importacao/formulario";
 
@@ -47,16 +47,12 @@ const cabecalhoDoEstudo = ({ estudo }) => {
 /** "Anexos: estudo-cbw.pdf, cotacao.xlsx", ou null sem anexo. */
 const linhaDosAnexos = (anexos) => (anexos?.length ? `Anexos: ${anexos.map((a) => a.nomeOriginal).join(", ")}` : null);
 
-/** Subtotais das despesas do cenario por grupo (rota e fixas), em reais, das despesas que entraram na conta. */
+const COMO_VARIA = Object.fromEntries(NATUREZAS);
+
+/** As despesas do cenario que entraram na conta, em fixas e as que variam com a carga (06/12/2026), em reais. */
 function despesasPorGrupo(lido, tipo) {
   const despesas = (lido.cenariosConta ?? []).find((c) => c.tipo === tipo)?.despesas ?? [];
-  const taxa = Number(lido.estudo.cotacao) || 0;
-  return {
-    rota: despesas.filter((d) => d.grupo !== "FIXA"),
-    fixas: despesas.filter((d) => d.grupo === "FIXA"),
-    totalRota: totalEmReais(despesas.filter((d) => d.grupo !== "FIXA"), taxa),
-    totalFixas: totalEmReais(despesas.filter((d) => d.grupo === "FIXA"), taxa),
-  };
+  return despesasPorNatureza(despesas, Number(lido.estudo.cotacao) || 0);
 }
 
 // ---------- Excel ----------
@@ -156,12 +152,12 @@ export async function excelDoEstudo(lido, { anexos = [] } = {}) {
     parametro("ICMS da remessa", cenario?.icmsRemessa ?? 0, "0.00%");
     planilha.addRow([]);
     for (const [titulo, lista, total] of [
-      ["Despesas da rota", grupos.rota, grupos.totalRota],
       ["Despesas fixas", grupos.fixas, grupos.totalFixas],
+      ["Despesas que variam com a carga", grupos.variaveis, grupos.totalVariaveis],
     ]) {
-      estilizarCabecalho(planilha.addRow([titulo, "Moeda", "Valor", "Entra em"]));
+      estilizarCabecalho(planilha.addRow([titulo, "Moeda", "Valor", "Entra em", "Como varia"]));
       for (const d of lista) {
-        const linha = planilha.addRow([d.nome, d.moeda, Number(d.valor), ONDE_ENTRA[d.entra] ?? d.entra]);
+        const linha = planilha.addRow([d.nome, d.moeda, Number(d.valor), ONDE_ENTRA[d.entra] ?? d.entra, COMO_VARIA[naturezaDe(d)]]);
         linha.getCell(3).numFmt = d.moeda === "USD" ? USD : BRL;
       }
       const soma = planilha.addRow([`Subtotal ${titulo.toLowerCase()} (R$)`, "BRL", total]);
@@ -302,11 +298,11 @@ export function pdfDoEstudo(lido, { anexos = [] } = {}) {
       ...REGIMES.map(([chave, rotulo]) => ({ celulas: [`Total ${rotulo}`, ...resultados.map((r) => emDinheiro(r.totais[chave]))], destaque: [] })),
     ]);
 
-    // As despesas em dois grupos (as da rota, so do cenario; as fixas, comuns aos 3), como a tela mostra.
+    // As despesas em fixas e as que variam com a carga, como a tela mostra.
     secao(doc, "Despesas");
     desenharTabela(doc, colunasDoDetalhe, [
-      ["Despesas da rota", ...resultados.map((r) => emDinheiro(despesasPorGrupo(lido, r.tipo).totalRota))],
       ["Despesas fixas", ...resultados.map((r) => emDinheiro(despesasPorGrupo(lido, r.tipo).totalFixas))],
+      ["Despesas que variam com a carga", ...resultados.map((r) => emDinheiro(despesasPorGrupo(lido, r.tipo).totalVariaveis))],
     ]);
 
     secao(doc, `Custo por peça · ${NOME_DO_REGIME[regime]}`);

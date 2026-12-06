@@ -1,4 +1,4 @@
-import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
+import { automaticosDosItens, cenarioComAutomaticos, despesasDaConta, naturezaDe, PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO } from "@/lib/importacao/automaticos";
 import { formatarNcm, lerNumeroBrasileiro, ncmSoDigitos, percentualParaFracao } from "@/lib/importacao/numeros";
 
 /**
@@ -206,14 +206,14 @@ export function itemParaEnvio(item, indice) {
 // ---------- cenarios ----------
 
 export function despesaParaFormulario(d) {
-  return { chave: novaChave(), nome: d.nome ?? "", moeda: d.moeda ?? "USD", valor: emTexto(d.valor), entra: d.entra ?? "OUTRAS" };
+  return { chave: novaChave(), nome: d.nome ?? "", moeda: d.moeda ?? "USD", valor: emTexto(d.valor), entra: d.entra ?? "OUTRAS", natureza: naturezaDe(d) };
 }
 
 /** Despesa fixa comum do estudo na tela: como as outras, mais o id que liga os cenarios a ela. */
 export const fixaParaFormulario = (d) => ({ ...despesaParaFormulario(d), id: d.id ?? novaChave() });
 
 /** Mudanca de um cenario numa fixa (EDITADA, REMOVIDA, EXTRA), com o valor em texto. */
-export const mudancaParaFormulario = (m) => ({ id: m.id, estado: m.estado, nome: m.nome ?? "", moeda: m.moeda ?? "USD", valor: emTexto(m.valor), entra: m.entra ?? "OUTRAS" });
+export const mudancaParaFormulario = (m) => ({ id: m.id, estado: m.estado, nome: m.nome ?? "", moeda: m.moeda ?? "USD", valor: emTexto(m.valor), entra: m.entra ?? "OUTRAS", natureza: naturezaDe(m) });
 
 /** Le o valor digitado de uma despesa (texto invalido conta 0: a conta nao quebra a cada tecla). */
 export const valorDaDespesa = (v) => (typeof v === "number" ? v : lerNumeroBrasileiro(v) ?? 0);
@@ -256,7 +256,7 @@ export function cenarioParaConta(f, extra = {}) {
     iofSobreMercadoria: f.iofSobreMercadoria,
     icmsRemessa: icms === null ? ICMS_REMESSA_PADRAO : percentualParaFracao(icms),
     despesas: despesasDaConta(
-      f.despesas.map((d) => ({ nome: d.nome, moeda: d.moeda, entra: d.entra, valor: valorDaDespesa(d.valor) })),
+      f.despesas.map((d) => ({ nome: d.nome, moeda: d.moeda, entra: d.entra, natureza: naturezaDe(d), valor: valorDaDespesa(d.valor) })),
       (extra.comuns ?? []).map((d) => ({ ...d, valor: valorDaDespesa(d.valor) })),
       (f.fixas ?? []).map((m) => ({ ...m, valor: valorDaDespesa(m.valor) })),
     ),
@@ -278,6 +278,7 @@ export function despesasParaEnvio(despesas, rotulo) {
     nome: d.nome,
     moeda: d.moeda,
     entra: d.entra,
+    natureza: naturezaDe(d),
     valor: embranco(d.valor) ? 0 : numeroObrigatorio(d.valor, `O valor da despesa ${n + 1} (${rotulo}) precisa ser um número, como 35,50.`),
   }));
 }
@@ -303,7 +304,7 @@ export function cenarioParaEnvio(f, automaticos = null) {
     fixas: (f.fixas ?? []).map((m, n) =>
       m.estado === "REMOVIDA"
         ? { id: m.id, estado: "REMOVIDA" }
-        : { id: m.id, estado: m.estado, nome: m.nome, moeda: m.moeda, entra: m.entra, valor: embranco(m.valor) ? 0 : numeroObrigatorio(m.valor, `O valor da despesa fixa ${n + 1} (${nome}) precisa ser um número, como 35,50.`) },
+        : { id: m.id, estado: m.estado, nome: m.nome, moeda: m.moeda, entra: m.entra, natureza: naturezaDe(m), valor: embranco(m.valor) ? 0 : numeroObrigatorio(m.valor, `O valor da despesa fixa ${n + 1} (${nome}) precisa ser um número, como 35,50.`) },
     ),
   };
 }
