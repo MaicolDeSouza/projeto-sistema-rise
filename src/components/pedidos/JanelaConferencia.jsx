@@ -37,6 +37,9 @@ export default function JanelaConferencia({ aoFechar }) {
   const [conferencia, setConferencia] = useState(null);
   const [erro, setErro] = useState(null);
   const [confirmacao, setConfirmacao] = useState(null);
+  // O aviso do Reabrir (venda com nota ou etiqueta, revisao final I-2): o Cancelar tem o foco.
+  const [avisoReabrir, setAvisoReabrir] = useState(null);
+  const cancelarReabrirRef = useRef(null);
   const [som, setSom] = useState(() => somLigado());
   const [ocupado, iniciar] = useTransition();
   const campoRef = useRef(null);
@@ -52,20 +55,22 @@ export default function JanelaConferencia({ aoFechar }) {
   // escolhendo a embalagem, digitando o peso da balanca ou numa janela dos passos (nota, etiqueta) fica onde esta.
   useEffect(() => {
     const ativo = document.activeElement;
-    if (confirmacao) aceitarRef.current?.focus();
+    if (avisoReabrir) cancelarReabrirRef.current?.focus();
+    else if (confirmacao) aceitarRef.current?.focus();
     else if (!ocupado && !embalagemRef.current?.contains(ativo) && !passosRef.current?.contains(ativo)) campoRef.current?.focus();
-  }, [confirmacao, conferencia, erro, ocupado]);
+  }, [confirmacao, avisoReabrir, conferencia, erro, ocupado]);
 
   useEffect(() => {
     function tecla(evento) {
       if (evento.key !== "Escape") return;
       evento.preventDefault();
-      if (confirmacao) setConfirmacao(null);
+      if (avisoReabrir) setAvisoReabrir(null);
+      else if (confirmacao) setConfirmacao(null);
       else aoFechar();
     }
     window.addEventListener("keydown", tecla);
     return () => window.removeEventListener("keydown", tecla);
-  }, [confirmacao, aoFechar]);
+  }, [confirmacao, avisoReabrir, aoFechar]);
 
   function aplicar(resposta) {
     if (resposta?.conferencia) setConferencia(resposta.conferencia);
@@ -113,6 +118,21 @@ export default function JanelaConferencia({ aoFechar }) {
 
   const agir = (acao, id) => iniciar(async () => aplicar(await acao(id)));
   const escolherEmbalagem = (embalagemId, peso) => iniciar(async () => aplicar(await escolherEmbalagemAcao(conferencia.id, embalagemId, peso)));
+
+  // Reabrir: a 1a chamada pode voltar com o aviso (`confirmar`); so a resposta ao aviso reabre de fato.
+  function reabrir(confirmado = false) {
+    const id = conferencia.id;
+    setAvisoReabrir(null);
+    iniciar(async () => {
+      const resposta = await reabrirConferenciaAcao(id, confirmado);
+      if (resposta?.confirmar) {
+        if (resposta.conferencia) setConferencia(resposta.conferencia);
+        setAvisoReabrir(resposta.confirmar);
+        return;
+      }
+      aplicar(resposta);
+    });
+  }
 
   function aceitar() {
     const linha = confirmacao;
@@ -218,7 +238,7 @@ export default function JanelaConferencia({ aoFechar }) {
                   <span className="flex items-center gap-2 font-medium">
                     <CircleCheck size={16} aria-hidden="true" /> Conferida{conferencia.concluidaPor ? ` por ${conferencia.concluidaPor}` : ""} em {quando(conferencia.concluidaEm)}
                   </span>
-                  <button type="button" onMouseDown={naoRoubarFoco} onClick={() => agir(reabrirConferenciaAcao, conferencia.id)} disabled={ocupado} className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+                  <button type="button" onMouseDown={naoRoubarFoco} onClick={() => reabrir()} disabled={ocupado} className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
                     Reabrir conferência
                   </button>
                 </div>
@@ -323,6 +343,27 @@ export default function JanelaConferencia({ aoFechar }) {
           </>
         )}
       </section>
+
+      {avisoReabrir && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4" {...propsDoFundo(() => setAvisoReabrir(null))}>
+          <section role="alertdialog" aria-modal="true" aria-labelledby="reabrir-titulo" aria-describedby="reabrir-texto" className="w-full max-w-sm rounded-lg border border-borda bg-superficie p-5 shadow-2xl">
+            <h3 id="reabrir-titulo" className="font-semibold text-balance">
+              Reabrir a conferência?
+            </h3>
+            <p id="reabrir-texto" className="mt-1 text-sm text-pretty text-suave">
+              {avisoReabrir}
+            </p>
+            <div className="mt-4 flex justify-end gap-2">
+              <button ref={cancelarReabrirRef} type="button" onClick={() => setAvisoReabrir(null)} className="rounded-md px-3 py-2 text-sm font-medium text-suave hover:bg-fundo hover:text-texto">
+                Cancelar
+              </button>
+              <button type="button" onClick={() => reabrir(true)} className="rounded-md bg-acento px-3 py-2 text-sm font-medium text-white transition-[opacity,scale] duration-150 hover:opacity-90 active:scale-[0.97]">
+                Reabrir
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       {confirmacao && (
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4" {...propsDoFundo(() => setConfirmacao(null))}>

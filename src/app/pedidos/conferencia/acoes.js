@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherComoVai, escolherEmbalagem, informarEtiqueta, informarNotaPeloXml, marcarEtiquetaImpressa, marcarNotaImpressa, prepararEtiquetaDaConferencia, reabrirConferencia, retratoDaConferencia, tirarEmbalagem, tirarEtiquetaInformada } from "@/lib/conferencia/banco";
 import { aoAutorizarDaNota, enviarEmailDaNota, mensagemDoReenvio } from "@/lib/conferencia/emailDaNota";
-import { atualizarNotaDaConferencia, emitirNotaDaConferencia } from "@/lib/conferencia/notaBling";
+import { atualizarNotaDaConferencia, confirmarSemNotaNoBling, emitirNotaDaConferencia } from "@/lib/conferencia/notaBling";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -63,11 +63,12 @@ export async function desfazerLinhaAcao(linhaId) {
   return protegendo((login) => desfazerLinha(linhaId, { login }));
 }
 
-export async function reabrirConferenciaAcao(conferenciaId) {
+/** Com a nota ou a etiqueta, a 1a chamada volta `confirmar` (o aviso); a tela pergunta e chama de novo com `confirmado`. */
+export async function reabrirConferenciaAcao(conferenciaId, confirmado = false) {
   const negado = await negarSemAcesso(ACESSO, "executar");
   if (negado) return negado;
-  if (!ehTexto(conferenciaId)) return INVALIDO;
-  return protegendo((login) => reabrirConferencia(conferenciaId, { login }));
+  if (!ehTexto(conferenciaId) || typeof confirmado !== "boolean") return INVALIDO;
+  return protegendo((login) => reabrirConferencia(conferenciaId, { login, confirmado }));
 }
 
 /** Entrega 2: a embalagem da venda conferida e o peso do pacote (o calculado ou o da balanca). */
@@ -154,6 +155,17 @@ export async function atualizarNotaAcao(conferenciaId) {
   return protegendo(async () => comRetrato(await atualizarNotaDaConferencia(conferenciaId, { aoAutorizar: aoAutorizarDaNota }), conferenciaId));
 }
 
+/**
+ * "Conferi no Bling: não há nota": tira a marca do gerar-nfe sem resposta (relendo o Bling antes). Libera o Gerar, entao
+ * vale a mesma permissao de quem emite a nota.
+ */
+export async function confirmarSemNotaNoBlingAcao(conferenciaId) {
+  const negado = (await negarSemAcesso("acao.pedidos.emitirNF", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async (login) => comRetrato(await confirmarSemNotaNoBling(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota }), conferenciaId));
+}
+
 /** "Imprimir NF": grava quem e quando na 1a vez e devolve o link do arquivo que o canal deu. */
 export async function imprimirNotaAcao(conferenciaId) {
   const negado = await negarSemAcesso(ACESSO, "executar");
@@ -179,11 +191,11 @@ export async function escolherComoVaiAcao(conferenciaId, comoVai) {
 }
 
 // As acoes da etiqueta gastam saldo ou mexem no que ja foi comprado: valem as duas permissoes, a de comprar etiqueta e a de conferir.
-const semAcessoAEtiqueta = async () => (await negarSemAcesso("acao.envios.comprarEtiqueta", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
+const negarSemAcessoAEtiqueta = async () => (await negarSemAcesso("acao.envios.comprarEtiqueta", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
 
 /** Prepara a etiqueta do Melhor Envio com a chave da nota; a compra segue na janela de compra (valor e saldo antes de gastar). */
 export async function prepararEtiquetaAcao(conferenciaId) {
-  const negado = await semAcessoAEtiqueta();
+  const negado = await negarSemAcessoAEtiqueta();
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo((login) => prepararEtiquetaDaConferencia(conferenciaId, { login }));
@@ -191,7 +203,7 @@ export async function prepararEtiquetaAcao(conferenciaId) {
 
 /** "Informar etiqueta": a comprada fora do Rise (rastreio e transportadora). `FormData` ou objeto. */
 export async function informarEtiquetaAcao(conferenciaId, dados) {
-  const negado = await semAcessoAEtiqueta();
+  const negado = await negarSemAcessoAEtiqueta();
   if (negado) return negado;
   const rastreio = dados instanceof FormData ? dados.get("rastreio") : dados?.rastreio;
   const transportadora = dados instanceof FormData ? dados.get("transportadora") : dados?.transportadora;
@@ -201,7 +213,7 @@ export async function informarEtiquetaAcao(conferenciaId, dados) {
 
 /** O Desfazer da etiqueta informada a mao. */
 export async function tirarEtiquetaInformadaAcao(conferenciaId) {
-  const negado = await semAcessoAEtiqueta();
+  const negado = await negarSemAcessoAEtiqueta();
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo(() => tirarEtiquetaInformada(conferenciaId));
@@ -209,7 +221,7 @@ export async function tirarEtiquetaInformadaAcao(conferenciaId) {
 
 /** "Imprimir etiqueta": o link da pagina do Melhor Envio, ou a etiqueta do Rise (motoboy e retirada). */
 export async function imprimirEtiquetaAcao(conferenciaId) {
-  const negado = await semAcessoAEtiqueta();
+  const negado = await negarSemAcessoAEtiqueta();
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo((login) => marcarEtiquetaImpressa(conferenciaId, { login }));

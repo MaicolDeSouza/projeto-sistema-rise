@@ -28,6 +28,7 @@ export const MENSAGENS_DA_NOTA = Object.freeze({
   incerta: "Não sei se o Bling criou a nota. Clique em Verificar.",
   perdida: "O Rise já enviou uma nota desta venda e não a acha no Bling. Confira no painel do Bling e use Buscar nota.",
   verifiqueAntes: "Verifique antes: não sei se o Bling criou a nota.",
+  semResposta: "O Bling não respondeu ao Gerar NF e a nota ainda não aparece. Confira no painel do Bling: com nota, use Buscar nota; sem nota, use ⋮ › Conferi no Bling: não há nota.",
   emAndamento: "Outra emissão desta nota está em andamento.",
   naoEhBling: "Esta venda não é do Bling.",
   semEmbalagem: "Escolha a embalagem.",
@@ -358,8 +359,14 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
 
 /**
  * O "Atualizar" (Sefaz demorando) e o "Verificar" (nota incerta): SO LE o pedido e a nota no Bling e grava o que achou.
- * Achou a nota: grava no pedido e tira a "incerta". Sem nota: tira a "incerta" so se nenhuma emissao esta em curso (o POST
- * de quem pegou a trava pode estar no ar). Nunca escreve no Bling.
+ * Achou a nota: grava no pedido e tira a "incerta". Sem nota, nada e liberado (revisao final, I-5):
+ *  - com `notaEm` (o Rise ja enviou uma nota e ela sumiu) a "incerta" sai e o erro da nota perdida fica: o Gerar continua
+ *    recusando pela 2a guarda do R8, e o passo mostra a saida (R10);
+ *  - sem `notaEm` a duvida e um gerar-nfe sem resposta. O Bling pode ter criado a nota sem liga-la ainda ao pedido (o
+ *    `notaFiscal.id` do pedido logo depois do gerar-nfe NUNCA foi medido): tirar a "incerta" aqui reabria o Gerar e um 2o
+ *    clique criaria a 2a nota fiscal. A marca fica, com a frase da saida; so a tiram a nota achada (este Verificar, o
+ *    Buscar, a leitura), o Informar nota ou o `confirmarSemNotaNoBling` (a pessoa conferiu no painel).
+ * Nada muda enquanto uma emissao esta em curso (o POST de quem pegou a trava pode estar no ar). Nunca escreve no Bling.
  * @returns {Promise<{ ok: true, achou: boolean, conferencia: object } | { ok: false, erro: string, conferencia?: object }>}
  */
 export async function atualizarNotaDaConferencia(conferenciaId, { bling = null, aoAutorizar = semGancho } = {}) {
@@ -367,23 +374,58 @@ export async function atualizarNotaDaConferencia(conferenciaId, { bling = null, 
   if (!conferencia) return { ok: false, erro: M.naoAchada };
   const id = conferencia.id;
   if (conferencia.pedido.origem !== "BLING") return { ok: false, erro: M.naoEhBling, conferencia };
-  const antesAutorizada = autorizadaNoPedido(conferencia.pedido);
 
   const atual = await notaAtual(bling ?? clienteBling(), conferencia.pedido);
   if (atual.erro) return { ok: false, erro: atual.erro, conferencia };
 
   if (!atual.nfe) {
-    const limite = new Date(Date.now() - TRAVA_DO_CLIQUE_MS);
     // Condicional: uma emissao que pegou a trava agora grava "incerta" antes do POST, e isto nao pode apaga-la.
     await prisma.conferenciaDeVenda.updateMany({
-      where: { id, notaIncerta: true, OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: limite } }] },
-      // Com `notaEm` (o Rise ja enviou uma nota e ela sumiu), o Gerar continua recusando: o passo mostra a saida.
-      data: { notaIncerta: false, notaErro: conferencia.notaEm ? M.perdida : null },
+      where: { id, notaIncerta: true, ...semEmissaoNoAr() },
+      data: conferencia.notaEm ? { notaIncerta: false, notaErro: M.perdida } : { notaErro: M.semResposta },
     });
     return { ok: true, achou: false, conferencia: await lerConferencia(id) };
   }
+  return gravarNotaLida(conferencia, atual.nfe, aoAutorizar);
+}
 
-  const nfe = atual.nfe;
+// Nenhuma emissao no ar: sem trava do clique, ou a trava venceu (quem a pegou caiu no meio).
+const semEmissaoNoAr = () => ({ OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: new Date(Date.now() - TRAVA_DO_CLIQUE_MS) } }] });
+
+/**
+ * "Conferi no painel do Bling: não há nota" (revisao final, I-5): a pessoa abriu o painel do Bling e a venda nao tem nota,
+ * entao a marca do gerar-nfe sem resposta sai e o Gerar volta. Antes de soltar, LE o Bling de novo: se a nota apareceu,
+ * ela e gravada como no Verificar e nada e liberado. Recusa com `notaEm` (o Rise ja enviou uma nota: a saida e o Buscar ou
+ * o Informar, R8/R10) e com uma emissao no ar. Nunca escreve no Bling.
+ * @returns {Promise<{ ok: true, achou: boolean, conferencia: object } | { ok: false, erro: string, conferencia?: object }>}
+ */
+export async function confirmarSemNotaNoBling(conferenciaId, { login = null, bling = null, aoAutorizar = semGancho } = {}) {
+  const conferencia = await lerConferencia(conferenciaId);
+  if (!conferencia) return { ok: false, erro: M.naoAchada };
+  const id = conferencia.id;
+  if (conferencia.pedido.origem !== "BLING") return { ok: false, erro: M.naoEhBling, conferencia };
+  if (autorizadaNoPedido(conferencia.pedido) || !conferencia.notaIncerta) return { ok: true, achou: false, conferencia };
+  if (conferencia.notaEm) return { ok: false, erro: M.perdida, conferencia };
+  if (emissaoEmCurso(conferencia)) return { ok: false, erro: M.emAndamento, conferencia };
+
+  const atual = await notaAtual(bling ?? clienteBling(), conferencia.pedido);
+  if (atual.erro) return { ok: false, erro: atual.erro, conferencia };
+  if (atual.nfe) return gravarNotaLida(conferencia, atual.nfe, aoAutorizar);
+
+  const soltou = await prisma.conferenciaDeVenda.updateMany({
+    where: { id, notaIncerta: true, notaEm: null, ...semEmissaoNoAr() },
+    data: { notaIncerta: false, notaErro: null },
+  });
+  if (!soltou.count) return { ok: false, erro: M.emAndamento, conferencia: await lerConferencia(id) };
+  // Sem coluna propria: o log guarda quem assumiu que o Bling nao tem nota (o Gerar seguinte pode criar uma).
+  console.info("[conferencia] sem nota no Bling, conferido no painel por", login ?? "?", id);
+  return { ok: true, achou: false, conferencia: await lerConferencia(id) };
+}
+
+/** Grava a nota que a leitura achou no Bling (Verificar, Atualizar, Conferi no painel) e tira a "incerta". */
+async function gravarNotaLida(conferencia, nfe, aoAutorizar) {
+  const id = conferencia.id;
+  const antesAutorizada = autorizadaNoPedido(conferencia.pedido);
   const situacao = Number(nfe.situacao);
   const autorizada = AUTORIZADA.has(situacao);
   const notaErro = autorizada ? null : situacao === REJEITADA ? motivoDaRejeicao(nfe) : SEM_VOLTA[situacao] ? M.semVolta(nfe.numero, SEM_VOLTA[situacao]) : conferencia.notaIncerta ? null : conferencia.notaErro;

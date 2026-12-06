@@ -5,6 +5,8 @@
  *
  * Estados: "feito" | "aberto" (a pessoa pode agir) | "fechado" (falta algo antes; `motivo` diz o que) | "esperando"
  * (a Sefaz ainda nao respondeu) | "incerta" (nao se sabe se o Bling criou a nota; a tela mostra "Verificar").
+ * O `gerarNF` pode trazer ainda `erro` (a recusa da Sefaz ou do Bling, mostrada mesmo com o passo fechado) e
+ * `podeReenviar` (esperando: a tela oferece "Enviar de novo" a MESMA nota).
  */
 
 import { SEM_PACOTE_NA_LI } from "../pedidos/status.js";
@@ -47,21 +49,39 @@ function passo(id, rotulo, estado, extra = {}) {
   return { id, rotulo, estado, ...extra };
 }
 
+/** O que impede a pessoa de mexer na nota agora (embalagem, canal, trava), ou null. */
+function bloqueioDaNota({ travas, embalagem, origem }) {
+  if (!embalagem) return { estado: "fechado", motivo: "Escolha a embalagem." };
+  if (NOTA_DA_ORIGEM[origem]) return { estado: "fechado", motivo: NOTA_DA_ORIGEM[origem] };
+  if (travas?.nota && travas.nota.ok === false) return { estado: "fechado", motivo: travas.nota.motivo ?? "Emissão de nota desligada." };
+  return null;
+}
+
+/**
+ * A ordem importa (revisao final, I-1): o que a pessoa PRECISA ver vem antes do que a deixa esperando. A Sefaz processando
+ * passa na frente; depois a "incerta" (o Verificar so le, entao aparece mesmo com a trava fechada) e o erro da Sefaz (a
+ * linha vermelha sempre aparece; o botao de retomar segue a trava). So entao a nota "pendente" ja enviada pelo Rise vira
+ * "Aguardando a Sefaz": antes, um pendente com `notaEm` escondia a rejeicao, a nota perdida (R10) e o Verificar para sempre.
+ */
 function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   const status = String(nf?.status ?? "").toLowerCase();
   if (NOTA_AUTORIZADA.has(status)) {
     return { estado: "feito", detalhe: `Nota ${nf.numero}, série ${nf.serie}` };
   }
-  if (NOTA_ESPERANDO.has(status) || (NOTA_ESPERANDO_SE_EMITIDA.has(status) && conferencia.notaEm)) {
-    return { estado: "esperando", detalhe: "Aguardando a Sefaz." };
-  }
-  if (!embalagem) return { estado: "fechado", motivo: "Escolha a embalagem." };
-  if (NOTA_DA_ORIGEM[origem]) return { estado: "fechado", motivo: NOTA_DA_ORIGEM[origem] };
-  if (travas?.nota && travas.nota.ok === false) return { estado: "fechado", motivo: travas.nota.motivo ?? "Emissão de nota desligada." };
-  // O pedido pode ter dito "criei" sem o Bling confirmar: vence o aberto, para a pessoa verificar antes de gerar de novo.
-  if (conferencia.notaIncerta) return { estado: "incerta", detalhe: "Não sei se o Bling criou a nota." };
+  if (NOTA_ESPERANDO.has(status)) return { estado: "esperando", detalhe: "Aguardando a Sefaz." };
+  // O pedido pode ter dito "criei" sem o Bling confirmar: vence o aberto, para a pessoa verificar antes de gerar de novo. O
+  // `notaErro` gravado junto (a nota perdida, o gerar-nfe sem resposta) diz a saida.
+  if (conferencia.notaIncerta) return { estado: "incerta", detalhe: conferencia.notaErro || "Não sei se o Bling criou a nota." };
+  const bloqueio = bloqueioDaNota({ travas, embalagem, origem });
   const erro = conferencia.notaErro || (NOTA_RECUSADA.has(status) ? "Nota rejeitada pela Sefaz." : null);
-  return erro ? { estado: "aberto", detalhe: erro } : { estado: "aberto" };
+  // Com erro o Gerar retoma a MESMA nota (o REENVIAR do notaBling); `erro` vai a parte para a tela mostrar mesmo fechado.
+  if (erro) return bloqueio ? { ...bloqueio, erro } : { estado: "aberto", detalhe: erro, erro };
+  if (NOTA_ESPERANDO_SE_EMITIDA.has(status) && conferencia.notaEm) {
+    // A Sefaz pode ter rejeitado e o Bling ter voltado a nota a "pendente" sem o Rise saber: alem do Atualizar, o "Enviar
+    // de novo" (o mesmo Gerar, que reenvia esta nota e nunca cria outra), se a trava deixa.
+    return { estado: "esperando", detalhe: "Aguardando a Sefaz.", ...(bloqueio ? {} : { podeReenviar: true }) };
+  }
+  return bloqueio ?? { estado: "aberto" };
 }
 
 /**
@@ -80,7 +100,12 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   const comoVai = c.comoVai ?? comoVaiSugerido(pedido);
 
   const nota = estadoDaNota({ conferencia: c, nf: pedido?.nf, travas, embalagem, origem });
-  const gerarNF = passo("gerarNF", "Gerar NF", nota.estado, { ...(nota.detalhe && { detalhe: nota.detalhe }), ...(nota.motivo && { motivo: nota.motivo }) });
+  const gerarNF = passo("gerarNF", "Gerar NF", nota.estado, {
+    ...(nota.detalhe && { detalhe: nota.detalhe }),
+    ...(nota.motivo && { motivo: nota.motivo }),
+    ...(nota.erro && { erro: nota.erro }),
+    ...(nota.podeReenviar && { podeReenviar: true }),
+  });
   const notaFeita = nota.estado === "feito";
 
   // Sem embalagem nada mais avanca, mas o que ja foi feito continua feito.

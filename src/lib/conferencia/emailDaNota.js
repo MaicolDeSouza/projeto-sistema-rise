@@ -34,11 +34,16 @@ const EMAIL_VALIDO = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
 
 export const ASSUNTO_DA_NOTA = (numeroDaVenda) => `Nota fiscal da sua compra na 4hobby (Venda ${numeroDaVenda})`;
 
-/** Os e-mails da nota (cadastro do cliente) primeiro, depois os mesmos do aviso de postagem; sem repetir. */
+/**
+ * Os e-mails da nota (cadastro do cliente) primeiro, depois os mesmos do aviso de postagem; sem repetir. Sem os do rastreio,
+ * o 1o VALIDO entre o do canal e o do cliente (revisao final, M-1): pegar o do canal so por estar preenchido deixava um
+ * e-mail invalido do canal esconder o do cliente, e o "Reenviar" depois de corrigir o cadastro nunca chegava.
+ */
 export function destinatariosDaNota(pedido) {
   const cliente = pedido?.cliente ?? {};
   const doRastreio = (cliente.emailsRastreio ?? []).filter(Boolean);
-  const lista = [...(cliente.emailsNotaFiscal ?? []), ...(doRastreio.length ? doRastreio : [pedido?.emailDoComprador || cliente.email])];
+  const doComprador = [pedido?.emailDoComprador, cliente.email].map((email) => String(email ?? "").trim()).find((email) => EMAIL_VALIDO.test(email));
+  const lista = [...(cliente.emailsNotaFiscal ?? []), ...(doRastreio.length ? doRastreio : [doComprador])];
   const vistos = new Set();
   return lista
     .map((email) => String(email ?? "").trim())

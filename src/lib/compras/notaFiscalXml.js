@@ -62,3 +62,16 @@ export function lerXmlDaNfe(texto) {
     emitenteNome: tag(emit, "xNome"),
   };
 }
+
+/**
+ * O destinatario da NF-e (`dest/CNPJ`, `dest/CPF` ou `dest/idEstrangeiro`, e `dest/xNome`): `{ documento, nome }` com o
+ * documento so em digitos, ou null quando o XML nao e de NF-e. Fica fora de `lerXmlDaNfe` para o pedido de compra (que so
+ * olha o emitente) nao mudar de forma. Quem usa: o "Informar nota" da conferencia, que confere se a nota e do comprador.
+ */
+export function destinatarioDaNfe(texto) {
+  const xml = String(texto ?? "");
+  if (!/<(?:[\w-]+:)?infNFe\b/.test(xml)) return null;
+  const dest = bloco(xml, "dest");
+  const documento = tag(dest, "CNPJ") ?? tag(dest, "CPF") ?? tag(dest, "idEstrangeiro");
+  return { documento: documento ? documento.replace(/\D/g, "") || null : null, nome: tag(dest, "xNome") };
+}

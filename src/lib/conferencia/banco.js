@@ -4,7 +4,7 @@ import path from "node:path";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { lerDadosDaEmpresa } from "@/lib/compras/empresa";
-import { lerXmlDaNfe, pareceXml } from "@/lib/compras/notaFiscalXml";
+import { destinatarioDaNfe, lerXmlDaNfe, pareceXml } from "@/lib/compras/notaFiscalXml";
 import { emDinheiro } from "@/lib/dinheiro";
 import { urlDe } from "@/lib/arquivos";
 import { lerCodigoBipado } from "@/lib/etiquetas/codigo";
@@ -19,6 +19,7 @@ import { aplicarPedidoLido } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { NOTA_AUTORIZADA, comoVaiSugerido } from "@/lib/conferencia/passos";
+import { avisoDoReabrir } from "@/lib/conferencia/telaDosPassos";
 import { MENSAGENS_DA_NOTA, emissaoEmCurso } from "@/lib/conferencia/notaBling";
 import { dadosDosPassos, passosDaConferencia } from "@/lib/conferencia/dosPassos";
 import { conferirPacote, linkDaEtiqueta, lerEnvioDoPedido, salvarRascunhoDoPedido } from "@/lib/frete/envios";
@@ -390,19 +391,29 @@ export async function desfazerLinha(linhaId, { login = null } = {}) {
   return responder(resultado, soltas);
 }
 
-/** Reabrir conferencia: tudo volta a pendente e os saquinhos ficam livres. Nao desfaz nota nem etiqueta (entrega 3). */
-export async function reabrirConferencia(conferenciaId, { login = null } = {}) {
+/**
+ * Reabrir conferencia: tudo volta a pendente e os saquinhos ficam livres. Nao desfaz nota nem etiqueta (entrega 3). Com a
+ * nota autorizada ou a etiqueta, pergunta antes (revisao final, I-2): sem `confirmado` devolve `{ ok: false, confirmar }`
+ * com o aviso e nada muda.
+ */
+export async function reabrirConferencia(conferenciaId, { login = null, confirmado = false } = {}) {
   const soltas = [];
   const resultado = await prisma.$transaction(async (tx) => {
     const travada = await conferenciaTravada(tx, String(conferenciaId ?? ""));
     if (travada.erro) return travada;
     const { conferencia } = travada;
+    if (!confirmado) {
+      const pedido = await tx.pedidoDeVenda.findUnique({ where: { id: conferencia.pedido.id }, select: { origem: true, nf: true } });
+      const aviso = avisoDoReabrir({ origem: pedido?.origem, nf: pedido?.nf, envio: await lerEnvioDoPedido(conferencia.pedido.id), etiquetaManual: conferencia.etiquetaManual });
+      if (aviso) return { confirmar: aviso, pedidoId: conferencia.pedido.id };
+    }
     const ids = conferencia.linhas.map((linha) => linha.id);
     await tx.saquinho.updateMany({ where: { linhaDaConferenciaId: { in: ids } }, data: SOLTAR_SAQUINHO });
     await tx.linhaDaConferencia.updateMany({ where: { conferenciaId: conferencia.id }, data: ZERAR_LINHA });
     await acertarSituacao(tx, conferencia.id, login, soltas);
     return { pedidoId: conferencia.pedido.id };
   });
+  if (resultado.confirmar) return { ok: false, confirmar: resultado.confirmar, conferencia: await retrato(resultado.pedidoId) };
   return responder(resultado, soltas);
 }
 
@@ -535,7 +546,46 @@ const MENSAGENS_DO_XML = Object.freeze({
   outraEmpresa: "A nota foi emitida por outro CNPJ, não o da empresa.",
   repetida: "Esta chave já está em outra venda.",
   outraNota: (numero) => `Esta venda já tem a nota ${numero ?? ""} autorizada.`.replace("  ", " "),
+  outroDestinatario: (documento) => `A nota é de outro destinatário${documento ? ` (CPF/CNPJ ${documento})` : ""}, não do comprador desta venda.`,
+  semDestinatario: "O XML não traz o CPF/CNPJ do destinatário para conferir com o comprador desta venda.",
 });
+
+// O documento de quem recebe a nota, com o meio escondido: basta para a pessoa ver que e de outro cliente.
+function documentoMascarado(digitos) {
+  if (digitos.length === 11) return `${digitos.slice(0, 3)}.***.***-${digitos.slice(-2)}`;
+  if (digitos.length === 14) return `${digitos.slice(0, 2)}.***.***/****-${digitos.slice(-2)}`;
+  return null;
+}
+
+// Palavras do nome que nao distinguem ninguem (artigos e o tipo de empresa).
+const PALAVRAS_VAZIAS = new Set(["das", "dos", "ltda", "eireli", "epp", "me", "sa", "comercio", "servicos", "industria"]);
+const palavrasDoNome = (nome) =>
+  String(nome ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((palavra) => palavra.length >= 3 && !PALAVRAS_VAZIAS.has(palavra));
+
+/**
+ * A nota anexada e mesmo do comprador desta venda? (revisao final, I-3). Duas vendas do mesmo kit e do mesmo frete tem o
+ * mesmo total, e a nota de uma iria no e-mail e na etiqueta da outra, com o nome, o CPF e o endereco de outro cliente.
+ * Com o documento do comprador (o do pedido ou o do cliente vinculado) vale so o mesmo documento, em digitos, sem a opcao
+ * de forcar (como o CNPJ do emitente). Sem documento, o nome: recusa so quando nao ha nenhuma palavra em comum (sem
+ * acento, caixa nem espacos), porque o nome do canal varia (apelido, nome do meio). Devolve a frase da recusa ou null.
+ */
+function recusaDoDestinatario(pedido, destinatario) {
+  // O do pedido (o canal) e o do cliente vinculado normalmente sao o mesmo; qualquer um dos dois vale.
+  const doComprador = [pedido.documentoDoComprador, pedido.cliente?.documento].map((d) => String(d ?? "").replace(/\D/g, "")).filter((d) => d.length >= 11);
+  if (doComprador.length) {
+    if (!destinatario?.documento) return MENSAGENS_DO_XML.semDestinatario;
+    return doComprador.includes(destinatario.documento) ? null : MENSAGENS_DO_XML.outroDestinatario(documentoMascarado(destinatario.documento));
+  }
+  const daVenda = palavrasDoNome(pedido.nomeDoComprador ?? pedido.cliente?.nome);
+  const daNota = palavrasDoNome(destinatario?.nome);
+  if (!daVenda.length || !daNota.length) return null;
+  return daNota.some((palavra) => daVenda.includes(palavra)) ? null : MENSAGENS_DO_XML.outroDestinatario(destinatario.documento ? documentoMascarado(destinatario.documento) : null);
+}
 
 /**
  * Os arquivos (XML e PDF) da nota informada a mao que VALEM para a nota atual da venda, ou null. `notaArquivos` carrega a
@@ -570,7 +620,7 @@ const emBytes = (valor) => (valor ? Buffer.from(valor) : null);
 export async function informarNotaPeloXml(conferenciaId, arquivos = {}, { login = null, forcarValor = false, aoAutorizar = async () => {} } = {}) {
   const conferencia = await prisma.conferenciaDeVenda.findUnique({
     where: { id: String(conferenciaId ?? "") },
-    include: { pedido: { select: { id: true, origem: true, total: true, nf: true } } },
+    include: { pedido: { select: { id: true, origem: true, total: true, nf: true, documentoDoComprador: true, nomeDoComprador: true, cliente: { select: { documento: true, nome: true } } } } },
   });
   if (!conferencia) return { ok: false, erro: MENSAGENS_DA_NOTA.naoAchada };
   const { pedido } = conferencia;
@@ -595,6 +645,8 @@ export async function informarNotaPeloXml(conferenciaId, arquivos = {}, { login 
   // O parametro vai pelo template do Prisma ($queryRaw), nunca concatenado.
   const repetida = await prisma.$queryRaw`SELECT "id" FROM "PedidoDeVenda" WHERE "nf"->>'chave' = ${nota.chave} AND "id" <> ${pedido.id} LIMIT 1`;
   if (repetida.length > 0) return refazer(MENSAGENS_DO_XML.repetida);
+  const outroComprador = recusaDoDestinatario(pedido, destinatarioDaNfe(xml.toString("utf8")));
+  if (outroComprador) return refazer(outroComprador);
 
   // Nota autorizada que ja esta na venda so e trocada quando e a mesma chave (informar de novo) ou uma nota informada a mao.
   const guardada = pedido.nf;
@@ -718,7 +770,10 @@ export async function escolherComoVai(conferenciaId, comoVai, { login = null } =
   if (!COMO_VAI.has(comoVai)) return recusar(lido, "Escolha como a venda vai.");
   const presa = comoVai !== "TRANSPORTADORA" ? etiquetaComprada(lido.envio) : null;
   if (presa) return recusar(lido, presa);
-  await prisma.conferenciaDeVenda.update({ where: { id: lido.conferencia.id }, data: { comoVai, comoVaiPor: login } });
+  // A etiqueta impressa e a do Como vai de antes (a do Rise no motoboy, a do Melhor Envio na transportadora): com outro
+  // Como vai ela nao serve, e manter a marca deixava "Imprimir etiqueta" feito sem a etiqueta nova (revisao final, M-6).
+  const trocou = comoVai !== lido.comoVai;
+  await prisma.conferenciaDeVenda.update({ where: { id: lido.conferencia.id }, data: { comoVai, comoVaiPor: login, ...(trocou ? { etiquetaImpressaEm: null, etiquetaImpressaPor: null } : {}) } });
   return responder({ pedidoId: lido.pedido.id });
 }
 
@@ -741,19 +796,28 @@ const semAcento = (texto) => String(texto ?? "").normalize("NFD").replace(/\p{M}
 const palavras = (texto) => semAcento(texto).split(/[^a-z0-9]+/).filter(Boolean);
 
 /**
- * O servico cotado que e o que o cliente comprou, pelo nome (sem caixa nem acento): o nome igual primeiro; depois o que tem
- * TODAS as palavras do nome da cotacao entre as do vendido ("SEDEX Hoje" serve ao SEDEX). Nunca por pedaco de palavra: o PAC
- * esta dentro de "Package" e nao e o mesmo servico.
+ * O servico cotado que e o que o cliente comprou, pelo nome (sem caixa nem acento), ou null (R17: nunca escolher por conta
+ * propria). Revisao final, I-4: o cliente pagou um PRAZO, entao
+ *  - quando a venda diz a transportadora, a cotada tem de ser a mesma ("Express" da Loggi nao e o da Jadlog);
+ *  - vale o nome igual (com ou sem a transportadora na frente: "Correios PAC");
+ *  - o nome da cotacao contido no vendido so vale se o que SOBRA no vendido e o nome da transportadora cotada. Sobra que e
+ *    numero ou outro qualificador ("SEDEX 10", "SEDEX Hoje", "Jadlog Express") e outro servico, e cai na recusa.
+ * Nunca por pedaco de palavra: o PAC esta dentro de "Package" e nao e o mesmo servico.
  */
-function servicoVendido(servicos, vendido) {
+function servicoVendido(servicos, vendido, transportadoraVendida) {
   const alvo = palavras(vendido);
   if (!alvo.length) return null;
+  const daVenda = palavras(transportadoraVendida);
+  const mesmaTransportadora = (s) => !daVenda.length || palavras(s.transportadora).some((palavra) => daVenda.includes(palavra));
+  const candidatos = servicos.filter(mesmaTransportadora);
   const igual = (lista) => lista.length === alvo.length && lista.every((palavra, posicao) => palavra === alvo[posicao]);
   return (
-    servicos.find((s) => igual(palavras(s.servicoNome)) || igual(palavras(`${s.transportadora ?? ""} ${s.servicoNome ?? ""}`))) ??
-    servicos.find((s) => {
+    candidatos.find((s) => igual(palavras(s.servicoNome)) || igual(palavras(`${s.transportadora ?? ""} ${s.servicoNome ?? ""}`))) ??
+    candidatos.find((s) => {
       const nome = palavras(s.servicoNome);
-      return nome.length > 0 && nome.every((palavra) => alvo.includes(palavra));
+      if (!nome.length || !nome.every((palavra) => alvo.includes(palavra))) return false;
+      const transportadora = palavras(s.transportadora);
+      return alvo.filter((palavra) => !nome.includes(palavra)).every((sobra) => transportadora.includes(sobra));
     }) ??
     null
   );
@@ -808,7 +872,7 @@ export async function prepararEtiquetaDaConferencia(conferenciaId, { login = nul
     // So o servico que o cliente comprou (a Azul Cargo nao se compra pela API): escolher outro seria mandar mais lento ou mais
     // caro sem ninguem ver. Sem servico igual, a pessoa escolhe na cotacao da venda.
     const compraveis = cotacao.atendem.filter((item) => servicoCompravel({ transportadora: item.transportadora }).ok);
-    servico = servicoVendido(compraveis, pedido.envio?.servico);
+    servico = servicoVendido(compraveis, pedido.envio?.servico, pedido.envio?.transportadora);
     if (!servico) return { ...(await recusar(lido, SEM_SERVICO_VENDIDO)), link: `/pedidos/${pedido.id}?aba=envio` };
     cotadoEm = cotacao.cotadoEm;
   }

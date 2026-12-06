@@ -43,11 +43,17 @@ export function avisoDoEmail(nota) {
   return null;
 }
 
-/** O menu ⋮ do passo 1: sem a nota feita, achar a nota emitida fora do Rise (Buscar) ou anexar o XML (Informar). */
+/**
+ * O menu ⋮ do passo 1: sem a nota feita, achar a nota emitida fora do Rise (Buscar) ou anexar o XML (Informar). Na
+ * "incerta" de um gerar-nfe sem resposta (sem `notaEm`), tambem o "Conferi no Bling: não há nota" (revisao final, I-5): o
+ * Verificar sem nota nao libera o Gerar, e esta e a saida quando o painel do Bling mostra que nao ha nota.
+ */
 export function opcoesDaNota(passo, { canal, nota } = {}) {
   if (!passo) return [];
   if (passo.estado === "feito") return podeReenviarEmail(canal, nota) ? ["reenviarEmail"] : [];
-  return ["buscarNota", "informarNota"];
+  // So o "Gerar NF" do Bling deixa a venda "incerta"; o servidor confere a origem de novo.
+  const semNota = passo.estado === "incerta" && nota?.incerta && !nota?.em;
+  return ["buscarNota", "informarNota", ...(semNota ? ["semNotaNoBling"] : [])];
 }
 
 /**
@@ -58,6 +64,25 @@ export function podeInformarEtiqueta(passo, { canal, comoVai } = {}) {
   if (!passo || passo.id !== "gerarEtiqueta") return false;
   if (canal === "MERCADO_LIVRE" || comoVai !== "TRANSPORTADORA") return false;
   return passo.estado !== "feito";
+}
+
+// Onde se cancela a nota de cada canal (o Rise nunca cancela nota).
+const PAINEL_DA_NOTA = { BLING: "no painel do Bling", LOJA_INTEGRADA: "no painel da Loja Integrada", MERCADO_LIVRE: "no Mercado Livre" };
+// Etiqueta do Melhor Envio que ja custou: o reabrir nao a cancela.
+const ETIQUETA_PAGA = new Set(["A_POSTAR", "POSTADO"]);
+
+/**
+ * O aviso do "Reabrir conferência" quando a venda ja tem a nota autorizada ou a etiqueta (comprada no Rise ou informada a
+ * mao), ou null (revisao final, I-2). Reabrir para trocar um item nao mexe na nota nem na etiqueta: sem o aviso, quem
+ * reabre acha que a nota acompanha a troca.
+ */
+export function avisoDoReabrir({ origem, nf, envio, etiquetaManual } = {}) {
+  const temEtiqueta = ETIQUETA_PAGA.has(envio?.status) || Boolean(etiquetaManual);
+  if (notaAutorizada(nf)) {
+    const numero = nf?.numero ? ` ${nf.numero}` : "";
+    return `Esta venda já tem a nota${numero}${temEtiqueta ? " e a etiqueta" : ""}. Reabrir não muda a nota: para corrigir, cancele ${PAINEL_DA_NOTA[origem] ?? "no painel do canal"}.`;
+  }
+  return temEtiqueta ? "Esta venda já tem a etiqueta. Reabrir não muda a etiqueta: para trocar, cancele a etiqueta antes." : null;
 }
 
 /** "Como vai" so aparece fora do ML (lá todo envio e pela etiqueta do proprio ML). */

@@ -6,6 +6,7 @@ import { ChevronRight, Circle, CircleCheck, ExternalLink, Loader2, Mail, MoreVer
 import {
   atualizarNotaAcao,
   buscarNotaAcao,
+  confirmarSemNotaNoBlingAcao,
   emitirNotaAcao,
   escolherComoVaiAcao,
   imprimirEtiquetaAcao,
@@ -156,7 +157,8 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
   };
 
   const comMenuDaNota = opcoesDaNota(passo("gerarNF"), { canal, nota });
-  const erroDaNota = passo("gerarNF")?.estado === "aberto" ? passo("gerarNF").detalhe : null;
+  // O erro da nota aparece mesmo com o passo fechado pela trava (revisao final, I-1): so o botao de retomar segue a trava.
+  const erroDaNota = passo("gerarNF")?.erro ?? (passo("gerarNF")?.estado === "aberto" ? passo("gerarNF").detalhe : null);
   const avisoEmail = passo("gerarNF")?.estado === "feito" ? avisoDoEmail(nota) : null;
 
   // Funcoes, nao componentes: um componente declarado aqui dentro seria outro a cada render e remontaria o botao.
@@ -190,6 +192,13 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
             {agindo === "atualizar" && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
             Atualizar
           </button>
+          {/* A Sefaz pode ter rejeitado e o Bling ter voltado a nota a pendente: o Gerar reenvia ESTA nota, nunca cria outra. */}
+          {p.podeReenviar && (
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={() => agir("gerarNF", () => emitirNotaAcao(id))} disabled={ocupado} title="Reenvia esta mesma nota à Sefaz" className={BOTAO_DISCRETO}>
+              {agindo === "gerarNF" && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
+              Enviar de novo
+            </button>
+          )}
         </span>
       );
     }
@@ -225,7 +234,9 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
             ? { rotulo: "Buscar nota", aoClicar: () => agir("buscarNota", () => buscarNotaAcao(id), (r) => r.ok && !r.achou && setAviso("Nenhuma nota autorizada no canal.")) }
             : opcao === "informarNota"
               ? { rotulo: "Informar nota", aoClicar: () => setJanela("informarNota") }
-              : { rotulo: "Reenviar e-mail", aoClicar: reenviarEmail },
+              : opcao === "semNotaNoBling"
+                ? { rotulo: "Conferi no Bling: não há nota", aoClicar: () => setJanela("semNotaNoBling") }
+                : { rotulo: "Reenviar e-mail", aoClicar: reenviarEmail },
         ),
       ];
       return (
@@ -365,6 +376,15 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
           }}
         />
       )}
+      {janela === "semNotaNoBling" && (
+        <ConfirmarSemNota
+          aoCancelar={fecharJanela}
+          aoConfirmar={() => {
+            setJanela(null);
+            agir("semNotaNoBling", () => confirmarSemNotaNoBlingAcao(id), (r) => r.ok && r.achou && setAviso("A nota apareceu no Bling e foi gravada."));
+          }}
+        />
+      )}
       {janela === "informarNota" && (
         <JanelaInformarNota
           aoEnviar={(dados) => chamar("informarNota", () => informarNotaAcao(id, dados))}
@@ -476,6 +496,50 @@ function useEnterDeliberado(desde) {
     marcas.current.ultimaTeclaEm = agora;
     return deliberado;
   }, []);
+}
+
+/**
+ * "Conferi no Bling: não há nota" (revisao final, I-5): libera o Gerar depois de um gerar-nfe sem resposta. Se a pessoa se
+ * enganar e a nota existir, sai a 2a nota fiscal: o Cancelar tem o foco (o Enter do leitor cai nele) e o texto diz o risco.
+ */
+function ConfirmarSemNota({ aoConfirmar, aoCancelar }) {
+  const cancelarRef = useRef(null);
+  const cancelar = useRef(aoCancelar);
+  useEffect(() => {
+    cancelar.current = aoCancelar;
+  });
+  useEffect(() => {
+    cancelarRef.current?.focus();
+    // Esc na captura e parado ali: cancela so esta janela, nao a de conferir.
+    function tecla(evento) {
+      if (evento.key !== "Escape") return;
+      evento.stopPropagation();
+      evento.preventDefault();
+      cancelar.current();
+    }
+    window.addEventListener("keydown", tecla, true);
+    return () => window.removeEventListener("keydown", tecla, true);
+  }, []);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 text-texto" {...propsDoFundo(aoCancelar)}>
+      <section role="alertdialog" aria-modal="true" aria-labelledby="sem-nota-titulo" aria-describedby="sem-nota-texto" className="w-full max-w-sm rounded-lg border border-borda bg-superficie p-5 shadow-2xl">
+        <h3 id="sem-nota-titulo" className="font-semibold text-balance">
+          Não há nota desta venda no Bling?
+        </h3>
+        <p id="sem-nota-texto" className="mt-1 text-sm text-pretty text-suave">
+          Confira no painel do Bling antes. Se houver nota e o Rise gerar outra, saem duas notas fiscais.
+        </p>
+        <div className="mt-4 flex justify-end gap-2">
+          <button ref={cancelarRef} type="button" onClick={aoCancelar} className="min-h-9 rounded-md px-3 text-sm font-medium text-suave transition-colors hover:bg-fundo hover:text-texto">
+            Cancelar
+          </button>
+          <button type="button" onClick={aoConfirmar} className={BOTAO_PRINCIPAL}>
+            Não há nota
+          </button>
+        </div>
+      </section>
+    </div>
+  );
 }
 
 /** A confirmacao do "Gerar NF": o total e os itens que vao na nota. O Enter deliberado confirma (R19), Esc cancela. */

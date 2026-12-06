@@ -385,6 +385,26 @@ try {
     conferir("nota incerta vence o aberto", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["incerta", "Não sei se o Bling criou a nota."]);
     conferir("nota incerta não vence a nota feita", por(passos(conf({ notaIncerta: true }), pedidoBling({ nf: nota() })), "gerarNF").estado, "feito");
 
+    // Revisao final I-1: o "pendente + notaEm" nao esconde a rejeicao, a nota perdida (R10) nem o Verificar.
+    const FECHADA = { nota: { ok: false, motivo: "Emissão de nota desligada (NFE_EMISSAO)." }, etiqueta: { ok: true } };
+    r = passos(conf({ notaEm: agora, notaErro: "Rejeição 778: Informado NCM inexistente" }), pedidoBling({ nf: nota("pendente") }));
+    conferir("I-1: rejeição com a nota de volta a pendente mostra o erro e o retomar", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe, por(r, "gerarNF").erro], ["aberto", "Rejeição 778: Informado NCM inexistente", "Rejeição 778: Informado NCM inexistente"]);
+    r = passos(conf({ notaEm: agora, notaErro: "Rejeição 778: Informado NCM inexistente" }), pedidoBling({ nf: nota("pendente") }), null, FECHADA);
+    conferir("I-1: rejeição com a trava fechada: fechado, mas o erro aparece", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo, por(r, "gerarNF").erro], ["fechado", "Emissão de nota desligada (NFE_EMISSAO).", "Rejeição 778: Informado NCM inexistente"]);
+    const PERDIDA_TXT = "O Rise já enviou uma nota desta venda e não a acha no Bling. Confira no painel do Bling e use Buscar nota.";
+    r = passos(conf({ notaEm: agora, notaIncerta: true, notaErro: PERDIDA_TXT }), pedidoBling({ nf: nota("pendente") }));
+    conferir("I-1: nota perdida com o pedido ainda pendente: Verificar com a saída do R10", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["incerta", PERDIDA_TXT]);
+    r = passos(conf({ notaEm: agora, notaErro: PERDIDA_TXT }), pedidoBling({ nf: nota("pendente") }));
+    conferir("I-1: nota perdida depois do Verificar: a saída do R10 continua à vista", [por(r, "gerarNF").estado, por(r, "gerarNF").erro], ["aberto", PERDIDA_TXT]);
+    r = passos(conf({ notaIncerta: true }), pedidoBling(), null, FECHADA);
+    conferir("I-1: incerta com a trava fechada ainda mostra o Verificar", por(r, "gerarNF").estado, "incerta");
+    r = passos(conf({ notaEm: agora }), pedidoBling({ nf: nota("pendente") }));
+    conferir("I-1: pendente com notaEm sem erro: esperando e com o retomar da mesma nota", [por(r, "gerarNF").estado, por(r, "gerarNF").podeReenviar], ["esperando", true]);
+    r = passos(conf({ notaEm: agora }), pedidoBling({ nf: nota("pendente") }), null, FECHADA);
+    conferir("I-1: pendente com notaEm e a trava fechada: esperando sem o retomar", [por(r, "gerarNF").estado, por(r, "gerarNF").podeReenviar], ["esperando", undefined]);
+    r = passos(conf({ notaEm: agora, notaIncerta: true }), pedidoBling({ nf: nota("enviada_aguardando_protocolo") }));
+    conferir("I-1: a Sefaz processando continua na frente", por(r, "gerarNF").estado, "esperando");
+
     r = passos(conf({ notaImpressaEm: agora, etiquetaManual: { codigo: "AB123" } }), pedidoBling({ nf: nota() }));
     conferir("etiqueta informada à mão: gerarEtiqueta feito e a impressão já feita fora do Rise", [por(r, "gerarEtiqueta").estado, por(r, "gerarEtiqueta").detalhe, por(r, "imprimirEtiqueta").estado, por(r, "imprimirEtiqueta").detalhe], ["feito", "Etiqueta informada à mão", "feito", "Já impressa fora do Rise"]);
 
@@ -791,8 +811,11 @@ try {
       conferir("depois do Verificar: reenvia a mesma", [r2.ok, gerou(falso), enviou(falso), falso.estado.notas.size, (await nfDe(v))?.status], [true, 1, 1, 1, "autorizada"]);
     }
 
-    // Tempo esgotado sem a nota criada: o Verificar confirma que nao ha nota e libera o Gerar
+    // Tempo esgotado sem a nota aparecer (revisao final, I-5): o gerar-nfe pode ter criado a nota sem o pedido do Bling a
+    // mostrar ainda. O Verificar sem nota NAO libera o Gerar (seria a 2a nota fiscal); so a confirmacao explicita "Conferi
+    // no painel do Bling: nao ha nota" (que ainda le o Bling antes), o Buscar ou o Informar tiram a marca.
     {
+      const { confirmarSemNotaNoBling } = await import("../src/lib/conferencia/notaBling.js");
       const v = await vendaBling();
       const falso = criarBlingFalso({
         pedidosDeVenda: [noBling(v.blingId)],
@@ -800,9 +823,39 @@ try {
       });
       await emitir(v, falso);
       const verificar = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
-      conferir("Verificar sem nota: libera", [verificar.ok, verificar.achou, (await confDe(v)).notaIncerta], [true, false, false]);
+      const c = await confDe(v);
+      conferir("I-5: Verificar sem nota mantém a marca do gerar-nfe sem resposta", [verificar.ok, verificar.achou, c.notaIncerta, c.notaErro], [true, false, true, M.semResposta]);
+      const antes = posts(falso);
+      const recusa = await emitir(v, falso);
+      conferir("I-5: o Gerar segue recusado, sem POST", [recusa.ok, recusa.erro, posts(falso) - antes], [false, M.verifiqueAntes, 0]);
+      const deNovo = await atualizarNotaDaConferencia(v.conferenciaId, { bling: falso });
+      conferir("I-5: o 2º Verificar sem nota também não apaga", [deNovo.achou, (await confDe(v)).notaIncerta], [false, true]);
+      const conferi = await confirmarSemNotaNoBling(v.conferenciaId, { login: "zz", bling: falso });
+      const depois = await confDe(v);
+      conferir("I-5: Conferi no painel: sem nota, a marca sai sem escrever no Bling", [conferi.ok, conferi.achou, depois.notaIncerta, depois.notaErro, posts(falso) - antes], [true, false, false, null, 0]);
       const r = await emitir(v, falso);
       conferir("Gerar depois: uma nota só", [r.ok, falso.estado.notas.size, (await nfDe(v))?.status], [true, 1, "autorizada"]);
+    }
+
+    // I-5: o "Conferi no painel" le o Bling antes; se a nota apareceu, ela e gravada (e a do gerar-nfe perdido e retomada)
+    {
+      const { confirmarSemNotaNoBling } = await import("../src/lib/conferencia/notaBling.js");
+      const v = await vendaBling();
+      const falso = criarBlingFalso({
+        pedidosDeVenda: [noBling(v.blingId)],
+        falhas: [{ metodo: "POST", caminho: `/pedidos/vendas/${v.blingId}/gerar-nfe`, lancar: "Falha ao chamar https://api.bling.com.br/Api/v3/pedidos/vendas/1/gerar-nfe: This operation was aborted", processar: true, vezes: 1 }],
+      });
+      await emitir(v, falso);
+      const conferi = await confirmarSemNotaNoBling(v.conferenciaId, { login: "zz", bling: falso });
+      conferir("I-5: Conferi no painel com a nota no Bling: grava a nota e não libera outra", [conferi.ok, conferi.achou, (await confDe(v)).notaIncerta, (await nfDe(v))?.status], [true, true, false, "pendente"]);
+      const r = await emitir(v, falso);
+      conferir("I-5: o Gerar seguinte retoma a mesma nota", [r.ok, gerou(falso), falso.estado.notas.size], [true, 1, 1]);
+
+      // Com `notaEm` (o Rise ja enviou uma nota), a confirmacao nao vale: a saida e o Buscar/Informar (R8/R10)
+      const enviada = await vendaBling({ conferencia: { notaEm: new Date(), notaOrigem: "RISE", notaIncerta: true, notaErro: M.perdida } });
+      const falsoE = criarBlingFalso({ pedidosDeVenda: [noBling(enviada.blingId)] });
+      const recusada = await confirmarSemNotaNoBling(enviada.conferenciaId, { login: "zz", bling: falsoE });
+      conferir("I-5: com notaEm a confirmação é recusada e nada muda", [recusada.ok, recusada.erro, (await confDe(enviada)).notaIncerta], [false, M.perdida, true]);
     }
 
     // O pedido do Bling nao mostra a nota depois do gerar-nfe (nao medido): o id gravado no pedido do Rise segura
@@ -1029,8 +1082,10 @@ try {
           CHAVES.push(c);
           return c;
         };
-        const xmlDe = ({ chave, numero = "4521", serie = "1", cnpj = cnpjDaEmpresa, valor = "150.00" }) =>
-          Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${chave}" versao="4.00"><ide><serie>${serie}</serie><nNF>${numero}</nNF><dhEmi>2026-12-06T10:00:00-03:00</dhEmi></ide><emit><CNPJ>${cnpj}</CNPJ><xNome>4HOBBY</xNome></emit><total><ICMSTot><vNF>${valor}</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`);
+        // `dest` (opcional): { cpf | cnpj, nome } do destinatario da nota (revisao final, I-3).
+        const destDe = (dest) => (dest ? `<dest>${dest.cnpj ? `<CNPJ>${dest.cnpj}</CNPJ>` : ""}${dest.cpf ? `<CPF>${dest.cpf}</CPF>` : ""}${dest.nome ? `<xNome>${dest.nome}</xNome>` : ""}<enderDest><xLgr>Rua A</xLgr></enderDest></dest>` : "");
+        const xmlDe = ({ chave, numero = "4521", serie = "1", cnpj = cnpjDaEmpresa, valor = "150.00", dest = null }) =>
+          Buffer.from(`<?xml version="1.0" encoding="UTF-8"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${chave}" versao="4.00"><ide><serie>${serie}</serie><nNF>${numero}</nNF><dhEmi>2026-12-06T10:00:00-03:00</dhEmi></ide><emit><CNPJ>${cnpj}</CNPJ><xNome>4HOBBY</xNome></emit>${destDe(dest)}<total><ICMSTot><vNF>${valor}</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`);
         const pdfOk = Buffer.from("%PDF-1.4\n% zz\n");
         const comTotal = async (v, total = 150) => {
           await prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { total } });
@@ -1051,6 +1106,11 @@ try {
             conferir("informar: origem MANUAL, quem, quando, sem erro", [c.notaOrigem, c.notaPor, c.notaEm !== null, c.notaErro, c.notaIncerta], ["MANUAL", "zz", true, null, false]);
             conferir("informar: arquivos gravados e o aviso do PDF", [existsSync(`dados/notas/${chave}.xml`), existsSync(`dados/notas/${chave}.pdf`), c.notaArquivos?.xml, c.notaArquivos?.pdf, r.aviso], [true, false, `dados/notas/${chave}.xml`, null, "PDF não informado."]);
             conferir("informar: gancho do e-mail uma vez", ganchos, [v.conferenciaId]);
+
+            // I-5: o Informar tira a marca do gerar-nfe sem resposta (a nota existe: a que a pessoa anexou)
+            const marcada = await comTotal(await vendaBling({ conferencia: { notaIncerta: true, notaErro: "marca do gerar-nfe sem resposta" } }));
+            const rm = await informar(marcada, { xml: xmlDe({ chave: chaveNova(90) }) });
+            conferir("I-5: Informar nota tira a marca do gerar-nfe sem resposta", [rm.ok, (await confDe(marcada)).notaIncerta, (await confDe(marcada)).notaErro], [true, false, null]);
 
             // A leitura de 5 min do pedido (sem nota no canal) nao apaga a nota informada a mao, que nao tem idExterno
             const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId)] });
@@ -1082,6 +1142,38 @@ try {
             const vml = await comTotal(await vendaBling({ origem: "MERCADO_LIVRE" }));
             const rml = await informar(vml, { xml: xmlDe({ chave: chaveNova(3) }) });
             conferir("informar ML: grava e não dispara o e-mail", [rml.ok, (await nfDe(vml))?.origem, ganchos.length - antes], [true, "MERCADO_LIVRE", 1]);
+          }
+
+          // I-3: o XML de OUTRA venda do mesmo total (outro comprador) e recusado, sem gravar nada
+          {
+            const comDoc = await comTotal(await vendaBling());
+            await prisma.pedidoDeVenda.update({ where: { id: comDoc.pedidoId }, data: { documentoDoComprador: "123.456.789-09", nomeDoComprador: "José da Silva" } });
+            const chaveOutra = chaveNova(91);
+            const r = await informar(comDoc, { xml: xmlDe({ chave: chaveOutra, dest: { cpf: "98765432100", nome: "MARIA SOUZA" } }) });
+            conferir("I-3: mesmo total, outro CPF: recusa e nada grava", [r.ok, r.erro, await nfDe(comDoc), existsSync(`dados/notas/${chaveOutra}.xml`)], [false, "A nota é de outro destinatário (CPF/CNPJ 987.***.***-00), não do comprador desta venda.", null, false]);
+            const semDest = await informar(comDoc, { xml: xmlDe({ chave: chaveNova(92) }) });
+            conferir("I-3: venda com CPF e XML sem destinatário: recusa", [semDest.ok, await nfDe(comDoc)], [false, null]);
+            const certo = await informar(comDoc, { xml: xmlDe({ chave: chaveNova(93), dest: { cpf: "12345678909", nome: "JOSE DA SILVA" } }) });
+            conferir("I-3: mesmo comprador (CPF só com dígitos): aceita", [certo.ok, (await nfDe(comDoc))?.numero], [true, "4521"]);
+
+            // Sem documento na venda: o nome, sem acento, caixa nem espacos
+            const semDoc = await comTotal(await vendaBling());
+            await prisma.pedidoDeVenda.update({ where: { id: semDoc.pedidoId }, data: { nomeDoComprador: "Ana  Lúcia Prado" } });
+            const nomeOutro = await informar(semDoc, { xml: xmlDe({ chave: chaveNova(94), dest: { cpf: "11122233344", nome: "CARLOS PEREIRA" } }) });
+            conferir("I-3: sem documento, nome de outra pessoa: recusa", [nomeOutro.ok, /outro destinatário/.test(nomeOutro.erro ?? ""), await nfDe(semDoc)], [false, true, null]);
+            const nomeIgual = await informar(semDoc, { xml: xmlDe({ chave: chaveNova(95), dest: { cpf: "11122233344", nome: "ANA LUCIA PRADO" } }) });
+            conferir("I-3: sem documento, o mesmo nome sem acento: aceita", nomeIgual.ok, true);
+
+            // O documento do cliente vinculado tambem vale
+            const doCliente = await comTotal(await vendaBling());
+            const cliente = await prisma.cliente.create({ data: { nome: "ZZ-CONF Cliente", tipoPessoa: "JURIDICA", documento: "00.000.000/0099-99" } });
+            await prisma.pedidoDeVenda.update({ where: { id: doCliente.pedidoId }, data: { clienteId: cliente.id } });
+            const outraEmpresa = await informar(doCliente, { xml: xmlDe({ chave: chaveNova(96), dest: { cnpj: "99888777000166", nome: "ZZ-CONF Cliente" } }) });
+            conferir("I-3: CNPJ do cliente vinculado diferente: recusa", outraEmpresa.ok, false);
+            const mesma = await informar(doCliente, { xml: xmlDe({ chave: chaveNova(97), dest: { cnpj: "00000000009999", nome: "ZZ-CONF Cliente" } }) });
+            conferir("I-3: CNPJ do cliente vinculado igual: aceita", mesma.ok, true);
+            await prisma.pedidoDeVenda.update({ where: { id: doCliente.pedidoId }, data: { clienteId: null } });
+            await prisma.cliente.delete({ where: { id: cliente.id } });
           }
 
           // Recusas
@@ -1227,6 +1319,10 @@ try {
             conferir("destinatários: nota, rastreio, comprador, sem repetir", destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: { email: "c@x.test", emailsRastreio: [], emailsNotaFiscal: ["n@x.test", "A@X.test"] } }), ["n@x.test", "A@X.test"].slice(0, 2).concat(["a@x.test"]).filter((e, i, l) => l.findIndex((x) => x.toLowerCase() === e.toLowerCase()) === i));
             conferir("destinatários: o rastreio vale no lugar do comprador", destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: { email: "c@x.test", emailsRastreio: ["r@x.test"], emailsNotaFiscal: [] } }), ["r@x.test"]);
             conferir("destinatários: inválido sai, sem cliente usa o comprador", [destinatariosDaNota({ emailDoComprador: "isto nao e email", cliente: null }), destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: null })], [[], ["a@x.test"]]);
+            // M-1: o e-mail do canal invalido nao esconde o do cliente corrigido (o Reenviar depois de corrigir o cadastro)
+            conferir("M-1: e-mail do canal inválido, vale o do cliente", destinatariosDaNota({ emailDoComprador: "cliente@@canal", cliente: { email: "certo@cliente.test", emailsRastreio: [], emailsNotaFiscal: [] } }), ["certo@cliente.test"]);
+            conferir("M-1: os dois válidos: o do canal primeiro, um só", destinatariosDaNota({ emailDoComprador: "a@x.test", cliente: { email: "c@x.test", emailsRastreio: [], emailsNotaFiscal: [] } }), ["a@x.test"]);
+            conferir("M-1: nenhum válido: ninguém (SEM_EMAIL)", destinatariosDaNota({ emailDoComprador: "x", cliente: { email: "y@", emailsRastreio: [], emailsNotaFiscal: [] } }), []);
             const v = await vendaComNota({ email: null, cliente: { nome: "ZZ-CONF Cliente", tipoPessoa: "JURIDICA", emailsNotaFiscal: ["nota@empresa.test", "fiscal@empresa.test"] } });
             const t = falsoDeEmail();
             await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: baixador(LINKS), travas: ABERTA });
@@ -1589,6 +1685,13 @@ try {
           const motoboy = await escolherComoVai(comEtiqueta.conferenciaId, "MOTOBOY", { login: "ana" });
           conferir("como vai: com etiqueta comprada não vai a motoboy", motoboy.erro, "Cancele a etiqueta antes.");
           conferir("como vai: continuar na transportadora vale", (await escolherComoVai(comEtiqueta.conferenciaId, "TRANSPORTADORA", { login: "ana" })).ok, true);
+          // M-6: a etiqueta do Rise impressa como MOTOBOY nao vale para a TRANSPORTADORA (a etiqueta e outra)
+          const impressa = await venda({ conferencia: { notaImpressaEm: new Date(), comoVai: "MOTOBOY", etiquetaImpressaEm: new Date(), etiquetaImpressaPor: "ana" } });
+          const mesma = await escolherComoVai(impressa.conferenciaId, "MOTOBOY", { login: "ana" });
+          conferir("M-6: o mesmo Como vai mantém a etiqueta impressa", [mesma.ok, (await confDe(impressa)).etiquetaImpressaPor], [true, "ana"]);
+          const trocou = await escolherComoVai(impressa.conferenciaId, "TRANSPORTADORA", { login: "ana" });
+          const ct = await confDe(impressa);
+          conferir("M-6: trocar o Como vai zera a etiqueta impressa e o passo volta", [trocou.ok, ct.etiquetaImpressaEm, ct.etiquetaImpressaPor, passo(trocou, "imprimirEtiqueta")?.estado], [true, null, null, "fechado"]);
           const cancelada = await venda();
           await envioRise(cancelada, { status: "CANCELADO" });
           conferir("como vai: etiqueta cancelada não prende", (await escolherComoVai(cancelada.conferenciaId, "RETIRADA", { login: "ana" })).ok, true);
@@ -1618,6 +1721,29 @@ try {
           const semServico = await venda({ conferencia: { notaImpressaEm: new Date() } });
           const rn = await prepararEtiquetaDaConferencia(semServico.conferenciaId, { login: "ana", travas: travasAbertas });
           conferir("preparar: venda sem serviço também não escolhe", [rn.ok, rn.link, await prisma.envio.count({ where: { pedidoDeVendaId: semServico.pedidoId } })], [false, `/pedidos/${semServico.pedidoId}?aba=envio`, 0]);
+          // I-4: "SEDEX" cotado nao serve ao "SEDEX 10" vendido (outro prazo), nem o "Express" de outra transportadora ao
+          // "Jadlog Express": sem casar, a recusa de sempre (R17)
+          const sedex10 = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "SEDEX 10", transportadora: "Correios" } });
+          const r10 = await prepararEtiquetaDaConferencia(sedex10.conferenciaId, { login: "ana", travas: travasAbertas });
+          conferir("I-4: venda SEDEX 10 não recebe o SEDEX", [r10.ok, r10.erro, await prisma.envio.count({ where: { pedidoDeVendaId: sedex10.pedidoId } })], [false, "Escolha o serviço na cotação do frete da venda.", 0]);
+          const hoje = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Sedex Hoje" } });
+          conferir("I-4: venda SEDEX Hoje não recebe o SEDEX", (await prepararEtiquetaDaConferencia(hoje.conferenciaId, { login: "ana", travas: travasAbertas })).ok, false);
+          const cotarAntes = ME.cotar;
+          ME.cotar = async () => [{ servicoId: "31", servicoNome: "Express", transportadora: "Loggi", preco: 18, prazoDias: 2, motivoDaRecusa: null }, ...servicos];
+          try {
+            const jadExpress = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Jadlog Express" } });
+            conferir("I-4: Jadlog Express vendido não recebe o Express da Loggi", (await prepararEtiquetaDaConferencia(jadExpress.conferenciaId, { login: "ana", travas: travasAbertas })).ok, false);
+            const outraTransp = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Express", transportadora: "Jadlog" } });
+            conferir("I-4: o mesmo nome em outra transportadora não casa", (await prepararEtiquetaDaConferencia(outraTransp.conferenciaId, { login: "ana", travas: travasAbertas })).ok, false);
+            const loggi = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Express", transportadora: "Loggi" } });
+            const rl = await prepararEtiquetaDaConferencia(loggi.conferenciaId, { login: "ana", travas: travasAbertas });
+            conferir("I-4: igual no nome e na transportadora casa", [rl.ok, rl.servico], [true, "Express"]);
+            const comCorreios = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Correios PAC" } });
+            const rc = await prepararEtiquetaDaConferencia(comCorreios.conferenciaId, { login: "ana", travas: travasAbertas });
+            conferir("I-4: o nome da transportadora junto do serviço ainda casa", [rc.ok, rc.servico], [true, "PAC"]);
+          } finally {
+            ME.cotar = cotarAntes;
+          }
           const azul = await venda({ conferencia: { notaImpressaEm: new Date() }, envio: { servico: "Azul" } });
           conferir("preparar: serviço que não se compra pela API não é escolhido", (await prepararEtiquetaDaConferencia(azul.conferenciaId, { login: "ana", travas: travasAbertas })).ok, false);
         }
@@ -1820,11 +1946,23 @@ try {
           const em = new Date();
           const v = await venda({ conferencia: { notaOrigem: "RISE", notaPor: "ana", notaEm: em, notaImpressaPor: "ana", notaImpressaEm: em, comoVai: "TRANSPORTADORA", comoVaiPor: "ana", etiquetaImpressaPor: "ana", etiquetaImpressaEm: em, etiquetaManual: { rastreio: "ZZ9", transportadora: null, por: "ana", em: em.toISOString() }, emailDaNotaResultado: "ENVIADO" } });
           const antes = await confDe(v);
-          const r = await reabrirConferencia(v.conferenciaId, { login: "zz" });
+          // I-2: com a nota (e a etiqueta) o Reabrir pergunta antes, e sem a confirmacao nada muda
+          const pergunta = await reabrirConferencia(v.conferenciaId, { login: "zz" });
+          conferir("I-2: reabrir com a nota pergunta antes e não reabre", [pergunta.ok, pergunta.confirmar, (await confDe(v)).situacao, (await confDe(v)).embalagemId === antes.embalagemId], [false, "Esta venda já tem a nota 4182 e a etiqueta. Reabrir não muda a nota: para corrigir, cancele no painel do Bling.", "CONCLUIDA", true]);
+          const r = await reabrirConferencia(v.conferenciaId, { login: "zz", confirmado: true });
           const depois = await confDe(v);
           const iguais = ["notaOrigem", "notaPor", "notaEm", "notaImpressaPor", "notaImpressaEm", "comoVai", "comoVaiPor", "etiquetaImpressaPor", "etiquetaImpressaEm", "emailDaNotaResultado"].every((k) => JSON.stringify(antes[k]) === JSON.stringify(depois[k]));
           conferir("reabrir: as colunas da nota, do Como vai e da etiqueta ficam", [r.ok, iguais, depois.etiquetaManual?.rastreio, (await nfDe(v))?.numero], [true, true, "ZZ9", "4182"]);
           conferir("reabrir: só a embalagem sai", [depois.embalagemId, depois.situacao], [null, "ABERTA"]);
+
+          // I-2: só a etiqueta comprada também pergunta; sem nota nem etiqueta reabre direto
+          const soEtiqueta = await venda({ nf: null });
+          await envioRise(soEtiqueta);
+          const pe = await reabrirConferencia(soEtiqueta.conferenciaId, { login: "zz" });
+          conferir("I-2: só a etiqueta comprada pergunta", [pe.ok, pe.confirmar, (await confDe(soEtiqueta)).situacao], [false, "Esta venda já tem a etiqueta. Reabrir não muda a etiqueta: para trocar, cancele a etiqueta antes.", "CONCLUIDA"]);
+          const limpa = await venda({ nf: null });
+          const rl = await reabrirConferencia(limpa.conferenciaId, { login: "zz" });
+          conferir("I-2: sem nota nem etiqueta reabre sem perguntar", [rl.ok, rl.confirmar ?? null, (await confDe(limpa)).situacao], [true, null, "ABERTA"]);
         }
 
         // ---- Saldo curto na compra: o saldo lido e o link
@@ -1897,6 +2035,15 @@ try {
     conferir("menu da nota: esperando ainda oferece Buscar e Informar", t.opcoesDaNota(p("gerarNF", "esperando"), { canal: "BLING" }), ["buscarNota", "informarNota"]);
     conferir("menu da nota: ML fechado também busca e informa", t.opcoesDaNota(p("gerarNF", "fechado"), { canal: "MERCADO_LIVRE" }), ["buscarNota", "informarNota"]);
     conferir("menu da nota: feita, o Reenviar e-mail", t.opcoesDaNota(p("gerarNF", "feito"), { canal: "BLING", nota: autorizada }), ["reenviarEmail"]);
+    {
+      // I-2: o Reabrir da janela pergunta com o aviso do servidor, num alertdialog com o foco no Cancelar
+      const { readFileSync } = await import("node:fs");
+      const janela = readFileSync(new URL("../src/components/pedidos/JanelaConferencia.jsx", import.meta.url), "utf8");
+      conferir("I-2: a janela pergunta antes de reabrir (alertdialog, Cancelar com o foco, 2ª chamada confirmada)", [/resposta\?\.confirmar/.test(janela), /ref=\{cancelarReabrirRef\}[^\n]*\n\s*Cancelar/.test(janela), janela.includes("reabrir(true)")], [true, true, true]);
+    }
+    // I-5: so a incerta sem `notaEm` (o gerar-nfe sem resposta) oferece o "Conferi no painel do Bling: não há nota".
+    conferir("I-5: menu da incerta: Buscar, Informar e o Conferi no painel", t.opcoesDaNota(p("gerarNF", "incerta"), { canal: "BLING", nota: { incerta: true, em: null } }), ["buscarNota", "informarNota", "semNotaNoBling"]);
+    conferir("I-5: incerta com notaEm (nota perdida) não oferece o Conferi", t.opcoesDaNota(p("gerarNF", "incerta"), { canal: "BLING", nota: { incerta: true, em: new Date() } }), ["buscarNota", "informarNota"]);
     conferir("menu da nota: feita no ML, nada", t.opcoesDaNota(p("gerarNF", "feito"), { canal: "MERCADO_LIVRE", nota: autorizada }), []);
 
     const g = (estado) => p("gerarEtiqueta", estado);
