@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { ChevronRight, Circle, CircleCheck, ExternalLink, Loader2, Mail, MoreVertical, Printer, TriangleAlert } from "lucide-react";
 
 import {
-  abrirConferenciaAcao,
   atualizarNotaAcao,
   buscarNotaAcao,
   emitirNotaAcao,
@@ -13,6 +12,7 @@ import {
   imprimirNotaAcao,
   informarEtiquetaAcao,
   informarNotaAcao,
+  lerConferenciaAcao,
   prepararEtiquetaAcao,
   reenviarEmailDaNotaAcao,
   tirarEtiquetaInformadaAcao,
@@ -20,7 +20,7 @@ import {
 import JanelaDeCompra from "@/components/frete/JanelaDeCompra";
 import { emDinheiro } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
-import { COMO_VAI_NA_TELA, avisoDoEmail, mostraComoVai, opcoesDaNota, passoEmDestaque, podeInformarEtiqueta } from "@/lib/conferencia/telaDosPassos";
+import { COMO_VAI_NA_TELA, avisoDoEmail, enterConfirma, mostraComoVai, opcoesDaNota, passoEmDestaque, podeInformarEtiqueta } from "@/lib/conferencia/telaDosPassos";
 
 /**
  * Os passos da venda conferida (entrega 3a, Task 7; spec 2026-12-05-conferencia-de-vendas-design.md): Gerar NF, Imprimir
@@ -78,6 +78,11 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
   const [janela, setJanela] = useState(null);
   const [compra, setCompra] = useState(null);
   const ocupado = ocupadoFora || pendente;
+  // R19: com uma janela destas aberta o foco e dela; a volta ao bipe so acontece quando ela fecha (fecharJanela, fecharCompra).
+  const dialogoAberto = useRef(false);
+  useEffect(() => {
+    dialogoAberto.current = Boolean(janela || compra);
+  }, [janela, compra]);
   const destaque = passoEmDestaque(passos);
   const passo = (passoId) => (passos ?? []).find((p) => p.id === passoId);
 
@@ -102,7 +107,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
       const resposta = await chamar(qual, acao);
       if (!resposta.ok) setErro({ texto: resposta.erro ?? FALHA, link: resposta.link ?? null });
       // `depois` devolve "ficar" quando abriu uma janela por cima (a compra): o foco vai para ela, nao para o bipe.
-      if (depois?.(resposta) !== "ficar") aoVoltarAoBipe?.();
+      if (depois?.(resposta) !== "ficar" && !dialogoAberto.current) aoVoltarAoBipe?.();
     });
   }
 
@@ -131,10 +136,11 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     });
   }
 
-  // Depois da janela de compra o envio mudou (comprado, ou o pacote conferido de novo): o retrato e relido pela folha.
+  // Depois da janela de compra o envio mudou (comprado, ou o pacote conferido de novo): o retrato e relido SEM gravar. Pelo
+  // abrirConferencia (que alinha com a venda), uma venda mudada reabria a conferencia concluida e soltava a embalagem.
   function fecharCompra() {
     setCompra(null);
-    agir("reler", () => abrirConferenciaAcao(String(conferencia.codigo ?? conferencia.numeroDaVenda)));
+    agir("reler", () => lerConferenciaAcao(id));
   }
 
   useEscNaCapturaSe(Boolean(compra));
@@ -446,9 +452,36 @@ function MenuDoPasso({ rotulo, itens, ocupado }) {
   );
 }
 
-/** A confirmacao do "Gerar NF": o total e os itens que vao na nota. Enter confirma, Esc cancela. */
+/**
+ * R19: o leitor de codigo de barras termina cada bipe com Enter, e um bipe logo depois de a janela abrir (ou em rajada)
+ * emitiria a nota. Anota a hora em que a janela abriu (ou em que `desde` mudou) e a da ultima tecla, e devolve quem diz se
+ * um Enter e deliberado (`enterConfirma`). O clique nao passa por aqui.
+ */
+function useEnterDeliberado(desde) {
+  const marcas = useRef({ abertoEm: null, ultimaTeclaEm: null });
+  useEffect(() => {
+    marcas.current.abertoEm = Date.now();
+  }, [desde]);
+  useEffect(() => {
+    function tecla(evento) {
+      if (evento.key !== "Enter") marcas.current.ultimaTeclaEm = Date.now();
+    }
+    window.addEventListener("keydown", tecla, true);
+    return () => window.removeEventListener("keydown", tecla, true);
+  }, []);
+  return useCallback(() => {
+    const agora = Date.now();
+    const deliberado = enterConfirma({ ...marcas.current, agora });
+    // Um Enter tambem conta como tecla: dois Enter em rajada nao valem.
+    marcas.current.ultimaTeclaEm = agora;
+    return deliberado;
+  }, []);
+}
+
+/** A confirmacao do "Gerar NF": o total e os itens que vao na nota. O Enter deliberado confirma (R19), Esc cancela. */
 function ConfirmarNota({ conferencia, aoConfirmar, aoCancelar }) {
   const confirmarRef = useRef(null);
+  const enterDeliberado = useEnterDeliberado("gerarNF");
   const atual = useRef({ aoConfirmar, aoCancelar });
   useEffect(() => {
     atual.current = { aoConfirmar, aoCancelar };
@@ -460,16 +493,19 @@ function ConfirmarNota({ conferencia, aoConfirmar, aoCancelar }) {
         evento.stopPropagation();
         evento.preventDefault();
         atual.current.aoCancelar();
-      } else if (evento.key === "Enter" && !(evento.target instanceof HTMLButtonElement)) {
-        // Enter num botao focado ja e o clique dele (Cancelar ou Gerar NF); fora deles, confirma.
+      } else if (evento.key === "Enter") {
         evento.stopPropagation();
+        // O Enter do leitor (rajada, ou logo ao abrir) morre aqui, inclusive o que acionaria o "Gerar NF" focado.
+        if (!enterDeliberado()) return evento.preventDefault();
+        // Enter deliberado num botao focado e o clique dele (Cancelar ou Gerar NF); fora deles, confirma.
+        if (evento.target instanceof HTMLButtonElement) return;
         evento.preventDefault();
         atual.current.aoConfirmar();
       }
     }
     window.addEventListener("keydown", tecla, true);
     return () => window.removeEventListener("keydown", tecla, true);
-  }, []);
+  }, [enterDeliberado]);
 
   const linhas = conferencia.linhas ?? [];
   return (
@@ -516,6 +552,17 @@ function JanelaInformarNota({ aoEnviar, aoFechar }) {
   const formRef = useRef(null);
   const fechar = () => !pendente && aoFechar();
   useEscNaCaptura(fechar);
+  // R19: o Enter envia o formulario (e, com o total diferente, "Usar assim mesmo"); o do leitor nao pode forcar a nota.
+  const enterDeliberado = useEnterDeliberado(podeForcar);
+  useEffect(() => {
+    function tecla(evento) {
+      if (evento.key !== "Enter" || enterDeliberado()) return;
+      evento.stopPropagation();
+      evento.preventDefault();
+    }
+    window.addEventListener("keydown", tecla, true);
+    return () => window.removeEventListener("keydown", tecla, true);
+  }, [enterDeliberado]);
 
   function enviar(evento) {
     evento.preventDefault();

@@ -132,6 +132,20 @@ export async function emitirNotaAcao(conferenciaId) {
   return protegendo(async (login) => comRetrato(await emitirNotaDaConferencia(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota }), conferenciaId));
 }
 
+/**
+ * So relê o retrato, sem gravar nada. A tela usa ao fechar a compra da etiqueta: o `abrirConferencia` alinha com a venda e
+ * acerta a situacao, e numa venda mudada reabria a conferencia concluida e soltava a embalagem logo depois da compra.
+ */
+export async function lerConferenciaAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async () => {
+    const conferencia = await retratoDaConferencia(conferenciaId);
+    return conferencia ? { ok: true, conferencia } : { ok: false, erro: "Conferência não encontrada. Bipe a folha de novo." };
+  });
+}
+
 /** O "Atualizar" (Sefaz demorando) e o "Verificar" (nota incerta): so le o Bling. */
 export async function atualizarNotaAcao(conferenciaId) {
   const negado = await negarSemAcesso(ACESSO, "executar");

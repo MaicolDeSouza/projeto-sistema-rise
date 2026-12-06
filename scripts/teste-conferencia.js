@@ -1419,6 +1419,17 @@ try {
       };
       const passo = (r, id) => r.conferencia?.passos?.find((p) => p.id === id);
       try {
+        // ---- Reler a conferência não grava (o fechar da compra relia pelo abrirConferencia, que reabre a venda mudada)
+        {
+          const v = await venda();
+          const antes = await confDe(v);
+          const r = await retratoDaConferencia(v.conferenciaId);
+          const depois = await confDe(v);
+          const linhas = await prisma.linhaDaConferencia.count({ where: { conferenciaId: v.conferenciaId } });
+          conferir("reler: devolve o retrato e não reabre, não solta a embalagem nem cria linha", [r?.situacao, depois.situacao, depois.embalagemId === antes.embalagemId, depois.concluidaEm?.getTime() === antes.concluidaEm?.getTime(), linhas], ["CONCLUIDA", "CONCLUIDA", true, true, 0]);
+          conferir("reler: conferência inexistente", await retratoDaConferencia("nao-existe"), null);
+        }
+
         // ---- Imprimir a nota
         {
           const v = await venda({ nf: null });
@@ -1784,6 +1795,25 @@ try {
     conferir("Abrir no Bling: a nota emitida pelo Bling", linkDaNotaNoBling({ origem: "BLING", idExterno: "23456789", status: "autorizada" }), "https://www.bling.com.br/notas.fiscais.php#edit/23456789");
     conferir("Abrir no Bling: informada à mão, do ML, sem id ou id estranho não têm link", [linkDaNotaNoBling({ origem: "BLING", idExterno: null, manual: true }), linkDaNotaNoBling({ origem: "MERCADO_LIVRE", idExterno: "1" }), linkDaNotaNoBling({ origem: "BLING", idExterno: "1/../x" }), linkDaNotaNoBling(null)], [null, null, null, null]);
     conferir("a nota da tela leva o link do Bling", notaParaATela({}, { nf: { origem: "BLING", idExterno: "77", numero: "4182", serie: "1", status: "autorizada" } }).noBling, "https://www.bling.com.br/notas.fiscais.php#edit/77");
+
+    // R19: o Enter que fecha o bipe do leitor nao emite nota. So vale o Enter deliberado.
+    const enter = (abertoHa, teclaHa) => t.enterConfirma({ abertoEm: 10_000 - abertoHa, ultimaTeclaEm: teclaHa == null ? null : 10_000 - teclaHa, agora: 10_000 });
+    conferir("Enter: rajada do leitor (tecla 20 ms antes) não confirma", enter(5_000, 20), false);
+    conferir("Enter: janela aberta há 200 ms não confirma", enter(200, null), false);
+    conferir("Enter: deliberado confirma", [enter(1_000, null), enter(5_000, 400), enter(600, 300)], [true, true, true]);
+    conferir("Enter: sem hora de abertura não confirma", t.enterConfirma({ abertoEm: null, ultimaTeclaEm: null, agora: 10_000 }), false);
+
+    // A releitura da tela (o fechar da compra) e so leitura: nunca o abrirConferencia, que reabre e solta a embalagem.
+    {
+      const { readFileSync: ler } = await import("node:fs");
+      const acoes = ler(new URL("../src/app/pedidos/conferencia/acoes.js", import.meta.url), "utf8");
+      const tela = ler(new URL("../src/components/pedidos/PassosDaVenda.jsx", import.meta.url), "utf8");
+      const corpo = acoes.slice(acoes.indexOf("export async function lerConferenciaAcao"));
+      const fim = corpo.indexOf("\nexport ", 1);
+      const lerAcao = fim > 0 ? corpo.slice(0, fim) : corpo;
+      conferir("lerConferenciaAcao: existe, confere o acesso e só lê o retrato", [acoes.includes("export async function lerConferenciaAcao"), /negarSemAcesso\(ACESSO, "executar"\)/.test(lerAcao), /retratoDaConferencia\(/.test(lerAcao), /abrirConferencia\(|alinhar|acertar/.test(lerAcao)], [true, true, true, false]);
+      conferir("PassosDaVenda relê pelo lerConferenciaAcao, nunca pelo abrirConferenciaAcao", [tela.includes("lerConferenciaAcao"), tela.includes("abrirConferenciaAcao")], [true, false]);
+    }
   }
 
   // -------------------------------------------------------------------------

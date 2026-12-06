@@ -62,3 +62,15 @@ export function podeInformarEtiqueta(passo, { canal, comoVai } = {}) {
 
 /** "Como vai" so aparece fora do ML (lá todo envio e pela etiqueta do proprio ML). */
 export const mostraComoVai = (canal) => canal !== "MERCADO_LIVRE";
+
+// R19: o leitor de codigo de barras "digita" o codigo e fecha com Enter, em rajada (poucos ms entre as teclas). Um bipe que
+// chega logo depois de a janela "Gerar NF" abrir nao pode emitir nota: so vale o Enter que vem com a janela aberta ha um
+// tempo e sem tecla logo antes. O clique no botao nao passa por aqui.
+export const ENTER_DEPOIS_DE_ABRIR_MS = 600;
+export const ENTER_DEPOIS_DE_TECLA_MS = 300;
+
+export function enterConfirma({ abertoEm, ultimaTeclaEm, agora } = {}) {
+  if (typeof abertoEm !== "number" || typeof agora !== "number") return false;
+  if (agora - abertoEm < ENTER_DEPOIS_DE_ABRIR_MS) return false;
+  return typeof ultimaTeclaEm !== "number" || agora - ultimaTeclaEm >= ENTER_DEPOIS_DE_TECLA_MS;
+}
