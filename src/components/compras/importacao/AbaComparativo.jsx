@@ -7,6 +7,7 @@ import { tirarItensDoPedidoAcao } from "@/app/compras/importacao/acoes";
 import Pergunta from "@/components/compras/Pergunta";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { contraOEstudo } from "@/lib/importacao/fornecedoresDoItem";
+import { calcularMarkup } from "@/lib/margem";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
 import { totalEmReais, volumesDosItens } from "@/lib/importacao/automaticos";
@@ -85,23 +86,44 @@ const TEXTO_DO_ESTOQUE = {
 // Fundo escuro da bolha: os tons claros.
 const COR_DO_ESTOQUE = { "em-estoque": "text-emerald-300", "sem-estoque": "text-red-300", "a-chegar": "text-amber-300", "fora-da-coleta": "text-red-300", "nao-informado": "text-slate-400" };
 
+/** O lucro (markup, a regra do Rise) de vender a `venda` pagando `custo`, com a cor da bolha: verde a partir de 60%. */
+function LucroNaBolha({ venda, custo, className = "" }) {
+  const markup = calcularMarkup(venda, custo);
+  if (markup === null) return <span className={className} />;
+  const cor = markup >= 60 ? "text-emerald-300" : markup >= 30 ? "text-amber-300" : "text-red-300";
+  return <span className={`text-right ${cor} ${className}`}>lucro {porcento(markup / 100)}</span>;
+}
+
 /**
- * O texto da bolha do "Vale importar?": o custo importado e, embaixo, ate 3 fornecedores do produto do menor para o maior
- * custo, com o atual marcado, quanto cada um esta acima (seta para cima, verde: importar compensa contra ele) ou abaixo
- * (seta para baixo, vermelho) do importado, e o estoque da ultima varredura. O dono decide por aqui se ainda compensa
- * trazer quando o fornecedor mais barato esta sem estoque.
+ * O texto da bolha do "Vale importar?": o custo importado e o preco de venda do Rise e, embaixo, ate 3 fornecedores do
+ * produto do menor para o maior custo, com o atual marcado, quanto o importado custa a mais (vermelho) ou a menos (verde)
+ * que cada um, o lucro de vender pelo preco de hoje comprando de cada caminho e o estoque da ultima varredura. O dono decide
+ * por aqui se ainda compensa trazer quando o fornecedor mais barato esta sem estoque (pedidos de 06/12/2026). Sem preco de
+ * venda, a linha da venda e a coluna do lucro somem.
  */
-function FornecedoresDoItem({ importado, custoHoje, fornecedores }) {
+function FornecedoresDoItem({ importado, custoHoje, venda, fornecedores }) {
+  const comVenda = venda > 0;
   return (
-    <span className="grid grid-cols-[auto_auto_auto_auto] items-baseline gap-x-3 gap-y-0.5 tabular-nums">
+    <span className={`grid ${comVenda ? "grid-cols-[auto_auto_auto_auto_auto]" : "grid-cols-[auto_auto_auto_auto]"} items-baseline gap-x-3 gap-y-0.5 tabular-nums`}>
       <span className="font-semibold">Importado</span>
       <span className="text-right font-semibold">{emDinheiro(importado)}</span>
-      <span className="col-span-2 text-slate-400">por unidade do Rise</span>
+      <span className="text-slate-400">por unidade do Rise</span>
+      {comVenda && <LucroNaBolha venda={venda} custo={importado} />}
+      <span />
+      {comVenda && (
+        <>
+          <span>Venda no Rise</span>
+          <span className="text-right">{emDinheiro(venda)}</span>
+          <span className="col-span-3" />
+        </>
+      )}
       {fornecedores.length === 0 && (
         <>
           <span className="mt-1">Custo hoje no Rise</span>
           <span className="mt-1 text-right">{emDinheiro(custoHoje)}</span>
-          <span className="col-span-2 mt-1 text-slate-400">sem fornecedor vinculado</span>
+          <span className="mt-1 text-slate-400">sem fornecedor vinculado</span>
+          {comVenda && <LucroNaBolha venda={venda} custo={custoHoje} className="mt-1" />}
+          <span />
         </>
       )}
       {fornecedores.map((f, n) => {
@@ -118,6 +140,7 @@ function FornecedoresDoItem({ importado, custoHoje, fornecedores }) {
               {/* Do lado do importado (Opcao 1 do dono, 06/12/2026): fornecedor mais barato = "importado +87%", em vermelho. */}
               {!contra ? "" : contra.direcao === "igual" ? "(=)" : `(importado ${contra.direcao === "abaixo" ? "+" : "−"}${porcento(contra.fracao)})`}
             </span>
+            {comVenda && <LucroNaBolha venda={venda} custo={f.custo} className={topo} />}
             <span className={`${topo} ${COR_DO_ESTOQUE[f.estoque]}`}>{TEXTO_DO_ESTOQUE[f.estoque](f)}</span>
           </Fragment>
         );
@@ -597,7 +620,7 @@ export default function AbaComparativo({
                               variante="inline-direita"
                               largura="max-w-[28rem]"
                               texto={
-                                <FornecedoresDoItem importado={l.porUnidadeDoRise} custoHoje={l.custoHoje} fornecedores={info?.fornecedores ?? []} />
+                                <FornecedoresDoItem importado={l.porUnidadeDoRise} custoHoje={l.custoHoje} venda={info?.precoVenda ?? null} fornecedores={info?.fornecedores ?? []} />
                               }
                             >
                               <span className={`cursor-help px-1 font-semibold ${l.vale === "SIM" ? "text-emerald-700" : "text-red-600"}`}>{l.vale === "SIM" ? "✓" : "✗"}</span>
