@@ -701,6 +701,58 @@ try {
 }
 
 // ---------------------------------------------------------------------------
+// O RASCUNHO DE COMPRA SEGUE A LISTA (06/12/2026, Opcao 1, o fator da NexMind de 2,2 para 3,2): o item cujo preco ainda
+// e o da lista de antes troca junto com o vinculo; preco digitado, item com IPI e pedido enviado ficam.
+async function limparRascunho() {
+  const forn = await prisma.fornecedor.findFirst({ where: { nome: "ZZ Fornecedor Rascunho" }, select: { id: true } });
+  if (forn) await prisma.pedidoDeCompra.deleteMany({ where: { fornecedorId: forn.id } });
+  await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-RASC-" } } });
+  await prisma.fornecedor.deleteMany({ where: { nome: "ZZ Fornecedor Rascunho" } });
+  await prisma.fonteColeta.deleteMany({ where: { dominio: "teste-rascunho.local" } });
+}
+await limparRascunho();
+try {
+  const fonteR = await prisma.fonteColeta.create({
+    data: { nome: "ZZ Fonte Rascunho", dominio: "teste-rascunho.local", tipo: "FORNECEDOR", ativa: false },
+  });
+  const fornR = await prisma.fornecedor.create({ data: { nome: "ZZ Fornecedor Rascunho", fonteId: fonteR.id } });
+  const vinculos = [];
+  for (const sufixo of ["A", "B", "C"]) {
+    const prod = await prisma.produto.create({ data: { sku: `ZZ-RASC-${sufixo}`, tituloBase: `Rascunho ${sufixo}` } });
+    vinculos.push(
+      await prisma.produtoFornecedor.create({
+        data: { produtoId: prod.id, fornecedorId: fornR.id, codigo: `ZZ-R${sufixo}`, precoFornecedor: 4.75, precoCusto: 4.75, padrao: true },
+      }),
+    );
+  }
+  const base = 990000 + Math.floor(Math.random() * 9000);
+  const rascunho = await prisma.pedidoDeCompra.create({ data: { numero: base, fornecedorId: fornR.id } });
+  const enviado = await prisma.pedidoDeCompra.create({ data: { numero: base + 1, fornecedorId: fornR.id, status: "ENVIADO" } });
+  const item = (pedidoId, vinculo, dados) =>
+    prisma.itemDoPedidoDeCompra.create({
+      data: { pedidoId, produtoId: vinculo.produtoId, vinculoId: vinculo.id, quantidade: 1, precoUnitario: 4.75, ...dados },
+    });
+  const daLista = await item(rascunho.id, vinculos[0], {});
+  const digitado = await item(rascunho.id, vinculos[1], { precoUnitario: 4.5 });
+  const comIpi = await item(rascunho.id, vinculos[2], { ipiPercentual: 5 });
+  const jaEnviado = await item(enviado.id, vinculos[0], {});
+
+  await gravarColeta({
+    fonte: fonteR,
+    produtos: ["A", "B", "C"].map((s) => produto({ code: `ZZ-R${s}`, name: `Peca ${s}`, normal: 6.91 })),
+    origem: "arquivo",
+  });
+  const preco = async (registro) =>
+    Number((await prisma.itemDoPedidoDeCompra.findUnique({ where: { id: registro.id } })).precoUnitario);
+  conferir("rascunho: o item com o preco da lista de antes segue a lista nova", await preco(daLista), 6.91);
+  conferir("rascunho: preco digitado a mao fica", await preco(digitado), 4.5);
+  conferir("rascunho: item com IPI fica (o preco sem imposto nao depende do fator)", await preco(comIpi), 4.75);
+  conferir("rascunho: pedido enviado nao muda", await preco(jaEnviado), 4.75);
+} finally {
+  await limparRascunho();
+}
+
+// ---------------------------------------------------------------------------
 await prisma.fonteColeta.deleteMany({ where: { dominio: { in: DOMINIOS } } });
 await prisma.$disconnect();
 

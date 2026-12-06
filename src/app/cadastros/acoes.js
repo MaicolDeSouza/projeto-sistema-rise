@@ -129,6 +129,43 @@ export async function fontesParaCadastroRapidoConcorrente() {
  * Cria (`id` nulo) ou atualiza um fornecedor, concorrente ou transportadora.
  * `slug` e o trecho da URL.
  */
+/** A moeda ou o fator de importacao do fornecedor mudou? (`Decimal` do Prisma compara pelo numero.) */
+function mudouOCambio(antes, depois) {
+  const fator = (valor) => (valor === null || valor === undefined ? null : Number(valor));
+  return antes.moedaLista !== depois.moedaLista || fator(antes.fatorImportacao) !== fator(depois.fatorImportacao);
+}
+
+/**
+ * O fator de importacao so entra quando a lista e lida (`cambioDoFornecedor` em coleta/coletar.js), e salvar o
+ * fornecedor nao relia nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2 (pedido do dono em 06/12/2026,
+ * Opcao 1). Agora a troca da moeda ou do fator poe a lista dele na fila; a gravacao refaz o custo dos vinculos e os
+ * rascunhos de compra (`atualizarCustosDosVinculos`). So a fonte com LISTA enviada, que se rele em segundos: a de site
+ * seria uma varredura de horas disparada por um Salvar, e fica para a proxima varredura dela.
+ *
+ * @returns {Promise<boolean>} se a lista foi posta na fila
+ */
+async function relerListaDoFornecedor(fornecedor) {
+  try {
+    const fonte = await prisma.fonteColeta.findFirst({
+      where: {
+        tipo: "FORNECEDOR",
+        ativa: true,
+        ...(fornecedor.fonteId
+          ? { id: fornecedor.fonteId }
+          : { nome: { equals: fornecedor.nome, mode: "insensitive" } }),
+      },
+      select: { id: true, nome: true, listaArquivos: true },
+    });
+    if (!fonte || !(fonte.listaArquivos?.length > 0)) return false;
+    const { enfileirar } = await import("@/lib/coleta/fila");
+    return (await enfileirar([fonte])) > 0;
+  } catch (erro) {
+    // O cadastro ja foi salvo; a releitura e um extra e nunca desfaz o Salvar.
+    console.error("[cadastros] releitura da lista do fornecedor:", erro?.message ?? erro);
+    return false;
+  }
+}
+
 export async function salvarParceiro(slug, id, _anterior, formData) {
   // O recurso sai do tipo da URL; tipo desconhecido cai no bloco inteiro e, logo abaixo, em "Cadastro desconhecido".
   const negado = await negarSemAcesso(recursoDaSecao(slug) ?? "tela.cadastros", "editar");
@@ -162,12 +199,18 @@ export async function salvarParceiro(slug, id, _anterior, formData) {
       });
       if (existente) return { ok: false, erros: { nome: `Este ${config.singular} já está cadastrado. Selecione-o na lista.` } };
     }
+    const antes =
+      slug === "fornecedores" && id
+        ? await prisma.fornecedor.findUnique({ where: { id }, select: { moedaLista: true, fatorImportacao: true } })
+        : null;
     const salvo = id
       ? await modelo.update({ where: { id }, data: dados })
       : await modelo.create({ data: dados });
 
+    const relendoLista = antes && mudouOCambio(antes, salvo) ? await relerListaDoFornecedor(salvo) : false;
+
     revalidarCadastros();
-    return { ok: true, id: salvo.id };
+    return { ok: true, id: salvo.id, relendoLista };
   } catch (erro) {
     if (erro?.code === "P2002") {
       return {
