@@ -1,5 +1,8 @@
 "use server";
 
+import { comAtividade } from "@/lib/atividades/banco";
+import { descritorDaExclusao, descritorDoArquivo, descritorDoConcorrente, descritorDoFornecedor, descritorDoProduto } from "@/lib/atividades/produtos";
+
 import { nomeDoCanal, situacaoNoCanal } from "@/lib/canaisDeVenda/anuncioNoCanal";
 import { clienteLojaIntegrada } from "@/lib/integracoes/lojaIntegrada/client";
 import { revalidatePath } from "next/cache";
@@ -819,6 +822,11 @@ export async function removerArquivoTemporario(lote, tipo, nome) {
 }
 
 export async function salvarProduto(id, _estadoAnterior, formData) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.salvar", descritorDoProduto(id, ({ antes, depois, diferenca, resultado }) => resultado?.ok === false ? `Tentou salvar o produto ${antes?.sku ?? formData?.get?.("sku") ?? "novo"}` : !antes ? `Criou o produto ${depois?.sku ?? "—"}` : `Salvou o produto ${(depois ?? antes).sku} (${Object.keys(diferenca?.antes ?? {}).length} campo(s))`), () => salvarProdutoSemRegistro(id, _estadoAnterior, formData));
+}
+
+async function salvarProdutoSemRegistro(id, _estadoAnterior, formData) {
   const negado = await negarSemAcesso("tela.produtos.cadastro", "editar");
   if (negado) return negado;
   // O que a pessoa nao pode ver nao vale no Salvar (pedido do dono em 20/10/2026): a tela nao desenha a secao e nao manda
@@ -1301,6 +1309,11 @@ export async function enviarArquivo(produtoId, tipo, _estadoAnterior, formData) 
 }
 
 export async function removerArquivo(arquivoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.arquivo.remover", descritorDoArquivo(arquivoId, (sku, arquivo) => `Removeu ${arquivo?.tipo === "IMAGEM" ? "a foto" : "o arquivo"} ${arquivo?.nomeOriginal ?? arquivo?.arquivo ?? ""} do ${sku}`), () => removerArquivoSemRegistro(arquivoId));
+}
+
+async function removerArquivoSemRegistro(arquivoId) {
   const negado = await negarSemAcesso("tela.produtos.cadastro", "editar");
   if (negado) return negado;
   const registro = await prisma.produtoArquivo.findUnique({
@@ -1348,6 +1361,11 @@ export async function removerArquivo(arquivoId) {
  * banco na proxima visita sem precisar de revalidacao.
  */
 export async function definirImagemPrincipal(arquivoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.imagemPrincipal", descritorDoArquivo(arquivoId, (sku) => `Trocou a foto principal do ${sku}`), () => definirImagemPrincipalSemRegistro(arquivoId));
+}
+
+async function definirImagemPrincipalSemRegistro(arquivoId) {
   const negado = await negarSemAcesso("tela.produtos.cadastro", "editar");
   if (negado) return negado;
   const escolhida = await prisma.produtoArquivo.findUnique({
@@ -1377,6 +1395,11 @@ export async function definirImagemPrincipal(arquivoId) {
 }
 
 export async function excluirProduto(id) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.excluir", descritorDaExclusao(id), () => excluirProdutoSemRegistro(id));
+}
+
+async function excluirProdutoSemRegistro(id) {
   const negado = await negarSemAcesso("tela.produtos", "excluir");
   if (negado) return negado;
   const produto = await prisma.produto.findUnique({
@@ -1467,6 +1490,11 @@ export async function excluirProdutos(ids) {
  * agora grava de verdade, para a contagem "(N verificados)" da lista ser real.
  */
 export async function alternarConferido(id, valor, opcoes = {}) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.conferido", descritorDoProduto(id, ({ antes, resultado }) => `${resultado?.ok === false ? "Tentou marcar" : valor ? "Marcou" : "Desmarcou"} o ${antes?.sku ?? "—"} como conferido`), () => alternarConferidoSemRegistro(id, valor, opcoes));
+}
+
+async function alternarConferidoSemRegistro(id, valor, opcoes = {}) {
   const negado = await negarSemAcesso("acao.produtos.marcarConferido", "executar");
   if (negado) return negado;
   try {
@@ -1719,6 +1747,11 @@ export async function custoParaAdicional(codigo, proprioId = null) {
 }
 
 export async function salvarFornecedorDoProduto(produtoId, vinculoId, dados) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.fornecedor.salvar", descritorDoFornecedor({ produtoId, vinculoId }, "salvar"), () => salvarFornecedorDoProdutoSemRegistro(produtoId, vinculoId, dados));
+}
+
+async function salvarFornecedorDoProdutoSemRegistro(produtoId, vinculoId, dados) {
   const negado = (await negarSemAcesso("tela.produtos.cadastro", "editar")) ?? (await negarSemAcesso("dado.custo", "ver"));
   if (negado) return negado;
   const resultado = FornecedorDoProdutoSchema.safeParse(dados);
@@ -1774,6 +1807,11 @@ export async function salvarFornecedorDoProduto(produtoId, vinculoId, dados) {
 }
 
 export async function definirFornecedorPadrao(vinculoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.fornecedor.padrao", descritorDoFornecedor({ vinculoId }, "padrao"), () => definirFornecedorPadraoSemRegistro(vinculoId));
+}
+
+async function definirFornecedorPadraoSemRegistro(vinculoId) {
   const negado = (await negarSemAcesso("tela.produtos.cadastro", "editar")) ?? (await negarSemAcesso("dado.custo", "ver"));
   if (negado) return negado;
   const alvo = await prisma.produtoFornecedor.findUnique({
@@ -1800,6 +1838,11 @@ export async function definirFornecedorPadrao(vinculoId) {
 }
 
 export async function removerFornecedorDoProduto(vinculoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.fornecedor.remover", descritorDoFornecedor({ vinculoId }, "remover"), () => removerFornecedorDoProdutoSemRegistro(vinculoId));
+}
+
+async function removerFornecedorDoProdutoSemRegistro(vinculoId) {
   const negado = (await negarSemAcesso("tela.produtos.cadastro", "editar")) ?? (await negarSemAcesso("dado.custo", "ver"));
   if (negado) return negado;
   const alvo = await prisma.produtoFornecedor.findUnique({
@@ -1852,6 +1895,11 @@ const ConcorrenteSchema = z
   });
 
 export async function salvarConcorrenteDoProduto(produtoId, vinculoId, dados) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.concorrente.salvar", descritorDoConcorrente({ produtoId, vinculoId }, "salvar"), () => salvarConcorrenteDoProdutoSemRegistro(produtoId, vinculoId, dados));
+}
+
+async function salvarConcorrenteDoProdutoSemRegistro(produtoId, vinculoId, dados) {
   const negado = (await negarSemAcesso("tela.produtos.cadastro", "editar")) ?? (await negarSemAcesso("dado.concorrentes", "ver"));
   if (negado) return negado;
   const resultado = ConcorrenteSchema.safeParse(dados);
@@ -1903,6 +1951,11 @@ export async function salvarConcorrenteDoProduto(produtoId, vinculoId, dados) {
 }
 
 export async function removerConcorrenteDoProduto(vinculoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.concorrente.remover", descritorDoConcorrente({ vinculoId }, "remover"), () => removerConcorrenteDoProdutoSemRegistro(vinculoId));
+}
+
+async function removerConcorrenteDoProdutoSemRegistro(vinculoId) {
   const negado = (await negarSemAcesso("tela.produtos.cadastro", "editar")) ?? (await negarSemAcesso("dado.concorrentes", "ver"));
   if (negado) return negado;
   const alvo = await prisma.produtoConcorrente.findUnique({

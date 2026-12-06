@@ -79,9 +79,10 @@ export async function comAtividade(acao, { ler, linha }, trabalho, opcoes = {}) 
   } catch (erro) {
     console.error(`[atividades] ${acao}: leitura do antes falhou:`, erro?.message ?? erro);
   }
-  const montar = (resultado) => {
+  // A linha pode ler o banco DEPOIS do trabalho (o Salvar compara o produto gravado com o de antes).
+  const montar = async (resultado) => {
     try {
-      return linha(resultado, antes) ?? {};
+      return (await linha(resultado, antes)) ?? {};
     } catch (erro) {
       console.error(`[atividades] ${acao}: linha nao montada:`, erro?.message ?? erro);
       return {};
@@ -91,11 +92,11 @@ export async function comAtividade(acao, { ler, linha }, trabalho, opcoes = {}) 
   try {
     resultado = await trabalho();
   } catch (erro) {
-    await registrarAtividade({ ...montar(null), acao, resultado: "erro", mensagem: erro?.message ?? String(erro) }, opcoes);
+    await registrarAtividade({ ...(await montar(null)), acao, resultado: "erro", mensagem: erro?.message ?? String(erro) }, opcoes);
     throw erro;
   }
   const recusado = resultado && resultado.ok === false;
-  await registrarAtividade({ ...montar(resultado), acao, resultado: recusado ? "recusado" : "ok", mensagem: recusado ? mensagemDaRecusa(resultado) : null }, opcoes);
+  await registrarAtividade({ ...(await montar(resultado)), acao, resultado: recusado ? "recusado" : "ok", mensagem: recusado ? mensagemDaRecusa(resultado) : null }, opcoes);
   return resultado;
 }
 

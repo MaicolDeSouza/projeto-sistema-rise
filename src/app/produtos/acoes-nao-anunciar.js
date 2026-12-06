@@ -1,5 +1,8 @@
 "use server";
 
+import { comAtividade } from "@/lib/atividades/banco";
+import { descritorSimples } from "@/lib/atividades/produtos";
+
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcessos } from "@/lib/acessos/servidor";
@@ -12,6 +15,11 @@ import { prisma } from "@/lib/db";
  * anuncio, e o botao mora no popup do canal. Pede editar o cadastro de Produtos. Nada vai ao canal nem ao Bling.
  */
 export async function marcarNaoAnunciar(produtoId, canal, marcar) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.naoAnunciar", descritorSimples(produtoId, (sku) => `${marcar ? "Marcou" : "Tirou"} "não anunciar" no ${canal} do ${sku}`, () => ({ canal, marcar })), () => marcarNaoAnunciarSemRegistro(produtoId, canal, marcar));
+}
+
+async function marcarNaoAnunciarSemRegistro(produtoId, canal, marcar) {
   const negado = await negarSemAcessos(["tela.produtos.cadastro", "editar"]);
   if (negado) return negado;
   if (typeof produtoId !== "string" || !produtoId || !CANAIS_QUE_ACEITAM_A_MARCA.includes(canal) || typeof marcar !== "boolean") {

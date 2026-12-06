@@ -1,5 +1,8 @@
 "use server";
 
+import { comAtividade } from "@/lib/atividades/banco";
+import { descritorSimples } from "@/lib/atividades/produtos";
+
 import { negarSemAcessos } from "@/lib/acessos/servidor";
 
 import { revalidatePath } from "next/cache";
@@ -74,6 +77,11 @@ export async function confirmarAjusteFiscalNaLI(produtoId) {
 
 /** Envia a LI os campos que mudaram de um produto ja vinculado. */
 export async function sincronizarComLI(produtoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.li.sincronizar", descritorSimples(produtoId, (sku, r) => `${r?.ok === false ? "Tentou sincronizar" : "Sincronizou"} o ${sku} com a Loja Integrada`), () => sincronizarComLISemRegistro(produtoId));
+}
+
+async function sincronizarComLISemRegistro(produtoId) {
   const negado = await negarSemAcessos(["acao.lojaIntegrada.sincronizar", "executar"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;
@@ -91,6 +99,11 @@ export async function sincronizarComLI(produtoId) {
  * (o cadastro que parou numa etapa, ou o cadastrado antes disto). Escreve na LI e no Bling, sob as travas dos dois.
  */
 export async function completarCadastroNaLI(produtoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.li.completar", descritorSimples(produtoId, (sku, r) => `${r?.ok === false ? "Tentou completar" : "Completou"} o cadastro do ${sku} na Loja Integrada`), () => completarCadastroNaLISemRegistro(produtoId));
+}
+
+async function completarCadastroNaLISemRegistro(produtoId) {
   const negado = await negarSemAcessos(["acao.lojaIntegrada.sincronizar", "executar"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;
@@ -105,6 +118,11 @@ export async function completarCadastroNaLI(produtoId) {
 
 /** Cadastra na LI o produto que ainda nao existe la: cria pausado, liga no Bling, grava o estoque e ativa. */
 export async function cadastrarProdutoNaLI(produtoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.li.cadastrar", descritorSimples(produtoId, (sku, r) => `${r?.ok === false ? "Tentou cadastrar" : "Cadastrou"} o ${sku} na Loja Integrada`), () => cadastrarProdutoNaLISemRegistro(produtoId));
+}
+
+async function cadastrarProdutoNaLISemRegistro(produtoId) {
   const negado = await negarSemAcessos(["acao.lojaIntegrada.sincronizar", "executar"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;

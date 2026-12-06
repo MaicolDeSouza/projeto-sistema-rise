@@ -1,5 +1,8 @@
 "use server";
 
+import { comAtividade } from "@/lib/atividades/banco";
+import { descritorSimples } from "@/lib/atividades/produtos";
+
 import { negarSemAcessos } from "@/lib/acessos/servidor";
 
 import { revalidatePath } from "next/cache";
@@ -63,6 +66,11 @@ export async function abrirJanelaBling(produtoId) {
 
 /** Envia ao Bling os campos que mudaram e os fornecedores de um produto que ja existe la. */
 export async function sincronizarComBling(produtoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.bling.sincronizar", descritorSimples(produtoId, (sku, r) => `${r?.ok === false ? "Tentou sincronizar" : "Sincronizou"} o ${sku} com o Bling`), () => sincronizarComBlingSemRegistro(produtoId));
+}
+
+async function sincronizarComBlingSemRegistro(produtoId) {
   const negado = await negarSemAcessos(["acao.produtos.sincronizarBling", "executar"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;
@@ -77,6 +85,11 @@ export async function sincronizarComBling(produtoId) {
 
 /** Cadastra no Bling o produto que ainda nao existe la (e envia os fornecedores). */
 export async function cadastrarProdutoNoBling(produtoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.bling.cadastrar", descritorSimples(produtoId, (sku, r) => `${r?.ok === false ? "Tentou cadastrar" : "Cadastrou"} o ${sku} no Bling`), () => cadastrarProdutoNoBlingSemRegistro(produtoId));
+}
+
+async function cadastrarProdutoNoBlingSemRegistro(produtoId) {
   const negado = await negarSemAcessos(["acao.produtos.sincronizarBling", "executar"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;
@@ -98,6 +111,11 @@ export async function cadastrarProdutoNoBling(produtoId) {
  * entre os depositos que o Bling devolve agora.
  */
 export async function enviarEstoqueAoBling(produtoId, depositoId) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.bling.enviarEstoque", descritorSimples(produtoId, (sku, r) => `${r?.ok === false ? "Tentou enviar" : "Enviou"} o estoque do ${sku} ao Bling`), () => enviarEstoqueAoBlingSemRegistro(produtoId, depositoId));
+}
+
+async function enviarEstoqueAoBlingSemRegistro(produtoId, depositoId) {
   const negado = await negarSemAcessos(["acao.produtos.sincronizarBling", "executar"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;

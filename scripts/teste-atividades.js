@@ -10,6 +10,10 @@ import "dotenv/config";
  * ZZ-AT-* e atividades de logins zz-at-* (e as do "pc" que apontam para ZZ-AT-*), apagados no comeco e no fim.
  */
 
+// O Next le o AsyncLocalStorage do global (dentro dele quem poe e o servidor): sem isto o "work store" do noNext, abaixo,
+// nao existe e o revalidatePath das acoes lanca. Tem de vir antes de qualquer import do Next.
+globalThis.AsyncLocalStorage = (await import("node:async_hooks")).AsyncLocalStorage;
+
 const { register } = await import("node:module");
 const { pathToFileURL } = await import("node:url");
 register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
@@ -58,16 +62,17 @@ const banco = await import("../src/lib/atividades/banco.js");
 const DIA = 24 * 60 * 60 * 1000;
 async function limparDados() {
   await prisma.atividade.deleteMany({
-    where: { OR: [{ login: { startsWith: "zz-at-" } }, { alvoCodigo: { startsWith: "ZZ-AT-" } }, { relacionados: { hasSome: ["produto:ZZ-AT-1", "produto:ZZ-AT-2", "produto:ZZ-AT-3", "produto:ZZ-AT-4", "produto:ZZ-AT-5", "produto:ZZ-AT-6", "produto:ZZ-AT-6B", "produto:ZZ-AT-9"] } }] },
+    where: { OR: [{ login: { startsWith: "zz-at-" } }, { alvoCodigo: { startsWith: "ZZ-AT-" } }, { relacionados: { hasSome: ["produto:ZZ-AT-6"] } }] },
   });
+  await prisma.produtoComponente.deleteMany({ where: { kit: { sku: { startsWith: "ZZ-AT-" } } } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-AT-" } } });
 }
 await limparDados();
 
 const ANDREA = { quem: { login: "zz-at-andrea", nome: "Andrea" } };
-await banco.registrarAtividade({ acao: "produto.excluir", alvo: { tipo: "produto", id: "x", codigo: "ZZ-AT-1" }, resumo: "Excluiu" }, ANDREA);
+await banco.registrarAtividade({ acao: "produto.excluir", alvo: { tipo: "produto", id: "x", codigo: "ZZ-AT-R1" }, resumo: "Excluiu" }, ANDREA);
 const gravada = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", acao: "produto.excluir" } });
-conferir("registrar: grava com a marca do alvo, origem tela e ok", [gravada?.relacionados, gravada?.origem, gravada?.resultado, gravada?.nome], [["produto:ZZ-AT-1"], "tela", "ok", "Andrea"]);
+conferir("registrar: grava com a marca do alvo, origem tela e ok", [gravada?.relacionados, gravada?.origem, gravada?.resultado, gravada?.nome], [["produto:ZZ-AT-R1"], "tela", "ok", "Andrea"]);
 
 let lancou = false;
 try {
@@ -80,39 +85,39 @@ conferir("registrar: banco fora do ar nao lanca", lancou, false);
 const recusa = { ok: false, erro: "Tem anúncio publicado" };
 const devolvido = await banco.comAtividade(
   "produto.excluir",
-  { linha: () => ({ alvo: { tipo: "produto", id: "y", codigo: "ZZ-AT-2" }, resumo: "Tentou excluir" }) },
+  { linha: () => ({ alvo: { tipo: "produto", id: "y", codigo: "ZZ-AT-R2" }, resumo: "Tentou excluir" }) },
   async () => recusa,
   ANDREA,
 );
-const recusada = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-2" } });
+const recusada = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-R2" } });
 conferir("comAtividade: recusa grava recusado com a frase", [recusada?.resultado, recusada?.mensagem, devolvido === recusa], ["recusado", "Tem anúncio publicado", true]);
 
-const porCampo = await banco.comAtividade("produto.salvar", { linha: () => ({ alvo: { tipo: "produto", codigo: "ZZ-AT-3" }, resumo: "Salvou" }) }, async () => ({ ok: false, erros: { sku: "Já existe" } }), ANDREA);
-const deCampo = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-3" } });
+const porCampo = await banco.comAtividade("produto.salvar", { linha: () => ({ alvo: { tipo: "produto", codigo: "ZZ-AT-R3" }, resumo: "Salvou" }) }, async () => ({ ok: false, erros: { sku: "Já existe" } }), ANDREA);
+const deCampo = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-R3" } });
 conferir("comAtividade: erro por campo vira a mensagem", [porCampo.ok, deCampo?.mensagem], [false, "sku: Já existe"]);
 
 let chegou = null;
 try {
-  await banco.comAtividade("produto.preco", { linha: () => ({ alvo: { tipo: "produto", codigo: "ZZ-AT-4" }, resumo: "Preço" }) }, async () => {
+  await banco.comAtividade("produto.preco", { linha: () => ({ alvo: { tipo: "produto", codigo: "ZZ-AT-R4" }, resumo: "Preço" }) }, async () => {
     throw new Error("quebrou");
   }, ANDREA);
 } catch (erro) {
   chegou = erro.message;
 }
-const comErro = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-4" } });
+const comErro = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-R4" } });
 conferir("comAtividade: trabalho que lanca grava erro e relanca", [chegou, comErro?.resultado, comErro?.mensagem], ["quebrou", "erro", "quebrou"]);
 
 const leituraQuebrada = await banco.comAtividade(
   "produto.preco",
-  { ler: async () => { throw new Error("ler"); }, linha: (_r, antes) => ({ alvo: { tipo: "produto", codigo: "ZZ-AT-9" }, resumo: "Preço", antes }) },
+  { ler: async () => { throw new Error("ler"); }, linha: (_r, antes) => ({ alvo: { tipo: "produto", codigo: "ZZ-AT-R9" }, resumo: "Preço", antes }) },
   async () => ({ ok: true }),
   ANDREA,
 );
-const semAntes = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-9" } });
+const semAntes = await prisma.atividade.findFirst({ where: { login: "zz-at-andrea", alvoCodigo: "ZZ-AT-R9" } });
 conferir("comAtividade: ler que lanca nao impede o trabalho", [leituraQuebrada.ok, semAntes?.resultado, semAntes?.antes], [true, "ok", null]);
 
-conferir("listar: acha pelo codigo", (await banco.listarAtividades({ codigo: "ZZ-AT-1" })).linhas.map((l) => l.acao), ["produto.excluir"]);
-conferir("listar: com outro tipo nao acha", (await banco.listarAtividades({ codigo: "ZZ-AT-1", tipo: "pedidoDeVenda" })).total, 0);
+conferir("listar: acha pelo codigo", (await banco.listarAtividades({ codigo: "ZZ-AT-R1" })).linhas.map((l) => l.acao), ["produto.excluir"]);
+conferir("listar: com outro tipo nao acha", (await banco.listarAtividades({ codigo: "ZZ-AT-R1", tipo: "pedidoDeVenda" })).total, 0);
 
 await prisma.atividade.create({ data: { login: "zz-at-noite", nome: "Noite", origem: "tela", acao: "produto.preco", resultado: "ok", resumo: "tarde da noite", relacionados: [], quando: new Date("2026-12-07T02:30:00Z") } });
 conferir("listar: 23:30 de SP entra no dia 06", (await banco.listarAtividades({ login: "zz-at-noite", de: "2026-12-06", ate: "2026-12-06" })).total, 1);
@@ -128,6 +133,88 @@ await prisma.atividade.createMany({
 const apagadas = await banco.limparAtividadesAntigas({ agora: AGORA });
 const sobraram = (await prisma.atividade.findMany({ where: { login: "zz-at-velha" } })).map((l) => l.resumo);
 conferir("limpar: apaga a de 400 dias e deixa a de 10", [apagadas >= 1, sobraram], [true, ["10 dias"]]);
+
+// --- acoes de Produtos ----------------------------------------------------------------------------------------------
+const acoes = await import("../src/app/produtos/acoes.js");
+const rapida = await import("../src/app/produtos/acoes-edicao-rapida.js");
+const { descritorDoProduto } = await import("../src/lib/atividades/produtos.js");
+const criar = (sku, extra = {}) => prisma.produto.create({ data: { sku, tituloBase: `Produto ${sku}`, tipo: "SIMPLES", estoque: 7, ...extra } });
+// A Server Action chama revalidatePath, que fora do Next pede o "work store": um store minimo deixa a acao rodar inteira.
+const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
+const noNext = (trabalho) => workAsyncStorage.run({ route: "/teste-atividades", incrementalCache: {} }, trabalho);
+const linhasDe = async (sku) => (await banco.listarAtividades({ codigo: sku, direcao: "asc" })).linhas;
+
+const livre = await criar("ZZ-AT-1");
+conferir("excluir: produto livre sai", (await noNext(() => acoes.excluirProduto(livre.id))).ok, true);
+const [excluiu] = await linhasDe("ZZ-AT-1");
+conferir("excluir: linha ok com a copia", [excluiu?.acao, excluiu?.resultado, excluiu?.antes?.sku, excluiu?.antes?.estoque, excluiu?.login], ["produto.excluir", "ok", "ZZ-AT-1", 7, "pc"]);
+
+// Peca de kit: o Excluir barra sem falar com canal nenhum.
+const peca = await criar("ZZ-AT-2");
+const kit = await criar("ZZ-AT-3", { tipo: "COMPOSICAO" });
+await prisma.produtoComponente.create({ data: { kitId: kit.id, componenteId: peca.id, quantidade: 2 } });
+const barrado = await noNext(() => acoes.excluirProduto(peca.id));
+const [tentou] = await linhasDe("ZZ-AT-2");
+conferir("excluir: peca de kit barrada vira recusado com a mesma frase", [barrado.ok, tentou?.resultado, tentou?.mensagem === barrado.erro, tentou?.resumo], [false, "recusado", true, "Tentou excluir o produto ZZ-AT-2"]);
+
+const livre2 = await criar("ZZ-AT-4");
+const lote = await noNext(() => acoes.excluirProdutos([livre2.id, peca.id]));
+conferir("excluir em lote: um sai, outro barrado", [lote.excluidos, lote.falhas.length], [1, 1]);
+conferir(
+  "excluir em lote: uma linha por produto",
+  [(await linhasDe("ZZ-AT-4")).map((l) => l.resultado), (await linhasDe("ZZ-AT-2")).map((l) => l.resultado)],
+  [["ok"], ["recusado", "recusado"]],
+);
+
+const gordo = await criar("ZZ-AT-5", { descricaoBase: "d".repeat(20000) });
+await prisma.anuncio.createMany({ data: Array.from({ length: 30 }, () => ({ produtoId: gordo.id, canal: "MERCADO_LIVRE", idExterno: "MLB9999999999", dados: {} })) });
+await noNext(() => acoes.excluirProduto(gordo.id));
+const [copiaGorda] = await linhasDe("ZZ-AT-5");
+conferir("excluir: copia grande cabe em 8 KB", [copiaGorda?.resultado, JSON.stringify({ antes: copiaGorda?.antes, depois: copiaGorda?.depois }).length <= 8192], ["ok", true]);
+
+const editado = await criar("ZZ-AT-6", { precoVenda: "10.00" });
+await noNext(() => rapida.salvarPrecoVenda(editado.id, "12,50"));
+await noNext(() => rapida.salvarLocalizacao(editado.id, "M2"));
+const edicoes = await linhasDe("ZZ-AT-6");
+conferir(
+  "edicao rapida: preco e localizacao registrados com antes e depois",
+  edicoes.map((l) => [l.acao, l.antes?.precoVenda ?? l.antes?.localizacao ?? null, l.depois?.precoVenda ?? l.depois?.localizacao]),
+  [["produto.preco", "10", "12.5"], ["produto.localizacao", null, "M2"]],
+);
+
+// SKU trocado (o descritor do Salvar): o codigo antigo continua achando a historia.
+await comAtividadeTrocandoSku(editado.id);
+async function comAtividadeTrocandoSku(id) {
+  await banco.comAtividade("produto.salvar", descritorDoProduto(id, ({ depois }) => `Salvou o produto ${depois?.sku}`), () =>
+    prisma.produto.update({ where: { id }, data: { sku: "ZZ-AT-6B" } }).then(() => ({ ok: true, id })),
+  );
+}
+const trocou = (await linhasDe("ZZ-AT-6")).find((l) => l.acao === "produto.salvar");
+conferir("salvar: SKU trocado acha pelo antigo e pelo novo", [trocou?.antes?.sku, trocou?.depois?.sku, (await linhasDe("ZZ-AT-6B")).length], ["ZZ-AT-6", "ZZ-AT-6B", 1]);
+
+const recusaDoSalvar = await noNext(() => acoes.salvarProduto(editado.id, null, new FormData()));
+const salvarRecusado = (await linhasDe("ZZ-AT-6B")).filter((l) => l.resultado === "recusado");
+conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSalvar.ok, salvarRecusado.length, Boolean(salvarRecusado[0]?.mensagem)], [false, 1, true]);
+
+// Guarda estatico: toda acao da lista passa pelo comAtividade (acao nova de Produtos nao nasce sem registro).
+const { readFileSync } = await import("node:fs");
+const ACOES_QUE_REGISTRAM = {
+  "src/app/produtos/acoes.js": ["salvarProduto", "removerArquivo", "definirImagemPrincipal", "excluirProduto", "alternarConferido", "salvarFornecedorDoProduto", "definirFornecedorPadrao", "removerFornecedorDoProduto", "salvarConcorrenteDoProduto", "removerConcorrenteDoProduto"],
+  "src/app/produtos/acoes-edicao-rapida.js": ["salvarLocalizacao", "salvarPrecoVenda", "ajustarEstoque"],
+  "src/app/produtos/acoes-nao-anunciar.js": ["marcarNaoAnunciar"],
+  "src/app/produtos/acoes-bling.js": ["sincronizarComBling", "cadastrarProdutoNoBling", "enviarEstoqueAoBling"],
+  "src/app/produtos/acoes-li.js": ["sincronizarComLI", "cadastrarProdutoNaLI", "completarCadastroNaLI"],
+};
+const semRegistro = [];
+for (const [arquivo, nomes] of Object.entries(ACOES_QUE_REGISTRAM)) {
+  const texto = readFileSync(arquivo, "utf8");
+  for (const nome of nomes) {
+    const inicio = texto.indexOf(`export async function ${nome}(`);
+    const corpo = inicio < 0 ? "" : texto.slice(inicio, texto.indexOf("\n}\n", inicio));
+    if (!corpo.includes("comAtividade(")) semRegistro.push(`${arquivo}:${nome}`);
+  }
+}
+conferir("guarda: as acoes de Produtos registram", semRegistro, []);
 
 // --- fim ------------------------------------------------------------------------------------------------------------
 if (!MANTER) await limparDados();

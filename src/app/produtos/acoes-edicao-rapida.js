@@ -1,5 +1,8 @@
 "use server";
 
+import { comAtividade } from "@/lib/atividades/banco";
+import { descritorDoProduto } from "@/lib/atividades/produtos";
+
 import { negarSemAcessos } from "@/lib/acessos/servidor";
 
 import { revalidatePath } from "next/cache";
@@ -22,12 +25,22 @@ async function revalidando(resultado) {
 }
 
 export async function salvarLocalizacao(id, texto) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.localizacao", descritorDoProduto(id, ({ antes, depois }) => `Localização do ${antes?.sku ?? "—"} de ${antes?.localizacao || "—"} para ${depois?.localizacao || "—"}`), () => salvarLocalizacaoSemRegistro(id, texto));
+}
+
+async function salvarLocalizacaoSemRegistro(id, texto) {
   const negado = await negarSemAcessos(["tela.produtos", "editar"], ["dado.localizacao", "editar"]);
   if (negado) return negado;
   return revalidando(await gravarLocalizacao(id, texto));
 }
 
 export async function salvarPrecoVenda(id, valor) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.preco", descritorDoProduto(id, ({ antes, depois }) => `Preço do ${antes?.sku ?? "—"} de R${antes?.precoVenda ?? "—"} para R${depois?.precoVenda ?? "—"}`), () => salvarPrecoVendaSemRegistro(id, valor));
+}
+
+async function salvarPrecoVendaSemRegistro(id, valor) {
   const negado = await negarSemAcessos(["tela.produtos", "editar"]);
   if (negado) return negado;
   return revalidando(await gravarPrecoVenda(id, valor));
@@ -55,6 +68,11 @@ export async function lerSaldoDoAjuste(id) {
  * saldo), a leitura de antes pode ter mudado o estoque que a lista mostra.
  */
 export async function ajustarEstoque(id, dados) {
+  // Registro de atividades (06/12/2026): quem fez, quando e o que mudou.
+  return comAtividade("produto.ajustarEstoque", descritorDoProduto(id, ({ antes, depois, resultado }) => resultado?.ok === false ? `Tentou ajustar o estoque do ${antes?.sku ?? "—"}` : `Estoque do ${antes?.sku ?? "—"} de ${antes?.estoque ?? "—"} para ${depois?.estoque ?? "—"} (${dados?.tipo ?? "ajuste"} ${dados?.quantidade ?? ""})`), () => ajustarEstoqueSemRegistro(id, dados));
+}
+
+async function ajustarEstoqueSemRegistro(id, dados) {
   const negado = await negarSemAcessos(["tela.produtos", "editar"], ["dado.estoqueExato", "ver"], ["acao.produtos.sincronizarBling", "executar"]);
   if (negado) return negado;
   try {
