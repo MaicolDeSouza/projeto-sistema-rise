@@ -124,7 +124,7 @@ const lerConferencia = (conferenciaId) =>
   });
 
 const autorizadaNoPedido = (pedido) => NF_AUTORIZADA.has(String(pedido?.nf?.status ?? "").toLowerCase());
-const emissaoEmCurso = (conferencia, agora = Date.now()) => conferencia.notaEmissaoEm && agora - new Date(conferencia.notaEmissaoEm).getTime() < TRAVA_DO_CLIQUE_MS;
+export const emissaoEmCurso = (conferencia, agora = Date.now()) => conferencia.notaEmissaoEm && agora - new Date(conferencia.notaEmissaoEm).getTime() < TRAVA_DO_CLIQUE_MS;
 
 /** Os codigos da venda para a segunda trava do Bling (BLING_ESCRITA_CODIGOS; vazia libera todos), como a proposta faz. */
 function codigosDaVenda(pedido) {

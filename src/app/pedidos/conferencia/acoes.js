@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
-import { abrirConferencia, aceitarLinha, bipar, desfazerLinha, escolherEmbalagem, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
+import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherEmbalagem, reabrirConferencia, tirarEmbalagem } from "@/lib/conferencia/banco";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -81,4 +81,15 @@ export async function tirarEmbalagemAcao(conferenciaId) {
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo(() => tirarEmbalagem(conferenciaId));
+}
+
+/**
+ * Entrega 3a: "Buscar nota" (a nota emitida fora do Rise, a mao no painel do Bling ou do ML). So le a venda no canal; nada e
+ * escrito la. O e-mail ao cliente (Bling e Loja Integrada) entra pelo gancho da Task 4.
+ */
+export async function buscarNotaAcao(conferenciaId) {
+  const negado = await negarSemAcesso(ACESSO, "executar");
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(() => buscarNotaDaConferencia(conferenciaId));
 }

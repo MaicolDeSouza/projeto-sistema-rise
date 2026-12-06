@@ -8,6 +8,11 @@ import { RECUSAS_DA_EMBALAGEM, chaveDaEmbalagem, lerPeso, tiposDoCanal } from "@
 import { listarCaixas } from "@/lib/frete/caixas";
 import { pacoteSugerido } from "@/lib/frete/cotacao";
 import { consumirInsumo, devolverConsumo } from "@/lib/insumos/consumo";
+import { aplicarPedidoLido } from "@/lib/pedidos/banco";
+import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
+import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
+import { MENSAGENS_DA_NOTA, emissaoEmCurso } from "@/lib/conferencia/notaBling";
 
 /**
  * Conferencia de vendas, entrega 1 (05/12/2026, spec 2026-12-05-conferencia-de-vendas-design.md): abrir a venda pela folha,
@@ -437,4 +442,54 @@ export async function tirarEmbalagem(conferenciaId) {
     return { pedidoId: conferencia.pedido.id };
   });
   return responder(resultado, soltas);
+}
+
+// Os canais em que a nota achada dispara o e-mail do Rise: o ML entrega a nota ao comprador sozinho.
+const CANAIS_QUE_RECEBEM_O_EMAIL = new Set(["BLING", "LOJA_INTEGRADA"]);
+const FALHA_DA_LEITURA = "Não consegui ler a venda no canal. Tente de novo em 1 minuto.";
+
+/**
+ * O "Buscar nota" (entrega 3a, Task 3b): a nota que foi emitida FORA do Rise (a mao, no painel do Bling ou do ML). So le
+ * a venda na origem (nunca escreve no canal) pelo mesmo caminho da rotina de pedidos e, se a nota ja esta autorizada,
+ * ela vira a nota da venda (`notaOrigem` "CANAL", so quando ainda nao ha origem: "RISE" e "MANUAL" nunca sao trocadas).
+ * Sem nota, nada e gravado. Nota pendente ou rejeitada grava a situacao (a leitura do pedido ja a traz) e diz `achou: false`.
+ * `aoAutorizar` e o gancho do e-mail ao cliente (so Bling e Loja Integrada; a Task 4 liga o real).
+ * @returns {Promise<{ ok: true, achou: boolean, conferencia: object|null } | { ok: false, erro: string, conferencia?: object|null }>}
+ */
+export async function buscarNotaDaConferencia(conferenciaId, { ml = null, li = null, bling = null, aoAutorizar = async () => {} } = {}) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({
+    where: { id: String(conferenciaId ?? "") },
+    include: { pedido: { select: { id: true, origem: true, idExterno: true, nf: true } } },
+  });
+  if (!conferencia) return { ok: false, erro: MENSAGENS_DA_NOTA.naoAchada };
+  const { pedido } = conferencia;
+  // Uma emissao do Rise no ar grava a propria nota: o Buscar nao disputa com ela.
+  if (emissaoEmCurso(conferencia)) return { ok: false, erro: MENSAGENS_DA_NOTA.emAndamento, conferencia: await retrato(pedido.id) };
+
+  let lido;
+  try {
+    lido = await lerPedidoDaOrigem(pedido.origem, pedido.idExterno, { ml, li, bling });
+  } catch (erro) {
+    console.error("[conferencia] buscar nota", conferencia.id, erro?.message ?? erro);
+    return { ok: false, erro: FALHA_DA_LEITURA, conferencia: await retrato(pedido.id) };
+  }
+  const achouAlgo = Boolean(lido?.nf);
+  if (!achouAlgo) return { ok: true, achou: false, conferencia: await retrato(pedido.id) };
+
+  const antesAutorizada = NOTA_AUTORIZADA.has(String(pedido.nf?.status ?? "").toLowerCase());
+  const aplicado = await aplicarPedidoLido(lido, { cliente: ml ?? clienteML() });
+  const autorizada = !aplicado?.ignorado && NOTA_AUTORIZADA.has(String(lido.nf.status ?? "").toLowerCase());
+  if (!autorizada) return { ok: true, achou: false, conferencia: await retrato(pedido.id) };
+
+  // A nota autorizada resolve a duvida e o erro de uma nota perdida; a origem so entra quando ainda nao ha uma.
+  await prisma.conferenciaDeVenda.updateMany({ where: { id: conferencia.id, notaOrigem: null }, data: { notaOrigem: "CANAL" } });
+  await prisma.conferenciaDeVenda.update({ where: { id: conferencia.id }, data: { notaIncerta: false, notaErro: null } });
+  if (!antesAutorizada && CANAIS_QUE_RECEBEM_O_EMAIL.has(pedido.origem)) {
+    try {
+      await aoAutorizar(conferencia.id);
+    } catch (erro) {
+      console.error("[conferencia] depois da nota autorizada", conferencia.id, erro?.message ?? erro);
+    }
+  }
+  return { ok: true, achou: true, conferencia: await retrato(pedido.id) };
 }

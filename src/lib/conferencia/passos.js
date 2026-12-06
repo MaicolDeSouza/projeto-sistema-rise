@@ -10,7 +10,7 @@
 import { SEM_PACOTE_NA_LI } from "../pedidos/status.js";
 
 // Situacoes da nota que valem como autorizada: as do Bling (SITUACAO_DA_NFE) e a do canal ("authorized").
-const NOTA_AUTORIZADA = new Set(["autorizada", "emitida_danfe", "authorized"]);
+export const NOTA_AUTORIZADA = new Set(["autorizada", "emitida_danfe", "authorized"]);
 
 // Situacoes em que a Sefaz (ou o Bling) ainda nao fechou a nota. "pendente" e ambigua: o Bling a usa para a nota ainda
 // em digitacao, entao so conta como espera depois que o Rise mandou a nota a Sefaz (`notaEm`, ruling R9; o `notaEmissaoEm`

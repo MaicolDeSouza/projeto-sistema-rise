@@ -14,6 +14,8 @@ import { aplicarPerguntaLida, lerPerguntaDoML } from "@/lib/atendimentoML/pergun
 import { aplicarNotificacaoDeMensagem } from "@/lib/atendimentoML/posVenda";
 import { aplicarNotificacaoDeReclamacao } from "@/lib/atendimentoML/reclamacoes";
 import { atualizarAvisoFechado } from "@/lib/atendimentoML/telegram";
+import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
+import { buscarNotaDaConferencia } from "@/lib/conferencia/banco";
 
 /**
  * A leitura dos pedidos por origem (spec 5.2): a rotina `pedidos` do worker, a cada 5 min, pede a cada origem so o que
@@ -354,11 +356,64 @@ async function lerMemoria() {
   return {
     cursores: dados.cursores && typeof dados.cursores === "object" ? { ...dados.cursores } : {},
     espelhosPendentes: Array.isArray(dados.espelhosPendentes) ? [...dados.espelhosPendentes] : [],
+    relerNotasEm: typeof dados.relerNotasEm === "string" ? dados.relerNotasEm : null,
   };
 }
 
 async function gravarMemoria(dados) {
   await prisma.rotinaDoWorker.upsert({ where: { id: ROTINA_PEDIDOS }, create: { id: ROTINA_PEDIDOS, dados }, update: { dados } });
+}
+
+// ---- Notas emitidas fora do Rise (conferencia de vendas, entrega 3a) ----
+
+/** A rotina de pedidos roda a cada 5 min; reler a nota das vendas conferidas e mais devagar (um pedido lido por venda). */
+export const INTERVALO_RELER_NOTAS_MS = 15 * 60 * 1000;
+const JANELA_DAS_NOTAS_MS = 7 * UM_DIA_MS;
+
+/** Ja passou o intervalo desde a ultima releitura das notas (data ISO guardada na memoria da rotina)? Data estragada = sim. */
+export function precisaRelerNotas(ultimaEm, agora = new Date()) {
+  const ultima = ultimaEm ? new Date(ultimaEm).getTime() : NaN;
+  return Number.isNaN(ultima) || new Date(agora).getTime() - ultima >= INTERVALO_RELER_NOTAS_MS;
+}
+
+/**
+ * Relê as vendas conferidas nos ultimos 7 dias que ainda estao sem nota autorizada, para a nota emitida a mao no Bling ou
+ * no ML aparecer sozinha (o mesmo "Buscar nota" do botao, so leitura). Fora: a venda em duvida (`notaIncerta`, o Verificar
+ * resolve) e a que ja tem a nota. As mais antigas primeiro, ate `limite` por volta. Nunca lanca; o erro volta no resultado.
+ */
+export async function relerConferidasSemNota({ ml = null, li = null, bling = null, agora = new Date(), limite = 20, aoAutorizar = undefined, conferenciaIds = null } = {}) {
+  const resultado = { conferidos: 0, achadas: 0, falhas: 0, erros: [] };
+  let lista;
+  try {
+    const candidatas = await prisma.conferenciaDeVenda.findMany({
+      // `conferenciaIds` so o teste usa (restringe a lista); a rotina olha todas.
+      where: { concluidaEm: { gte: antes(agora, JANELA_DAS_NOTAS_MS) }, notaIncerta: false, ...(Array.isArray(conferenciaIds) ? { id: { in: conferenciaIds } } : {}) },
+      orderBy: { concluidaEm: "asc" },
+      // A nota autorizada mora num JSON do pedido: o filtro final e aqui, numa lista curta.
+      take: 400,
+      select: { id: true, pedido: { select: { nf: true } } },
+    });
+    lista = candidatas.filter((c) => !NOTA_AUTORIZADA.has(String(c.pedido?.nf?.status ?? "").toLowerCase())).slice(0, limite);
+  } catch (erro) {
+    resultado.erros.push(`lista: ${erro?.message ?? erro}`);
+    return resultado;
+  }
+  for (const { id } of lista) {
+    try {
+      const busca = await buscarNotaDaConferencia(id, { ml, li, bling, ...(aoAutorizar ? { aoAutorizar } : {}) });
+      if (!busca.ok) {
+        resultado.falhas += 1;
+        if (resultado.erros.length < 5) resultado.erros.push(`${id}: ${busca.erro}`);
+        continue;
+      }
+      resultado.conferidos += 1;
+      if (busca.achou) resultado.achadas += 1;
+    } catch (erro) {
+      resultado.falhas += 1;
+      if (resultado.erros.length < 5) resultado.erros.push(`${id}: ${erro?.message ?? erro}`);
+    }
+  }
+  return resultado;
 }
 
 async function marcarLeituraFalhou(origem, idExterno) {
@@ -469,8 +524,15 @@ export async function rodarLeituraDePedidos({ ml = null, li = null, bling = null
   // O Mercado Pago (09/11/2026): os pedidos do ML sem o que foi creditado ou com o dinheiro ainda nao liberado.
   const doMercadoPago = origens.includes("MERCADO_LIVRE") ? await conferirMercadoPagoPendentes({ ml: clientes.ml, agora, taxas }).catch((erro) => ({ conferidos: 0, falhas: 1, erros: [erro?.message ?? String(erro)] })) : { conferidos: 0, falhas: 0, erros: [] };
   const espelhosAusentes = await marcarEspelhosAusentes(agora);
+  // As notas das vendas conferidas, de 15 em 15 min (a volta e de 5): o intervalo mora na memoria da rotina.
+  let relerNotasEm = memoria.relerNotasEm;
+  let notasRelidas = { conferidos: 0, achadas: 0, falhas: 0, erros: [] };
+  if (precisaRelerNotas(relerNotasEm, agora)) {
+    relerNotasEm = new Date(agora).toISOString();
+    notasRelidas = await relerConferidasSemNota({ ...clientes, agora }).catch((erro) => ({ conferidos: 0, achadas: 0, falhas: 1, erros: [erro?.message ?? String(erro)] }));
+  }
   const erros = detalhes.length;
-  await gravarMemoria({ cursores, espelhosPendentes: espelhos, ignoradosPorLoja: ignorados, lidos, criados, erros, ultimaVoltaEm: new Date(agora).toISOString() });
+  await gravarMemoria({ cursores, espelhosPendentes: espelhos, relerNotasEm, ignoradosPorLoja: ignorados, lidos, criados, erros, ultimaVoltaEm: new Date(agora).toISOString() });
 
   if (origensForaDoAr === origens.length) {
     return { ok: false, motivo: "erro", erro: detalhes.map((d) => `${d.origem}: ${d.erro}`).join("; "), lidos, criados, erros, ignorados, detalhes };
@@ -487,6 +549,8 @@ export async function rodarLeituraDePedidos({ ml = null, li = null, bling = null
     reconferirErros: reconferidos.erros,
     mercadoPagoConferidos: doMercadoPago.conferidos,
     mercadoPagoErros: doMercadoPago.erros,
+    notasAchadas: notasRelidas.achadas,
+    notasErros: notasRelidas.erros,
     aviso: erros > 0 ? `${erros} falha(s)` : null,
     detalhes,
   };

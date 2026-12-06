@@ -31,6 +31,8 @@ const ZZ = { sku: { startsWith: "ZZ-CONF-" } };
 async function limpar() {
   await prisma.envio.deleteMany({ where: { numero: { in: [99_700_001, 99_700_002] } } });
   await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-CONF-" } } });
+  // A releitura (Buscar nota) troca o numero pelo da origem: as vendas do teste se reconhecem pelo id.
+  await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ origem: "BLING", idExterno: { startsWith: "300000000" } }, { origem: "MERCADO_LIVRE", idExterno: { startsWith: "2000099" } }] } });
   await prisma.caixaDeEnvio.deleteMany({ where: { nome: { contains: "ZZ-CONF" } } });
   await prisma.consumoDeInsumo.deleteMany({ where: { sku: { startsWith: "ZZ-CONF-" } } });
   await prisma.produtoComponente.deleteMany({ where: { kit: ZZ } });
@@ -740,6 +742,142 @@ try {
         },
       };
       conferir("gerar com idNotaFiscal vale", [(await emitir(v2, comOutroNome)).ok, (await nfDe(v2))?.status], [true, "autorizada"]);
+    }
+
+    // -----------------------------------------------------------------------
+    // Buscar nota (entrega 3a, Task 3b): a nota emitida FORA do Rise, achada so por leitura, nos tres canais
+    // -----------------------------------------------------------------------
+    console.log("\nBuscar nota");
+    {
+      const { buscarNotaDaConferencia } = await import("../src/lib/conferencia/banco.js");
+      const { relerConferidasSemNota, precisaRelerNotas, INTERVALO_RELER_NOTAS_MS } = await import("../src/lib/pedidos/leitura.js");
+      const { criarMLFalso } = await import("./lib/mlFalso.js");
+      const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+      const { readFileSync } = await import("node:fs");
+      const fx = (nome) => JSON.parse(readFileSync(new URL(`./lib/fixtures/pedidos/${nome}.json`, import.meta.url), "utf8"));
+      // A releitura normaliza o pedido de verdade: o Bling falso precisa das formas e das situacoes (as da fixture dos pedidos).
+      const blingComApoio = (opcoes) => criarBlingFalso({ formasDePagamento: fx("bling-formas").data, situacoesDeVenda: fx("bling-situacoes"), ...opcoes });
+      const noBlingLido = (blingId, notaId) => ({ ...noBling(blingId, notaId), situacao: { id: 6, valor: 6 } });
+      const notaAutorizada = (id, numero) => ({ id, numero: String(numero), serie: 1, situacao: 5, chaveAcesso: "5".repeat(44) });
+
+      // Bling: nota autorizada que o painel do Bling emitiu (nenhum POST), grava no pedido e dispara o gancho
+      {
+        const v = await vendaBling();
+        const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId, 21000000990)], notas: [notaAutorizada(21000000990, 4200)] });
+        const ganchos = [];
+        const r = await buscarNotaDaConferencia(v.conferenciaId, { bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
+        const nf = await nfDe(v);
+        const c = await confDe(v);
+        conferir("buscar Bling: achou e gravou no pedido", [r.ok, r.achou, nf?.numero, nf?.status, c.notaOrigem], [true, true, "4200", "autorizada", "CANAL"]);
+        conferir("buscar Bling: só leitura e o gancho uma vez", [posts(falso), ganchos], [0, [v.conferenciaId]]);
+        const outra = await buscarNotaDaConferencia(v.conferenciaId, { bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
+        conferir("buscar de novo: não repete o gancho", [outra.achou, ganchos.length], [true, 1]);
+      }
+
+      // Bling: nota incerta de uma emissao do Rise que o canal ja tem: a duvida some, a origem RISE fica
+      {
+        const v = await vendaBling({ conferencia: { notaOrigem: "RISE", notaIncerta: true, notaErro: "Não sei se o Bling criou a nota. Clique em Verificar." } });
+        const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId, 21000000991)], notas: [notaAutorizada(21000000991, 4201)] });
+        const r = await buscarNotaDaConferencia(v.conferenciaId, { bling: falso });
+        const c = await confDe(v);
+        conferir("buscar: origem RISE não é trocada; a dúvida e o erro saem", [r.achou, c.notaOrigem, c.notaIncerta, c.notaErro], [true, "RISE", false, null]);
+      }
+
+      // Bling sem nota: achou false e nada gravado
+      {
+        const v = await vendaBling();
+        const antes = await prisma.conferenciaDeVenda.findUnique({ where: { id: v.conferenciaId } });
+        const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId)] });
+        const ganchos = [];
+        const r = await buscarNotaDaConferencia(v.conferenciaId, { bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
+        const depois = await confDe(v);
+        conferir("buscar sem nota: achou false, nada gravado", [r.ok, r.achou, await nfDe(v), depois.notaOrigem, depois.atualizadaEm.getTime() === antes.atualizadaEm.getTime(), ganchos, posts(falso)], [true, false, null, null, true, [], 0]);
+      }
+
+      // Nota achada mas ainda pendente: grava o estado, achou false, sem gancho
+      {
+        const v = await vendaBling();
+        const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId, 21000000992)], notas: [{ id: 21000000992, numero: "4202", serie: 1, situacao: 1 }] });
+        const ganchos = [];
+        const r = await buscarNotaDaConferencia(v.conferenciaId, { bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
+        conferir("buscar pendente: grava a situação, não conta como achada", [r.achou, (await nfDe(v))?.status, (await confDe(v)).notaOrigem, ganchos], [false, "pendente", null, []]);
+      }
+
+      // Emissao do Rise em curso: nao mexe
+      {
+        const v = await vendaBling({ conferencia: { notaEmissaoEm: new Date() } });
+        const falso = blingComApoio({ pedidosDeVenda: [noBlingLido(v.blingId, 21000000993)], notas: [notaAutorizada(21000000993, 4203)] });
+        const r = await buscarNotaDaConferencia(v.conferenciaId, { bling: falso });
+        conferir("buscar com emissão em curso: recusa e não lê", [r.ok, r.erro, falso.chamadas.length], [false, M.emAndamento, 0]);
+      }
+
+      // Mercado Livre: a fatura do emissor (invoices/orders). Nao dispara o e-mail (o ML entrega a nota sozinho).
+      {
+        const ordem = (id) => ({ ...fx("ml-order"), id });
+        const fatura = { ...fx("ml-invoice"), order_id: 2000099001 };
+        const v = await vendaBling({ origem: "MERCADO_LIVRE" });
+        await prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { idExterno: "2000099001" } });
+        const ml = criarMLFalso({ pedidos: [ordem(2000099001)], envios: [fx("ml-shipment")], custosDosEnvios: { 40000000001: fx("ml-shipment-costs") }, faturas: [fatura] });
+        const ganchos = [];
+        const r = await buscarNotaDaConferencia(v.conferenciaId, { ml, aoAutorizar: async (id) => ganchos.push(id) });
+        const nf = await nfDe(v);
+        conferir("buscar ML: achou a fatura, origem CANAL, sem gancho", [r.ok, r.achou, nf?.numero, nf?.status, (await confDe(v)).notaOrigem, ganchos], [true, true, "1234", "authorized", "CANAL", []]);
+
+        const v2 = await vendaBling({ origem: "MERCADO_LIVRE" });
+        await prisma.pedidoDeVenda.update({ where: { id: v2.pedidoId }, data: { idExterno: "2000099002" } });
+        const ml2 = criarMLFalso({ pedidos: [ordem(2000099002)], envios: [fx("ml-shipment")], custosDosEnvios: { 40000000001: fx("ml-shipment-costs") }, faturas: [] });
+        const r2 = await buscarNotaDaConferencia(v2.conferenciaId, { ml: ml2 });
+        conferir("buscar ML sem fatura: achou false, nada gravado", [r2.ok, r2.achou, await nfDe(v2), (await confDe(v2)).notaOrigem], [true, false, null, null]);
+      }
+
+      // Conferencia que nao existe
+      conferir("buscar: conferência inexistente", (await buscarNotaDaConferencia("nao-existe", {})).erro, M.naoAchada);
+
+      // Rotina do worker: so as concluidas nos ultimos 7 dias, sem nota autorizada nem duvida, as mais antigas primeiro, ate 20
+      {
+        const agora = new Date();
+        const minutos = (n) => new Date(agora.getTime() - n * 60000);
+        const dias = (n) => new Date(agora.getTime() - n * 86400000);
+        const falsos = [];
+        const novas = [];
+        for (let i = 0; i < 22; i += 1) {
+          // i = 0 e a mais antiga das recentes; todas tem a nota autorizada no Bling falso
+          const v = await vendaBling({ conferencia: { concluidaEm: minutos(1000 - i) } });
+          falsos.push([v.blingId, 21000001000 + i, 4300 + i]);
+          novas.push(v);
+        }
+        const velha = await vendaBling({ conferencia: { concluidaEm: dias(8) } });
+        falsos.push([velha.blingId, 21000001100, 4400]);
+        const duvida = await vendaBling({ conferencia: { concluidaEm: minutos(2000), notaIncerta: true } });
+        falsos.push([duvida.blingId, 21000001101, 4401]);
+        const jaTem = await vendaBling({ conferencia: { concluidaEm: minutos(3000) } });
+        await prisma.pedidoDeVenda.update({ where: { id: jaTem.pedidoId }, data: { nf: { origem: "BLING", idExterno: "21000001102", numero: "4402", serie: "1", status: "autorizada" } } });
+        const aberta = await vendaBling({ conferencia: { situacao: "ABERTA", concluidaEm: null } });
+        falsos.push([aberta.blingId, 21000001103, 4403]);
+        const falso = blingComApoio({ pedidosDeVenda: falsos.map(([b, n]) => noBlingLido(b, n)), notas: falsos.map(([, n, num]) => notaAutorizada(n, num)) });
+        const ganchos = [];
+        // So as vendas deste bloco (o banco do PC pode ter conferencias de verdade) e os tres canais FALSOS: nada sai para a rede.
+        const todas = [...novas, velha, duvida, jaTem, aberta].map((v) => v.conferenciaId);
+        const comuns = { ml: criarMLFalso({ pedidos: [] }), li: criarLojaIntegradaFalsa({ pedidos: [] }), agora, limite: 20, conferenciaIds: todas };
+        const r = await relerConferidasSemNota({ ...comuns, bling: falso, aoAutorizar: async (id) => ganchos.push(id) });
+        const comNota = [];
+        for (const v of novas) comNota.push((await nfDe(v))?.status === "autorizada");
+        conferir("rotina: relê as 20 mais antigas e para", [r.conferidos, comNota.filter(Boolean).length, comNota.slice(0, 20).every(Boolean), comNota[20], comNota[21]], [20, 20, true, false, false]);
+        conferir("rotina: gancho de cada nota achada", ganchos.length, 20);
+        conferir("rotina: fora dos 7 dias, em dúvida, já com nota e aberta não são lidas", [await nfDe(velha), await nfDe(duvida), (await nfDe(jaTem))?.numero, await nfDe(aberta)], [null, null, "4402", null]);
+        const segunda = await relerConferidasSemNota({ ...comuns, bling: falso });
+        conferir("rotina: a volta seguinte pega as 2 que sobraram", [segunda.conferidos, (await nfDe(novas[20]))?.status, (await nfDe(novas[21]))?.status], [2, "autorizada", "autorizada"]);
+        const erro = await relerConferidasSemNota({ ...comuns, bling: { get: async () => { throw new Error("rede caiu"); } } }).catch((e) => ({ lancou: e.message }));
+        conferir("rotina: nunca lança", erro.lancou, undefined);
+      }
+
+      // O espaco de 15 minutos entre as voltas da rotina
+      conferir("a cada 15 min: o intervalo", INTERVALO_RELER_NOTAS_MS, 15 * 60 * 1000);
+      const t0 = new Date("2026-12-06T12:00:00Z");
+      conferir("a cada 15 min: nunca rodou, roda", precisaRelerNotas(null, t0), true);
+      conferir("a cada 15 min: 5 min depois, espera", precisaRelerNotas(t0.toISOString(), new Date(t0.getTime() + 5 * 60000)), false);
+      conferir("a cada 15 min: 15 min depois, roda", precisaRelerNotas(t0.toISOString(), new Date(t0.getTime() + 15 * 60000)), true);
+      conferir("a cada 15 min: data estragada, roda", precisaRelerNotas("lixo", t0), true);
     }
   }
 
