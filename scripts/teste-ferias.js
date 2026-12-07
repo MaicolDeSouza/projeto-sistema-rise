@@ -304,6 +304,135 @@ try {
     conferir("apenas um produto", [naLI(li, 61).preco_sob_consulta, naLI(li, 63).preco_sob_consulta], [false, true]);
     await limpar();
   }
+
+  // ---- Tarefa 5: a rotina do worker ----
+  {
+    const { criarMLFalso } = await import("./lib/mlFalso.js");
+    const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+    const B = await import("../src/lib/ferias/banco.js");
+    const M = await import("../src/lib/ferias/ml.js");
+    const { rodarFerias, FERIAS_MS } = await import("../src/lib/ferias/rotina.js");
+    const anuncio = (n) => ({ id: `ZZ-FER-${String(n).padStart(2, "0")}`, title: `Anuncio ${n}`, status: "active", seller_custom_field: `SKU-${n}`, sale_terms: [{ id: "WARRANTY_TYPE", value_name: "Garantia do vendedor" }], shipping: {} });
+    const novoML = (quantos = 2) => criarMLFalso({ meusItens: Object.fromEntries(Array.from({ length: quantos }, (_, i) => [`SKU-${i + 1}`, [anuncio(i + 1)]])) });
+    const novaLI = () => criarLojaIntegradaFalsa({ produtos: [71, 72].map((id) => ({ id, sku: `ZZ-FER-${id}`, nome: `Produto ${id}`, ativo: true, preco_cheio: "10.00", preco_custo: null, preco_promocional: null, preco_sob_consulta: false })) });
+    const prazos = (ml) => Object.values(ml.estado.meusItens).map(([item]) => M.prazoNoItem(item));
+    const bloqueios = (li) => li.produtos().map((produto) => produto.preco_sob_consulta);
+    const escritas = (ml, li) => ml.escritas.length + li.chamadas.filter((chamada) => chamada.metodo === "PUT").length;
+    const agendar = (extra = {}) => B.agendarFerias({ ultimoDiaDePostagem: "2026-12-22", volta: "2027-01-05", ml: "prazo", li: true, ...extra }, { agora: sp("2026-12-06") });
+    const volta = (ml, li, quando) => rodarFerias({ ml, li, agora: quando, pausaMs: 0 });
+
+    conferir("a rotina roda a cada 5 minutos", FERIAS_MS, 5 * 60 * 1000);
+    let ml = novoML();
+    let li = novaLI();
+    conferir("sem ferias: nada", [(await volta(ml, li, sp("2026-12-23"))).estado, escritas(ml, li)], ["nenhuma", 0]);
+
+    await agendar();
+    conferir("21/12: agendada, nenhuma escrita", [(await volta(ml, li, sp("2026-12-21", "23:55"))).estado, escritas(ml, li)], ["agendada", 0]);
+
+    const r1 = await volta(ml, li, sp("2026-12-22", "00:05"));
+    conferir("22/12 00:05: liga, 14 dias e a loja bloqueada", [r1.ok, r1.estado, prazos(ml), bloqueios(li)], [true, "ligada", [14, 14], [true, true]]);
+    let f = await B.lerFerias();
+    conferir("anota a rodada do dia", [f.prazoDaUltimaRodada, f.resumoDaRodada.dia, f.resumoDaRodada.dias, f.resumoDaRodada.comPrazo, f.resumoDaRodada.falhas], [14, "2026-12-22", 14, 2, 0]);
+    conferir("anota o bloqueio da loja", [f.resumoDaLI.dia, f.resumoDaLI.bloqueados, f.resumoDaLI.falhas], ["2026-12-22", 2, 0]);
+    conferir("anota quando ligou", f.ligadoEm, new Date(sp("2026-12-22", "00:05")).toISOString());
+
+    let antes = escritas(ml, li);
+    const leiturasAntes = ml.chamadas.length + li.chamadas.length;
+    await volta(ml, li, sp("2026-12-22", "00:15"));
+    conferir("10 minutos depois: nem le os canais", [escritas(ml, li) - antes, ml.chamadas.length + li.chamadas.length - leiturasAntes], [0, 0]);
+
+    // De hora em hora a rotina confere: anuncio que voltou a ativo sem prazo e produto que o Bling desbloqueou.
+    ml.estado.meusItens["SKU-1"][0].sale_terms = [];
+    li.mudarProduto(71, { preco_sob_consulta: false });
+    await volta(ml, li, sp("2026-12-22", "01:10"));
+    conferir("1 hora depois: confere e refaz o que foi desfeito", [prazos(ml), bloqueios(li)], [[14, 14], [true, true]]);
+
+    await volta(ml, li, sp("2026-12-23", "00:05"));
+    conferir("23/12: 13 dias", [prazos(ml), (await B.lerFerias()).resumoDaRodada.dia], [[13, 13], "2026-12-23"]);
+
+    // Desligar agora no dia 26: a volta seguinte tira tudo e encerra.
+    await B.pedirDesligamento({ agora: sp("2026-12-26") });
+    const r2 = await volta(ml, li, sp("2026-12-26", "12:05"));
+    f = await B.lerFerias();
+    conferir("desligar: prazo fora e loja liberada", [r2.estado, prazos(ml), bloqueios(li)], ["saindo", [null, null], [false, false]]);
+    conferir("desligar: encerra com o resumo", [Boolean(f.encerradoEm), f.resumoDaSaida.dia, f.resumoDaSaida.anuncios, f.resumoDaSaida.produtos, f.resumoDaSaida.pendentes], [true, "2026-12-26", 2, 2, 0]);
+    antes = escritas(ml, li);
+    conferir("encerrada: nada mais", [(await volta(ml, li, sp("2026-12-27"))).estado, escritas(ml, li) - antes], ["encerrada", 0]);
+
+    // Sem desligar: no dia da volta sai sozinho.
+    await limpar();
+    ml = novoML();
+    li = novaLI();
+    await agendar();
+    await volta(ml, li, sp("2026-12-30"));
+    conferir("30/12: 6 dias", prazos(ml), [6, 6]);
+    await volta(ml, li, sp("2027-01-05", "00:05"));
+    conferir("05/01 00:05: sai sozinho", [prazos(ml), bloqueios(li), Boolean((await B.lerFerias()).encerradoEm)], [[null, null], [false, false], true]);
+
+    // Modo ferias do proprio ML: o Rise nao poe prazo, mas bloqueia a loja.
+    await limpar();
+    ml = novoML();
+    li = novaLI();
+    await agendar({ ml: "modoFerias" });
+    await volta(ml, li, sp("2026-12-23"));
+    conferir("modo ferias do ML: nenhum PUT no ML e a loja bloqueada", [ml.escritas.length, bloqueios(li)], [0, [true, true]]);
+    await B.pedirDesligamento({ agora: sp("2026-12-24") });
+    await volta(ml, li, sp("2026-12-24"));
+
+    // Loja Integrada desmarcada: so o ML.
+    await limpar();
+    ml = novoML();
+    li = novaLI();
+    await agendar({ li: false });
+    await volta(ml, li, sp("2026-12-23"));
+    conferir("LI desmarcada: so o prazo no ML", [prazos(ml), bloqueios(li)], [[13, 13], [false, false]]);
+    await B.pedirDesligamento({ agora: sp("2026-12-24") });
+    await volta(ml, li, sp("2026-12-24"));
+
+    // Desligar agora NO MEIO da rodada do dia: a rodada para e o prazo nao volta a ser posto depois de tirado.
+    await limpar();
+    ml = novoML(25);
+    li = novaLI();
+    await agendar();
+    const lerDeVerdade = ml.get;
+    let lotes = 0;
+    ml.get = async (caminho, ...resto) => {
+      if (caminho === "/items/bulk" && ++lotes === 1) await B.pedirDesligamento({ agora: sp("2026-12-23") });
+      return lerDeVerdade(caminho, ...resto);
+    };
+    const r3 = await volta(ml, li, sp("2026-12-23"));
+    conferir("desligar no meio: a rodada para no lote seguinte", [r3.ml?.parou, prazos(ml).filter((dias) => dias === 13).length, bloqueios(li)], ["desligado", 20, [false, false]]);
+    await volta(ml, li, sp("2026-12-23", "12:05"));
+    conferir("a volta seguinte tira o prazo dos 20 ja trocados", [prazos(ml).filter(Boolean).length, Boolean((await B.lerFerias()).encerradoEm)], [0, true]);
+
+    // Saida com falha: nao encerra, e avisa depois de uma hora com os pendentes.
+    await limpar();
+    ml = novoML();
+    li = novaLI();
+    await agendar();
+    await volta(ml, li, sp("2026-12-23"));
+    await B.pedirDesligamento({ agora: sp("2026-12-24") });
+    li.falhas = { "PUT /produto_preco/71": 500 };
+    await volta(ml, li, sp("2026-12-24", "12:00"));
+    f = await B.lerFerias();
+    conferir("saida com falha: nao encerra", [Boolean(f.encerradoEm), f.resumoDaSaida ?? null], [false, null]);
+    await volta(ml, li, sp("2026-12-24", "13:05"));
+    f = await B.lerFerias();
+    conferir("uma hora depois: resumo com o pendente", [Boolean(f.encerradoEm), f.resumoDaSaida.dia, f.resumoDaSaida.anuncios, f.resumoDaSaida.produtos, f.resumoDaSaida.pendentes], [false, "2026-12-24", 2, 1, 1]);
+    li.falhas = {};
+    await volta(ml, li, sp("2026-12-24", "13:10"));
+    f = await B.lerFerias();
+    conferir("quando a loja aceita, encerra", [Boolean(f.encerradoEm), f.resumoDaSaida.pendentes, f.resumoDaSaida.produtos], [true, 0, 2]);
+
+    // Erro inesperado nunca derruba o worker.
+    await limpar();
+    await agendar();
+    const quebrado = { usuarioId: async () => { throw new Error("caiu"); }, get: async () => { throw new Error("caiu"); }, exigirEscrita() {} };
+    const r4 = await rodarFerias({ ml: quebrado, li: novaLI(), agora: sp("2026-12-23"), pausaMs: 0 });
+    conferir("cliente que lanca: a rotina devolve o erro sem lancar", [r4.ok, r4.motivo, typeof r4.erro], [false, "erro", "string"]);
+    await B.cancelarFerias();
+    await limpar();
+  }
 } finally {
   await limpar();
   await devolverFerias();

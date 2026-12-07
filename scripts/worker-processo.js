@@ -60,6 +60,7 @@ const { ativarAnunciosAguardandoEstoque } = await import("../src/lib/canaisDeVen
 const { relerEstadosML } = await import("../src/lib/canaisDeVenda/ml/relerEstadoML.js");
 const { relerMonitorLI } = await import("../src/lib/canaisDeVenda/li/monitor.js");
 const { rodarPromocoes } = await import("../src/lib/promocoes/rotina.js");
+const { rodarFerias, FERIAS_MS } = await import("../src/lib/ferias/rotina.js");
 const { rodarEspelhoDasPromocoes } = await import("../src/lib/promocoes/espelhoML.js");
 const { rodarAvisosDoTelegram, AVISOS_TELEGRAM_MS } = await import("../src/lib/telegram/avisos.js");
 const { registrarRotina, registrarMemoria } = await import("../src/lib/saude/registro.js");
@@ -169,6 +170,12 @@ let emailDaNotaEmCurso = false;
 const PROMOCOES_MS = 5 * 60 * 1000;
 let promocoesRodadaEm = 0;
 let promocoesEmCurso = false;
+
+/// As Ferias da loja (06/12/2026): entre as duas datas agendadas, poe o prazo do dia nos anuncios do Mercado Livre e
+/// bloqueia as compras na Loja Integrada; na volta (ou no "Desligar agora") desfaz. A cada 5 min, SEM `await` e uma por
+/// vez: a rodada do 1o dia troca centenas de anuncios e leva minutos (regra do deploy 168). So o worker normal.
+let feriasRodadaEm = 0;
+let feriasEmCurso = false;
 
 /// A rodada semanal (todo sabado 00:00, horario de Sao Paulo) e o relatorio dela: conferida a cada minuto, o que e barato
 /// (uma consulta). `RELATORIO_SEMANAL=false` desliga. So o worker normal, o da VPS.
@@ -813,6 +820,30 @@ async function laco() {
           .catch((erro) => logErro(`promocoes: ${mensagem(erro)}`))
           .finally(() => {
             promocoesEmCurso = false;
+          });
+      }
+      // As Ferias da loja (fora do `coletaPausada`). `rodarFerias` nunca lanca.
+      if (!FONTES && !SO_NO_PC && !encerrando && !feriasEmCurso && Date.now() - feriasRodadaEm >= FERIAS_MS) {
+        feriasRodadaEm = Date.now();
+        feriasEmCurso = true;
+        rodarRotina("ferias", FERIAS_MS, async () => {
+          const r = await rodarFerias();
+          const falhas = (r.ml?.falhas ?? 0) + (r.li?.falhas ?? 0);
+          const travada = r.ml?.parou === "trava" || r.li?.parou === "trava";
+          const aviso = [falhas ? `${falhas} falha(s)` : null, travada ? "escrita travada neste ambiente" : null].filter(Boolean).join("; ");
+          return aviso ? { ...r, aviso } : r;
+        })
+          .then((r) => {
+            if (r.motivo === "erro") logErro(`ferias: ${r.erro}`);
+            else if (r.ml || r.li) {
+              const doML = r.ml ? `ML ${r.ml.trocados ?? r.ml.devolvidos ?? 0} trocado(s), ${r.ml.falhas} falha(s)${r.ml.parou ? `, parou (${r.ml.parou})` : ""}` : null;
+              const daLI = r.li ? `LI ${r.li.bloqueados ?? r.li.liberados ?? 0} trocado(s), ${r.li.falhas} falha(s)${r.li.parou ? `, parou (${r.li.parou})` : ""}` : null;
+              log(`ferias (${r.estado}): ${[doML, daLI].filter(Boolean).join("; ")}`);
+            }
+          })
+          .catch((erro) => logErro(`ferias: ${mensagem(erro)}`))
+          .finally(() => {
+            feriasEmCurso = false;
           });
       }
       if (!FONTES && !SO_NO_PC && process.env.HEALTHCHECKS_WORKER_URL && Date.now() - healthchecksBatidoEm >= PING_HEALTHCHECKS_MS) {
