@@ -467,6 +467,20 @@ try {
     conferir("etiquetaDoML 8: buffered com a data", eML(envioML({ statusDaOrigem: "pending", substatus: "buffered", liberaEtiquetaEm: "2026-12-08T03:00:00.000Z" })), { estado: "fechado", motivo: "O Mercado Livre libera a etiqueta em 08/12." });
     conferir("etiquetaDoML 8: buffered sem a data", eML(envioML({ statusDaOrigem: "pending", substatus: "buffered" })), { estado: "fechado", motivo: "O Mercado Livre ainda não liberou a etiqueta." });
     conferir("etiquetaDoML 9: qualquer outro", eML(envioML({ statusDaOrigem: "pending", substatus: "x" })), { estado: "fechado", motivo: "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar." });
+    // Revisao final: nota cancelada no ML, envio lido antes do id existir, "Aguarde a nota.".
+    const gCancel = por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota("cancelled"), envio: envioML() })), "gerarNF");
+    conferir("ML: nota cancelled diz cancelada no ML", gCancel.erro, "Nota cancelada no Mercado Livre.");
+    for (const st of ["rejected", "denied", "error"]) conferir(`ML: nota ${st} segue rejeitada pela Sefaz`, por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota(st), envio: envioML() })), "gerarNF").erro, "Nota rejeitada pela Sefaz.");
+    const { id: _semId, ...envioSemChaveId } = envioML();
+    const antigo = por(comNota(envioSemChaveId), "imprimirEtiqueta");
+    conferir("etiquetaDoML: envio antigo sem a chave id = Atualizar, não deFora", [antigo.estado, antigo.motivo, antigo.deFora ?? false], ["fechado", "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.", false]);
+    conferir("etiquetaDoML: envio antigo ganha o botão Atualizar", (await import("../src/lib/conferencia/telaDosPassos.js")).podeAtualizarEtiqueta(antigo, { canal: "MERCADO_LIVRE" }), true);
+    conferir("etiquetaDoML: id null segue deFora", por(comNota(envioML({ id: null })), "imprimirEtiqueta").deFora, true);
+    for (const [nome, st, extra] of [["esperando", "aguardando_x", { notaEm: agora }], ["incerta", "pendente", { notaIncerta: true }]]) {
+      const e = por(passos(conf(extra), pedidoML({ nf: nota(st), envio: envioML() })), "imprimirEtiqueta");
+      conferir(`etiqueta ML com a nota ${nome}: Aguarde a nota.`, e.motivo, "Aguarde a nota.");
+    }
+    conferir("etiqueta ML com a nota não gerada: Gere a nota primeiro.", por(passos(conf(), pedidoML({ envio: envioML() })), "imprimirEtiqueta").motivo, "Gere a nota primeiro.");
     conferir("ML: imprimirEtiqueta sem deFora", por(passos(conf(), pedidoML({ nf: nota("authorized"), envio: envioML() })), "imprimirEtiqueta"), { id: "imprimirEtiqueta", rotulo: "Imprimir etiqueta", estado: "aberto" });
     conferir("ML: impressa na conferência vira feito", por(passos(conf({ etiquetaImpressaEm: agora }), pedidoML({ nf: nota("authorized"), envio: envioML() })), "imprimirEtiqueta").detalhe, "Impressa");
     conferir("ML: etapaParada com a etiqueta liberada e não impressa = Etiqueta sem impressão", etapaParada(passos(conf({ notaImpressaEm: agora }), pedidoML({ nf: nota("authorized"), envio: envioML() }))), "ETIQUETA_SEM_IMPRESSAO");
@@ -2504,9 +2518,12 @@ try {
           const v = await vendaEtq();
           const { buscar } = buscarFalso(new TextEncoder().encode('{"error":"not_printable_status"}'), { ok: false, status: 400 });
           const r = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar, obterToken });
-          conferir("ML etiqueta: 400 not_printable_status não marca e dá a frase", [r.ok, r.erro, (await confEtq(v)).etiquetaImpressaEm], [false, "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.", null]);
+          conferir("ML etiqueta: 400 not_printable_status não marca e dá a frase", [r.ok, r.erro, (await confEtq(v)).etiquetaImpressaEm], [false, "O Mercado Livre não liberou a etiqueta agora. Feche e abra a venda de novo em alguns minutos.", null]);
           const fora = buscarFalso(new TextEncoder().encode("x"), { ok: false, status: 503 });
+          const errosLogados = []; const consoleErro = console.error; console.error = (...a) => errosLogados.push(a.join(" "));
           const r5 = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar: fora.buscar, obterToken });
+          console.error = consoleErro;
+          conferir("ML etiqueta: erro genérico loga o id do envio e o erro original", [errosLogados.length, /4330/.test(errosLogados[0] ?? ""), /HTTP 503/.test(errosLogados[0] ?? "")], [1, true, true]);
           conferir("ML etiqueta: outra recusa do ML dá a frase do download e não marca", [r5.ok, r5.erro, (await confEtq(v)).etiquetaImpressaEm], [false, "O Mercado Livre recusou o download (HTTP 503).", null]);
         }
         {
@@ -2529,6 +2546,9 @@ try {
 
         const fonteRota = readFileSync(new URL("../src/app/pedidos/conferencia/[id]/etiqueta-ml/route.js", import.meta.url), "utf8");
         conferir("rota etiqueta-ml: pede comprarEtiqueta e manda nosniff", [/acao\.envios\.comprarEtiqueta/.test(fonteRota), /recusarRota\(\)/.test(fonteRota), /X-Content-Type-Options": "nosniff"/.test(fonteRota), /private, no-store/.test(fonteRota), /Etiqueta-ML-/.test(fonteRota), /status: 409/.test(fonteRota), /application\/pdf/.test(fonteRota)], [true, true, true, true, true, true, true]);
+        conferir("rota etiqueta-ml: exige também acao.pedidos.conferir", /acao.pedidos.conferir/.test(fonteRota), true);
+        const fontePassos = readFileSync(new URL("../src/components/pedidos/PassosDaVenda.jsx", import.meta.url), "utf8");
+        conferir("PassosDaVenda: releitura em voo depois do desmonte não chama aoMudar", [/const montado = useRef/.test(fontePassos), /montado.current = false/.test(fontePassos), /montado.current && idAtual.current === daVenda/.test(fontePassos)], [true, true, true]);
       }
     }
   }

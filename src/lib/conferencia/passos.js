@@ -76,7 +76,7 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   // `notaErro` gravado junto (a nota perdida, o gerar-nfe sem resposta) diz a saida.
   if (conferencia.notaIncerta) return { estado: "incerta", detalhe: conferencia.notaErro || `Não sei se o ${origem === "MERCADO_LIVRE" ? "Mercado Livre" : "Bling"} criou a nota.` };
   const bloqueio = bloqueioDaNota({ travas, embalagem, origem });
-  const erro = conferencia.notaErro || ((NOTA_RECUSADA.has(status) || (origem === "MERCADO_LIVRE" && NOTA_RECUSADA_DO_ML.has(status))) ? "Nota rejeitada pela Sefaz." : null);
+  const erro = conferencia.notaErro || ((NOTA_RECUSADA.has(status) || (origem === "MERCADO_LIVRE" && NOTA_RECUSADA_DO_ML.has(status))) ? (origem === "MERCADO_LIVRE" && status === "cancelled" ? "Nota cancelada no Mercado Livre." : "Nota rejeitada pela Sefaz.") : null);
   // Com erro o Gerar retoma a MESMA nota (o REENVIAR do notaBling); `erro` vai a parte para a tela mostrar mesmo fechado.
   if (erro) return bloqueio ? { ...bloqueio, erro } : { estado: "aberto", detalhe: erro, erro };
   // ML: o nome do status de espera do canal nao foi medido, entao qualquer nota fora das autorizadas, ja pedida pelo Rise e
@@ -106,12 +106,16 @@ function diaMesEmSaoPaulo(iso) {
  * A ordem das regras importa: o que ja foi feito vence o que ainda falta, e o motivo mais util vem primeiro.
  * @returns {{ estado: string, motivo?: string, detalhe?: string }}
  */
-export function etiquetaDoML({ envio, notaAutorizada, impressaEm }) {
-  if (!envio?.id || envio.modo !== "me2") return { estado: "fechado", motivo: "Esta venda não tem etiqueta do Mercado Livre." };
+export function etiquetaDoML({ envio, notaAutorizada, notaEstado, impressaEm }) {
+  // Venda lida antes de o Rise guardar o id do envio: a chave nem existe (id null/vazio e outra coisa: nao tem etiqueta). Reler
+  // o pedido (Atualizar) preenche o id, entao ela espera a liberacao em vez de ficar "de fora".
+  const envioAntigo = Boolean(envio) && !("id" in envio) && envio.modo === "me2";
+  if (!envio || (!envioAntigo && !envio.id) || envio.modo !== "me2") return { estado: "fechado", motivo: "Esta venda não tem etiqueta do Mercado Livre." };
   if (impressaEm) return { estado: "feito", detalhe: "Impressa" };
   if (ENVIO_DO_ML_JA_SAIU.has(envio.statusDaOrigem)) return { estado: "feito", detalhe: "Já saiu" };
   if (envio.statusDaOrigem === "cancelled") return { estado: "fechado", motivo: "O envio foi cancelado no Mercado Livre." };
-  if (!notaAutorizada) return { estado: "fechado", motivo: "Gere a nota primeiro." };
+  if (!notaAutorizada) return { estado: "fechado", motivo: notaEstado === "esperando" || notaEstado === "incerta" ? "Aguarde a nota." : "Gere a nota primeiro." };
+  if (envioAntigo) return { estado: "fechado", motivo: "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar." };
   if (envio.statusDaOrigem === "ready_to_ship" && envio.substatus === "ready_to_print") return { estado: "aberto" };
   // Impressa la (por outra pessoa ou fora do Rise): o botao segue reimprimindo.
   if (envio.statusDaOrigem === "ready_to_ship" && envio.substatus === "printed") return { estado: "feito", detalhe: "Impressa no Mercado Livre" };
@@ -154,10 +158,11 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   if (origem === "MERCADO_LIVRE") {
     // Sem `deFora`: o Rise faz este passo, e a conferida parada conta "Etiqueta sem impressao".
-    const e = etiquetaDoML({ envio: pedido?.envio, notaAutorizada: notaFeita, impressaEm: c.etiquetaImpressaEm });
+    const e = etiquetaDoML({ envio: pedido?.envio, notaAutorizada: notaFeita, notaEstado: nota.estado, impressaEm: c.etiquetaImpressaEm });
     // Etiqueta que nunca vai existir (sem envio do ML, nao-me2 ou cancelado) nao e parada do Rise: `deFora`. As demais
     // esperas (nota, liberacao, Atualizar) sao do operador e contam.
-    const nuncaExiste = e.estado === "fechado" && (!pedido?.envio?.id || pedido.envio.modo !== "me2" || pedido.envio.statusDaOrigem === "cancelled");
+    const envioDoPedido = pedido?.envio;
+    const nuncaExiste = e.estado === "fechado" && (!envioDoPedido || (("id" in envioDoPedido) && !envioDoPedido.id) || envioDoPedido.modo !== "me2" || pedido.envio.statusDaOrigem === "cancelled");
     lista.push(comMotivo("imprimirEtiqueta", "Imprimir etiqueta", { ...(embalagem || e.estado === "feito" ? e : semEmbalagem), ...(nuncaExiste && embalagem && { deFora: true }) }));
     return lista;
   }

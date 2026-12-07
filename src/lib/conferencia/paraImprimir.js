@@ -72,7 +72,8 @@ export async function respostaDaEtiquetaDoRise(conferenciaId, opcoes = {}) {
   });
 }
 
-const FRASE_ML_NAO_LIBEROU = "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.";
+// Sem citar botao: o passo aberto ou feito (reimpressao de venda ja enviada) nao tem Atualizar.
+const FRASE_ML_NAO_LIBEROU = "O Mercado Livre não liberou a etiqueta agora. Feche e abra a venda de novo em alguns minutos.";
 const FRASE_SEM_ETIQUETA_ML = "Esta venda não tem etiqueta do Mercado Livre.";
 
 /**
@@ -100,6 +101,8 @@ export async function etiquetaDoMLParaImprimir(conferenciaId, { login = null, bu
     const mensagem = String(erro?.message ?? "");
     // 400 e o "ainda nao imprimivel" do ML; as outras recusas o `baixarDoML` ja diz em portugues.
     if (/HTTP 400\b/.test(mensagem)) return { ok: false, erro: FRASE_ML_NAO_LIBEROU };
+    // So o texto do erro e o id do envio: sem nome, endereco ou CPF.
+    console.error(`[conferencia] etiqueta do ML: envio ${envioId} nao baixou: ${mensagem}`);
     return { ok: false, erro: /^O Mercado Livre recusou/.test(mensagem) ? mensagem : "Não foi possível baixar a etiqueta do Mercado Livre." };
   }
   const bytes = baixado.bytes;

@@ -92,6 +92,12 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     idAtual.current = id;
     return () => window.clearTimeout(relogioDaReleitura.current);
   }, [id]);
+  // Desmontar (a venda trocou, `key`) deixa uma releitura ja em voo sem destino: sem isto ela voltaria com a venda antiga.
+  const montado = useRef(true);
+  useEffect(() => {
+    montado.current = true;
+    return () => { montado.current = false; };
+  }, []);
   const destaque = passoEmDestaque(passos);
   const passo = (passoId) => (passos ?? []).find((p) => p.id === passoId);
 
@@ -145,7 +151,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
       relogioDaReleitura.current = null;
       agir("reler", async () => {
         const resposta = await lerConferenciaAcao(daVenda);
-        return idAtual.current === daVenda ? resposta : { ok: true };
+        return montado.current && idAtual.current === daVenda ? resposta : { ok: true };
       });
     }, 1500);
   }

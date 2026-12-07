@@ -13,7 +13,8 @@ const CABECALHOS_DE_TEXTO = { "Content-Type": "text/plain; charset=utf-8", "Cach
  */
 export async function GET(_requisicao, { params }) {
   const sessao = await sessaoDeAcessos().catch(() => null);
-  if (!sessao?.pode("acao.envios.comprarEtiqueta", "executar")) return recusarRota();
+  // As duas permissoes, como a acao `imprimirEtiquetaAcao`: quem so compra etiqueta nao marca impressa pela URL.
+  if (!sessao?.pode("acao.envios.comprarEtiqueta", "executar") || !sessao.pode("acao.pedidos.conferir", "executar")) return recusarRota();
   const { id } = await params;
   const r = await etiquetaDoMLParaImprimir(id, { login: sessao.login ?? null });
   if (!r.ok) return new Response(r.erro, { status: 409, headers: CABECALHOS_DE_TEXTO });
