@@ -6,7 +6,7 @@ import { ChevronRight, Circle, CircleCheck, ExternalLink, Loader2, Mail, MoreVer
 import {
   atualizarNotaAcao,
   buscarNotaAcao,
-  confirmarSemNotaNoBlingAcao,
+  confirmarSemNotaNoCanalAcao,
   emitirNotaAcao,
   escolherComoVaiAcao,
   imprimirEtiquetaAcao,
@@ -381,7 +381,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
           aoCancelar={fecharJanela}
           aoConfirmar={() => {
             setJanela(null);
-            agir("semNotaNoBling", () => confirmarSemNotaNoBlingAcao(id), (r) => r.ok && r.achou && setAviso("A nota apareceu no Bling e foi gravada."));
+            agir("semNotaNoBling", () => confirmarSemNotaNoCanalAcao(id), (r) => r.ok && r.achou && setAviso("A nota apareceu no Bling e foi gravada."));
           }}
         />
       )}

@@ -6,6 +6,7 @@ import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { abrirConferencia, aceitarLinha, bipar, buscarNotaDaConferencia, desfazerLinha, escolherComoVai, escolherEmbalagem, informarEtiqueta, informarNotaPeloXml, marcarEtiquetaImpressa, marcarNotaImpressa, prepararEtiquetaDaConferencia, reabrirConferencia, retratoDaConferencia, tirarEmbalagem, tirarEtiquetaInformada } from "@/lib/conferencia/banco";
 import { aoAutorizarDaNota, enviarEmailDaNota, mensagemDoReenvio } from "@/lib/conferencia/emailDaNota";
 import { atualizarNotaDaConferencia, confirmarSemNotaNoBling, emitirNotaDaConferencia } from "@/lib/conferencia/notaBling";
+import { atualizarNotaDoML, confirmarSemNotaNoML, emitirNotaDoML, origemDaConferencia } from "@/lib/conferencia/notaML";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
 
 /**
@@ -122,15 +123,22 @@ async function comRetrato(resposta, conferenciaId) {
 }
 
 /**
- * Entrega 3a: "Gerar NF" (so a venda do Bling; a regra e as travas moram em `notaBling.js`). Quem emite a nota tambem
- * confere, como o Informar nota. O e-mail ao cliente sai pelo gancho `aoAutorizarDaNota`, sem esperar. Uma excecao do banco
- * ou do Bling vira a frase de sempre do `protegendo`: o botao nunca fica mudo.
+ * Entrega 3a e 3: "Gerar NF". A venda do Mercado Livre emite pelo emissor do ML (`notaML.js`); as demais seguem o Bling
+ * (`notaBling.js`, que recusa quem nao e do Bling como sempre). A regra e as travas moram nessas duas bibliotecas. Quem emite
+ * a nota tambem confere, como o Informar nota. O e-mail ao cliente sai pelo gancho `aoAutorizarDaNota` (que filtra o canal),
+ * sem esperar. Uma excecao do banco ou do canal vira a frase de sempre do `protegendo`: o botao nunca fica mudo.
  */
 export async function emitirNotaAcao(conferenciaId) {
   const negado = (await negarSemAcesso("acao.pedidos.emitirNF", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
-  return protegendo(async (login) => comRetrato(await emitirNotaDaConferencia(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota }), conferenciaId));
+  return protegendo(async (login) => {
+    const resposta =
+      (await origemDaConferencia(conferenciaId)) === "MERCADO_LIVRE"
+        ? await emitirNotaDoML(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota })
+        : await emitirNotaDaConferencia(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota });
+    return comRetrato(resposta, conferenciaId);
+  });
 }
 
 /**
@@ -147,23 +155,35 @@ export async function lerConferenciaAcao(conferenciaId) {
   });
 }
 
-/** O "Atualizar" (Sefaz demorando) e o "Verificar" (nota incerta): so le o Bling. */
+/** O "Atualizar" (Sefaz demorando) e o "Verificar" (nota incerta): so le o canal que emite (Bling ou emissor do ML). */
 export async function atualizarNotaAcao(conferenciaId) {
   const negado = await negarSemAcesso(ACESSO, "executar");
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
-  return protegendo(async () => comRetrato(await atualizarNotaDaConferencia(conferenciaId, { aoAutorizar: aoAutorizarDaNota }), conferenciaId));
+  return protegendo(async () => {
+    const resposta =
+      (await origemDaConferencia(conferenciaId)) === "MERCADO_LIVRE"
+        ? await atualizarNotaDoML(conferenciaId, { aoAutorizar: aoAutorizarDaNota })
+        : await atualizarNotaDaConferencia(conferenciaId, { aoAutorizar: aoAutorizarDaNota });
+    return comRetrato(resposta, conferenciaId);
+  });
 }
 
 /**
- * "Conferi no Bling: não há nota": tira a marca do gerar-nfe sem resposta (relendo o Bling antes). Libera o Gerar, entao
- * vale a mesma permissao de quem emite a nota.
+ * "Conferi no Bling / no Mercado Livre: não há nota": tira a marca do envio sem resposta (relendo o canal antes). Libera o
+ * Gerar, entao vale a mesma permissao de quem emite a nota. O canal da venda escolhe o emissor.
  */
-export async function confirmarSemNotaNoBlingAcao(conferenciaId) {
+export async function confirmarSemNotaNoCanalAcao(conferenciaId) {
   const negado = (await negarSemAcesso("acao.pedidos.emitirNF", "executar")) ?? (await negarSemAcesso(ACESSO, "executar"));
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
-  return protegendo(async (login) => comRetrato(await confirmarSemNotaNoBling(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota }), conferenciaId));
+  return protegendo(async (login) => {
+    const resposta =
+      (await origemDaConferencia(conferenciaId)) === "MERCADO_LIVRE"
+        ? await confirmarSemNotaNoML(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota })
+        : await confirmarSemNotaNoBling(conferenciaId, { login, aoAutorizar: aoAutorizarDaNota });
+    return comRetrato(resposta, conferenciaId);
+  });
 }
 
 /** "Imprimir NF": grava quem e quando na 1a vez e devolve o link do arquivo que o canal deu. */

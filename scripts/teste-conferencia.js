@@ -2042,6 +2042,376 @@ try {
         Object.assign(ME, original);
       }
     }
+
+    // -----------------------------------------------------------------------
+    // Gerar NF pelo emissor do Mercado Livre (entrega 3, Task 2, src/lib/conferencia/notaML.js), contra o ML falso
+    // -----------------------------------------------------------------------
+    console.log("\nEntrega 3 ML: Gerar NF");
+    {
+      const { emitirNotaDoML, atualizarNotaDoML, confirmarSemNotaNoML, pedidosDaNota, MENSAGENS_DA_NOTA_ML: MM } = await import("../src/lib/conferencia/notaML.js");
+      const { pegarTravaDoClique, soltarTravaDoClique } = await import("../src/lib/conferencia/notaBling.js");
+      const { passosDaVenda } = await import("../src/lib/conferencia/passos.js");
+      const { travasDosPassos } = await import("../src/lib/conferencia/dosPassos.js");
+      const { criarMLFalso } = await import("./lib/mlFalso.js");
+      const { readFileSync } = await import("node:fs");
+      const fx = (nome) => JSON.parse(readFileSync(new URL(`./lib/fixtures/pedidos/${nome}.json`, import.meta.url), "utf8"));
+      const LIVREML = { nfe: true, nfeCanais: ["MERCADO_LIVRE"] };
+
+      let nm = 0;
+      // Uma venda do ML conferida com a embalagem; `carrinho` (a lista da venda de carrinho) e o pack no lugar do id.
+      const vendaML = async ({ carrinho = null, conferencia = {}, embalagem = true } = {}) => {
+        nm += 1;
+        const mlId = 2000099100 + nm;
+        const v = await vendaBling({ origem: "MERCADO_LIVRE", embalagem, conferencia });
+        await prisma.pedidoDeVenda.update({
+          where: { id: v.pedidoId },
+          data: { idExterno: String(mlId), ...(carrinho ? { carrinho, packId: String(mlId), pedidosDoCarrinho: carrinho.map((c) => c.pedido) } : {}) },
+        });
+        return { ...v, mlId };
+      };
+      const mlCom = (v, extra = {}) => criarMLFalso({ pedidos: [{ ...fx("ml-order"), id: v.mlId }], envios: [fx("ml-shipment")], custosDosEnvios: { 40000000001: fx("ml-shipment-costs") }, ...extra });
+      const emitirML = (v, ml, extra = {}) => emitirNotaDoML(v.conferenciaId, { login: "zz", ml, travas: LIVREML, ...extra });
+      const postsDaNota = (ml) => ml.escritas.filter((e) => e.metodo === "POST" && /\/invoices\/orders$/.test(e.caminho));
+      const leiturasDaNota = (ml) => ml.chamadas.filter((c) => /\/invoices\/orders\/\d+$/.test(c.caminho));
+      const fatura = (v, extra = {}) => ({ ...fx("ml-invoice"), order_id: v.mlId, ...extra });
+      const estadoDoPasso = async (v, ml) => {
+        const c = await confDe(v);
+        const pedido = await prisma.pedidoDeVenda.findUnique({ where: { id: v.pedidoId } });
+        const lista = passosDaVenda({ conferencia: c, pedido: { origem: "MERCADO_LIVRE", envio: pedido.envio, nf: pedido.nf }, envio: null, travas: travasDosPassos("MERCADO_LIVRE", LIVREML) });
+        return lista.find((x) => x.id === "gerarNF");
+      };
+      // A falha programada de leitura casa so caminhos de /invoices (o ML falso nao rouba as outras leituras).
+      const caminhoDaNota = async (ml) => `/users/${await ml.usuarioId()}/invoices/orders`;
+      const ERRO_14 = { message: "Dados do destinatário inválidos", error_code: "14", status: 400 };
+
+      // pedidosDaNota: pura
+      conferir("pedidosDaNota: sem carrinho, o id da venda", pedidosDaNota({ idExterno: "2000099001", carrinho: null }), ["2000099001"]);
+      conferir("pedidosDaNota: carrinho, só os ATIVOS (chave `pedido` da leitura)", pedidosDaNota({ idExterno: "2000099500", carrinho: [{ pedido: "2000099501", situacao: "ATIVO" }, { pedido: "2000099502", situacao: "CANCELADO" }, { pedido: "2000099503", situacao: "DEVOLVIDO" }, { pedido: "2000099504", situacao: "ATIVO" }] }), ["2000099501", "2000099504"]);
+      conferir("pedidosDaNota: carrinho com `idExterno` também vale", pedidosDaNota({ idExterno: "2000099500", carrinho: [{ idExterno: "2000099501", situacao: "ATIVO" }, { idExterno: "2000099502", situacao: "CANCELADO" }] }), ["2000099501"]);
+      conferir("pedidosDaNota: carrinho sem ativo = vazia", pedidosDaNota({ idExterno: "2000099500", carrinho: [{ pedido: "2000099501", situacao: "CANCELADO" }] }), []);
+
+      // A trava do clique extraida do Bling: uma passa, a outra nao, e a solta so solta a propria
+      {
+        const v = await vendaML();
+        const a = await pegarTravaDoClique(v.conferenciaId);
+        const b = await pegarTravaDoClique(v.conferenciaId);
+        conferir("trava do clique: a 1ª passa, a 2ª não", [a instanceof Date, b], [true, null]);
+        await soltarTravaDoClique(v.conferenciaId, new Date(0));
+        conferir("trava do clique: soltar com a hora de outro não solta", (await confDe(v)).notaEmissaoEm !== null, true);
+        await soltarTravaDoClique(v.conferenciaId, a);
+        conferir("trava do clique: solta a própria", (await confDe(v)).notaEmissaoEm, null);
+      }
+
+      // Trava fechada: nenhuma chamada
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        const r = await emitirML(v, ml, { travas: { nfe: true, nfeCanais: ["BLING"] } });
+        conferir("ML nota: recusa com a trava fechada, 0 POST", [r.ok, /NFE_EMISSAO_CANAIS/.test(r.erro ?? ""), postsDaNota(ml).length, ml.chamadas.length, (await confDe(v)).notaEmissaoEm], [false, true, 0, 0, null]);
+        const geral = await emitirML(v, ml, { travas: { nfe: false, nfeCanais: ["MERCADO_LIVRE"] } });
+        conferir("ML nota: trava geral fechada recusa sem chamar", [geral.ok, /NFE_EMISSAO\)/.test(geral.erro ?? ""), ml.chamadas.length], [false, true, 0]);
+      }
+
+      // Recusas antes de qualquer chamada
+      {
+        const ml = criarMLFalso();
+        const bling = await vendaBling();
+        conferir("ML nota: venda do Bling recusa", (await emitirML(bling, ml)).erro, "Esta venda não é do Mercado Livre.");
+        const sem = await vendaML({ embalagem: false });
+        conferir("ML nota: sem embalagem recusa", (await emitirML(sem, ml)).erro, "Escolha a embalagem.");
+        const aberta = await vendaML({ conferencia: { situacao: "ABERTA", concluidaPor: null, concluidaEm: null } });
+        conferir("ML nota: conferência não concluída recusa", (await emitirML(aberta, ml)).erro, MM.naoConcluida);
+        const cancelada = await vendaML();
+        await prisma.pedidoDeVenda.update({ where: { id: cancelada.pedidoId }, data: { status: "CANCELADO" } });
+        conferir("ML nota: venda cancelada recusa", (await emitirML(cancelada, ml)).erro, "A venda foi cancelada no Mercado Livre.");
+        const semAtivo = await vendaML({ carrinho: [{ pedido: "2000099601", situacao: "CANCELADO" }] });
+        conferir("ML nota: carrinho sem pedido ativo recusa", (await emitirML(semAtivo, ml)).erro, "Nenhum pedido ativo nesta venda.");
+        const emCurso = await vendaML({ conferencia: { notaEmissaoEm: new Date(Date.now() - 30_000) } });
+        conferir("ML nota: emissão de 30 s atrás recusa", (await emitirML(emCurso, ml)).erro, MM.emAndamento);
+        const incerta = await vendaML({ conferencia: { notaIncerta: true } });
+        conferir("ML nota: nota incerta recusa", (await emitirML(incerta, ml)).erro, MM.verifiqueAntes);
+        const autorizada = await vendaML();
+        await prisma.pedidoDeVenda.update({ where: { id: autorizada.pedidoId }, data: { nf: { origem: "MERCADO_LIVRE", idExterno: "1", numero: "10", serie: "1", status: "authorized" } } });
+        const jaTem = await emitirML(autorizada, ml);
+        conferir("ML nota: nota autorizada no pedido: ok sem chamar", [jaTem.ok, ml.chamadas.length], [true, 0]);
+        conferir("ML nota: a trava alheia fica", (await confDe(emCurso)).notaEmissaoEm !== null, true);
+        const bloqueada = await vendaML();
+        const mlBloqueado = mlCom(bloqueada, { codigosLiberados: ["OUTRO-CODIGO"] });
+        const rb = await emitirML(bloqueada, mlBloqueado);
+        conferir("ML nota: código fora da lista liberada recusa antes de ler", [rb.ok, /Escrita bloqueada/.test(rb.erro ?? ""), mlBloqueado.chamadas.length, (await confDe(bloqueada)).notaEmissaoEm], [false, true, 0, null]);
+        const velha = await vendaML({ conferencia: { notaEmissaoEm: new Date(Date.now() - 3 * 60_000) } });
+        const mlVelha = mlCom(velha);
+        conferir("ML nota: emissão de 3 min atrás (caiu) libera", [(await emitirML(velha, mlVelha)).ok, postsDaNota(mlVelha).length], [true, 1]);
+      }
+
+      // Le antes de escrever: nota ja autorizada no ML (emitida no faturador)
+      {
+        const v = await vendaML();
+        const ml = mlCom(v, { faturas: [fatura(v)] });
+        const ganchos = [];
+        const r = await emitirML(v, ml, { aoAutorizar: async (id) => ganchos.push(id) });
+        const nf = await nfDe(v);
+        const c = await confDe(v);
+        conferir("ML nota: lê antes, nota já autorizada no ML, 0 POST e pedido.nf gravado", [r.ok, postsDaNota(ml).length, nf?.numero, nf?.status, nf?.origem, c.notaOrigem, c.notaIncerta, c.notaErro, c.notaEmissaoEm], [true, 0, "1234", "authorized", "MERCADO_LIVRE", "CANAL", false, null, null]);
+        conferir("ML nota: já autorizada no ML: o gancho roda (o e-mail filtra o canal)", ganchos, [v.conferenciaId]);
+        conferir("ML nota: leu a nota do 1º pedido", leiturasDaNota(ml)[0]?.caminho, `/users/${await ml.usuarioId()}/invoices/orders/${v.mlId}`);
+      }
+
+      // Nota ja criada no ML com outro status: sem POST, e a frase manda conferir no faturador
+      {
+        const v = await vendaML();
+        const ml = mlCom(v, { faturas: [fatura(v, { status: "rejected" })] });
+        const r = await emitirML(v, ml);
+        const c = await confDe(v);
+        const FRASE = "O Mercado Livre tem a nota desta venda com a situação rejected. Confira no faturador do Mercado Livre.";
+        conferir("ML nota: nota com outro status no ML: sem POST, erro com a situação", [r.ok, r.erro, postsDaNota(ml).length, c.notaErro, c.notaEm !== null, (await nfDe(v))?.status, c.notaEmissaoEm], [false, FRASE, 0, FRASE, true, "rejected", null]);
+        const de2 = await emitirML(v, ml);
+        conferir("ML nota: nota com outro status: 2º clique também não faz POST", [de2.ok, postsDaNota(ml).length], [false, 0]);
+        const passo = await estadoDoPasso(v, ml);
+        conferir("ML nota: o passo mostra o erro (Gerar aberto só pelo Verificar/faturador)", [passo.estado, passo.erro], ["aberto", FRASE]);
+      }
+
+      // Erro na leitura da nota que nao e o 404: erro, sem POST
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        ml.falhas.push({ metodo: "GET", caminho: await caminhoDaNota(ml), status: 500, dados: { message: "boom", status: 500 } });
+        const r = await emitirML(v, ml);
+        conferir("ML nota: leitura da nota com 500: erro e 0 POST", [r.ok, r.erro, postsDaNota(ml).length, (await confDe(v)).notaErro, (await confDe(v)).notaIncerta, (await confDe(v)).notaEmissaoEm], [false, MM.naoRespondeu, 0, MM.naoRespondeu, false, null]);
+        const mlCai = mlCom(v);
+        mlCai.falhas.push({ metodo: "GET", caminho: await caminhoDaNota(mlCai), lancar: true });
+        const rc = await emitirML(v, mlCai);
+        conferir("ML nota: leitura da nota que cai (rede): erro e 0 POST", [rc.ok, rc.erro, postsDaNota(mlCai).length], [false, MM.naoRespondeu, 0]);
+        const mlSem = mlCom(v);
+        mlSem.falhas.push({ metodo: "GET", caminho: await caminhoDaNota(mlSem), status: 403, dados: { message: "forbidden", status: 403 } });
+        const rs = await emitirML(v, mlSem);
+        conferir("ML nota: leitura da nota com 403: frase de permissão e 0 POST", [rs.erro, postsDaNota(mlSem).length], ["O acesso do Rise ao Mercado Livre não permite emitir nota (HTTP 403).", 0]);
+      }
+
+      // 404: POST com os pedidos ativos do carrinho (1 de 2), e a nota que fica na Sefaz
+      {
+        const v = await vendaML({ carrinho: [{ pedido: "2000099701", situacao: "ATIVO", itens: [] }, { pedido: "2000099702", situacao: "CANCELADO", itens: [] }] });
+        const ml = mlCom(v, { statusDaNotaEmitida: "processing" });
+        const r = await emitirML(v, ml);
+        const posts = postsDaNota(ml);
+        conferir("ML nota: 404 → POST com os pedidos ativos do carrinho", [r.ok, r.aguardando, posts.length, posts[0]?.corpo], [true, true, 1, { orders: [2000099701] }]);
+        const ordem = ml.chamadas.filter((c) => /invoices/.test(c.caminho)).map((c) => c.caminho.replace(/^\/users\/\d+/, "/users/U")).concat(ml.escritas.map((e) => `POST ${e.caminho.replace(/^\/users\/\d+/, "/users/U")}`));
+        conferir("ML nota: lê o 1º pedido ativo antes do POST", [ml.chamadas[0]?.caminho.endsWith("/invoices/orders/2000099701"), ordem], [true, ["/users/U/invoices/orders/2000099701", "POST /users/U/invoices/orders"]]);
+        const c = await confDe(v);
+        conferir("ML nota: processing grava a nota e o notaEm, sem erro nem dúvida", [(await nfDe(v))?.status, c.notaEm !== null, c.notaOrigem, c.notaPor, c.notaErro, c.notaIncerta, c.notaEmissaoEm], ["processing", true, "RISE", "zz", null, false, null]);
+        const passo = await estadoDoPasso(v, ml);
+        conferir("ML nota: status processing → esperando", [passo.estado, passo.detalhe], ["esperando", "Aguardando a Sefaz."]);
+        // Atualizar: a nota fica autorizada no ML e o Atualizar a grava, sem escrever
+        const ganchos = [];
+        ml.faturas.find((f) => f.order_id === 2000099701).status = "authorized";
+        const depois = postsDaNota(ml).length;
+        const a = await atualizarNotaDoML(v.conferenciaId, { ml, aoAutorizar: async (id) => ganchos.push(id) });
+        conferir("ML nota: status processing → Atualizar grava a autorizada, sem POST", [a.ok, a.achou, (await nfDe(v))?.status, postsDaNota(ml).length - depois, ganchos], [true, true, "authorized", 0, [v.conferenciaId]]);
+        conferir("ML nota: depois de autorizada o passo está feito", (await estadoDoPasso(v, ml)).estado, "feito");
+      }
+
+      // authorized na resposta: feito, notaEm gravado, envio relido
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        const antes = (await prisma.pedidoDeVenda.findUnique({ where: { id: v.pedidoId } })).envio;
+        const ganchos = [];
+        const r = await emitirML(v, ml, { aoAutorizar: async (id) => ganchos.push(id) });
+        const nf = await nfDe(v);
+        const c = await confDe(v);
+        conferir("ML nota: authorized na resposta → feito, notaEm gravado", [r.ok, r.aguardando, postsDaNota(ml).length, nf?.status, nf?.origem, c.notaOrigem, c.notaPor, c.notaEm !== null, c.notaErro, c.notaIncerta, c.notaEmissaoEm], [true, undefined, 1, "authorized", "MERCADO_LIVRE", "RISE", "zz", true, null, false, null]);
+        conferir("ML nota: authorized → o gancho uma vez", ganchos, [v.conferenciaId]);
+        const pedido = await prisma.pedidoDeVenda.findUnique({ where: { id: v.pedidoId } });
+        conferir("ML nota: authorized → envio relido do canal", [antes?.id ?? null, pedido.envio?.id != null], [null, true]);
+        conferir("ML nota: devolve a conferência com a nota", r.conferencia?.pedido?.nf?.status, "authorized");
+        const deNovo = await emitirML(v, ml);
+        conferir("ML nota: de novo: nota no pedido, nenhum POST a mais", [deNovo.ok, postsDaNota(ml).length, ml.faturas.length], [true, 1, 1]);
+      }
+
+      // 400 com error_code: nenhuma nota criada, Gerar aberto; o 2º clique faz novo POST
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        ml.falhas.push({ metodo: "POST", caminho: "/users/", status: 400, dados: ERRO_14 });
+        const r = await emitirML(v, ml);
+        const FRASE = "Dados do destinatário inválidos (código 14). Corrija no Mercado Livre e clique em Gerar NF de novo.";
+        const c = await confDe(v);
+        conferir("ML nota: 400 error_code 14 → notaErro com a mensagem e Gerar aberto", [r.ok, r.erro, c.notaErro, c.notaIncerta, c.notaEmissaoEm, c.notaEm, postsDaNota(ml).length], [false, FRASE, FRASE, false, null, null, 1]);
+        const passo = await estadoDoPasso(v, ml);
+        conferir("ML nota: 400 → o passo fica aberto com o erro", [passo.estado, passo.erro], ["aberto", FRASE]);
+        const r2 = await emitirML(v, ml);
+        conferir("ML nota: 400 → o 2º clique faz novo POST", [r2.ok, postsDaNota(ml).length, (await nfDe(v))?.status, (await confDe(v)).notaErro], [true, 2, "authorized", null]);
+        conferir("ML nota: 400 não criou fatura; o 2º POST criou uma só", ml.faturas.length, 1);
+      }
+
+      // 403 e 401: a frase de permissao, nada criado
+      {
+        for (const status of [401, 403]) {
+          const v = await vendaML();
+          const ml = mlCom(v);
+          ml.falhas.push({ metodo: "POST", caminho: "/users/", status, dados: { message: "forbidden", status } });
+          const r = await emitirML(v, ml);
+          conferir(`ML nota: ${status} → frase de permissão, sem dúvida`, [r.erro, (await confDe(v)).notaIncerta, (await confDe(v)).notaEmissaoEm], [`O acesso do Rise ao Mercado Livre não permite emitir nota (HTTP ${status}).`, false, null]);
+        }
+      }
+
+      // 4xx sem error_code: o ML recusou, nada foi criado
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        ml.falhas.push({ metodo: "POST", caminho: "/users/", status: 422, dados: { message: "Pedido sem itens faturáveis", status: 422 } });
+        const r = await emitirML(v, ml);
+        conferir("ML nota: 422 sem error_code → recusa com a mensagem do ML, sem dúvida", [r.ok, r.erro, (await confDe(v)).notaIncerta], [false, "Pedido sem itens faturáveis. Corrija no Mercado Livre e clique em Gerar NF de novo.", false]);
+      }
+
+      // 503, 429, 500, rede e 409: pode ter criado → incerta, Gerar recusado sem POST
+      {
+        const casos = [
+          ["503", { status: 503, dados: { message: "unavailable", status: 503 } }],
+          ["429", { status: 429, dados: { message: "too many", status: 429 } }],
+          ["500", { status: 500, dados: { message: "boom", status: 500 } }],
+          ["rede/timeout", { lancar: true }],
+          ["409", { status: 409, dados: { message: "invoice already exists", status: 409 } }],
+          ["2xx sem status reconhecível", { status: 201, dados: { ok: true } }],
+        ];
+        for (const [nome, falha] of casos) {
+          const v = await vendaML();
+          const ml = mlCom(v);
+          ml.falhas.push({ metodo: "POST", caminho: "/users/", ...falha });
+          const r = await emitirML(v, ml);
+          const c = await confDe(v);
+          conferir(`ML nota: ${nome} depois do POST → incerta`, [r.ok, r.erro, c.notaIncerta, c.notaErro, c.notaEmissaoEm, c.notaEm, postsDaNota(ml).length], [false, MM.incerta, true, null, null, null, 1]);
+          const de2 = await emitirML(v, ml);
+          conferir(`ML nota: ${nome} → Gerar recusado sem POST`, [de2.ok, de2.erro, postsDaNota(ml).length], [false, MM.verifiqueAntes, 1]);
+          if (nome === "503") {
+            const passo = await estadoDoPasso(v, ml);
+            conferir("ML nota: 503 → o passo pede o Verificar", passo.estado, "incerta");
+          }
+        }
+      }
+
+      // Verificar sem nota mantem a incerta; "Conferi no ML" libera; Verificar com nota grava
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        ml.falhas.push({ metodo: "POST", caminho: "/users/", status: 503, dados: { message: "unavailable", status: 503 } });
+        await emitirML(v, ml);
+        const ver = await atualizarNotaDoML(v.conferenciaId, { ml });
+        const c = await confDe(v);
+        conferir("ML nota: Verificar sem nota mantém a incerta e diz a saída", [ver.ok, ver.achou, c.notaIncerta, c.notaErro], [true, false, true, MM.semResposta]);
+        const gerar = await emitirML(v, ml);
+        conferir("ML nota: depois do Verificar sem nota o Gerar segue recusado, sem POST", [gerar.erro, postsDaNota(ml).length], [MM.verifiqueAntes, 1]);
+        const passo = await estadoDoPasso(v, ml);
+        conferir("ML nota: o passo segue pedindo o Verificar com a saída", [passo.estado, passo.detalhe], ["incerta", MM.semResposta]);
+
+        const conferi = await confirmarSemNotaNoML(v.conferenciaId, { login: "zz", ml });
+        const liberada = await confDe(v);
+        conferir("ML nota: Conferi no ML: não há nota libera a dúvida", [conferi.ok, conferi.achou, liberada.notaIncerta, liberada.notaErro], [true, false, false, null]);
+        const outra = await emitirML(v, ml);
+        conferir("ML nota: liberada, o Gerar volta a emitir (1 nota)", [outra.ok, postsDaNota(ml).length, ml.faturas.length], [true, 2, 1]);
+      }
+
+      // Verificar acha a nota que o ML criou e a resposta se perdeu
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        ml.falhas.push({ metodo: "POST", caminho: "/users/", status: 503, dados: { message: "unavailable", status: 503 } });
+        await emitirML(v, ml);
+        ml.faturas.push(fatura(v));
+        const ganchos = [];
+        const ver = await atualizarNotaDoML(v.conferenciaId, { ml, aoAutorizar: async (id) => ganchos.push(id) });
+        const c = await confDe(v);
+        conferir("ML nota: Verificar acha a nota: grava, tira a dúvida, sem POST novo", [ver.achou, (await nfDe(v))?.status, c.notaIncerta, c.notaErro, c.notaOrigem, postsDaNota(ml).length, ganchos], [true, "authorized", false, null, "CANAL", 1, [v.conferenciaId]]);
+      }
+
+      // Conferi no ML: recusas (com notaEm, com emissão em curso, venda de outro canal) e a nota que apareceu
+      {
+        const comNota = await vendaML({ conferencia: { notaIncerta: true, notaEm: new Date(), notaOrigem: "RISE" } });
+        const ml = mlCom(comNota);
+        const r = await confirmarSemNotaNoML(comNota.conferenciaId, { login: "zz", ml });
+        conferir("ML nota: Conferi no ML com notaEm recusa (a nota existiu)", [r.ok, r.erro, (await confDe(comNota)).notaIncerta, ml.chamadas.length], [false, MM.perdida, true, 0]);
+        const noAr = await vendaML({ conferencia: { notaIncerta: true, notaEmissaoEm: new Date() } });
+        const rn = await confirmarSemNotaNoML(noAr.conferenciaId, { login: "zz", ml: mlCom(noAr) });
+        conferir("ML nota: Conferi no ML com emissão em curso recusa", [rn.ok, rn.erro, (await confDe(noAr)).notaIncerta], [false, MM.emAndamento, true]);
+        const bling = await vendaBling({ conferencia: { notaIncerta: true } });
+        conferir("ML nota: Conferi no ML numa venda do Bling recusa", (await confirmarSemNotaNoML(bling.conferenciaId, { login: "zz", ml })).erro, "Esta venda não é do Mercado Livre.");
+        const semDuvida = await vendaML();
+        conferir("ML nota: Conferi no ML sem dúvida: nada a fazer, sem chamada", [(await confirmarSemNotaNoML(semDuvida.conferenciaId, { login: "zz", ml })).achou, ml.chamadas.length], [false, 0]);
+        const apareceu = await vendaML({ conferencia: { notaIncerta: true } });
+        const mlComNota = mlCom(apareceu, { faturas: [fatura(apareceu)] });
+        const ra = await confirmarSemNotaNoML(apareceu.conferenciaId, { login: "zz", ml: mlComNota });
+        conferir("ML nota: Conferi no ML relê antes: a nota apareceu, grava e nada é liberado", [ra.ok, ra.achou, (await nfDe(apareceu))?.status, (await confDe(apareceu)).notaIncerta, postsDaNota(mlComNota).length], [true, true, "authorized", false, 0]);
+      }
+
+      // O Rise ja mandou uma nota (notaEm) e o ML nao a acha (404): nao gera outra
+      {
+        const v = await vendaML({ conferencia: { notaEm: new Date(), notaPor: "zz", notaOrigem: "RISE" } });
+        const ml = mlCom(v);
+        const r = await emitirML(v, ml);
+        const c = await confDe(v);
+        conferir("ML nota: nota já enviada pelo Rise e sem nota no ML: não gera outra", [r.ok, r.erro, postsDaNota(ml).length, c.notaIncerta, c.notaErro, c.notaEmissaoEm], [false, MM.perdida, 0, true, MM.perdida, null]);
+        const ver = await atualizarNotaDoML(v.conferenciaId, { ml });
+        const depois = await confDe(v);
+        conferir("ML nota: Verificar dessa venda tira a dúvida mas guarda a saída e o Gerar segue recusando", [ver.achou, depois.notaIncerta, depois.notaErro], [false, false, MM.perdida]);
+        const de2 = await emitirML(v, ml);
+        conferir("ML nota: Gerar de novo diz a saída, sem POST", [de2.erro, postsDaNota(ml).length], [MM.perdida, 0]);
+      }
+
+      // Clique duplo (duas abas): uma nota so
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        const [a, b] = await Promise.all([emitirML(v, ml), emitirML(v, ml)]);
+        conferir("ML nota: clique duplo → 1 POST", [postsDaNota(ml).length, ml.faturas.length], [1, 1]);
+        conferir("ML nota: clique duplo → a nota sai", [a.ok || b.ok, (await nfDe(v))?.status], [true, "authorized"]);
+        const recusa = [a, b].find((x) => !x.ok);
+        if (recusa) conferir("ML nota: clique duplo → o segundo recusa", recusa.erro, MM.emAndamento);
+        const tres = await vendaML();
+        const mlTres = mlCom(tres);
+        await Promise.all([1, 2, 3].map(() => emitirML(tres, mlTres)));
+        conferir("ML nota: três cliques ao mesmo tempo → 1 POST", [postsDaNota(mlTres).length, mlTres.faturas.length], [1, 1]);
+      }
+
+      // Outro clique fez a emissao inteira entre a leitura do topo e a trava deste: relê e nao repete o POST
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        // A leitura de 'antes da trava' do Bling nao existe aqui; o equivalente e a releitura com a trava na mao: a nota
+        // autorizada gravada por outra aba entre as duas leituras nao pode virar um 2º POST.
+        const emissoes = [];
+        const a = await emitirML(v, ml, { aoAutorizar: async () => emissoes.push("a") });
+        const b = await emitirML(v, ml, { aoAutorizar: async () => emissoes.push("b") });
+        conferir("ML nota: segunda emissão depois da primeira: sem POST novo e sem gancho", [a.ok, b.ok, postsDaNota(ml).length, emissoes], [true, true, 1, ["a"]]);
+      }
+
+      // O envio relido: uma falha ao reler nunca derruba a nota
+      {
+        const v = await vendaML();
+        const ml = criarMLFalso({ pedidos: [] });
+        const r = await emitirML(v, ml);
+        conferir("ML nota: falha ao reler o envio só vai ao log: a nota fica feita", [r.ok, (await nfDe(v))?.status], [true, "authorized"]);
+      }
+
+      // O que a acao escolhe pela origem, estatico sobre o fonte
+      {
+        const fonte = readFileSync(new URL("../src/app/pedidos/conferencia/acoes.js", import.meta.url), "utf8");
+        const corpo = (nome) => {
+          const ini = fonte.indexOf(`export async function ${nome}`);
+          const fim = fonte.indexOf("\nexport ", ini + 1);
+          return ini < 0 ? "" : fonte.slice(ini, fim > 0 ? fim : undefined);
+        };
+        const emitir = corpo("emitirNotaAcao");
+        const atualizar = corpo("atualizarNotaAcao");
+        const sem = corpo("confirmarSemNotaNoCanalAcao");
+        conferir("acoes: emitirNotaAcao escolhe notaML para MERCADO_LIVRE e notaBling para BLING", [/MERCADO_LIVRE/.test(emitir), /emitirNotaDoML\(/.test(emitir), /emitirNotaDaConferencia\(conferenciaId, \{ login, aoAutorizar: aoAutorizarDaNota \}\)/.test(emitir), /emitirNotaDoML\(conferenciaId, \{ login, aoAutorizar: aoAutorizarDaNota \}\)/.test(emitir)], [true, true, true, true]);
+        conferir("acoes: atualizarNotaAcao escolhe pela origem", [/MERCADO_LIVRE/.test(atualizar), /atualizarNotaDoML\(/.test(atualizar), /atualizarNotaDaConferencia\(conferenciaId, \{ aoAutorizar: aoAutorizarDaNota \}\)/.test(atualizar)], [true, true, true]);
+        conferir("acoes: confirmarSemNotaNoCanalAcao escolhe pela origem, o nome antigo saiu", [/MERCADO_LIVRE/.test(sem), /confirmarSemNotaNoML\(/.test(sem), /confirmarSemNotaNoBling\(/.test(sem), fonte.includes("confirmarSemNotaNoBlingAcao")], [true, true, true, false]);
+        const guarda = (texto) => texto.split("\n").slice(0, 7).join("\n");
+        conferir("acoes: as três conferem o acesso nas 7 primeiras linhas", [emitir, atualizar, sem].map((t) => /negarSemAcesso\(/.test(guarda(t))), [true, true, true]);
+        const tela = readFileSync(new URL("../src/components/pedidos/PassosDaVenda.jsx", import.meta.url), "utf8");
+        conferir("a tela chama a ação renomeada", [tela.includes("confirmarSemNotaNoCanalAcao"), tela.includes("confirmarSemNotaNoBlingAcao")], [true, false]);
+      }
+    }
   }
 
   // -------------------------------------------------------------------------

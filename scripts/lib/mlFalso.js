@@ -22,6 +22,12 @@
  * aceita antes LANCA, como no Bling falso. Opcoes: `codigosLiberados`, `falhas` (uma vez cada:
  * `{ metodo, caminho (prefixo), status, dados?, lancar? }`), `ignorarPausado` e `validacao`.
  *
+ * Nota fiscal pelo emissor do ML (conferencia, entrega 3, 07/12/2026): POST /users/{id}/invoices/orders com { orders: [ids] } cria
+ * uma fatura por pedido (status `opcoes.statusDaNotaEmitida`, "authorized" por padrao) e o GET /users/{id}/invoices/orders/{pedido}
+ * seguinte a devolve; antes, 404. O contrato real do POST NUNCA foi medido: o corpo e a resposta aqui sao os da documentacao.
+ * Falhas programaveis como nas outras rotas (`falhas`, exposta no retorno para o teste empilhar), e na leitura (`metodo: "GET"`
+ * com `/invoices` no caminho). Uma 2a emissao do mesmo pedido cria uma 2a fatura (o teste conta `faturas`: nota em dobro aparece).
+ *
  * Promocao do vendedor (Central de promocoes, 04/12/2026): GET/POST/DELETE /seller-promotions/items/{MLB}. A recusa de
  * menos de 5% abaixo do preco e o 400 que o ML da (regra da spec); o formato das datas (-03:00) ainda NAO foi medido ao vivo.
  * A promocao nunca muda o `price` do item: o ML mostra o riscado sozinho. Leituras do espelho: GET /seller-promotions/users/{id}
@@ -398,6 +404,35 @@ export function criarMLFalso(opcoes = {}) {
     const falhou = antesDeEscrever("POST", rota, corpo, headers);
     if (falhou) return falhou;
 
+    // ---- Nota fiscal pelo emissor do ML (07/12/2026): cria a fatura de cada pedido, e o GET seguinte a devolve ----
+    const emissao = rota.match(/^\/users\/(\d+)\/invoices\/orders$/);
+    if (emissao) {
+      if (emissao[1] !== estado.usuarioId) return resposta(403, { message: "forbidden", error: "forbidden", status: 403 });
+      const pedidosDaNota = Array.isArray(corpo?.orders) ? corpo.orders.map((id) => Number(id)) : [];
+      if (pedidosDaNota.length === 0 || pedidosDaNota.some((id) => !Number.isSafeInteger(id) || id <= 0)) {
+        return resposta(400, { message: "orders e obrigatorio", error_code: "invalid_orders", status: 400 });
+      }
+      const criadas = pedidosDaNota.map((pedido) => {
+        contadorDeFaturas += 1;
+        const numero = 5000 + contadorDeFaturas;
+        const nova = {
+          id: 9000 + contadorDeFaturas,
+          user_id: Number(estado.usuarioId),
+          order_id: pedido,
+          status: opcoes.statusDaNotaEmitida ?? "authorized",
+          invoice_number: String(numero),
+          invoice_series: "1",
+          invoice_key: String(numero).padStart(44, "4"),
+          issued_date: "2026-12-07T10:00:00.000-03:00",
+          pdf_url: `/users/${estado.usuarioId}/invoices/documents/pdf/${9000 + contadorDeFaturas}/authorized`,
+          xml_url: `/users/${estado.usuarioId}/invoices/documents/xml/${9000 + contadorDeFaturas}/authorized`,
+        };
+        faturas.push(nova);
+        return nova;
+      });
+      return resposta(201, structuredClone(criadas[0]));
+    }
+
     // ---- Precos de atacado (08/11/2026), nos formatos medidos na conta ----
     // A recomendacao so calcula: 0,82/2,62/5,5/9,86/12,27 para 2/3/5/10/20 (o 100101 a R$ 45,90); outra quantidade, 0.
     if (rota === "/prices-per-quantity/v1/recommendations") {
@@ -645,6 +680,7 @@ export function criarMLFalso(opcoes = {}) {
   const pedidos = new Map((opcoes.pedidos ?? []).map((p) => [Number(p.id), structuredClone(p)]));
   const envios = new Map((opcoes.envios ?? []).map((e) => [Number(e.id), structuredClone(e)]));
   const faturas = (opcoes.faturas ?? []).map((f) => structuredClone(f));
+  let contadorDeFaturas = 0;
   const cobrancas = structuredClone(opcoes.cobrancas ?? {});
   // GET /shipments/{id}/costs por id do envio: o custo do frete de cada lado (o `order_cost` do envio e o valor do pedido,
   // nao o frete; medido na VPS em 04/11/2026).
@@ -706,6 +742,13 @@ export function criarMLFalso(opcoes = {}) {
     }
     partes = rota.match(/^\/users\/(\d+)\/invoices\/orders\/(\d+)$/);
     if (partes) {
+      // Falha programada na leitura da nota (so as que dizem /invoices: as outras leituras seguem o caminho de sempre).
+      const falhaDaNota = falhas.find((item) => !item.usada && item.metodo === "GET" && String(item.caminho).includes("/invoices") && rota.startsWith(item.caminho));
+      if (falhaDaNota) {
+        falhaDaNota.usada = true;
+        if (falhaDaNota.lancar) throw new Error(`ML falso: queda programada em GET ${rota}`);
+        return resposta(falhaDaNota.status, falhaDaNota.dados ?? { message: "falha programada", status: falhaDaNota.status });
+      }
       const fatura = faturas.find((f) => String(f.order_id) === partes[2]);
       return fatura ? resposta(200, structuredClone(fatura)) : naoAchou(`Invoice for order ${partes[2]} not found`);
     }
@@ -890,6 +933,7 @@ export function criarMLFalso(opcoes = {}) {
     delete: apagar,
     upload,
     exigirEscrita,
+    falhas,
     promocoes,
     campanhasDaConta,
     candidatosDeCampanha,

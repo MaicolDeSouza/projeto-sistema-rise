@@ -39,7 +39,7 @@ export const MENSAGENS_DA_NOTA = Object.freeze({
 const M = MENSAGENS_DA_NOTA;
 
 // Quem caiu no meio de uma emissao (processo reiniciado) solta a trava depois disso; uma emissao normal leva segundos.
-const TRAVA_DO_CLIQUE_MS = 2 * 60 * 1000;
+export const TRAVA_DO_CLIQUE_MS = 2 * 60 * 1000;
 const LEITURAS = 5;
 const ENTRE_LEITURAS_MS = 3000;
 
@@ -105,7 +105,7 @@ function idDaNota(dados) {
   return null;
 }
 
-const lerConferencia = (conferenciaId) =>
+export const lerConferencia = (conferenciaId) =>
   prisma.conferenciaDeVenda.findUnique({
     where: { id: String(conferenciaId ?? "") },
     include: {
@@ -118,22 +118,24 @@ const lerConferencia = (conferenciaId) =>
           numeroDaVenda: true,
           status: true,
           nf: true,
+          // O Mercado Livre emite a nota pelos pedidos ATIVOS do carrinho (notaML.js); o Bling nao usa.
+          carrinho: true,
           itens: { orderBy: { ordem: "asc" }, select: { codigoNaOrigem: true, produto: { select: { sku: true } } } },
         },
       },
     },
   });
 
-const autorizadaNoPedido = (pedido) => NF_AUTORIZADA.has(String(pedido?.nf?.status ?? "").toLowerCase());
+export const autorizadaNoPedido = (pedido) => NF_AUTORIZADA.has(String(pedido?.nf?.status ?? "").toLowerCase());
 export const emissaoEmCurso = (conferencia, agora = Date.now()) => conferencia.notaEmissaoEm && agora - new Date(conferencia.notaEmissaoEm).getTime() < TRAVA_DO_CLIQUE_MS;
 
 /** Os codigos da venda para a segunda trava do Bling (BLING_ESCRITA_CODIGOS; vazia libera todos), como a proposta faz. */
-function codigosDaVenda(pedido) {
+export function codigosDaVenda(pedido) {
   const codigos = [...new Set((pedido.itens ?? []).map((item) => String(item.produto?.sku ?? item.codigoNaOrigem ?? "").trim()))];
   return codigos.length ? codigos : [""];
 }
 
-async function gravar(conferenciaId, { nf, ...campos }) {
+export async function gravar(conferenciaId, { nf, ...campos }) {
   await prisma.conferenciaDeVenda.update({ where: { id: conferenciaId }, data: { ...campos, ...(nf ? { pedido: { update: { nf } } } : {}) } });
 }
 
@@ -180,6 +182,26 @@ function recusaAntes(conferencia, travas) {
 }
 
 /**
+ * A trava do clique (`notaEmissaoEm`), gravada por `updateMany` condicional: so um clique passa (as 2 min soltam a trava de
+ * quem caiu no meio). Devolve o instante gravado, ou null quando outra emissao esta com ela ou ha duvida (`notaIncerta`).
+ * Compartilhada com a emissao do Mercado Livre (notaML.js): o mesmo clique duplo, a mesma regra.
+ * @returns {Promise<Date|null>}
+ */
+export async function pegarTravaDoClique(id) {
+  const trava = new Date();
+  const pegou = await prisma.conferenciaDeVenda.updateMany({
+    where: { id, notaIncerta: false, OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: new Date(trava.getTime() - TRAVA_DO_CLIQUE_MS) } }] },
+    data: { notaEmissaoEm: trava },
+  });
+  return pegou.count ? trava : null;
+}
+
+/** Solta so a trava que este clique pegou: se ela venceu e outro clique pegou a dele, a dele fica. */
+export async function soltarTravaDoClique(id, trava) {
+  await prisma.conferenciaDeVenda.updateMany({ where: { id, notaEmissaoEm: trava }, data: { notaEmissaoEm: null } });
+}
+
+/**
  * Gera (ou retoma) a nota da venda do Bling. Ordem fixa: recusas, trava do clique, leitura do pedido e da nota,
  * gerar-nfe so sem nota, enviar sem o e-mail do Bling, ate 5 leituras com 3 s entre elas.
  * @param {string} conferenciaId
@@ -208,12 +230,8 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
   if (_antesDaTrava) await _antesDaTrava();
 
   // So um clique passa: o outro (ou a outra aba) acha a trava gravada e recusa.
-  let trava = new Date();
-  const pegou = await prisma.conferenciaDeVenda.updateMany({
-    where: { id, notaIncerta: false, OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: new Date(trava.getTime() - TRAVA_DO_CLIQUE_MS) } }] },
-    data: { notaEmissaoEm: trava },
-  });
-  if (!pegou.count) {
+  let trava = await pegarTravaDoClique(id);
+  if (!trava) {
     // A outra emissao em curso vence: a "incerta" dela (gravada antes do POST) nao e a duvida de um POST perdido.
     const atual = await lerConferencia(id);
     return { ok: false, erro: atual && !emissaoEmCurso(atual) && atual.notaIncerta ? M.verifiqueAntes : M.emAndamento, conferencia: atual };
@@ -227,8 +245,7 @@ export async function emitirNotaDaConferencia(conferenciaId, { login = null, bli
     conferencia = await lerConferencia(id);
     resultado = !conferencia ? { erro: M.naoAchada } : autorizadaNoPedido(conferencia.pedido) ? {} : await emitir();
   } finally {
-    // Solta so a trava que este clique pegou: se ela venceu e outro clique pegou a dele, a dele fica.
-    await prisma.conferenciaDeVenda.updateMany({ where: { id, notaEmissaoEm: trava }, data: { notaEmissaoEm: null } });
+    await soltarTravaDoClique(id, trava);
   }
   if (resultado.autorizou) {
     try {
@@ -390,7 +407,7 @@ export async function atualizarNotaDaConferencia(conferenciaId, { bling = null, 
 }
 
 // Nenhuma emissao no ar: sem trava do clique, ou a trava venceu (quem a pegou caiu no meio).
-const semEmissaoNoAr = () => ({ OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: new Date(Date.now() - TRAVA_DO_CLIQUE_MS) } }] });
+export const semEmissaoNoAr = () => ({ OR: [{ notaEmissaoEm: null }, { notaEmissaoEm: { lt: new Date(Date.now() - TRAVA_DO_CLIQUE_MS) } }] });
 
 /**
  * "Conferi no painel do Bling: não há nota" (revisao final, I-5): a pessoa abriu o painel do Bling e a venda nao tem nota,
