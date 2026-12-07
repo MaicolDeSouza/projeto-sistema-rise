@@ -16,6 +16,7 @@ import { avisoDeCatalogoPendente, textoDoAvisoDeCatalogo } from "@/lib/canaisDeV
 import { situacaoDoSaldo } from "@/lib/frete/saldo";
 import { aCaminhoDosProdutos } from "@/lib/compras/banco";
 import { entraNaListaDeMinimo } from "@/lib/compras/regras";
+import { avisosDasFerias } from "@/lib/ferias/avisos";
 import { dadosDoAvisoDeFalha } from "@/lib/promocoes/falha";
 import { listarParaCentral } from "@/lib/promocoes/lista";
 import { DIAS_PARADO } from "@/lib/promocoes/regras";
@@ -658,6 +659,7 @@ const CALCULO = {
   mensagemML: () => [],
   insumoMinimo: () => insumosAbaixoDoMinimo(),
   promocaoFalhou: promocoesQueFalharam,
+  ferias: avisosDasFerias,
 };
 
 /** Os avisos devidos de um tipo, ainda SEM o destinatario (a chave final e `<chave>:<chatId>`). */
@@ -677,6 +679,8 @@ export function caminhoDoAviso(chave) {
   if (fato === "saldo-frete") return "/envios/saldo";
   if (fato === "insumo-minimo") return "/compras/estoque-minimo";
   if (fato === "promocao-falhou" || fato === "promocao-desfeita" || fato === "produtos-parados") return "/canais-de-venda/promocoes";
+  if (fato === "ferias-venda") return `/pedidos/${id}`;
+  if (fato.startsWith("ferias-")) return "/canais-de-venda/ferias";
   if (fato === "catalogo-ml") return `/canais-de-venda/mercado-livre/${id}`;
   return null;
 }

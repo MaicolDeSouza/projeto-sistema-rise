@@ -63,6 +63,7 @@ const antes = await prisma.configCanal.findUnique({ where: { canal: "MERCADO_LIV
 async function limpar() {
   await prisma.feriasDoAnuncioML.deleteMany({});
   await prisma.feriasDoProdutoLI.deleteMany({});
+  await prisma.pedidoDeVenda.deleteMany({ where: { idExterno: { startsWith: "ZZ-FER-" } } });
 }
 
 /** Devolve a `ConfigCanal.ferias` do dono (nulo de SQL quando nao havia; o Prisma recusa `null` puro em Json). */
@@ -430,6 +431,83 @@ try {
     const quebrado = { usuarioId: async () => { throw new Error("caiu"); }, get: async () => { throw new Error("caiu"); }, exigirEscrita() {} };
     const r4 = await rodarFerias({ ml: quebrado, li: novaLI(), agora: sp("2026-12-23"), pausaMs: 0 });
     conferir("cliente que lanca: a rotina devolve o erro sem lancar", [r4.ok, r4.motivo, typeof r4.erro], [false, "erro", "string"]);
+    await B.cancelarFerias();
+    await limpar();
+  }
+  // ---- Tarefa 6: avisos no Telegram ----
+  {
+    const B = await import("../src/lib/ferias/banco.js");
+    const { avisosDasFerias } = await import("../src/lib/ferias/avisos.js");
+    const { mensagemDoAviso } = await import("../src/lib/telegram/texto.js");
+    const T = await import("../src/lib/telegram/avisos.js");
+    const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
+    const agendarCom = async (ml) => {
+      await B.cancelarFerias();
+      await limpar();
+      return B.agendarFerias({ ultimoDiaDePostagem: "2026-12-22", volta: "2027-01-05", ml, li: true }, { agora: sp("2026-12-06") });
+    };
+    const chaves = async (agora) => (await avisosDasFerias({ agora })).map((aviso) => aviso.chave);
+    const linhas = (dados) => mensagemDoAviso("ferias", dados).texto.split("\n");
+
+    conferir("tipo e rotulo", [TIPOS_DE_AVISO.includes("ferias"), ROTULO_DO_AVISO.ferias], [true, "Férias da loja"]);
+    conferir("caminho dos avisos", [T.caminhoDoAviso("ferias-rodada:2026-12-22:1"), T.caminhoDoAviso("ferias-venda:abc:1")], ["/canais-de-venda/ferias", "/pedidos/abc"]);
+    await B.cancelarFerias();
+    conferir("sem ferias nao ha aviso", await chaves(sp("2026-12-22")), []);
+
+    // Prazo pelo Rise: o resumo da rodada, uma chave por dia, e nunca o lembrete do modo ferias.
+    await agendarCom("prazo");
+    conferir("prazo: sem rodada ainda nao avisa, nem as 18h", await chaves(sp("2026-12-22", "18:30")), []);
+    await B.gravarFerias({ ligadoEm: new Date(sp("2026-12-22", "00:05")).toISOString(), mlConferidoEm: "x", prazoDaUltimaRodada: 14, resumoDaRodada: { dia: "2026-12-22", dias: 14, comPrazo: 2, falhas: 1 } });
+    conferir("a rodada espera a 1a volta da Loja Integrada", await chaves(sp("2026-12-22", "00:10")), []);
+    await prisma.feriasDoAnuncioML.create({ data: { itemId: "ZZ-FER-A", titulo: "Módulo Relé ZZ", erro: "recusou", tentativas: 1 } });
+    await B.gravarFerias({ liConferidaEm: "x", resumoDaLI: { dia: "2026-12-22", bloqueados: 3, falhas: 0 } });
+    const rodada = await avisosDasFerias({ agora: sp("2026-12-22", "00:20") });
+    conferir("resumo da rodada", [rodada.map((aviso) => aviso.chave), rodada[0]?.dados.dias, rodada[0]?.dados.comPrazo, rodada[0]?.dados.falhasML, rodada[0]?.dados.bloqueados, rodada[0]?.dados.titulos], [["ferias-rodada:2026-12-22"], 14, 2, 1, 3, ["Módulo Relé ZZ"]]);
+    conferir("texto da rodada", linhas(rodada[0].dados), ["Férias da loja: prazo de 14 dias no Mercado Livre", "2 anúncios com o prazo · 1 falha", "Loja Integrada: 3 produtos sem compra", "Falhou: Módulo Relé ZZ"]);
+    conferir("pelo calculo do Telegram", (await T.avisosDevidos("ferias", { agora: sp("2026-12-22", "00:20") })).map((aviso) => aviso.chave), ["ferias-rodada:2026-12-22"]);
+    await B.gravarFerias({ prazoDaUltimaRodada: 13, resumoDaRodada: { dia: "2026-12-23", dias: 13, comPrazo: 3, falhas: 0 } });
+    conferir("dia seguinte: outra chave", await chaves(sp("2026-12-23", "00:20")), ["ferias-rodada:2026-12-23"]);
+    conferir("rodada sem falha: 3 linhas", linhas((await avisosDasFerias({ agora: sp("2026-12-23", "00:20") }))[0].dados).length, 3);
+
+    // A 1a venda do ML depois de ligar: uma so, a mais antiga.
+    const venda = (numero, quando, extra = {}) =>
+      prisma.pedidoDeVenda.create({
+        data: { origem: "MERCADO_LIVRE", canal: "MERCADO_LIVRE", idExterno: numero, numero, dataDaVenda: new Date(quando), atualizadoNaOrigemEm: new Date(quando), statusDaOrigem: "paid", status: "PAGO", enderecoDeEntrega: {}, pagamento: [], envio: {}, historico: [], totalProdutos: 10, desconto: 0, freteCobrado: 0, total: 10, nomeDoComprador: "ZZ FER Cliente", ...extra },
+      });
+    await venda("ZZ-FER-V0", sp("2026-12-21", "23:00"));
+    const v1 = await venda("ZZ-FER-V1", sp("2026-12-23", "09:00"));
+    await venda("ZZ-FER-V2", sp("2026-12-23", "10:00"));
+    await venda("ZZ-FER-V3", sp("2026-12-23", "08:00"), { origem: "LOJA_INTEGRADA", canal: "LOJA_INTEGRADA" });
+    const comVenda = await avisosDasFerias({ agora: sp("2026-12-23", "11:00") });
+    conferir("1a venda do ML nas ferias", [comVenda.map((aviso) => aviso.chave), comVenda[1]?.dados.numero, comVenda[1]?.dados.dias], [["ferias-rodada:2026-12-23", `ferias-venda:${v1.id}`], "ZZ-FER-V1", 13]);
+    conferir("texto da venda", linhas(comVenda[1].dados), ["Venda no Mercado Livre durante as férias", "Pedido ZZ-FER-V1 · prazo de 13 dias no anúncio"]);
+    await prisma.pedidoDeVenda.deleteMany({ where: { idExterno: { startsWith: "ZZ-FER-" } } });
+
+    // A saida: pendente e depois ok sao dois avisos (o resumo e gravado duas vezes).
+    await B.pedirDesligamento({ agora: sp("2026-12-24") });
+    await B.gravarFerias({ resumoDaSaida: { dia: "2026-12-24", anuncios: 2, produtos: 1, pendentes: 1 } });
+    const presa = await avisosDasFerias({ agora: sp("2026-12-24", "13:10") });
+    conferir("saida presa", presa.map((aviso) => aviso.chave), ["ferias-saida:2026-12-24:pendente"]);
+    conferir("texto da saida presa", linhas(presa[0].dados), ["Férias da loja: a volta ficou presa", "2 anúncios sem o prazo · 1 produto liberado", "1 ainda por desfazer: o Rise segue tentando"]);
+    await B.gravarFerias({ encerradoEm: "x", resumoDaSaida: { dia: "2026-12-24", anuncios: 2, produtos: 2, pendentes: 0 } });
+    const fim = await avisosDasFerias({ agora: sp("2026-12-24", "13:20") });
+    conferir("saida completa", [fim.map((aviso) => aviso.chave), linhas(fim[0].dados)], [["ferias-saida:2026-12-24:ok"], ["Férias da loja encerradas: tudo de volta", "2 anúncios sem o prazo · 2 produtos liberados"]]);
+
+    // Modo ferias do proprio ML: so lembretes (ligar as 18h do ultimo dia de postagem, desligar as 08h da volta).
+    await agendarCom("modoFerias");
+    conferir("lembrete de ligar: antes das 18h nao", await chaves(sp("2026-12-22", "17:59")), []);
+    const ligar = await avisosDasFerias({ agora: sp("2026-12-22", "18:00") });
+    conferir("lembrete de ligar: as 18h", ligar.map((aviso) => aviso.chave), ["ferias-ligar-modo:2026-12-22"]);
+    conferir("texto do lembrete de ligar", linhas(ligar[0].dados), ["Férias da loja: ligue o modo férias no Mercado Livre", "Sem postagem de 23/12 a 04/01. O Rise não mexe no prazo dos anúncios."]);
+    await B.gravarFerias({ ligadoEm: new Date(sp("2026-12-22", "00:05")).toISOString(), liConferidaEm: "x", resumoDaLI: { dia: "2026-12-22", bloqueados: 3, falhas: 0 } });
+    const soLI = await avisosDasFerias({ agora: sp("2026-12-23", "09:00") });
+    conferir("modo ferias: a rodada so fala da Loja Integrada", [soLI.map((aviso) => aviso.chave), linhas(soLI[0].dados)], [["ferias-rodada:2026-12-22", "ferias-ligar-modo:2026-12-22"], ["Férias da loja ligadas", "Loja Integrada: 3 produtos sem compra"]]);
+    conferir("lembrete de desligar: antes das 08h nao", (await chaves(sp("2027-01-05", "07:59"))).includes("ferias-desligar-modo:2027-01-05"), false);
+    const desligar = (await avisosDasFerias({ agora: sp("2027-01-05", "08:00") })).find((aviso) => aviso.chave === "ferias-desligar-modo:2027-01-05");
+    conferir("lembrete de desligar: as 08h da volta", linhas(desligar?.dados ?? {}), ["Férias da loja: desligue o modo férias no Mercado Livre", "A loja voltou hoje."]);
+    for (const aviso of [...rodada, ...comVenda, ...presa, ...fim, ...ligar, ...soLI]) {
+      if (linhas(aviso.dados).length > 4) conferir(`no maximo 4 linhas: ${aviso.chave}`, linhas(aviso.dados).length, 4);
+    }
     await B.cancelarFerias();
     await limpar();
   }

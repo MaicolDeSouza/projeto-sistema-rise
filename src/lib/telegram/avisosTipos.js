@@ -4,7 +4,7 @@
  * `avisosDevidos` (avisos.js).
  */
 
-export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "produtosParados", "clienteBloqueado", "emailDaNota"];
+export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "produtosParados", "clienteBloqueado", "emailDaNota", "ferias"];
 
 export const ROTULO_DO_AVISO = {
   resumoDoDia: "Resumo do dia às 20h",
@@ -35,6 +35,8 @@ export const ROTULO_DO_AVISO = {
   clienteBloqueado: "Venda de cliente bloqueado",
   // Conferencia de vendas (06/12/2026): o e-mail da nota fiscal que falhou nas 3 tentativas; um aviso por venda.
   emailDaNota: "E-mail da nota fiscal que não saiu",
+  // Ferias da loja (07/12/2026): o resumo da rodada do dia, a 1a venda do ML, a volta e os lembretes do modo ferias do ML.
+  ferias: "Férias da loja",
 };
 
 /**
