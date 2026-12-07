@@ -384,6 +384,7 @@ try {
 
     r = passos(conf({ notaIncerta: true }), pedidoBling());
     conferir("nota incerta vence o aberto", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["incerta", "Não sei se o Bling criou a nota."]);
+    conferir("nota incerta no ML: o fallback diz Mercado Livre, não Bling", por(passos(conf({ notaIncerta: true }), { origem: "MERCADO_LIVRE", envio: {}, nf: null }), "gerarNF").detalhe, "Não sei se o Mercado Livre criou a nota.");
     conferir("nota incerta não vence a nota feita", por(passos(conf({ notaIncerta: true }), pedidoBling({ nf: nota() })), "gerarNF").estado, "feito");
 
     // Revisao final I-1: o "pendente + notaEm" nao esconde a rejeicao, a nota perdida (R10) nem o Verificar.

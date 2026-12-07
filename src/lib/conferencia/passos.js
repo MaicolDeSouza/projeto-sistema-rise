@@ -74,7 +74,7 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   if (NOTA_ESPERANDO.has(status)) return { estado: "esperando", detalhe: "Aguardando a Sefaz." };
   // O pedido pode ter dito "criei" sem o Bling confirmar: vence o aberto, para a pessoa verificar antes de gerar de novo. O
   // `notaErro` gravado junto (a nota perdida, o gerar-nfe sem resposta) diz a saida.
-  if (conferencia.notaIncerta) return { estado: "incerta", detalhe: conferencia.notaErro || "Não sei se o Bling criou a nota." };
+  if (conferencia.notaIncerta) return { estado: "incerta", detalhe: conferencia.notaErro || `Não sei se o ${origem === "MERCADO_LIVRE" ? "Mercado Livre" : "Bling"} criou a nota.` };
   const bloqueio = bloqueioDaNota({ travas, embalagem, origem });
   const erro = conferencia.notaErro || ((NOTA_RECUSADA.has(status) || (origem === "MERCADO_LIVRE" && NOTA_RECUSADA_DO_ML.has(status))) ? "Nota rejeitada pela Sefaz." : null);
   // Com erro o Gerar retoma a MESMA nota (o REENVIAR do notaBling); `erro` vai a parte para a tela mostrar mesmo fechado.
