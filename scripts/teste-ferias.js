@@ -105,6 +105,103 @@ try {
     conferir("cancelar apaga a configuracao", await B.lerFerias(), null);
     conferir("desligar sem ferias nao cria nada", [(await B.pedirDesligamento({ agora })).ok, await B.lerFerias()], [false, null]);
   }
+
+  // ---- Tarefa 2: a rodada do prazo no Mercado Livre ----
+  {
+    const { criarMLFalso } = await import("./lib/mlFalso.js");
+    const M = await import("../src/lib/ferias/ml.js");
+    const termo = (dias) => [{ id: "WARRANTY_TYPE", value_name: "Garantia do vendedor" }, ...(dias ? [{ id: "MANUFACTURING_TIME", value_name: `${dias} dias` }] : [])];
+    const anuncio = (letra, dias, extra = {}) => ({ id: `ZZ-FER-${letra}`, title: `Anuncio ${letra}`, status: "active", seller_custom_field: `SKU-${letra}`, sale_terms: termo(dias), shipping: { logistic_type: "xd_drop_off" }, ...extra });
+    const conta = () => ({
+      "SKU-A": [anuncio("A", null)],
+      "SKU-B": [anuncio("B", 20)],
+      "SKU-C": [anuncio("C", 2)],
+      "SKU-D": [anuncio("D", null, { shipping: { logistic_type: "fulfillment" } })],
+      "SKU-P": [anuncio("P", null, { status: "paused" })],
+    });
+    const novoML = (opcoes = {}) => criarMLFalso({ meusItens: conta(), ...opcoes });
+    const noML = (ml, letra) => M.prazoNoItem(ml.estado.meusItens[`SKU-${letra}`][0]);
+    const puts = (ml) => ml.escritas.filter((escrita) => escrita.metodo === "PUT").length;
+    const linhas = async () => Object.fromEntries((await prisma.feriasDoAnuncioML.findMany()).map((linha) => [linha.itemId.slice(-1), linha]));
+    const agora = sp("2026-12-23");
+
+    conferir("prazoNoItem le os dias", M.prazoNoItem({ sale_terms: termo(13) }), 13);
+    conferir("prazoNoItem sem termo e nulo", M.prazoNoItem({ sale_terms: termo(null) }), null);
+
+    let ml = novoML();
+    const r1 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    conferir("rodada de 13: resultado", [r1.conferidos, r1.trocados, r1.falhas, r1.parou ?? null], [3, 2, 0, null]);
+    conferir("rodada de 13: A 13, B 20, C 13, Full e pausado intocados", ["A", "B", "C", "D", "P"].map((letra) => noML(ml, letra)), [13, 20, 13, null, null]);
+    conferir("rodada de 13: dois PUT, so com o termo do prazo", [puts(ml), ml.escritas[0].corpo], [2, { sale_terms: [{ id: "MANUFACTURING_TIME", value_name: "13 dias" }] }]);
+    conferir("a garantia continua no anuncio", ml.estado.meusItens["SKU-A"][0].sale_terms.some((item) => item.id === "WARRANTY_TYPE"), true);
+    let l = await linhas();
+    conferir("prazo de antes guardado", [l.A.prazoOriginal, l.B.prazoOriginal, l.C.prazoOriginal], [null, 20, 2]);
+    conferir("prazo aplicado gravado", [l.A.prazoAplicado, l.B.prazoAplicado, l.C.prazoAplicado, l.D.prazoAplicado], [13, 20, 13, null]);
+    conferir("pausado nao vira linha; Full vira sem erro", [Boolean(l.P), l.D.erro, l.A.sku, l.A.titulo], [false, null, "SKU-A", "Anuncio A"]);
+
+    await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    conferir("2a rodada no mesmo dia: nenhum PUT", puts(ml), 2);
+
+    const r3 = await M.aplicarPrazoNoML({ ml, dias: 12, agora: sp("2026-12-24"), pausaMs: 0 });
+    l = await linhas();
+    conferir("rodada de 12: A e C 12, B 20", [noML(ml, "A"), noML(ml, "B"), noML(ml, "C"), r3.trocados], [12, 20, 12, 2]);
+    conferir("rodada de 12: o prazo de antes nao muda", [l.A.prazoOriginal, l.B.prazoOriginal, l.C.prazoOriginal], [null, 20, 2]);
+
+    const r4 = await M.retirarPrazoDoML({ ml, agora: sp("2027-01-05"), pausaMs: 0 });
+    l = await linhas();
+    conferir("retirar: A sem prazo, B 20, C 2", [noML(ml, "A"), noML(ml, "B"), noML(ml, "C")], [null, 20, 2]);
+    conferir("retirar: resultado e linhas limpas", [r4.devolvidos, r4.falhas, r4.pendentes, l.A.prazoAplicado, l.B.prazoAplicado, l.C.prazoAplicado], [3, 0, 0, null, null, null]);
+    conferir("retirar: o termo sai com valor nulo", ml.escritas.find((escrita) => escrita.caminho === "/items/ZZ-FER-A" && escrita.corpo.sale_terms[0].value_name === null)?.corpo, { sale_terms: [{ id: "MANUFACTURING_TIME", value_id: null, value_name: null }] });
+
+    // PUT que falha: a linha guarda o erro e a rodada seguinte acerta.
+    await limpar();
+    ml = novoML({ falhas: [{ metodo: "PUT", caminho: "/items/ZZ-FER-A", status: 500 }] });
+    const r5 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    l = await linhas();
+    conferir("PUT 500 em A: uma falha, com o erro na linha", [r5.falhas, r5.trocados, Boolean(l.A.erro), l.A.tentativas, l.A.prazoAplicado, noML(ml, "C")], [1, 1, true, 1, null, 13]);
+    const r6 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    l = await linhas();
+    conferir("a rodada seguinte acerta A e limpa o erro", [r6.falhas, r6.trocados, l.A.erro, l.A.prazoAplicado, noML(ml, "A")], [0, 1, null, 13, 13]);
+
+    // 429 no meio: para, e a seguinte continua sem repetir o que ja trocou.
+    await limpar();
+    ml = novoML({ falhas: [{ metodo: "PUT", caminho: "/items/ZZ-FER-C", status: 429 }] });
+    const r7 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    conferir("429 em C: a rodada para", [r7.parou, noML(ml, "A"), noML(ml, "C")], ["429", 13, 2]);
+    const putsAntes = puts(ml);
+    const r8 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    conferir("a seguinte termina com um PUT so (o de C)", [r8.parou ?? null, puts(ml) - putsAntes, noML(ml, "C")], [null, 1, 13]);
+
+    // Leitura que cai: conta como falha e nao derruba a rodada.
+    await limpar();
+    ml = novoML({ falhas: [{ metodo: "GET", caminho: "/items/ZZ-FER-A", status: 500 }] });
+    const r9 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    conferir("releitura 500 em A: falha contada com o erro na linha, C trocado", [r9.falhas, Boolean((await linhas()).A.erro), noML(ml, "C")], [1, true, 13]);
+
+    // Trava fechada: nada sai.
+    await limpar();
+    ml = novoML();
+    ml.exigirEscrita = () => {
+      throw new Error("Escrita bloqueada: ML_PUBLICACAO está false.");
+    };
+    const r10 = await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    conferir("trava fechada: para sem escrever", [r10.parou, puts(ml), noML(ml, "A")], ["trava", 0, null]);
+
+    // Anuncio encerrado durante as ferias: nada a devolver, a linha e liberada.
+    await limpar();
+    ml = novoML();
+    await M.aplicarPrazoNoML({ ml, dias: 13, agora, pausaMs: 0 });
+    ml.estado.meusItens["SKU-A"][0].status = "closed";
+    const r11 = await M.retirarPrazoDoML({ ml, agora: sp("2027-01-05"), pausaMs: 0 });
+    conferir("encerrado nao prende a saida", [r11.pendentes, r11.falhas], [0, 0]);
+
+    // `apenas`: a medicao num anuncio so.
+    await limpar();
+    ml = novoML();
+    await M.aplicarPrazoNoML({ ml, dias: 3, agora, pausaMs: 0, apenas: ["ZZ-FER-C"] });
+    conferir("apenas um anuncio", [noML(ml, "A"), noML(ml, "C"), await prisma.feriasDoAnuncioML.count()], [null, 3, 1]);
+    await limpar();
+  }
 } finally {
   await limpar();
   await devolverFerias();

@@ -544,7 +544,22 @@ export function criarMLFalso(opcoes = {}) {
       return resposta(400, { message: "Item cannot be deleted", error: "bad_request", status: 400, cause: [] });
     }
     if (!item) return naoAchou(`Item ${partes[1]} not found`);
-    Object.assign(item, corpo ?? {});
+    // `sale_terms` e JUNTADO quando o item ja tem termos, como no ML real (medido em 06/12/2026 no MLB1899163327): termo
+    // ausente do PUT fica e termo com `value_name` nulo sai. Item sem termos guarda o que foi enviado, como sempre.
+    const { sale_terms: termosEnviados, ...resto } = corpo ?? {};
+    Object.assign(item, resto);
+    if (Array.isArray(termosEnviados)) {
+      if (Array.isArray(item.sale_terms) && item.sale_terms.length > 0) {
+        const porId = new Map(item.sale_terms.map((termo) => [termo.id, termo]));
+        for (const termo of termosEnviados) {
+          if (termo?.value_name === null || termo?.value_name === undefined) porId.delete(termo.id);
+          else porId.set(termo.id, structuredClone(termo));
+        }
+        item.sale_terms = [...porId.values()];
+      } else {
+        item.sale_terms = structuredClone(termosEnviados);
+      }
+    }
     // `regrasDeAtributo` ({ UNITS_PER_PACK: "1" }): a regra de negocio do ML (medida em 09/11/2026 no MLB5340689634): responde
     // 200 com o aviso em `warnings` e depois troca o valor pelo exigido (aqui, na hora).
     const regras = opcoes.regrasDeAtributo ?? {};
@@ -807,7 +822,8 @@ export function criarMLFalso(opcoes = {}) {
       // A conta inteira (`search_type=scan`, botao "Verificar anuncios antigos", 09/11/2026): a 1a pagina traz todos os ids e o
       // `scroll_id`; a pagina com o `scroll_id` vem vazia, que e o fim no ML real.
       if (pedido.params.search_type === "scan") {
-        const todos = [...new Set(todosMeus().map((item) => item.id))];
+        // `status=active` (rodada das Ferias da loja, 06/12/2026): so os ativos, como o ML filtra.
+        const todos = [...new Set(todosMeus().filter((item) => !pedido.params.status || item.status === pedido.params.status).map((item) => item.id))];
         return resposta(200, { results: pedido.params.scroll_id ? [] : todos, scroll_id: "scroll-falso", paging: { total: todos.length } });
       }
       // `sku=` (o codigo do vendedor, `seller_custom_field`): acha o que a `seller_sku=` nao acha.
