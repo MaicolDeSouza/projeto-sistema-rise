@@ -471,8 +471,10 @@ try {
     const gCancel = por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota("cancelled"), envio: envioML() })), "gerarNF");
     conferir("ML: nota cancelled diz cancelada no ML", gCancel.erro, "Nota cancelada no Mercado Livre.");
     for (const st of ["rejected", "denied", "error"]) conferir(`ML: nota ${st} segue rejeitada pela Sefaz`, por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota(st), envio: envioML() })), "gerarNF").erro, "Nota rejeitada pela Sefaz.");
-    const { id: _semId, ...envioSemChaveId } = envioML();
+    // Registro real de antes do deploy: sem id e sem modo, so com o status do envio.
+    const envioSemChaveId = { tipo: "xd_drop_off", statusDaOrigem: "ready_to_ship", substatus: "ready_to_print" };
     const antigo = por(comNota(envioSemChaveId), "imprimirEtiqueta");
+    conferir("etiquetaDoML: envio antigo já enviado = feito Já saiu", por(comNota({ ...envioSemChaveId, statusDaOrigem: "shipped" }), "imprimirEtiqueta"), { id: "imprimirEtiqueta", rotulo: "Imprimir etiqueta", estado: "feito", detalhe: "Já saiu" });
     conferir("etiquetaDoML: envio antigo sem a chave id = Atualizar, não deFora", [antigo.estado, antigo.motivo, antigo.deFora ?? false], ["fechado", "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.", false]);
     conferir("etiquetaDoML: envio antigo ganha o botão Atualizar", (await import("../src/lib/conferencia/telaDosPassos.js")).podeAtualizarEtiqueta(antigo, { canal: "MERCADO_LIVRE" }), true);
     conferir("etiquetaDoML: id null segue deFora", por(comNota(envioML({ id: null })), "imprimirEtiqueta").deFora, true);

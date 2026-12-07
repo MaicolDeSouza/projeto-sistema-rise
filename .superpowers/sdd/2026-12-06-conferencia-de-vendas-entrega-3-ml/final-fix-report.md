@@ -11,3 +11,6 @@ Todos os testes em scripts/teste-conferencia.js. RED visto em todos (9 falhas an
 7. console.error: "ML etiqueta: erro generico loga o id do envio e o erro original". RED sim, GREEN. Loga em toda falha de download exceto o 400.
 
 Verificacao: teste:conferencia, teste:pedidos, lint, todos OK (logs em dados/diag/).
+
+## Correcao do fix 4 (registro real antigo: sem id e sem modo, com statusDaOrigem)
+- Testes: "envio antigo sem a chave id = Atualizar, nao deFora", "envio antigo ganha o botao Atualizar", "envio antigo ja enviado = feito Ja saiu". RED sim (3 falhas), GREEN. Lint OK.
