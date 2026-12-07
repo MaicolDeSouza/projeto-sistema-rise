@@ -882,7 +882,10 @@ export function criarMLFalso(opcoes = {}) {
     if (rota === "/items/bulk") {
       const ids = String(pedido.params.ids ?? "").split(",").filter(Boolean);
       // Tambem os anuncios antigos do vendedor (`meusItens`), que a verificacao dos anuncios antigos le em lote (09/11/2026).
-      return resposta(200, ids.map((id) => (acharItem(id) ? { body: structuredClone(acharItem(id)) } : { id, status_code: 404, error: { message: "Item not found" } })));
+      // Medido em 07/12/2026: campo pedido SEM o prefixo "body." nao vem (a linha volta so com o `id`, sem `body`).
+      const campos = String(pedido.params.attributes ?? "").split(",").filter(Boolean);
+      const semCorpo = campos.length > 0 && !campos.some((campo) => campo.startsWith("body."));
+      return resposta(200, ids.map((id) => (!acharItem(id) ? { id, status_code: 404, error: { message: "Item not found" } } : semCorpo ? { id } : { body: structuredClone(acharItem(id)) })));
     }
     const meuItem = rota.match(/^\/items\/([^/]+)$/);
     // Item criado pelo teste (o worker le o status e o available_quantity dos que esperam estoque).

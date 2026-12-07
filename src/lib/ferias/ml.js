@@ -14,6 +14,9 @@ import { prazoDoAnuncioNasFerias } from "@/lib/ferias/regras";
 
 const TERMO = "MANUFACTURING_TIME";
 const CAMPOS = "id,title,status,sale_terms,seller_custom_field,shipping,attributes";
+// Na leitura em lote cada campo leva o prefixo "body.": medido em 07/12/2026, sem ele o ML devolve so o `id` de cada
+// anuncio, sem o corpo, e a rotina nao aplicaria nada.
+const CAMPOS_DO_LOTE = CAMPOS.split(",").map((campo) => `body.${campo}`).join(",");
 const POR_PAGINA = 100;
 const POR_LOTE = 20;
 const TETO_DE_PAGINAS = 200;
@@ -102,7 +105,7 @@ export async function aplicarPrazoNoML({ ml, dias, agora = Date.now(), pausaMs =
   for (let inicio = 0; inicio < lista.ids.length; inicio += POR_LOTE) {
     if (continuar && !(await continuar())) return { ...resultado, parou: "desligado" };
     const lote = lista.ids.slice(inicio, inicio + POR_LOTE);
-    const leitura = await ml.get("/items/bulk", { ids: lote.join(","), attributes: CAMPOS });
+    const leitura = await ml.get("/items/bulk", { ids: lote.join(","), attributes: CAMPOS_DO_LOTE });
     if (!leitura?.ok) return { ...resultado, parou: leitura?.status === 429 ? "429" : "erro" };
     const itens = (Array.isArray(leitura.dados) ? leitura.dados : []).map((linha) => linha?.body).filter((corpo) => corpo?.id);
 
