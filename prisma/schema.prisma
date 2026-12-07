@@ -725,7 +725,40 @@ model ConfigCanal {
   /// Vazio = META_PADRAO de src/lib/pedidos/mercadoLider.js.
   mercadoLider Json?
 
+  /// Ferias da loja (06/12/2026), uma configuracao para todos os canais, na linha MERCADO_LIVRE:
+  /// { ultimoDiaDePostagem, volta, ml: "prazo" | "modoFerias", li, estado, agendadoEm, desligarPedidoEm?, encerradoEm?,
+  /// ...o que a rotina anota }. Ver src/lib/ferias/banco.js.
+  ferias Json?
+
   atualizadoEm DateTime @updatedAt
+}
+
+/// Ferias da loja: o prazo de disponibilidade que a rotina pos num anuncio do Mercado Livre e o que ele tinha antes
+/// (`prazoOriginal`, que a volta devolve). So tem linha durante umas ferias; agendar de novo esvazia.
+model FeriasDoAnuncioML {
+  itemId        String    @id
+  titulo        String
+  sku           String?
+  prazoOriginal Int?
+  prazoAplicado Int?
+  conferidoEm   DateTime?
+  erro          String?
+  tentativas    Int       @default(0)
+  atualizadoEm  DateTime  @updatedAt
+}
+
+/// Ferias da loja: o produto da Loja Integrada que a rotina pos "sob consulta" (sem botao de comprar) e como ele
+/// estava antes (`sobConsultaOriginal`: quem ja era sob consulta continua assim na volta).
+model FeriasDoProdutoLI {
+  idExterno           String    @id
+  sku                 String?
+  nome                String
+  sobConsultaOriginal Boolean
+  bloqueado           Boolean   @default(false)
+  conferidoEm         DateTime?
+  erro                String?
+  tentativas          Int       @default(0)
+  atualizadoEm        DateTime  @updatedAt
 }
 
 /// Um anuncio que esta (ou esteve) entre os 10 primeiros do catalogo do ML acompanhado pelo produto. Criado e renovado

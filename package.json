@@ -79,6 +79,7 @@
     "teste:etiquetas": "node scripts/teste-etiquetas.js",
     "teste:insumos": "node scripts/teste-insumos.js",
     "teste:promocoes": "node scripts/teste-promocoes.js",
+    "teste:ferias": "node scripts/teste-ferias.js",
     "teste:estudos": "node scripts/teste-estudos.js",
     "teste:importacao": "node scripts/teste-importacao.js",
     "teste:extensao-aliexpress": "node scripts/teste-extensao-aliexpress.js",
