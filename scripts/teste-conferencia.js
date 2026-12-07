@@ -2590,6 +2590,23 @@ try {
     conferir("Enter: deliberado confirma", [enter(1_000, null), enter(5_000, 400), enter(600, 300)], [true, true, true]);
     conferir("Enter: sem hora de abertura não confirma", t.enterConfirma({ abertoEm: null, ultimaTeclaEm: null, agora: 10_000 }), false);
 
+    // Entrega 3 (ML): a tela do canal. Imprimir NF opcional, Atualizar da etiqueta, textos "Mercado Livre" e a guarda do Enter.
+    {
+      const { readFileSync: ler } = await import("node:fs");
+      const tela = ler(new URL("../src/components/pedidos/PassosDaVenda.jsx", import.meta.url), "utf8");
+      const feita = p("gerarNF", "feito");
+      conferir("tela ML: Imprimir NF opcional aparece só com nota do ML com PDF", [t.mostraImprimirNotaDoML("MERCADO_LIVRE", feita, { temPdf: true }), t.mostraImprimirNotaDoML("MERCADO_LIVRE", feita, { temPdf: false }), t.mostraImprimirNotaDoML("MERCADO_LIVRE", p("gerarNF", "esperando"), { temPdf: true }), t.mostraImprimirNotaDoML("BLING", feita, { temPdf: true })], [true, false, false, false]);
+      conferir("tela ML: o botão abre a rota da nota em aba, sem gravar impressão", [tela.includes("tipo=pdf"), /mostraImprimirNotaDoML\(/.test(tela)], [true, true]);
+      const fechada = p("imprimirEtiqueta", "fechado", { motivo: "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar." });
+      conferir("tela ML: Atualizar no passo da etiqueta fechado pelo envio", [t.podeAtualizarEtiqueta(fechada, { canal: "MERCADO_LIVRE" }), t.podeAtualizarEtiqueta({ ...fechada, deFora: true }, { canal: "MERCADO_LIVRE" }), t.podeAtualizarEtiqueta(p("imprimirEtiqueta", "aberto"), { canal: "MERCADO_LIVRE" }), t.podeAtualizarEtiqueta(fechada, { canal: "BLING" }), t.podeAtualizarEtiqueta({ ...fechada, motivo: "Gere a nota primeiro." }, { canal: "MERCADO_LIVRE" })], [true, false, false, false, false]);
+      conferir("tela ML: o Atualizar da etiqueta usa o buscarNotaAcao", /podeAtualizarEtiqueta\(/.test(tela) && /buscarNotaAcao\(id\)/.test(tela), true);
+      conferir("tela ML: menu ⋮ diz Mercado Livre na venda do ML", [t.textosDoCanal("MERCADO_LIVRE").semNotaMenu, t.textosDoCanal("BLING").semNotaMenu, t.textosDoCanal("MERCADO_LIVRE").apareceu, t.textosDoCanal("BLING").apareceu], ["Conferi no Mercado Livre: não há nota", "Conferi no Bling: não há nota", "A nota apareceu no Mercado Livre e foi gravada.", "A nota apareceu no Bling e foi gravada."]);
+      conferir("tela ML: a janela do 'não há nota' usa o canal", [t.textosDoCanal("MERCADO_LIVRE").semNotaTitulo, t.textosDoCanal("BLING").semNotaTitulo], ["Não há nota desta venda no Mercado Livre?", "Não há nota desta venda no Bling?"]);
+      conferir("tela ML: confirmação do Gerar NF com a guarda do Enter", [t.textosDoCanal("MERCADO_LIVRE").confirmarNota, t.textosDoCanal("BLING").confirmarNota, tela.includes('useEnterDeliberado("gerarNF")'), tela.includes("enterDeliberado()"), tela.includes("textosDoCanal(")], ["Emitir a nota no emissor do Mercado Livre (série do ML)?", null, true, true, true]);
+      conferir("tela ML: erro da nota leva o link do faturador do ML", [tela.includes("LINK_DO_FATURADOR_ML"), t.mostraLinkDoFaturador("MERCADO_LIVRE", "Nota rejeitada pela Sefaz."), t.mostraLinkDoFaturador("BLING", "Nota rejeitada pela Sefaz."), t.mostraLinkDoFaturador("MERCADO_LIVRE", null)], [true, true, false, false]);
+      conferir("tela ML: o Imprimir etiqueta do ML relê o retrato depois de abrir a aba", tela.includes("releituraDaEtiqueta"), true);
+    }
+
     // A releitura da tela (o fechar da compra) e so leitura: nunca o abrirConferencia, que reabre e solta a embalagem.
     {
       const { readFileSync: ler } = await import("node:fs");

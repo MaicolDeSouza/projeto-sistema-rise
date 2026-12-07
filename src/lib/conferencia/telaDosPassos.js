@@ -99,3 +99,39 @@ export function enterConfirma({ abertoEm, ultimaTeclaEm, agora } = {}) {
   if (agora - abertoEm < ENTER_DEPOIS_DE_ABRIR_MS) return false;
   return typeof ultimaTeclaEm !== "number" || agora - ultimaTeclaEm >= ENTER_DEPOIS_DE_TECLA_MS;
 }
+
+/**
+ * O Imprimir NF do ML e OPCIONAL (a nota dele nao e passo: o dono decidiu que a venda do ML vai sem nota impressa), por
+ * isso so aparece com a nota feita E com PDF para abrir, e o clique so abre a aba, sem gravar impressao.
+ */
+export const mostraImprimirNotaDoML = (canal, passoDaNota, nota) => canal === "MERCADO_LIVRE" && passoDaNota?.estado === "feito" && Boolean(nota?.temPdf);
+
+/**
+ * O Atualizar do passo da etiqueta do ML: so quando o passo esta fechado PELO ESTADO DO ENVIO (o ML ainda nao liberou; reler
+ * o pedido resolve). Fechado por outro motivo ("Gere a nota primeiro.", sem embalagem) ou que nunca vai existir (`deFora`)
+ * nao ganha o botao: reler nao muda nada. O motivo do envio sempre comeca com "O Mercado Livre" (`etiquetaDoML`).
+ */
+export function podeAtualizarEtiqueta(passo, { canal } = {}) {
+  if (canal !== "MERCADO_LIVRE" || passo?.id !== "imprimirEtiqueta" || passo.estado !== "fechado" || passo.deFora) return false;
+  return /^O Mercado Livre /.test(String(passo.motivo ?? "")) && !/cancelado/.test(String(passo.motivo));
+}
+
+/** O erro da nota no ML leva o link do faturador do ML (a nota se refaz la); o do Bling nao tem esse link. */
+export const mostraLinkDoFaturador = (canal, erro) => canal === "MERCADO_LIVRE" && Boolean(erro);
+
+/**
+ * Os textos que dependem do canal da nota: o Bling segue como era, o ML diz "Mercado Livre". `confirmarNota` e a pergunta
+ * da janela do Gerar NF so no ML (o do Bling mantem o titulo de hoje, sem pergunta extra).
+ */
+export function textosDoCanal(canal) {
+  const ml = canal === "MERCADO_LIVRE";
+  const onde = ml ? "Mercado Livre" : "Bling";
+  return {
+    onde,
+    semNotaMenu: `Conferi no ${onde}: não há nota`,
+    semNotaTitulo: `Não há nota desta venda no ${onde}?`,
+    semNotaTexto: `Confira no ${ml ? "faturador do Mercado Livre" : "painel do Bling"} antes. Se houver nota e o Rise gerar outra, saem duas notas fiscais.`,
+    apareceu: `A nota apareceu no ${onde} e foi gravada.`,
+    confirmarNota: ml ? "Emitir a nota no emissor do Mercado Livre (série do ML)?" : null,
+  };
+}

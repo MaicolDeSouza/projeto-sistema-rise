@@ -21,7 +21,8 @@ import {
 import JanelaDeCompra from "@/components/frete/JanelaDeCompra";
 import { emDinheiro } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
-import { COMO_VAI_NA_TELA, avisoDoEmail, enterConfirma, mostraComoVai, opcoesDaNota, passoEmDestaque, podeInformarEtiqueta } from "@/lib/conferencia/telaDosPassos";
+import { COMO_VAI_NA_TELA, avisoDoEmail, enterConfirma, mostraComoVai, mostraImprimirNotaDoML, mostraLinkDoFaturador, opcoesDaNota, passoEmDestaque, podeAtualizarEtiqueta, podeInformarEtiqueta, textosDoCanal } from "@/lib/conferencia/telaDosPassos";
+import { LINK_DO_FATURADOR_ML } from "@/lib/pedidos/reclamacoesTextos";
 
 /**
  * Os passos da venda conferida (entrega 3a, Task 7; spec 2026-12-05-conferencia-de-vendas-design.md): Gerar NF, Imprimir
@@ -114,16 +115,24 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
 
   // O PDF e a etiqueta abrem em aba nova. A aba e aberta AINDA no clique (o navegador barra `window.open` depois de um
   // await) e recebe o endereco quando a acao responde; recusa fecha a aba.
-  function imprimir(qual, acao) {
+  function imprimir(qual, acao, aoAbrir) {
     const aba = window.open("", "_blank");
     if (aba) aba.opener = null;
     agir(qual, acao, (resposta) => {
       if (resposta.ok && resposta.url) {
         if (aba) aba.location.href = resposta.url;
         else window.open(resposta.url, "_blank", "noopener");
+        aoAbrir?.();
       } else aba?.close();
     });
   }
+
+  // A etiqueta do ML so vira "impressa" quando a rota serviu o PDF (depois do clique): releitura SEM gravar, um instante
+  // depois de abrir a aba. Se a aba demorar mais que isso, o Imprimir de novo e o Atualizar relem.
+  function releituraDaEtiqueta() {
+    window.setTimeout(() => agir("reler", () => lerConferenciaAcao(id)), 1500);
+  }
+  const imprimirEtiqueta = () => imprimir("imprimirEtiqueta", () => imprimirEtiquetaAcao(id), canal === "MERCADO_LIVRE" ? releituraDaEtiqueta : undefined);
 
   function gerarEtiqueta() {
     agir("gerarEtiqueta", () => prepararEtiquetaAcao(id), (resposta) => {
@@ -156,6 +165,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     aoVoltarAoBipe?.();
   };
 
+  const textos = textosDoCanal(canal);
   const comMenuDaNota = opcoesDaNota(passo("gerarNF"), { canal, nota });
   // O erro da nota aparece mesmo com o passo fechado pela trava (revisao final, I-1): so o botao de retomar segue a trava.
   const erroDaNota = passo("gerarNF")?.erro ?? (passo("gerarNF")?.estado === "aberto" ? passo("gerarNF").detalhe : null);
@@ -170,7 +180,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
       gerarNF: () => setJanela("gerarNF"),
       imprimirNF: () => imprimir("imprimirNF", () => imprimirNotaAcao(id)),
       gerarEtiqueta,
-      imprimirEtiqueta: () => imprimir("imprimirEtiqueta", () => imprimirEtiquetaAcao(id)),
+      imprimirEtiqueta,
     }[p.id];
 
     if (p.estado === "feito") {
@@ -212,10 +222,19 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     }
     if (p.estado === "fechado") {
       return (
-        <button type="button" disabled title={p.motivo} aria-label={`${p.rotulo}: ${p.motivo ?? ""}`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md px-2 text-sm font-medium text-emerald-900/45">
-          <Circle size={14} aria-hidden="true" className="shrink-0" />
-          {p.rotulo}
-        </button>
+        <>
+          <button type="button" disabled title={p.motivo} aria-label={`${p.rotulo}: ${p.motivo ?? ""}`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md px-2 text-sm font-medium text-emerald-900/45">
+            <Circle size={14} aria-hidden="true" className="shrink-0" />
+            {p.rotulo}
+          </button>
+          {/* Fechado pelo estado do envio no ML: reler o pedido e o envio e o que destrava (o motivo vai no title). */}
+          {podeAtualizarEtiqueta(p, { canal }) && (
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={() => agir("atualizarEtiqueta", () => buscarNotaAcao(id))} disabled={ocupado} title={`${p.motivo ?? ""} Relê o pedido e o envio no Mercado Livre.`.trim()} className={BOTAO_DISCRETO}>
+              {agindo === "atualizarEtiqueta" && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
+              Atualizar
+            </button>
+          )}
+        </>
       );
     }
     return (
@@ -235,12 +254,18 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
             : opcao === "informarNota"
               ? { rotulo: "Informar nota", aoClicar: () => setJanela("informarNota") }
               : opcao === "semNotaNoBling"
-                ? { rotulo: "Conferi no Bling: não há nota", aoClicar: () => setJanela("semNotaNoBling") }
+                ? { rotulo: textos.semNotaMenu, aoClicar: () => setJanela("semNotaNoBling") }
                 : { rotulo: "Reenviar e-mail", aoClicar: reenviarEmail },
         ),
       ];
       return (
         <>
+          {/* Opcional no ML (a nota nao e passo): so abre o PDF da nota, sem gravar impressao. */}
+          {mostraImprimirNotaDoML(canal, p, nota) && (
+            <a href={`/api/pedidos/${conferencia.pedidoId}/nf?tipo=pdf`} target="_blank" rel="noreferrer" onMouseDown={naoRoubarFoco} title="Abrir o PDF da nota do Mercado Livre" className={BOTAO_DISCRETO}>
+              <Printer size={14} aria-hidden="true" /> Imprimir NF
+            </a>
+          )}
           {p.estado === "feito" && nota?.noBling && (
             <a href={nota.noBling} target="_blank" rel="noreferrer" onMouseDown={naoRoubarFoco} title="Nota emitida não se desfaz no Rise: cancele no painel do Bling." className={BOTAO_DISCRETO}>
               <ExternalLink size={14} aria-hidden="true" /> Abrir no Bling
@@ -256,7 +281,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
         <button
           type="button"
           onMouseDown={naoRoubarFoco}
-          onClick={() => imprimir(p.id, () => (p.id === "imprimirNF" ? imprimirNotaAcao(id) : imprimirEtiquetaAcao(id)))}
+          onClick={() => (p.id === "imprimirNF" ? imprimir(p.id, () => imprimirNotaAcao(id)) : imprimirEtiqueta())}
           disabled={ocupado}
           aria-label={`Imprimir ${nome} de novo`}
           title={`Imprimir ${nome} de novo`}
@@ -334,8 +359,15 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
         </p>
       )}
       {erroDaNota && (
-        <p role="alert" title={erroDaNota} className="truncate text-sm font-medium text-red-700">
-          {erroDaNota}
+        <p role="alert" className="flex items-center gap-2 text-sm font-medium text-red-700">
+          <span className="min-w-0 truncate" title={erroDaNota}>
+            {erroDaNota}
+          </span>
+          {mostraLinkDoFaturador(canal, erroDaNota) && (
+            <a href={LINK_DO_FATURADOR_ML} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 font-semibold underline underline-offset-2 hover:text-red-900">
+              <ExternalLink size={14} aria-hidden="true" /> Abrir o faturador do Mercado Livre
+            </a>
+          )}
         </p>
       )}
       {avisoEmail && (
@@ -369,6 +401,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
       {janela === "gerarNF" && (
         <ConfirmarNota
           conferencia={conferencia}
+          pergunta={textos.confirmarNota}
           aoCancelar={fecharJanela}
           aoConfirmar={() => {
             setJanela(null);
@@ -378,10 +411,11 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
       )}
       {janela === "semNotaNoBling" && (
         <ConfirmarSemNota
+          textos={textos}
           aoCancelar={fecharJanela}
           aoConfirmar={() => {
             setJanela(null);
-            agir("semNotaNoBling", () => confirmarSemNotaNoCanalAcao(id), (r) => r.ok && r.achou && setAviso("A nota apareceu no Bling e foi gravada."));
+            agir("semNotaNoBling", () => confirmarSemNotaNoCanalAcao(id), (r) => r.ok && r.achou && setAviso(textos.apareceu));
           }}
         />
       )}
@@ -502,7 +536,7 @@ function useEnterDeliberado(desde) {
  * "Conferi no Bling: não há nota" (revisao final, I-5): libera o Gerar depois de um gerar-nfe sem resposta. Se a pessoa se
  * enganar e a nota existir, sai a 2a nota fiscal: o Cancelar tem o foco (o Enter do leitor cai nele) e o texto diz o risco.
  */
-function ConfirmarSemNota({ aoConfirmar, aoCancelar }) {
+function ConfirmarSemNota({ textos, aoConfirmar, aoCancelar }) {
   const cancelarRef = useRef(null);
   const cancelar = useRef(aoCancelar);
   useEffect(() => {
@@ -524,10 +558,10 @@ function ConfirmarSemNota({ aoConfirmar, aoCancelar }) {
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/40 p-4 text-texto" {...propsDoFundo(aoCancelar)}>
       <section role="alertdialog" aria-modal="true" aria-labelledby="sem-nota-titulo" aria-describedby="sem-nota-texto" className="w-full max-w-sm rounded-lg border border-borda bg-superficie p-5 shadow-2xl">
         <h3 id="sem-nota-titulo" className="font-semibold text-balance">
-          Não há nota desta venda no Bling?
+          {textos.semNotaTitulo}
         </h3>
         <p id="sem-nota-texto" className="mt-1 text-sm text-pretty text-suave">
-          Confira no painel do Bling antes. Se houver nota e o Rise gerar outra, saem duas notas fiscais.
+          {textos.semNotaTexto}
         </p>
         <div className="mt-4 flex justify-end gap-2">
           <button ref={cancelarRef} type="button" onClick={aoCancelar} className="min-h-9 rounded-md px-3 text-sm font-medium text-suave transition-colors hover:bg-fundo hover:text-texto">
@@ -543,7 +577,7 @@ function ConfirmarSemNota({ aoConfirmar, aoCancelar }) {
 }
 
 /** A confirmacao do "Gerar NF": o total e os itens que vao na nota. O Enter deliberado confirma (R19), Esc cancela. */
-function ConfirmarNota({ conferencia, aoConfirmar, aoCancelar }) {
+function ConfirmarNota({ conferencia, pergunta, aoConfirmar, aoCancelar }) {
   const confirmarRef = useRef(null);
   const enterDeliberado = useEnterDeliberado("gerarNF");
   const atual = useRef({ aoConfirmar, aoCancelar });
@@ -578,6 +612,7 @@ function ConfirmarNota({ conferencia, aoConfirmar, aoCancelar }) {
         <h3 id="gerar-nf-titulo" className="font-semibold text-balance">
           Gerar a nota da venda {conferencia.numeroDaVenda}?
         </h3>
+        {pergunta && <p className="mt-1 text-sm font-medium text-texto">{pergunta}</p>}
         <p className="mt-1 text-sm text-suave tabular-nums">
           Total <strong className="text-texto">{emDinheiro(conferencia.total ?? 0)}</strong> · {linhas.length === 1 ? "1 item" : `${linhas.length} itens`}
         </p>
