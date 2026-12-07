@@ -85,6 +85,13 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
   useEffect(() => {
     dialogoAberto.current = Boolean(janela || compra);
   }, [janela, compra]);
+  // A venda que esta na tela e o relogio da releitura da etiqueta: a troca de venda ou o desmonte cancela o que esta de pe.
+  const idAtual = useRef(id);
+  const relogioDaReleitura = useRef(null);
+  useEffect(() => {
+    idAtual.current = id;
+    return () => window.clearTimeout(relogioDaReleitura.current);
+  }, [id]);
   const destaque = passoEmDestaque(passos);
   const passo = (passoId) => (passos ?? []).find((p) => p.id === passoId);
 
@@ -127,10 +134,20 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     });
   }
 
-  // A etiqueta do ML so vira "impressa" quando a rota serviu o PDF (depois do clique): releitura SEM gravar, um instante
-  // depois de abrir a aba. Se a aba demorar mais que isso, o Imprimir de novo e o Atualizar relem.
+  // A etiqueta do ML so vira "impressa" quando a rota serviu o PDF (depois do clique): releitura SEM gravar, 1,5 s depois de
+  // abrir a aba. Os 1,5 s sao uma aposta (heuristica): com o PDF mais lento, o passo vira "feito" no proximo Atualizar ou
+  // Imprimir de novo. O relogio e da venda do clique: sai ao desmontar e ao trocar de venda, e o retrato lido de uma venda
+  // que ja nao esta na tela e descartado (senao empurraria o retrato da venda antiga para a tela da nova).
   function releituraDaEtiqueta() {
-    window.setTimeout(() => agir("reler", () => lerConferenciaAcao(id)), 1500);
+    const daVenda = id;
+    window.clearTimeout(relogioDaReleitura.current);
+    relogioDaReleitura.current = window.setTimeout(() => {
+      relogioDaReleitura.current = null;
+      agir("reler", async () => {
+        const resposta = await lerConferenciaAcao(daVenda);
+        return idAtual.current === daVenda ? resposta : { ok: true };
+      });
+    }, 1500);
   }
   const imprimirEtiqueta = () => imprimir("imprimirEtiqueta", () => imprimirEtiquetaAcao(id), canal === "MERCADO_LIVRE" ? releituraDaEtiqueta : undefined);
 
