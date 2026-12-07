@@ -9965,8 +9965,8 @@ linha por canal. Spec em `docs/superpowers/specs/2026-12-06-ferias-da-loja-desig
   aplicaria nada na produção; o ML falso (`scripts/lib/mlFalso.js`) passou a responder como o real. `GET /items?ids=`
   respondeu 403 `ResourceDeprecated` no mesmo dia: não usar.
 - **Medição real** por `scripts/ferias-medir.js` (um anúncio ou um produto da LI; sem `--confirmo` só lê; a trava vai
-  na linha de comando). Medido em 06/12 num anúncio comum (ver a spec). **Não medido:** anúncio de catálogo, o
-  `sob_consulta` num produto real e a data-limite de postagem de uma venda com prazo.
+  na linha de comando). Medidos em 06/12 o prazo num anúncio comum e o `sob_consulta` no 180905 (ver a spec).
+  **Não medido:** o prazo em anúncio de catálogo e a data-limite de postagem de uma venda com prazo.
 - **Antes de 22/12:** deploy até 18/12 com o "sobe" do dono, teste em 2 anúncios (um comum, um de catálogo) e agendar
   na tela da VPS. Conferido no PC em 1366 px (agendar, recusa de mais de 60 dias, cancelar, ligada, Desligar, abas).
 
