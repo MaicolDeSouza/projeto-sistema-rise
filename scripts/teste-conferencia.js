@@ -2255,13 +2255,16 @@ try {
         }
       }
 
-      // 4xx sem error_code: o ML recusou, nada foi criado
-      {
+      // 4xx SEM error_code nao diz que nada foi criado: incerta (so 4xx com codigo e 401/403 sao recusa limpa)
+      for (const status of [422, 400]) {
         const v = await vendaML();
         const ml = mlCom(v);
-        ml.falhas.push({ metodo: "POST", caminho: "/users/", status: 422, dados: { message: "Pedido sem itens faturáveis", status: 422 } });
+        ml.falhas.push({ metodo: "POST", caminho: "/users/", status, dados: { message: "Pedido sem itens faturáveis", status } });
         const r = await emitirML(v, ml);
-        conferir("ML nota: 422 sem error_code → recusa com a mensagem do ML, sem dúvida", [r.ok, r.erro, (await confDe(v)).notaIncerta], [false, "Pedido sem itens faturáveis. Corrija no Mercado Livre e clique em Gerar NF de novo.", false]);
+        const c = await confDe(v);
+        conferir(`ML nota: ${status} sem error_code → incerta, sem dizer que o ML recusou`, [r.ok, r.erro, c.notaIncerta, c.notaErro, postsDaNota(ml).length], [false, MM.incerta, true, null, 1]);
+        const de2 = await emitirML(v, ml);
+        conferir(`ML nota: ${status} sem error_code → Gerar recusado sem POST`, [de2.ok, de2.erro, postsDaNota(ml).length], [false, MM.verifiqueAntes, 1]);
       }
 
       // 503, 429, 500, rede e 409: pode ter criado → incerta, Gerar recusado sem POST
@@ -2372,16 +2375,50 @@ try {
         conferir("ML nota: três cliques ao mesmo tempo → 1 POST", [postsDaNota(mlTres).length, mlTres.faturas.length], [1, 1]);
       }
 
-      // Outro clique fez a emissao inteira entre a leitura do topo e a trava deste: relê e nao repete o POST
+      // Outro clique fez a emissao inteira entre a leitura do topo e a trava deste: com a trava na mao, relê e nao repete o POST
       {
         const v = await vendaML();
         const ml = mlCom(v);
-        // A leitura de 'antes da trava' do Bling nao existe aqui; o equivalente e a releitura com a trava na mao: a nota
-        // autorizada gravada por outra aba entre as duas leituras nao pode virar um 2º POST.
         const emissoes = [];
-        const a = await emitirML(v, ml, { aoAutorizar: async () => emissoes.push("a") });
-        const b = await emitirML(v, ml, { aoAutorizar: async () => emissoes.push("b") });
-        conferir("ML nota: segunda emissão depois da primeira: sem POST novo e sem gancho", [a.ok, b.ok, postsDaNota(ml).length, emissoes], [true, true, 1, ["a"]]);
+        const r = await emitirML(v, ml, {
+          aoAutorizar: async () => emissoes.push("b"),
+          _antesDaTrava: async () => {
+            await emitirML(v, ml);
+          },
+        });
+        conferir("ML nota: outro clique emitiu entre a leitura do topo e a trava: 1 POST e 1 fatura", [r.ok, postsDaNota(ml).length, ml.faturas.length], [true, 1, 1]);
+        conferir("ML nota: ...e quem achou a nota pronta na releitura nao repete o gancho de uma emissao que nao fez", [(await confDe(v)).notaIncerta, (await confDe(v)).notaEmissaoEm], [false, null]);
+      }
+
+      // A marca "incerta" e a trava renovada ja estao gravadas QUANDO o POST sai (e ficam se o processo morre no meio do POST)
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        const original = ml.post;
+        let noPost = null;
+        ml.post = async (caminho, ...resto) => {
+          const c = await confDe(v);
+          noPost = { incerta: c.notaIncerta, trava: c.notaEmissaoEm instanceof Date };
+          return original(caminho, ...resto);
+        };
+        const r = await emitirML(v, ml);
+        conferir("ML nota: no instante do POST a conferência já estava incerta e com a trava", [noPost, r.ok, postsDaNota(ml).length], [{ incerta: true, trava: true }, true, 1]);
+        conferir("ML nota: depois da resposta ok a marca incerta sai", [(await confDe(v)).notaIncerta], [false]);
+      }
+      {
+        const v = await vendaML();
+        const ml = mlCom(v);
+        let noPost = null;
+        ml.post = async () => {
+          const c = await confDe(v);
+          noPost = c.notaIncerta;
+          throw new Error("processo morreu no meio do POST");
+        };
+        const r = await emitirML(v, ml);
+        const c = await confDe(v);
+        conferir("ML nota: POST que morre depois de a marca gravada: fica incerta", [noPost, r.ok, r.erro, c.notaIncerta], [true, false, MM.incerta, true]);
+        const de2 = await emitirML(v, ml);
+        conferir("ML nota: ...e o Gerar seguinte e recusado sem POST", [de2.ok, de2.erro, postsDaNota(ml).length], [false, MM.verifiqueAntes, 0]);
       }
 
       // O envio relido: uma falha ao reler nunca derruba a nota

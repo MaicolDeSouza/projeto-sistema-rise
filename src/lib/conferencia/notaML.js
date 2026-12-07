@@ -4,22 +4,24 @@ import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { nfDoML } from "@/lib/pedidos/ml";
 import { podeConferir } from "@/lib/conferencia/regras";
 import { buscarNotaDaConferencia } from "@/lib/conferencia/banco";
+import { MENSAGENS_DA_NOTA as MB } from "@/lib/conferencia/notaBling";
 import {
-  MENSAGENS_DA_NOTA as MB,
   autorizadaNoPedido,
-  codigosDaVenda,
-  emissaoEmCurso,
+  emitirComTrava,
   gravar,
   lerConferencia,
-  pegarTravaDoClique,
-  semEmissaoNoAr,
-  soltarTravaDoClique,
-} from "@/lib/conferencia/notaBling";
+  liberarIncertaSemNota,
+  marcarIncertaAntesDoPost,
+  marcarNotaPerdida,
+  recusaDoConferi,
+  registrarVerificarSemNota,
+  semGancho,
+} from "@/lib/conferencia/notaComum";
 
 /**
  * Conferencia de vendas, entrega 3: o "Gerar NF" da venda do Mercado Livre, pelo emissor de notas do proprio ML
- * (`POST /users/{vendedor}/invoices/orders`). Nota fiscal e ato sem Desfazer, entao a regra e a do Bling (`notaBling.js`):
- * SAIR UMA NOTA SO, mesmo com clique duplo, duas abas, ML lento ou resposta perdida.
+ * (`POST /users/{vendedor}/invoices/orders`). Nota fiscal e ato sem Desfazer, entao a regra e a do Bling (a maquina comum esta em
+ * `notaComum.js`): SAIR UMA NOTA SO, mesmo com clique duplo, duas abas, ML lento ou resposta perdida.
  *
  * - le antes de escrever: `GET /users/{vendedor}/invoices/orders/{pedido}` diz se o ML ja tem a nota; so o 404 deixa o POST sair.
  *   Nota ja la (autorizada ou nao) nunca recebe outro POST: a autorizada e gravada, a outra vira erro com a saida (o faturador);
@@ -58,8 +60,6 @@ export const MENSAGENS_DA_NOTA_ML = Object.freeze({
   },
 });
 const M = MENSAGENS_DA_NOTA_ML;
-
-const semGancho = async () => {};
 
 // O status que o emissor do ML da a nota autorizada (o unico nome medido: a fatura real de 04/11/2026).
 const AUTORIZADA = "authorized";
@@ -102,7 +102,7 @@ function erroDaLeitura(erro) {
 
 /**
  * A frase da tela para uma falha do POST que cria a nota, e se e certo que o ML NAO a criou (`seguro`). Depois de um POST,
- * "nao seguro" vira "incerta" (o Verificar). 401/403 e 4xx de recusa nao criaram; 429, 5xx, 409, rede e tempo esgotado podem
+ * "nao seguro" vira "incerta" (o Verificar). 401/403 e 4xx COM `error_code` nao criaram (4xx sem ele fica incerta); 429, 5xx, 409, rede e tempo esgotado podem
  * ter criado (o ML pode ter processado antes de cair, ou ja ter a nota).
  * @returns {{ mensagem: string, seguro: boolean }}
  */
@@ -117,9 +117,12 @@ function erroDoPost(erro) {
   if (status === 401 || status === 403) return { mensagem: M.semPermissao(status), seguro: true };
   if (status === 409 || status === 429 || status >= 500) return { mensagem: M.naoRespondeu, seguro: false };
   if (status >= 400) {
+    // Recusa limpa so com o `error_code` (o ML disse qual regra a nota quebrou). Um 4xx sem ele nao diz que nada foi criado:
+    // fica "incerta" (o Verificar), porque a 2a nota fiscal custa mais que um clique a mais.
     const dados = erro?.dados ?? {};
-    const mensagem = typeof dados.message === "string" && dados.message.trim() ? dados.message : null;
-    return { mensagem: M.recusada(mensagem ?? `O Mercado Livre recusou (HTTP ${status})`, dados.error_code ?? null), seguro: true };
+    if (dados.error_code === undefined || dados.error_code === null || dados.error_code === "") return { mensagem: M.naoRespondeu, seguro: false };
+    const mensagem = typeof dados.message === "string" && dados.message.trim() ? dados.message : `O Mercado Livre recusou (HTTP ${status})`;
+    return { mensagem: M.recusada(mensagem, dados.error_code), seguro: true };
   }
   return { mensagem: M.naoRespondeu, seguro: false };
 }
@@ -176,123 +179,70 @@ function recusaDeNotaNova(pedido) {
  * @returns {Promise<{ ok: true, aguardando?: true, conferencia: object } | { ok: false, erro: string, conferencia?: object }>}
  */
 export async function emitirNotaDoML(conferenciaId, { login = null, ml = null, travas = config.travas, aoAutorizar = semGancho, _antesDaTrava = null } = {}) {
-  let conferencia = await lerConferencia(conferenciaId);
-  if (!conferencia) return { ok: false, erro: M.naoAchada };
-  const id = conferencia.id;
-  const recusa = recusaAntes(conferencia, travas);
-  if (recusa) return { ok: false, erro: recusa, conferencia };
-  // Nota ja no pedido (emitida pelo Rise, achada no canal ou informada pelo XML): nunca outra.
-  if (autorizadaNoPedido(conferencia.pedido)) return { ok: true, conferencia };
-  const recusaNova = recusaDeNotaNova(conferencia.pedido);
-  if (recusaNova) return { ok: false, erro: recusaNova, conferencia };
-  if (conferencia.notaIncerta) return { ok: false, erro: M.verifiqueAntes, conferencia };
-  if (emissaoEmCurso(conferencia)) return { ok: false, erro: M.emAndamento, conferencia };
+  return emitirComTrava(conferenciaId, {
+    mensagens: M,
+    recusarAntes: (conferencia) => recusaAntes(conferencia, travas),
+    recusarNotaNova: (conferencia) => recusaDeNotaNova(conferencia.pedido),
+    obterCliente: () => ml ?? clienteML(),
+    aoAutorizar,
+    depoisDeAutorizar: reler,
+    antesDaTrava: _antesDaTrava,
+    emitir: (ctx) => emitirDoML(ctx, { login }),
+  });
+}
 
-  const cliente = ml ?? clienteML();
+/** O que e do ML na emissao: ler a nota, classificar e fazer o POST (o resto e da maquina comum). */
+async function emitirDoML(ctx, { login }) {
+  const { id, cliente, conferencia, falhar, incerta } = ctx;
+  const pedido = conferencia.pedido;
+  const pedidos = pedidosDaNota(pedido);
+  const lida = await lerNota(cliente, pedidos[0]);
+  if (lida.erro) return falhar(lida.erro);
+
+  if (lida.fatura) {
+    // O ML ja tem a nota desta venda: nunca outro POST.
+    const nf = nfDoML(lida.fatura);
+    if (statusDe(nf) === AUTORIZADA) {
+      // Emitida fora do Rise (faturador do ML): grava sem escrever nada no ML.
+      await gravar(id, { nf, notaErro: null, notaIncerta: false, notaOrigem: conferencia.notaOrigem ?? "CANAL" });
+      return { autorizou: true };
+    }
+    // Pendente, rejeitada ou de nome que o Rise nao conhece: o faturador do ML e quem resolve; o Rise nao cria outra.
+    return falhar(M.outraSituacao(statusDe(nf) || "desconhecida"), { nf, notaEm: conferencia.notaEm ?? new Date(), notaIncerta: false });
+  }
+
+  if (conferencia.notaEm || pedido.nf?.origem === "MERCADO_LIVRE") {
+    // O Rise ja mandou uma nota desta venda e agora o ML nao a mostra: nota enviada nao some, entao o mais provavel e a
+    // leitura estar atrasada. Gerar de novo seria a 2a nota fiscal: fica "incerta" (Verificar) com a saida a vista.
+    return marcarNotaPerdida(id, M);
+  }
+
+  // Sem nota: cria. "Incerta" e a trava renovada ANTES do POST (notaComum).
+  const renovada = await marcarIncertaAntesDoPost(id, ctx.trava);
+  if (!renovada) return { erro: M.emAndamento };
+  ctx.trava = renovada;
+
+  let resposta;
   try {
-    for (const codigo of codigosDaVenda(conferencia.pedido)) cliente.exigirEscrita(codigo);
+    const vendedor = await cliente.usuarioId();
+    resposta = await cliente.post(`/users/${vendedor}/invoices/orders`, { orders: pedidos.map(Number) });
   } catch (erro) {
-    return { ok: false, erro: erro?.message ?? String(erro), conferencia };
+    const falha = erroDoPost(erro);
+    if (!falha.seguro) return incerta();
+    return falhar(falha.mensagem, { notaIncerta: false });
+  }
+  if (!resposta?.ok) {
+    const falha = erroDoPost(resposta ?? {});
+    if (!falha.seguro) return incerta();
+    return falhar(falha.mensagem, { notaIncerta: false });
   }
 
-  // So para o teste: o instante entre a leitura acima e a trava (onde outro clique pode ter emitido inteiro).
-  if (_antesDaTrava) await _antesDaTrava();
-
-  // So um clique passa: o outro (ou a outra aba) acha a trava gravada e recusa.
-  let trava = await pegarTravaDoClique(id);
-  if (!trava) {
-    // A outra emissao em curso vence: a "incerta" dela (gravada antes do POST) nao e a duvida de um POST perdido.
-    const atual = await lerConferencia(id);
-    return { ok: false, erro: atual && !emissaoEmCurso(atual) && atual.notaIncerta ? M.verifiqueAntes : M.emAndamento, conferencia: atual };
-  }
-
-  let resultado;
-  try {
-    // Releitura com a trava na mao: entre a leitura do topo e a trava, outro clique pode ter feito uma emissao INTEIRA (nota
-    // gravada no pedido). Decidir pela leitura velha levaria ao POST de uma 2a nota quando o GET ainda nao a mostra.
-    conferencia = await lerConferencia(id);
-    resultado = !conferencia ? { erro: M.naoAchada } : autorizadaNoPedido(conferencia.pedido) ? {} : await emitir();
-  } finally {
-    await soltarTravaDoClique(id, trava);
-  }
-  if (resultado.autorizou) {
-    try {
-      await aoAutorizar(id);
-    } catch (erro) {
-      console.error("[conferencia] depois da nota autorizada", id, erro?.message ?? erro);
-    }
-    await reler(id, cliente);
-  }
-  const final = await lerConferencia(id);
-  if (resultado.erro) return { ok: false, erro: resultado.erro, conferencia: final };
-  return { ok: true, ...(resultado.aguardando ? { aguardando: true } : {}), conferencia: final };
-
-  async function falhar(mensagem, campos = {}) {
-    await gravar(id, { notaErro: mensagem, ...campos });
-    return { erro: mensagem };
-  }
-
-  // A resposta se perdeu depois de um POST: fica "incerta" ate o Verificar.
-  async function incerta() {
-    await gravar(id, { notaIncerta: true, notaErro: null });
-    return { erro: M.incerta };
-  }
-
-  async function emitir() {
-    const pedido = conferencia.pedido;
-    const pedidos = pedidosDaNota(pedido);
-    const lida = await lerNota(cliente, pedidos[0]);
-    if (lida.erro) return falhar(lida.erro);
-
-    if (lida.fatura) {
-      // O ML ja tem a nota desta venda: nunca outro POST.
-      const nf = nfDoML(lida.fatura);
-      if (statusDe(nf) === AUTORIZADA) {
-        // Emitida fora do Rise (faturador do ML): grava sem escrever nada no ML.
-        await gravar(id, { nf, notaErro: null, notaIncerta: false, notaOrigem: conferencia.notaOrigem ?? "CANAL" });
-        return { autorizou: true };
-      }
-      // Pendente, rejeitada ou de nome que o Rise nao conhece: o faturador do ML e quem resolve; o Rise nao cria outra.
-      return falhar(M.outraSituacao(statusDe(nf) || "desconhecida"), { nf, notaEm: conferencia.notaEm ?? new Date(), notaIncerta: false });
-    }
-
-    if (conferencia.notaEm || pedido.nf?.origem === "MERCADO_LIVRE") {
-      // O Rise ja mandou uma nota desta venda e agora o ML nao a mostra: nota enviada nao some, entao o mais provavel e a
-      // leitura estar atrasada. Gerar de novo seria a 2a nota fiscal: fica "incerta" (Verificar) com a saida a vista.
-      await gravar(id, { notaIncerta: true, notaErro: M.perdida });
-      return { erro: M.perdida };
-    }
-
-    // Sem nota: cria. "Incerta" e a trava renovada ANTES do POST, na mesma escrita: se o processo cair aqui, ninguem gera
-    // outra ate o Verificar, mesmo depois que a trava do clique vencer.
-    const renovada = new Date();
-    const antes = await prisma.conferenciaDeVenda.updateMany({ where: { id, notaEmissaoEm: trava }, data: { notaIncerta: true, notaEmissaoEm: renovada } });
-    if (!antes.count) return { erro: M.emAndamento };
-    trava = renovada;
-
-    let resposta;
-    try {
-      const vendedor = await cliente.usuarioId();
-      resposta = await cliente.post(`/users/${vendedor}/invoices/orders`, { orders: pedidos.map(Number) });
-    } catch (erro) {
-      const falha = erroDoPost(erro);
-      if (!falha.seguro) return incerta();
-      return falhar(falha.mensagem, { notaIncerta: false });
-    }
-    if (!resposta?.ok) {
-      const falha = erroDoPost(resposta ?? {});
-      if (!falha.seguro) return incerta();
-      return falhar(falha.mensagem, { notaIncerta: false });
-    }
-
-    const nf = nfDoML(faturaDaResposta(resposta.dados));
-    // Respondeu "ok" sem uma situacao que o Rise entenda: a nota provavelmente existe.
-    if (!nf || !statusDe(nf)) return incerta();
-    const campos = { nf, notaErro: null, notaIncerta: false, notaOrigem: conferencia.notaOrigem ?? "RISE", notaPor: login, notaEm: new Date() };
-    await gravar(id, campos);
-    // Autorizada na hora vira "feito"; outra situacao fica "Aguardando a Sefaz" (o passo mostra o Atualizar).
-    return statusDe(nf) === AUTORIZADA ? { autorizou: true } : { aguardando: true };
-  }
+  const nf = nfDoML(faturaDaResposta(resposta.dados));
+  // Respondeu "ok" sem uma situacao que o Rise entenda: a nota provavelmente existe.
+  if (!nf || !statusDe(nf)) return incerta();
+  await gravar(id, { nf, notaErro: null, notaIncerta: false, notaOrigem: conferencia.notaOrigem ?? "RISE", notaPor: login, notaEm: new Date() });
+  // Autorizada na hora vira "feito"; outra situacao fica "Aguardando a Sefaz" (o passo mostra o Atualizar).
+  return statusDe(nf) === AUTORIZADA ? { autorizou: true } : { aguardando: true };
 }
 
 /** Relê a venda no canal para o envio gravado trazer o substatus novo (a etiqueta sai depois da nota); falha so vai ao log. */
@@ -333,7 +283,7 @@ async function gravarNotaLida(conferencia, fatura, { aoAutorizar, cliente }) {
  *  - sem `notaEm` a duvida e um POST sem resposta: o ML pode ter criado a nota sem o GET mostra-la ainda. Tirar a "incerta"
  *    aqui reabria o Gerar e um 2o clique criaria a 2a nota fiscal. A marca fica, com a frase da saida; so a tiram a nota
  *    achada, o Informar nota ou o `confirmarSemNotaNoML` (a pessoa conferiu no faturador).
- * Nada muda enquanto uma emissao esta em curso. Nunca escreve no ML.
+ * Sem nota, a marca "incerta" so muda se nenhuma emissao esta no ar; a nota achada e gravada sempre. Nunca escreve no ML.
  * @returns {Promise<{ ok: true, achou: boolean, conferencia: object } | { ok: false, erro: string, conferencia?: object }>}
  */
 export async function atualizarNotaDoML(conferenciaId, { ml = null, aoAutorizar = semGancho } = {}) {
@@ -349,11 +299,7 @@ export async function atualizarNotaDoML(conferenciaId, { ml = null, aoAutorizar 
   if (lida.erro) return { ok: false, erro: lida.erro, conferencia };
   if (lida.fatura) return gravarNotaLida(conferencia, lida.fatura, { aoAutorizar, cliente });
 
-  // Condicional: uma emissao que pegou a trava agora grava "incerta" antes do POST, e isto nao pode apaga-la.
-  await prisma.conferenciaDeVenda.updateMany({
-    where: { id, notaIncerta: true, ...semEmissaoNoAr() },
-    data: conferencia.notaEm ? { notaIncerta: false, notaErro: M.perdida } : { notaErro: M.semResposta },
-  });
+  await registrarVerificarSemNota(id, conferencia, M);
   return { ok: true, achou: false, conferencia: await lerConferencia(id) };
 }
 
@@ -369,9 +315,8 @@ export async function confirmarSemNotaNoML(conferenciaId, { login = null, ml = n
   if (!conferencia) return { ok: false, erro: M.naoAchada };
   const id = conferencia.id;
   if (conferencia.pedido.origem !== "MERCADO_LIVRE") return { ok: false, erro: M.naoEhML, conferencia };
-  if (autorizadaNoPedido(conferencia.pedido) || !conferencia.notaIncerta) return { ok: true, achou: false, conferencia };
-  if (conferencia.notaEm) return { ok: false, erro: M.perdida, conferencia };
-  if (emissaoEmCurso(conferencia)) return { ok: false, erro: M.emAndamento, conferencia };
+  const recusa = recusaDoConferi(conferencia, M);
+  if (recusa) return recusa;
   const pedidos = pedidosDaNota(conferencia.pedido);
   if (pedidos.length === 0) return { ok: false, erro: M.semPedido, conferencia };
 
@@ -380,12 +325,5 @@ export async function confirmarSemNotaNoML(conferenciaId, { login = null, ml = n
   if (lida.erro) return { ok: false, erro: lida.erro, conferencia };
   if (lida.fatura) return gravarNotaLida(conferencia, lida.fatura, { aoAutorizar, cliente });
 
-  const soltou = await prisma.conferenciaDeVenda.updateMany({
-    where: { id, notaIncerta: true, notaEm: null, ...semEmissaoNoAr() },
-    data: { notaIncerta: false, notaErro: null },
-  });
-  if (!soltou.count) return { ok: false, erro: M.emAndamento, conferencia: await lerConferencia(id) };
-  // Sem coluna propria: o log guarda quem assumiu que o ML nao tem nota (o Gerar seguinte pode criar uma).
-  console.info("[conferencia] sem nota no Mercado Livre, conferido no faturador por", login ?? "?", id);
-  return { ok: true, achou: false, conferencia: await lerConferencia(id) };
+  return liberarIncertaSemNota(id, { login, canal: "Mercado Livre", mensagens: M });
 }
