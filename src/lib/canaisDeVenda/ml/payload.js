@@ -17,6 +17,7 @@ import { freteGratisObrigatorio } from "./custos";
 import { montarDescricaoCompletaML } from "./descricao";
 import { kitsParaOBloco, unidadesDoAnuncio } from "./kitsNaDescricao";
 import { medidasFaltando } from "./validacao";
+import { prazoDoAnuncioNasFerias } from "@/lib/ferias/regras";
 
 const LIMITE_DO_NOME_DA_FOTO = 60;
 
@@ -121,7 +122,10 @@ export function termosDeVenda(rascunho, contexto) {
     termos.push({ id: "WARRANTY_TYPE", value_id: GARANTIA_DO_VENDEDOR, value_name: "Garantia do vendedor" });
     termos.push({ id: "WARRANTY_TIME", value_name: `${meses} ${meses === 1 ? "mês" : "meses"}` });
   }
-  const dias = Number(rascunho.prazoDisponibilidadeDias);
+  // Ferias da loja (06/12/2026): com `contexto.feriasDias` o prazo que vai e o maior entre o do anuncio e o das ferias,
+  // para um Publicar ou Enviar mudancas no meio das ferias nao devolver o anuncio a pronta entrega.
+  const proprio = Number(rascunho.prazoDisponibilidadeDias);
+  const dias = prazoDoAnuncioNasFerias(Number.isInteger(proprio) && proprio > 0 ? proprio : 0, contexto?.feriasDias ?? 0);
   if (Number.isInteger(dias) && dias > 0) termos.push({ id: "MANUFACTURING_TIME", value_name: `${dias} dias` });
   return termos;
 }

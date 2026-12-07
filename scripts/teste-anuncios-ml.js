@@ -617,6 +617,13 @@ try {
         termosParaAtualizar({ ...base, prazoDisponibilidadeDias: 2 }, comProduto("a", { garantiaMeses: null })),
         [{ id: "MANUFACTURING_TIME", value_name: "2 dias" }],
       );
+      // Ferias da loja (06/12/2026): com `contexto.feriasDias` o envio leva o maior entre o prazo do anuncio e o das ferias.
+      const prazoEnviado = (termos) => termos.find((termo) => termo.id === "MANUFACTURING_TIME")?.value_name ?? null;
+      const semGarantia = comProduto("a", { garantiaMeses: null });
+      conferir("ferias: sem prazo no rascunho vai o de ferias", prazoEnviado(termosParaAtualizar({ ...base, prazoDisponibilidadeDias: 0 }, { ...semGarantia, feriasDias: 13 })), "13 dias");
+      conferir("ferias: prazo proprio maior fica", prazoEnviado(termosParaAtualizar({ ...base, prazoDisponibilidadeDias: 20 }, { ...semGarantia, feriasDias: 13 })), "20 dias");
+      conferir("ferias: o anuncio novo ja nasce com o prazo", prazoEnviado(montarPayloadML({ ...base, prazoDisponibilidadeDias: 0 }, { ...semGarantia, feriasDias: 13 }).item.sale_terms), "13 dias");
+      conferir("fora das ferias nada muda", prazoEnviado(termosParaAtualizar({ ...base, prazoDisponibilidadeDias: 0 }, { ...semGarantia, feriasDias: 0 })), null);
     }
     conferir("prazo de disponibilidade: inteiro de 0 a 45", [problema({ ...base, prazoDisponibilidadeDias: 46 }, ctx, "prazoDisponibilidade")?.aba, problema({ ...base, prazoDisponibilidadeDias: 1.5 }, ctx, "prazoDisponibilidade")?.bloqueante, problema({ ...base, prazoDisponibilidadeDias: 10 }, ctx, "prazoDisponibilidade")], ["geral", true, undefined]);
     // Primeiro Publicar real (08/10/2026): o validador do ML recusou `shipping.dimensions` com decimais

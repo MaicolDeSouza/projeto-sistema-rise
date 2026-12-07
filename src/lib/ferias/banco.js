@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { diaEmSP, validarFerias } from "@/lib/ferias/regras";
+import { diaEmSP, prazoDeFerias, validarFerias } from "@/lib/ferias/regras";
 
 /**
  * A configuracao das Ferias da loja mora em `ConfigCanal.ferias` da linha MERCADO_LIVRE (uma so para todos os canais):
@@ -57,6 +57,15 @@ export async function gravarFerias(parcial) {
   const novo = { ...ferias, ...parcial };
   await gravar(novo);
   return novo;
+}
+
+/**
+ * O prazo de ferias que os envios do Rise ao Mercado Livre levam hoje (Publicar, Sincronizar, Enviar mudancas): 0 fora
+ * das ferias e quando o dono escolheu o modo ferias do proprio ML (ai o Rise nao mexe em prazo).
+ */
+export async function diasDeFeriasNoML(agora = Date.now()) {
+  const ferias = await lerFerias();
+  return ferias?.ml === "prazo" ? prazoDeFerias(ferias, agora) : 0;
 }
 
 /** Apaga a configuracao (cancelar um agendamento que ainda nao ligou). */

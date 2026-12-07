@@ -21,6 +21,7 @@ import { causasDoML, corpoDaCriacao, situacaoDoItem, textoDaRecusaML } from "./r
 import { validarRascunhoML } from "./validacao";
 import { ARQUIVO_BANNER_KIT, ID_BANNER_KIT } from "./bannerDoKit";
 import { guardarContaDoEditorSemFalhar } from "@/lib/canaisDeVenda/ml/contaDoEditor";
+import { anotarEnvioNasFerias } from "@/lib/ferias/ml";
 
 /**
  * O Publicar do anuncio do Mercado Livre (fase 3, plano de 08/10/2026). Recebe `{ ml, bling }` por
@@ -419,6 +420,8 @@ async function publicarUmaVolta(anuncioId, { ml, bling, recriar, ate, lerFoto, p
         { itemId: resposta.dados.id, permalink: resposta.dados.permalink ?? null, statusML: resposta.dados.status ?? null, incerta: false, criadoCom: impressaoDaCriacao(payload, rascunho.imagens) },
         { idExterno: resposta.dados.id, urlExterna: resposta.dados.permalink ?? null, situacaoCanal: situacaoDoItem(resposta.dados.status) },
       );
+      // Ferias da loja: o anuncio nasceu com o prazo de ferias; a linha guarda o do rascunho, que e o que a volta devolve.
+      await anotarEnvioNasFerias({ itemId: resposta.dados.id, titulo: payload.item.family_name, sku: codigo, prazoDoRascunho: rascunho.prazoDisponibilidadeDias, feriasDias: contexto?.feriasDias });
       // O anuncio existe no ML: a marca "Nao anunciar no ML" do produto deixa de valer e o X do icone sai (pedido do dono em
       // 28/10/2026). SQL cru, sem subir o `atualizadoEm` (a lista de Produtos ordena por ele). Falha aqui nao para a publicacao.
       try {

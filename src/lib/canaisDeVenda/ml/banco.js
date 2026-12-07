@@ -20,6 +20,7 @@ import { catalogosDeVariosProdutos } from "./referencias";
 import { RascunhoMLSchema } from "./esquema";
 import { fotosDoKitDosProdutos } from "./fotosDoKit";
 import { descricaoDoRise, estoqueDoRise, fotosDoKitDoRise, fotosDoRise, medidasDoKit, pacoteDoRise, rascunhoInicial } from "./rascunho";
+import { diasDeFeriasNoML } from "@/lib/ferias/banco";
 
 /**
  * O rascunho do anuncio do Mercado Livre no banco: ler o contexto dos produtos, abrir um
@@ -288,7 +289,8 @@ export async function carregarAnuncioML(id) {
     status: anuncio.status,
     rascunho,
     // A proposta de anuncio (spec 2026-10-23) vai no contexto: a tela mostra as marcas, o relatorio e os catalogos sugeridos.
-    contexto: { produtos, codigoEmUso: emUso, proposta: anuncio.dados?.proposta ?? null, kitsDoProduto },
+    // `feriasDias`: o prazo de hoje das Ferias da loja (0 fora delas), que o Publicar e o Enviar mudancas levam ao ML.
+    contexto: { produtos, codigoEmUso: emUso, proposta: anuncio.dados?.proposta ?? null, kitsDoProduto, feriasDias: await diasDeFeriasNoML() },
     publicacao: anuncio.dados?.publicacao ?? null,
     mudancas,
     // A descricao deste publicado ainda esta no ML no formato de antes de 20/11/2026: a aba Descricao avisa.

@@ -15,6 +15,7 @@ import { textoDaRecusaML } from "./respostas";
 import { reutilizadoPendente } from "./rotulos";
 import { prisma } from "@/lib/db";
 import { guardarContaDoEditorSemFalhar } from "@/lib/canaisDeVenda/ml/contaDoEditor";
+import { anotarEnvioNasFerias } from "@/lib/ferias/ml";
 
 /**
  * "Enviar mudancas ao ML" (spec 2026-10-24): leva ao anuncio JA PUBLICADO o que mudou desde o ultimo envio: do produto,
@@ -371,6 +372,8 @@ async function enviarPartes({ ml, lerFoto, progresso, anuncioId, itemId, codigo,
         return falhar(parte, `Falha ao enviar o prazo de disponibilidade: ${textoDe(erro)}`);
       }
       if (!resposta?.ok) return falhar(parte, textoDaRecusaML(resposta, "o prazo de disponibilidade"));
+      // Ferias da loja: o prazo que foi e o de ferias; a linha guarda o do rascunho, que e o que a volta devolve.
+      await anotarEnvioNasFerias({ itemId, titulo: rascunho.titulo, sku: codigo, prazoDoRascunho: rascunho.prazoDisponibilidadeDias, feriasDias: contexto?.feriasDias });
     } else if (parte === "ficha") {
       // So os atributos que tem valor: tirar um atributo no Rise nao o apaga no ML (nao medido como apagar).
       let resposta;

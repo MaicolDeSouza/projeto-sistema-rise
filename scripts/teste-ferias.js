@@ -202,6 +202,37 @@ try {
     conferir("apenas um anuncio", [noML(ml, "A"), noML(ml, "C"), await prisma.feriasDoAnuncioML.count()], [null, 3, 1]);
     await limpar();
   }
+
+  // ---- Tarefa 3: os envios do Rise respeitam as ferias ----
+  {
+    const B = await import("../src/lib/ferias/banco.js");
+    const M = await import("../src/lib/ferias/ml.js");
+    const { criarMLFalso } = await import("./lib/mlFalso.js");
+    conferir("sem ferias: 0 dias no envio", await B.diasDeFeriasNoML(sp("2026-12-23")), 0);
+    await B.agendarFerias({ ultimoDiaDePostagem: "2026-12-22", volta: "2027-01-05", ml: "prazo", li: true }, { agora: sp("2026-12-06") });
+    conferir("agendada: 0 dias no envio", await B.diasDeFeriasNoML(sp("2026-12-21")), 0);
+    conferir("ligada: os dias de hoje no envio", await B.diasDeFeriasNoML(sp("2026-12-23")), 13);
+    await B.gravarFerias({ ml: "modoFerias" });
+    conferir("modo ferias do ML: o Rise nao poe prazo", await B.diasDeFeriasNoML(sp("2026-12-23")), 0);
+    await B.gravarFerias({ ml: "prazo" });
+
+    // Anuncio publicado ou reenviado nas ferias: a linha guarda o prazo do RASCUNHO como o de antes, nao o de ferias
+    // que acabou de ir (senao a volta deixaria o anuncio com 13 dias para sempre).
+    const ml = criarMLFalso({ meusItens: { "SKU-N": [{ id: "ZZ-FER-N", title: "Novo", status: "active", sale_terms: [{ id: "MANUFACTURING_TIME", value_name: "13 dias" }], shipping: {} }] } });
+    await M.anotarEnvioNasFerias({ itemId: "ZZ-FER-N", titulo: "Novo", sku: "SKU-N", prazoDoRascunho: 0, feriasDias: 13 });
+    let linha = await prisma.feriasDoAnuncioML.findUnique({ where: { itemId: "ZZ-FER-N" } });
+    conferir("envio nas ferias: linha com o prazo de antes vazio", [linha.prazoOriginal, linha.prazoAplicado], [null, 13]);
+    await M.aplicarPrazoNoML({ ml, dias: 13, agora: sp("2026-12-23"), pausaMs: 0 });
+    await M.retirarPrazoDoML({ ml, agora: sp("2027-01-05"), pausaMs: 0 });
+    conferir("na volta o anuncio publicado nas ferias fica sem prazo", M.prazoNoItem(ml.estado.meusItens["SKU-N"][0]), null);
+    await M.anotarEnvioNasFerias({ itemId: "ZZ-FER-N", titulo: "Novo", sku: "SKU-N", prazoDoRascunho: 5, feriasDias: 13 });
+    linha = await prisma.feriasDoAnuncioML.findUnique({ where: { itemId: "ZZ-FER-N" } });
+    conferir("reenvio com prazo proprio troca o de antes", [linha.prazoOriginal, linha.prazoAplicado], [5, 13]);
+    await M.anotarEnvioNasFerias({ itemId: "ZZ-FER-X", titulo: "Fora", sku: null, prazoDoRascunho: 0, feriasDias: 0 });
+    conferir("fora das ferias nao anota nada", await prisma.feriasDoAnuncioML.count({ where: { itemId: "ZZ-FER-X" } }), 0);
+    await B.cancelarFerias();
+    await limpar();
+  }
 } finally {
   await limpar();
   await devolverFerias();

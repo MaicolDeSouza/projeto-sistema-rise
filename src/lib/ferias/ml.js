@@ -141,6 +141,27 @@ export async function aplicarPrazoNoML({ ml, dias, agora = Date.now(), pausaMs =
 }
 
 /**
+ * Um envio do Rise (Publicar, Sincronizar, Enviar mudancas) que levou o prazo de ferias a um anuncio: a linha passa a
+ * guardar o prazo do RASCUNHO como o "de antes". Sem isto a rodada leria o prazo de ferias recem-posto como se fosse o
+ * do anuncio, e a volta o deixaria com ele para sempre. Nunca lanca (nao pode derrubar um Publicar).
+ */
+export async function anotarEnvioNasFerias({ itemId, titulo, sku, prazoDoRascunho, feriasDias, agora = Date.now() }) {
+  try {
+    if (!(Number(feriasDias) > 0) || !itemId) return;
+    const proprio = Number(prazoDoRascunho);
+    const prazoOriginal = Number.isInteger(proprio) && proprio > 0 ? proprio : null;
+    const dados = { prazoOriginal, prazoAplicado: prazoDoAnuncioNasFerias(prazoOriginal, feriasDias), erro: null, conferidoEm: new Date(agora) };
+    await prisma.feriasDoAnuncioML.upsert({
+      where: { itemId: String(itemId) },
+      create: { itemId: String(itemId), titulo: String(titulo ?? itemId).slice(0, 300), sku: String(sku ?? "").trim() || null, ...dados },
+      update: dados,
+    });
+  } catch (erro) {
+    console.error("[ferias] anotar o envio", erro);
+  }
+}
+
+/**
  * A volta: cada anuncio com prazo aplicado recebe o que tinha antes (ou fica sem prazo). Anuncio encerrado ou que
  * sumiu do ML nao tem o que devolver e a linha e liberada, para a saida nao ficar presa nele.
  *
