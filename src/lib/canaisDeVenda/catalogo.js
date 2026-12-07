@@ -1,4 +1,4 @@
-import { BadgePercent, Handshake, MessagesSquare, ShoppingBag, ShoppingBasket } from "lucide-react";
+import { BadgePercent, Handshake, MessagesSquare, Palmtree, ShoppingBag, ShoppingBasket } from "lucide-react";
 
 /**
  * Fonte unica dos canais de venda. A pagina `/canais-de-venda` desenha um cartao por item,
@@ -43,6 +43,14 @@ export const CANAIS_DE_VENDA = [
     rotulo: "Central de promoções",
     icone: BadgePercent,
     resumo: "Produtos parados há mais de 90 dias e promoções da Loja e balcão e do Mercado Livre.",
+  },
+  {
+    // Ferias da loja (spec 2026-12-06): um cartao so, com o que cada canal faz enquanto ninguem posta.
+    href: "/canais-de-venda/ferias",
+    recurso: "tela.canaisDeVenda.ferias",
+    rotulo: "Férias",
+    icone: Palmtree,
+    resumo: "Dias sem postagem: prazo ajustado todo dia no Mercado Livre e compras bloqueadas na Loja Integrada.",
   },
   {
     // Pos-venda (spec 2026-12-04): perguntas, mensagens e reclamacoes. Saiu do menu lateral e mora aqui.

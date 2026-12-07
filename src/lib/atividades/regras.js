@@ -87,6 +87,9 @@ export function limitarPar(antes, depois) {
 
 /** O rotulo de cada acao na tela e no chat. */
 export const ROTULOS_DAS_ACOES = {
+  "ferias.agendar": "Agendar férias",
+  "ferias.desligar": "Desligar as férias",
+  "ferias.cancelar": "Cancelar o agendamento das férias",
   "produto.excluir": "Excluir produto",
   "produto.salvar": "Salvar produto",
   "produto.preco": "Preço de venda",

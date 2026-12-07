@@ -511,9 +511,68 @@ try {
     await B.cancelarFerias();
     await limpar();
   }
+  // ---- Tarefa 7: a tela (listas, resumo, acesso) ----
+  {
+    const B = await import("../src/lib/ferias/banco.js");
+    const L = await import("../src/lib/ferias/lista.js");
+    const { recursoPorId } = await import("../src/lib/acessos/recursos.js");
+    const { rotuloDaAcao } = await import("../src/lib/atividades/regras.js");
+    const { CANAIS_DE_VENDA } = await import("../src/lib/canaisDeVenda/catalogo.js");
+    conferir("recurso da tela", recursoPorId("tela.canaisDeVenda.ferias")?.rotulo, "Canais de Venda › Férias");
+    conferir("rotulos das atividades", [rotuloDaAcao("ferias.agendar"), rotuloDaAcao("ferias.desligar"), rotuloDaAcao("ferias.cancelar")], ["Agendar férias", "Desligar as férias", "Cancelar o agendamento das férias"]);
+    conferir("cartao em Canais de Venda", CANAIS_DE_VENDA.find((canal) => canal.href === "/canais-de-venda/ferias")?.recurso, "tela.canaisDeVenda.ferias");
+
+    await B.cancelarFerias();
+    await limpar();
+    const vazio = await L.resumoDasFerias({ agora: sp("2026-12-07") });
+    conferir("resumo sem ferias", [vazio.ferias, vazio.estado, vazio.prazoDeHoje, vazio.ml, vazio.li], [null, "nenhuma", 0, { total: 0, comPrazo: 0, falhas: 0 }, { total: 0, bloqueados: 0, falhas: 0 }]);
+
+    await B.agendarFerias({ ultimoDiaDePostagem: "2026-12-22", volta: "2027-01-05", ml: "prazo", li: true }, { agora: sp("2026-12-06") });
+    const quando = new Date(sp("2026-12-23"));
+    await prisma.feriasDoAnuncioML.createMany({
+      data: [
+        { itemId: "ZZ-FER-1", titulo: "Borne azul", sku: "ZZ-FER-SKU-B", prazoOriginal: 2, prazoAplicado: 13, conferidoEm: quando },
+        { itemId: "ZZ-FER-2", titulo: "Arduino Uno", sku: "ZZ-FER-SKU-A", prazoOriginal: null, prazoAplicado: 13, conferidoEm: quando },
+        { itemId: "ZZ-FER-3", titulo: "Cabo USB", sku: null, prazoOriginal: null, prazoAplicado: null, erro: "O Mercado Livre recusou (400)", tentativas: 2, conferidoEm: quando },
+      ],
+    });
+    await prisma.feriasDoProdutoLI.createMany({
+      data: [
+        { idExterno: "ZZ-FER-71", nome: "Relé 5V", sku: "ZZ-FER-SKU-R", sobConsultaOriginal: false, bloqueado: true, conferidoEm: quando },
+        { idExterno: "ZZ-FER-72", nome: "Display OLED", sku: null, sobConsultaOriginal: true, bloqueado: false, conferidoEm: quando },
+        { idExterno: "ZZ-FER-73", nome: "Motor N20", sku: null, sobConsultaOriginal: false, bloqueado: false, erro: "A Loja Integrada recusou (500)", tentativas: 1, conferidoEm: quando },
+      ],
+    });
+    const resumo = await L.resumoDasFerias({ agora: sp("2026-12-23") });
+    conferir("resumo ligado", [resumo.estado, resumo.prazoDeHoje, resumo.ml, resumo.li], ["ligada", 13, { total: 3, comPrazo: 2, falhas: 1 }, { total: 3, bloqueados: 1, falhas: 1 }]);
+
+    const titulos = (lista) => lista.linhas.map((linha) => linha.titulo);
+    const doML = await L.listarFeriasDoML({});
+    conferir("ML: padrao pelo titulo", [doML.total, doML.pagina, doML.totalPaginas, titulos(doML)], [3, 1, 1, ["Arduino Uno", "Borne azul", "Cabo USB"]]);
+    conferir("ML: situacao de cada linha", doML.linhas.map((linha) => linha.situacao), ["comPrazo", "comPrazo", "falhou"]);
+    conferir("ML: ordenar pelo titulo decrescente", titulos(await L.listarFeriasDoML({ ordenar: "titulo", direcao: "desc" })), ["Cabo USB", "Borne azul", "Arduino Uno"]);
+    conferir("ML: ordenar pelo prazo de antes, vazio no fim", titulos(await L.listarFeriasDoML({ ordenar: "prazoOriginal", direcao: "asc" }))[0], "Borne azul");
+    conferir("ML: coluna desconhecida cai no padrao", titulos(await L.listarFeriasDoML({ ordenar: "erro; drop" })), ["Arduino Uno", "Borne azul", "Cabo USB"]);
+    conferir("ML: so os que falharam", titulos(await L.listarFeriasDoML({ soFalhas: true })), ["Cabo USB"]);
+    conferir("ML: busca por titulo ou codigo, sem caixa", [titulos(await L.listarFeriasDoML({ busca: "arduino" })), titulos(await L.listarFeriasDoML({ busca: "sku-b" }))], [["Arduino Uno"], ["Borne azul"]]);
+    const pagina2 = await L.listarFeriasDoML({ porPagina: 2, pagina: 2 });
+    conferir("ML: pagina 2 de 2", [pagina2.pagina, pagina2.totalPaginas, titulos(pagina2)], [2, 2, ["Cabo USB"]]);
+    conferir("ML: pagina alem do fim volta a ultima", (await L.listarFeriasDoML({ porPagina: 2, pagina: 9 })).pagina, 2);
+
+    const daLI = await L.listarFeriasDaLI({});
+    conferir("LI: padrao pelo nome e a situacao", daLI.linhas.map((linha) => [linha.titulo, linha.situacao]), [["Display OLED", "jaEra"], ["Motor N20", "falhou"], ["Relé 5V", "bloqueado"]]);
+    conferir("LI: so os que falharam", titulos(await L.listarFeriasDaLI({ soFalhas: true })), ["Motor N20"]);
+    conferir("toda linha traz a chave da foto", [...doML.linhas, ...daLI.linhas].every((linha) => "foto" in linha && "produtoId" in linha), true);
+    if (!process.argv.includes("--manter")) {
+      await B.cancelarFerias();
+      await limpar();
+    }
+  }
 } finally {
-  await limpar();
-  await devolverFerias();
+  if (!process.argv.includes("--manter")) {
+    await limpar();
+    await devolverFerias();
+  }
   await prisma.$disconnect();
 }
 
