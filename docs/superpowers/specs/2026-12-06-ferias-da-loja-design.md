@@ -20,6 +20,10 @@ no dia da volta.
 - Tirar: `value_id: null, value_name: null` → 200, anúncio sem prazo.
 - Conta: 518 anúncios ativos, 159 de catálogo, 0 no Full, sem Flex.
 
+**Medido em 07/12/2026 (só leitura):** a leitura em lote `/items/bulk` só devolve o corpo quando cada campo de
+`attributes` leva o prefixo `body.` (`body.id,body.sale_terms`); sem ele vem só o `id`. `GET /items?ids=` deu 403
+`ResourceDeprecated`. Candidatos ao teste real: MLB1909553964 (comum, 0 vendas) e MLB2194675985 (catálogo, 0 vendas).
+
 **Não medido:** se o ML aceita o prazo em anúncio de catálogo; a data-limite de postagem (`sla`) de uma venda real com
 prazo. O primeiro é medido na tarefa de teste antes de ligar; o segundo, na 1ª venda das férias (aviso no Telegram).
 
