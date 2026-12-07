@@ -2448,6 +2448,87 @@ try {
         const tela = readFileSync(new URL("../src/components/pedidos/PassosDaVenda.jsx", import.meta.url), "utf8");
         conferir("a tela chama a ação renomeada", [tela.includes("confirmarSemNotaNoCanalAcao"), tela.includes("confirmarSemNotaNoBlingAcao")], [true, false]);
       }
+
+      // ---- Etiqueta do Mercado Livre pela conferencia (entrega 3, Task 3): o Rise so baixa o PDF do ML e o serve
+      console.log("\nEntrega 3 ML: Imprimir etiqueta");
+      {
+        const { marcarEtiquetaImpressa } = await import("../src/lib/conferencia/banco.js");
+        const { etiquetaDoMLParaImprimir } = await import("../src/lib/conferencia/paraImprimir.js");
+        const { imprimirEtiquetaAcao } = await import("../src/app/pedidos/conferencia/acoes.js");
+        const NOTA_ML = { origem: "MERCADO_LIVRE", idExterno: "1", numero: "4182", serie: "1", chave: "6".repeat(44), status: "authorized" };
+        const ENVIO_LIBERADO = { id: "4330", modo: "me2", statusDaOrigem: "ready_to_ship", substatus: "ready_to_print" };
+        const vendaEtq = async ({ envio = ENVIO_LIBERADO, nf = NOTA_ML, conferencia = {} } = {}) => {
+          const v = await vendaML({ conferencia });
+          await prisma.pedidoDeVenda.update({ where: { id: v.pedidoId }, data: { nf, envio } });
+          return v;
+        };
+        const confEtq = (v) => prisma.conferenciaDeVenda.findUnique({ where: { id: v.conferenciaId } });
+        const PDF = new TextEncoder().encode("%PDF-1.4\n% zz etiqueta ml\n");
+        // O ML falso desta rodada: devolve o que se pedir e anota o caminho pedido.
+        const buscarFalso = (corpo, { ok = true, status = 200 } = {}) => {
+          const pedidos = [];
+          const buscar = async (url) => {
+            pedidos.push(url);
+            return { ok, status, arrayBuffer: async () => corpo.buffer.slice(corpo.byteOffset, corpo.byteOffset + corpo.byteLength), headers: { get: () => "application/pdf" } };
+          };
+          return { buscar, pedidos };
+        };
+        const obterToken = async () => "token-falso";
+
+        {
+          const v = await vendaEtq();
+          const r = await marcarEtiquetaImpressa(v.conferenciaId, { login: "ana" });
+          conferir("ML etiqueta: marcarEtiquetaImpressa devolve a rota e não marca", [r.ok, r.url, (await confEtq(v)).etiquetaImpressaEm, (await confEtq(v)).etiquetaImpressaPor], [true, `/pedidos/conferencia/${v.conferenciaId}/etiqueta-ml`, null, null]);
+          // A ação do clique entrega a mesma url, sem trocar nada (a tela abre o PDF por ela)
+          const fonteAcoes = readFileSync(new URL("../src/app/pedidos/conferencia/acoes.js", import.meta.url), "utf8");
+          const corpoDaAcao = fonteAcoes.slice(fonteAcoes.indexOf("export async function imprimirEtiquetaAcao"));
+          conferir("ML etiqueta: imprimirEtiquetaAcao passa o resultado de marcarEtiquetaImpressa sem trocar a url", [/protegendo\(\(login\) => marcarEtiquetaImpressa\(conferenciaId, \{ login \}\)\)/.test(corpoDaAcao), typeof imprimirEtiquetaAcao], [true, "function"]);
+        }
+        {
+          const v = await vendaEtq();
+          const { buscar, pedidos } = buscarFalso(PDF);
+          const r = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar, obterToken });
+          const c = await confEtq(v);
+          conferir("ML etiqueta: PDF servido marca impressa", [r.ok, Buffer.from(r.bytes ?? []).toString("latin1").startsWith("%PDF"), c.etiquetaImpressaPor, c.etiquetaImpressaEm !== null], [true, true, "ana", true]);
+          conferir("ML etiqueta: pede o envio certo em PDF", pedidos, ["https://api.mercadolibre.com/shipment_labels?shipment_ids=4330&response_type=pdf"]);
+          // Reimpressao: o passo agora esta feito, baixa de novo e quem/quando nao mudam
+          const antes = c.etiquetaImpressaEm.getTime();
+          await new Promise((res) => setTimeout(res, 15));
+          const outra = buscarFalso(PDF);
+          const r2 = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "beto", buscar: outra.buscar, obterToken });
+          const c2 = await confEtq(v);
+          conferir("ML etiqueta: reimpressão com o passo feito baixa de novo", [r2.ok, outra.pedidos.length, c2.etiquetaImpressaPor, c2.etiquetaImpressaEm.getTime() === antes], [true, 1, "ana", true]);
+        }
+        {
+          const v = await vendaEtq();
+          const { buscar } = buscarFalso(new TextEncoder().encode('{"error":"not_printable_status"}'), { ok: false, status: 400 });
+          const r = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar, obterToken });
+          conferir("ML etiqueta: 400 not_printable_status não marca e dá a frase", [r.ok, r.erro, (await confEtq(v)).etiquetaImpressaEm], [false, "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.", null]);
+          const fora = buscarFalso(new TextEncoder().encode("x"), { ok: false, status: 503 });
+          const r5 = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar: fora.buscar, obterToken });
+          conferir("ML etiqueta: outra recusa do ML dá a frase do download e não marca", [r5.ok, r5.erro, (await confEtq(v)).etiquetaImpressaEm], [false, "O Mercado Livre recusou o download (HTTP 503).", null]);
+        }
+        {
+          const v = await vendaEtq();
+          const { buscar } = buscarFalso(new TextEncoder().encode("<html>erro</html>"));
+          const r = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar, obterToken });
+          conferir("ML etiqueta: resposta que não é PDF não marca", [r.ok, typeof r.erro, (await confEtq(v)).etiquetaImpressaEm], [false, "string", null]);
+        }
+        {
+          const v = await vendaEtq({ nf: null });
+          const { buscar, pedidos } = buscarFalso(PDF);
+          const r = await etiquetaDoMLParaImprimir(v.conferenciaId, { login: "ana", buscar, obterToken });
+          const m = await marcarEtiquetaImpressa(v.conferenciaId, { login: "ana" });
+          conferir("ML etiqueta: passo fechado (sem nota) recusa sem chamar o ML", [r.ok, r.erro, m.ok, m.erro, pedidos.length, (await confEtq(v)).etiquetaImpressaEm], [false, "Gere a nota primeiro.", false, "Gere a nota primeiro.", 0, null]);
+          const semEnvio = await vendaEtq({ envio: {} });
+          conferir("ML etiqueta: sem envio do ML recusa", (await etiquetaDoMLParaImprimir(semEnvio.conferenciaId, { login: "ana", buscar, obterToken })).erro, "Esta venda não tem etiqueta do Mercado Livre.");
+          const bling = await vendaBling();
+          conferir("ML etiqueta: venda que não é do ML recusa", (await etiquetaDoMLParaImprimir(bling.conferenciaId, { login: "ana", buscar, obterToken })).ok, false);
+        }
+
+        const fonteRota = readFileSync(new URL("../src/app/pedidos/conferencia/[id]/etiqueta-ml/route.js", import.meta.url), "utf8");
+        conferir("rota etiqueta-ml: pede comprarEtiqueta e manda nosniff", [/acao\.envios\.comprarEtiqueta/.test(fonteRota), /recusarRota\(\)/.test(fonteRota), /X-Content-Type-Options": "nosniff"/.test(fonteRota), /private, no-store/.test(fonteRota), /Etiqueta-ML-/.test(fonteRota), /status: 409/.test(fonteRota), /application\/pdf/.test(fonteRota)], [true, true, true, true, true, true, true]);
+      }
     }
   }
 

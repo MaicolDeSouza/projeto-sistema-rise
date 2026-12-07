@@ -4,6 +4,8 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { arquivosDaNota } from "@/lib/conferencia/banco";
 import { comoVaiSugerido } from "@/lib/conferencia/passos";
+import { passosDaConferencia } from "@/lib/conferencia/dosPassos";
+import { baixarDoML } from "@/lib/pedidos/nf";
 import { dadosDaEtiquetaDoRise, pdfDaEtiquetaDoRise } from "@/lib/conferencia/etiquetaDoRise";
 import { consumirInsumo, insumoDoTipo } from "@/lib/insumos/consumo";
 
@@ -68,4 +70,43 @@ export async function respostaDaEtiquetaDoRise(conferenciaId, opcoes = {}) {
       "Cache-Control": "private, no-store",
     },
   });
+}
+
+const FRASE_ML_NAO_LIBEROU = "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.";
+const FRASE_SEM_ETIQUETA_ML = "Esta venda não tem etiqueta do Mercado Livre.";
+
+/**
+ * A etiqueta 10x15 do ML da venda, baixada do proprio ML (o Rise so a baixa e a serve). So conta como IMPRESSA depois do PDF
+ * baixado de verdade e com bytes de PDF: o ML responde 400 enquanto a etiqueta nao esta liberada, e uma pagina de erro nao
+ * pode virar "impressa". Le a conferencia e o passo na hora (o retrato da tela pode estar velho): passo `feito` reimprime
+ * (baixa de novo), `fechado` recusa sem chamar o ML. Nenhuma recusa mexe na conferencia.
+ * @returns {Promise<{ ok: true, bytes: Uint8Array, numeroDaVenda: number|null } | { ok: false, erro: string }>}
+ */
+export async function etiquetaDoMLParaImprimir(conferenciaId, { login = null, buscar = fetch, obterToken, passos: calcularPassos = passosDaConferencia } = {}) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: true } });
+  if (!conferencia || conferencia.pedido.origem !== "MERCADO_LIVRE") return { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
+  if (conferencia.situacao !== "CONCLUIDA") return { ok: false, erro: "Conclua a conferência da venda primeiro." };
+  const { passos } = await calcularPassos(conferencia, conferencia.pedido);
+  const passo = passos.find((p) => p.id === "imprimirEtiqueta");
+  if (!passo || passo.estado === "fechado") return { ok: false, erro: passo?.motivo ?? FRASE_SEM_ETIQUETA_ML };
+
+  // O id vem do envio gravado no pedido, nunca de fora; so digitos para a consulta nao apontar para outro envio.
+  const envioId = String(conferencia.pedido.envio?.id ?? "").replace(/\D/g, "");
+  if (!envioId) return { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
+  let baixado;
+  try {
+    baixado = await baixarDoML(`/shipment_labels?shipment_ids=${envioId}&response_type=pdf`, { buscar, ...(obterToken ? { obterToken } : {}) });
+  } catch (erro) {
+    const mensagem = String(erro?.message ?? "");
+    // 400 e o "ainda nao imprimivel" do ML; as outras recusas o `baixarDoML` ja diz em portugues.
+    if (/HTTP 400\b/.test(mensagem)) return { ok: false, erro: FRASE_ML_NAO_LIBEROU };
+    return { ok: false, erro: /^O Mercado Livre recusou/.test(mensagem) ? mensagem : "Não foi possível baixar a etiqueta do Mercado Livre." };
+  }
+  const bytes = baixado.bytes;
+  if (!bytes || bytes.length < 5 || Buffer.from(bytes.subarray(0, 4)).toString("latin1") !== "%PDF") {
+    return { ok: false, erro: "O Mercado Livre não devolveu o PDF da etiqueta. Tente de novo." };
+  }
+  // O updateMany condicional e a trava: reimprimir nao troca quem e quando, e dois cliques gravam um so.
+  await prisma.conferenciaDeVenda.updateMany({ where: { id: conferencia.id, etiquetaImpressaEm: null }, data: { etiquetaImpressaPor: login, etiquetaImpressaEm: new Date() } });
+  return { ok: true, bytes, numeroDaVenda: conferencia.pedido.numeroDaVenda ?? null };
 }

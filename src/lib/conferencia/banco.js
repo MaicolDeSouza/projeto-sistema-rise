@@ -922,6 +922,9 @@ export async function marcarEtiquetaImpressa(conferenciaId, { login = null } = {
   const passo = lido.passo("imprimirEtiqueta");
   if (passo.estado === "fechado") return recusar(lido, passo.motivo);
 
+  // A etiqueta do ML e baixada do ML pela rota; so la, com o PDF em maos, ela passa a valer como impressa.
+  if (lido.pedido.origem === "MERCADO_LIVRE") return { ...(await responder({ pedidoId: lido.pedido.id })), url: `/pedidos/conferencia/${lido.conferencia.id}/etiqueta-ml` };
+
   let url = null;
   if (lido.comoVai !== "TRANSPORTADORA") url = `/pedidos/conferencia/${lido.conferencia.id}/etiqueta`;
   else if (lido.envio && lido.envio.status !== "RASCUNHO") {
