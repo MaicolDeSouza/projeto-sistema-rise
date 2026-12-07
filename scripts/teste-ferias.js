@@ -233,6 +233,77 @@ try {
     await B.cancelarFerias();
     await limpar();
   }
+
+  // ---- Tarefa 4: bloquear e liberar as compras na Loja Integrada ----
+  {
+    const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
+    const L = await import("../src/lib/ferias/li.js");
+    const produto = (id, extra = {}) => ({ id, sku: `ZZ-FER-${id}`, nome: `Produto ${id}`, ativo: true, preco_cheio: "39.00", preco_custo: "10.00", preco_promocional: null, preco_sob_consulta: false, ...extra });
+    const novaLI = () => criarLojaIntegradaFalsa({ produtos: [produto(61), produto(62, { preco_sob_consulta: true }), produto(63, { preco_promocional: "35.00" }), produto(64, { ativo: false })] });
+    const naLI = (li, id) => li.produtos().find((item) => item.id === id);
+    const puts = (li) => li.chamadas.filter((chamada) => chamada.metodo === "PUT").length;
+    const linhas = async () => Object.fromEntries((await prisma.feriasDoProdutoLI.findMany()).map((linha) => [linha.idExterno, linha]));
+    const agora = sp("2026-12-22");
+
+    let li = novaLI();
+    const r1 = await L.bloquearNaLI({ li, agora, pausaMs: 0 });
+    conferir("bloquear: resultado", [r1.conferidos, r1.bloqueados, r1.falhas, r1.parou ?? null], [3, 2, 0, null]);
+    conferir("bloquear: 61 e 63 sob consulta, 62 ja era, inativo intocado", [61, 62, 63, 64].map((id) => naLI(li, id).preco_sob_consulta), [true, true, true, false]);
+    conferir("bloquear: preco, custo e promocional como estavam", [naLI(li, 63).preco_cheio, naLI(li, 63).preco_custo, naLI(li, 63).preco_promocional], ["39.00", "10.00", "35.00"]);
+    conferir("bloquear: dois PUT (o que ja era sob consulta nao leva)", puts(li), 2);
+    let l = await linhas();
+    conferir("como estava antes fica guardado", [l[61].sobConsultaOriginal, l[62].sobConsultaOriginal, l[63].sobConsultaOriginal, Boolean(l[64])], [false, true, false, false]);
+    conferir("bloqueado so o que o Rise bloqueou", [l[61].bloqueado, l[62].bloqueado, l[63].bloqueado, l[61].sku, l[61].nome], [true, false, true, "ZZ-FER-61", "Produto 61"]);
+
+    await L.bloquearNaLI({ li, agora, pausaMs: 0 });
+    conferir("2a conferencia: nenhum PUT", puts(li), 2);
+
+    // O Bling regrava o preco e apaga o "sob consulta": a conferencia de hora em hora refaz.
+    li.mudarProduto(61, { preco_sob_consulta: false });
+    const r3 = await L.bloquearNaLI({ li, agora, pausaMs: 0 });
+    conferir("desfeito por fora: a conferencia refaz so ele", [r3.bloqueados, puts(li), naLI(li, 61).preco_sob_consulta], [1, 3, true]);
+
+    const r4 = await L.liberarNaLI({ li, agora: sp("2027-01-05"), pausaMs: 0 });
+    l = await linhas();
+    conferir("liberar: 61 e 63 voltam a vender, 62 continua sob consulta", [61, 62, 63].map((id) => naLI(li, id).preco_sob_consulta), [false, true, false]);
+    conferir("liberar: resultado e linhas", [r4.liberados, r4.falhas, r4.pendentes, l[61].bloqueado, l[63].bloqueado], [2, 0, 0, false, false]);
+    conferir("liberar: o preco continua o mesmo", [naLI(li, 63).preco_cheio, naLI(li, 63).preco_promocional], ["39.00", "35.00"]);
+
+    // PUT que falha: erro na linha, e a conferencia seguinte acerta.
+    await limpar();
+    li = novaLI();
+    li.falhas = { "PUT /produto_preco/63": 500 };
+    const r5 = await L.bloquearNaLI({ li, agora, pausaMs: 0 });
+    l = await linhas();
+    conferir("PUT 500 no 63: uma falha, com o erro na linha", [r5.falhas, r5.bloqueados, Boolean(l[63].erro), l[63].tentativas, l[63].bloqueado], [1, 1, true, 1, false]);
+    li.falhas = {};
+    const r6 = await L.bloquearNaLI({ li, agora, pausaMs: 0 });
+    l = await linhas();
+    conferir("a conferencia seguinte acerta o 63", [r6.falhas, r6.bloqueados, l[63].erro, l[63].bloqueado], [0, 1, null, true]);
+
+    // Liberar que falha deixa pendente, para a volta seguinte tentar de novo.
+    li.falhas = { "PUT /produto_preco/61": 500 };
+    const r7 = await L.liberarNaLI({ li, agora: sp("2027-01-05"), pausaMs: 0 });
+    conferir("liberar com falha: um pendente", [r7.liberados, r7.falhas, r7.pendentes], [1, 1, 1]);
+    li.falhas = {};
+    conferir("liberar de novo: nada pendente", (await L.liberarNaLI({ li, agora: sp("2027-01-05"), pausaMs: 0 })).pendentes, 0);
+
+    // Trava fechada: nada sai.
+    await limpar();
+    li = novaLI();
+    li.exigirEscrita = () => {
+      throw new Error("Escrita bloqueada: LI_ESCRITA está false.");
+    };
+    const r8 = await L.bloquearNaLI({ li, agora, pausaMs: 0 });
+    conferir("trava fechada: para sem escrever", [r8.parou, puts(li), naLI(li, 61).preco_sob_consulta], ["trava", 0, false]);
+
+    // `apenas`: a medicao num produto so.
+    await limpar();
+    li = novaLI();
+    await L.bloquearNaLI({ li, agora, pausaMs: 0, apenas: ["63"] });
+    conferir("apenas um produto", [naLI(li, 61).preco_sob_consulta, naLI(li, 63).preco_sob_consulta], [false, true]);
+    await limpar();
+  }
 } finally {
   await limpar();
   await devolverFerias();

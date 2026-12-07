@@ -345,7 +345,12 @@ export function criarLojaIntegradaFalsa({
       }
       if (recurso === "produto" && !id) {
         const sku = params?.sku === undefined ? null : String(params.sku).trim().toLowerCase();
-        const lista = tabelaProdutos.filter((p) => sku === null || String(p.sku ?? "").trim().toLowerCase() === sku).map(detalhe);
+        // `ativo=true` (Ferias da loja, 06/12/2026): so os ativos, como a loja filtra.
+        const ativo = params?.ativo === undefined ? null : String(params.ativo) === "true";
+        const lista = tabelaProdutos
+          .filter((p) => sku === null || String(p.sku ?? "").trim().toLowerCase() === sku)
+          .filter((p) => ativo === null || Boolean(p.ativo) === ativo)
+          .map(detalhe);
         return resposta(200, paginar(lista, params, "/produto"));
       }
       if (recurso === "produto" && id && !sub) return produto ? resposta(200, detalhe(produto)) : naoAchou;
