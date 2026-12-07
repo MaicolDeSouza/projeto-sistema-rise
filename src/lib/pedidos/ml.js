@@ -11,6 +11,29 @@ function custoDaLoja(custos, vendedorId) {
 }
 
 /**
+ * A nota do ML como o Rise a guarda em `pedido.nf`. Fora do normalizador para a conferencia buscar e informar a nota
+ * (Task 2) sem repetir a leitura dos campos, que mudam de lugar entre a fatura simples e a real.
+ */
+export function nfDoML(invoice) {
+  return invoice
+    ? {
+        origem: "MERCADO_LIVRE",
+        idExterno: invoice.id === undefined || invoice.id === null ? null : String(invoice.id),
+        numero: texto(invoice.invoice_number),
+        serie: texto(invoice.invoice_series),
+        // A fatura real traz a chave e os caminhos dos arquivos em `attributes` (medido em 04/11/2026: sem pdf_url e
+        // xml_url; a DANFE em danfe_location e o XML em xml_location, os dois caminhos da API com o token do vendedor).
+        chave: texto(invoice.attributes?.invoice_key) ?? texto(invoice.invoice_key),
+        emitidaEm: data(invoice.issued_date),
+        status: texto(invoice.status),
+        urlPdf: texto(invoice.attributes?.danfe_location) ?? texto(invoice.pdf_url),
+        urlXml: texto(invoice.attributes?.xml_location) ?? texto(invoice.xml_url),
+        xml: null,
+      }
+    : null;
+}
+
+/**
  * Pedido do Mercado Livre no formato comum (spec 5.2). Entrada: o que a leitura (Tarefa 10) traz da API:
  *   order     = GET /orders/{id}
  *   billing   = GET /orders/{id}/billing_info (o documento do comprador) ou null
@@ -125,6 +148,11 @@ export function normalizarPedidoML({ order, billing = null, shipments = [], ship
     custoDoVendedor: freteDaLoja,
     fonteDoCusto: freteDaLoja === null ? "estimado" : "envio",
     cobradoDoCliente: freteCobrado,
+    // Para a conferencia: o id do envio (pede a etiqueta ao ML), o modo (so "me2" tem etiqueta do ML) e quando o ML libera
+    // a etiqueta de um envio bufferizado. O campo do buffering em lead_time nao foi medido: ausente cai no texto generico.
+    id: shipment?.id === undefined || shipment?.id === null ? null : String(shipment.id),
+    modo: texto(shipment?.mode),
+    liberaEtiquetaEm: iso(shipment?.lead_time?.buffering?.date),
     prazo: iso(shipment?.shipping_option?.estimated_delivery_time?.date),
     // O limite de deixar na agencia (o `sla` do envio; sem ele, o dia da etiqueta, estimado): ver despacho.js.
     ...prazoDeDespachoML({ sla, shipment }),
@@ -146,22 +174,7 @@ export function normalizarPedidoML({ order, billing = null, shipments = [], ship
       }
     : null;
 
-  p.nf = invoice
-    ? {
-        origem: "MERCADO_LIVRE",
-        idExterno: invoice.id === undefined || invoice.id === null ? null : String(invoice.id),
-        numero: texto(invoice.invoice_number),
-        serie: texto(invoice.invoice_series),
-        // A fatura real traz a chave e os caminhos dos arquivos em `attributes` (medido em 04/11/2026: sem pdf_url e
-        // xml_url; a DANFE em danfe_location e o XML em xml_location, os dois caminhos da API com o token do vendedor).
-        chave: texto(invoice.attributes?.invoice_key) ?? texto(invoice.invoice_key),
-        emitidaEm: data(invoice.issued_date),
-        status: texto(invoice.status),
-        urlPdf: texto(invoice.attributes?.danfe_location) ?? texto(invoice.pdf_url),
-        urlXml: texto(invoice.attributes?.xml_location) ?? texto(invoice.xml_url),
-        xml: null,
-      }
-    : null;
+  p.nf = nfDoML(invoice);
 
   // O ML nao lista a historia do pedido; o que se sabe sao as datas do pagamento e do envio.
   const passos = [{ em: p.dataDaVenda, statusDaOrigem: "created" }];

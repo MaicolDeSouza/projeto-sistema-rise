@@ -29,8 +29,8 @@ const MOTOBOY = /moto ?boy|motoqueiro/i;
 
 const MOTIVO_ETIQUETA_TRAVADA = "Compra de etiqueta desligada (FRETE_COMPRA).";
 
+// So a LI segue sem nota pelo Rise; o ML ganhou o Gerar NF (a trava NFE_EMISSAO_CANAIS decide, via `travas.nota`).
 const NOTA_DA_ORIGEM = {
-  MERCADO_LIVRE: "Nota do Mercado Livre: próxima entrega.",
   LOJA_INTEGRADA: "Nota da Loja Integrada: próxima entrega.",
 };
 
@@ -76,6 +76,9 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   const erro = conferencia.notaErro || (NOTA_RECUSADA.has(status) ? "Nota rejeitada pela Sefaz." : null);
   // Com erro o Gerar retoma a MESMA nota (o REENVIAR do notaBling); `erro` vai a parte para a tela mostrar mesmo fechado.
   if (erro) return bloqueio ? { ...bloqueio, erro } : { estado: "aberto", detalhe: erro, erro };
+  // ML: o nome do status de espera do canal nao foi medido, entao qualquer nota fora das autorizadas, ja pedida pelo Rise e
+  // sem erro, vale como "aguardando a Sefaz" (o Atualizar relê o pedido). Com `notaErro` ja saiu acima, como no Bling.
+  if (origem === "MERCADO_LIVRE" && nf && conferencia.notaEm) return { estado: "esperando", detalhe: "Aguardando a Sefaz." };
   if (NOTA_ESPERANDO_SE_EMITIDA.has(status) && conferencia.notaEm) {
     // A Sefaz pode ter rejeitado e o Bling ter voltado a nota a "pendente" sem o Rise saber: alem do Atualizar, o "Enviar
     // de novo" (o mesmo Gerar, que reenvia esta nota e nunca cria outra), se a trava deixa.
@@ -84,12 +87,43 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   return bloqueio ?? { estado: "aberto" };
 }
 
+// Envio do ML ja a caminho: a etiqueta nao importa mais.
+const ENVIO_DO_ML_JA_SAIU = new Set(["shipped", "delivered", "not_delivered"]);
+
+/** "08/12" do instante ISO, no dia de Sao Paulo (a liberacao vem como meia-noite do fuso do ML). */
+function diaMesEmSaoPaulo(iso) {
+  const partes = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }).formatToParts(new Date(iso));
+  const de = (tipo) => partes.find((x) => x.type === tipo)?.value;
+  return `${de("day")}/${de("month")}`;
+}
+
+/**
+ * O passo "Imprimir etiqueta" de uma venda do ML: a etiqueta e do proprio ML, o Rise so a pede e a imprime. Pura: `envio`
+ * e o `pedido.envio` (id, modo, statusDaOrigem, substatus, liberaEtiquetaEm), `impressaEm` o que a conferencia gravou.
+ * A ordem das regras importa: o que ja foi feito vence o que ainda falta, e o motivo mais util vem primeiro.
+ * @returns {{ estado: string, motivo?: string, detalhe?: string }}
+ */
+export function etiquetaDoML({ envio, notaAutorizada, impressaEm }) {
+  if (!envio?.id || envio.modo !== "me2") return { estado: "fechado", motivo: "Esta venda não tem etiqueta do Mercado Livre." };
+  if (impressaEm) return { estado: "feito", detalhe: "Impressa" };
+  if (ENVIO_DO_ML_JA_SAIU.has(envio.statusDaOrigem)) return { estado: "feito", detalhe: "Já saiu" };
+  if (envio.statusDaOrigem === "cancelled") return { estado: "fechado", motivo: "O envio foi cancelado no Mercado Livre." };
+  if (!notaAutorizada) return { estado: "fechado", motivo: "Gere a nota primeiro." };
+  if (envio.statusDaOrigem === "ready_to_ship" && envio.substatus === "ready_to_print") return { estado: "aberto" };
+  // Impressa la (por outra pessoa ou fora do Rise): o botao segue reimprimindo.
+  if (envio.statusDaOrigem === "ready_to_ship" && envio.substatus === "printed") return { estado: "feito", detalhe: "Impressa no Mercado Livre" };
+  if (envio.substatus === "buffered") {
+    return { estado: "fechado", motivo: envio.liberaEtiquetaEm ? `O Mercado Livre libera a etiqueta em ${diaMesEmSaoPaulo(envio.liberaEtiquetaEm)}.` : "O Mercado Livre ainda não liberou a etiqueta." };
+  }
+  return { estado: "fechado", motivo: "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar." };
+}
+
 /**
  * Os passos da venda, nesta ordem. Quem nao tem o passo nao o recebe:
  * - MOTOBOY e RETIRADA nao compram etiqueta (sem `gerarEtiqueta`); `imprimirEtiqueta` e a etiqueta do proprio Rise e abre
  *   logo que a nota esta impressa (ruling R7).
- * - ML: sem `imprimirNF` (a nota dele nao se imprime aqui); `gerarEtiqueta` e `imprimirEtiqueta` ficam fechados, porque a
- *   etiqueta e do ML. `gerarNF` fica feito quando ha nota autorizada no pedido, senao fechado ("proxima entrega").
+ * - ML: so `gerarNF` (o emissor do ML, sob a trava do canal) e `imprimirEtiqueta` (a etiqueta do ML, `etiquetaDoML`); sem
+ *   `imprimirNF` (a nota dele nao se imprime aqui) nem `gerarEtiqueta` (o ML ja gera a dele).
  * - LI: `imprimirNF` e a etiqueta do Rise funcionam como no Bling; so a compra da etiqueta de TRANSPORTADORA (Enviali) fica
  *   fechada.
  */
@@ -115,6 +149,13 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   const lista = [gerarNF];
 
+  if (origem === "MERCADO_LIVRE") {
+    // Sem `deFora`: o Rise faz este passo, e a conferida parada conta "Etiqueta sem impressao".
+    const e = etiquetaDoML({ envio: pedido?.envio, notaAutorizada: notaFeita, impressaEm: c.etiquetaImpressaEm });
+    lista.push(comMotivo("imprimirEtiqueta", "Imprimir etiqueta", embalagem || e.estado === "feito" ? e : semEmbalagem));
+    return lista;
+  }
+
   let imprimirNF;
   if (c.notaImpressaEm) imprimirNF = { estado: "feito" };
   else if (!embalagem) imprimirNF = semEmbalagem;
@@ -125,8 +166,8 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   const motivoDaNota = notaFeita ? "Imprima a nota primeiro." : "Gere a nota primeiro.";
 
-  // Etiqueta que o Rise nao compra: o ML tem a dele, e a da LI TRANSPORTADORA e do Enviali.
-  const etiquetaDeFora = origem === "MERCADO_LIVRE" ? "Etiqueta do Mercado Livre: próxima entrega." : origem === "LOJA_INTEGRADA" && comoVai === "TRANSPORTADORA" ? "Etiqueta do Enviali: próxima entrega." : null;
+  // Etiqueta que o Rise nao compra: a da LI TRANSPORTADORA e do Enviali.
+  const etiquetaDeFora = origem === "LOJA_INTEGRADA" && comoVai === "TRANSPORTADORA" ? "Etiqueta do Enviali: próxima entrega." : null;
 
   let etiquetaGerada = false;
   if (comoVai === "TRANSPORTADORA") {
@@ -144,10 +185,9 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
 
   let imprimirEtiqueta;
   if (c.etiquetaImpressaEm) imprimirEtiqueta = { estado: "feito" };
-  // Etiqueta comprada fora do Rise: quem a informou ja a imprimiu la (a tela pede a confirmacao); a do ML e dele.
-  else if (c.etiquetaManual && comoVai === "TRANSPORTADORA" && origem !== "MERCADO_LIVRE") imprimirEtiqueta = { estado: "feito", detalhe: "Já impressa fora do Rise" };
+  // Etiqueta comprada fora do Rise: quem a informou ja a imprimiu la (a tela pede a confirmacao).
+  else if (c.etiquetaManual && comoVai === "TRANSPORTADORA") imprimirEtiqueta = { estado: "feito", detalhe: "Já impressa fora do Rise" };
   else if (!embalagem) imprimirEtiqueta = semEmbalagem;
-  else if (origem === "MERCADO_LIVRE") imprimirEtiqueta = { estado: "fechado", motivo: etiquetaDeFora, deFora: true };
   else if (comoVai !== "TRANSPORTADORA") {
     // Sem compra: a etiqueta do Rise abre logo que a nota esta impressa.
     imprimirEtiqueta = notaImpressa ? { estado: "aberto" } : { estado: "fechado", motivo: motivoDaNota };

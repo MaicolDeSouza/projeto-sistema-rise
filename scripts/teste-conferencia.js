@@ -333,7 +333,8 @@ try {
   // -------------------------------------------------------------------------
   console.log("\nPassos da venda");
   {
-    const { passosDaVenda, comoVaiSugerido } = await import("../src/lib/conferencia/passos.js");
+    const { passosDaVenda, comoVaiSugerido, etiquetaDoML, etapaParada } = await import("../src/lib/conferencia/passos.js");
+    const { travasDosPassos } = await import("../src/lib/conferencia/dosPassos.js");
     const LIVRES = { nota: { ok: true }, etiqueta: { ok: true } };
     const negadaDaEtiqueta = { nota: { ok: true }, etiqueta: { ok: false } };
     const pedidoBling = (extra = {}) => ({ origem: "BLING", envio: {}, nf: null, ...extra });
@@ -423,14 +424,38 @@ try {
     // ML e LI (ruling R7): sem nota autorizada o gerarNF fecha ("proxima entrega"); com ela fica feito.
     const pedidoML = (extra = {}) => ({ origem: "MERCADO_LIVRE", envio: {}, nf: null, ...extra });
     const pedidoLI = (extra = {}) => ({ origem: "LOJA_INTEGRADA", envio: {}, nf: null, ...extra });
-    r = passos(conf(), pedidoML());
-    conferir("ML sem nota: gerarNF fechado", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota do Mercado Livre: próxima entrega."]);
-    conferir("ML: sem o passo imprimirNF", r.map((x) => x.id), ["gerarNF", "gerarEtiqueta", "imprimirEtiqueta"]);
-    conferir("ML: etiquetas fechadas com o motivo do ML", r.slice(1).map((x) => [x.estado, x.motivo]), Array(2).fill(["fechado", "Etiqueta do Mercado Livre: próxima entrega."]));
-    r = passos(conf(), pedidoML({ nf: nota() }));
-    conferir("ML com nota autorizada: gerarNF feito", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["feito", "Nota 4182, série 1"]);
-    r = passos(conf({ notaImpressaEm: agora }), pedidoML({ nf: nota() }));
-    conferir("ML: etiquetas seguem fechadas mesmo com a nota", r.slice(1).map((x) => x.estado), ["fechado", "fechado"]);
+    const envioML = (extra = {}) => ({ id: "4330", modo: "me2", statusDaOrigem: "ready_to_ship", substatus: "ready_to_print", liberaEtiquetaEm: null, ...extra });
+    const travasML = (canais) => travasDosPassos("MERCADO_LIVRE", { nfe: true, nfeCanais: canais });
+    r = passos(conf(), pedidoML({ envio: envioML() }));
+    conferir("ML: passos = gerarNF, imprimirEtiqueta", r.map((x) => x.id), ["gerarNF", "imprimirEtiqueta"]);
+    conferir("ML: Gerar NF aberto com a trava do ML ligada", por(passos(conf(), pedidoML({ envio: envioML() }), null, travasML(["MERCADO_LIVRE"])), "gerarNF").estado, "aberto");
+    const fechadoML = por(passos(conf(), pedidoML({ envio: envioML() }), null, travasML(["BLING"])), "gerarNF");
+    conferir("ML: Gerar NF fechado com a trava", [fechadoML.estado, fechadoML.motivo], ["fechado", "Emissão de nota do Mercado Livre desligada (NFE_EMISSAO_CANAIS)."]);
+    r = passos(conf(), pedidoML({ nf: nota("authorized"), envio: envioML() }));
+    conferir("ML: nota autorizada no pedido", [por(r, "gerarNF").estado, por(r, "gerarNF").detalhe], ["feito", "Nota 4182, série 1"]);
+    conferir("ML: nota processing com notaEm = esperando", por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota("processing"), envio: envioML() })), "gerarNF").estado, "esperando");
+    conferir("ML: status de espera desconhecido com notaEm = esperando", por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").estado, "esperando");
+    conferir("ML: status desconhecido sem notaEm = aberto", por(passos(conf(), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").estado, "aberto");
+    conferir("ML: com notaErro vale o erro, não a espera", [por(passos(conf({ notaEm: agora, notaErro: "Rejeitada" }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").estado, por(passos(conf({ notaEm: agora, notaErro: "Rejeitada" }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").erro], ["aberto", "Rejeitada"]);
+    conferir("ML: sem embalagem, Gerar NF pede a embalagem", por(passos({ embalagemId: null }, pedidoML({ envio: envioML() })), "gerarNF").motivo, "Escolha a embalagem.");
+
+    // etiquetaDoML: cada linha da regra, na ordem.
+    const eML = (envio, notaAutorizada = true, impressaEm = null) => etiquetaDoML({ envio, notaAutorizada, impressaEm });
+    conferir("etiquetaDoML 1: sem id", eML(envioML({ id: null })), { estado: "fechado", motivo: "Esta venda não tem etiqueta do Mercado Livre." });
+    conferir("etiquetaDoML 1: sem envio", eML(null), { estado: "fechado", motivo: "Esta venda não tem etiqueta do Mercado Livre." });
+    conferir("etiquetaDoML 1: modo diferente de me2", eML(envioML({ modo: "custom" })).estado, "fechado");
+    conferir("etiquetaDoML 2: impressa pelo Rise", eML(envioML(), true, agora), { estado: "feito", detalhe: "Impressa" });
+    for (const st of ["shipped", "delivered", "not_delivered"]) conferir(`etiquetaDoML 3: ${st} já saiu`, eML(envioML({ statusDaOrigem: st }), false), { estado: "feito", detalhe: "Já saiu" });
+    conferir("etiquetaDoML 4: cancelado", eML(envioML({ statusDaOrigem: "cancelled" })), { estado: "fechado", motivo: "O envio foi cancelado no Mercado Livre." });
+    conferir("etiquetaDoML 5: sem nota autorizada", eML(envioML(), false), { estado: "fechado", motivo: "Gere a nota primeiro." });
+    conferir("etiquetaDoML 6: ready_to_print", eML(envioML()), { estado: "aberto" });
+    conferir("etiquetaDoML 7: printed", eML(envioML({ substatus: "printed" })), { estado: "feito", detalhe: "Impressa no Mercado Livre" });
+    conferir("etiquetaDoML 8: buffered com a data", eML(envioML({ statusDaOrigem: "pending", substatus: "buffered", liberaEtiquetaEm: "2026-12-08T03:00:00.000Z" })), { estado: "fechado", motivo: "O Mercado Livre libera a etiqueta em 08/12." });
+    conferir("etiquetaDoML 8: buffered sem a data", eML(envioML({ statusDaOrigem: "pending", substatus: "buffered" })), { estado: "fechado", motivo: "O Mercado Livre ainda não liberou a etiqueta." });
+    conferir("etiquetaDoML 9: qualquer outro", eML(envioML({ statusDaOrigem: "pending", substatus: "x" })), { estado: "fechado", motivo: "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar." });
+    conferir("ML: imprimirEtiqueta sem deFora", por(passos(conf(), pedidoML({ nf: nota("authorized"), envio: envioML() })), "imprimirEtiqueta"), { id: "imprimirEtiqueta", rotulo: "Imprimir etiqueta", estado: "aberto" });
+    conferir("ML: impressa na conferência vira feito", por(passos(conf({ etiquetaImpressaEm: agora }), pedidoML({ nf: nota("authorized"), envio: envioML() })), "imprimirEtiqueta").detalhe, "Impressa");
+    conferir("ML: etapaParada com a etiqueta liberada e não impressa = Etiqueta sem impressão", etapaParada(passos(conf({ notaImpressaEm: agora }), pedidoML({ nf: nota("authorized"), envio: envioML() }))), "ETIQUETA_SEM_IMPRESSAO");
 
     r = passos(conf(), pedidoLI());
     conferir("LI sem nota: gerarNF fechado", [por(r, "gerarNF").estado, por(r, "gerarNF").motivo], ["fechado", "Nota da Loja Integrada: próxima entrega."]);
@@ -469,7 +494,6 @@ try {
     conferir("sugerido: ML sempre transportadora", comoVaiSugerido({ origem: "MERCADO_LIVRE", envio: { tipo: "retirada", servico: "moto boy" } }), "TRANSPORTADORA");
 
     // Conferidas paradas (Tarefa 7b): a 1a etapa que nao esta feita, na ordem dos passos; a de fora (etiqueta do canal) nao conta.
-    const { etapaParada } = await import("../src/lib/conferencia/passos.js");
     const etapa = (c, p, envio = null, travas = LIVRES, conferenciaDoEmail) => etapaParada(passos(c, p, envio, travas), conferenciaDoEmail);
     conferir("parada: sem nota", etapa(conf(), pedidoBling()), "SEM_NOTA");
     conferir("parada: nota esperando a Sefaz tambem e a etapa da nota", etapa(conf(), pedidoBling({ nf: nota("enviada_aguardando_protocolo") })), "SEM_NOTA");
@@ -485,13 +509,14 @@ try {
     conferir("parada: e-mail ENVIADO, TRAVA, SEM_EMAIL, ENVIANDO e nulo nao sao parada", ["ENVIADO", "TRAVA", "SEM_EMAIL", "ENVIANDO", null].map(comEmail), Array(5).fill(null));
     conferir("parada: a etapa do passo vence o e-mail", etapa(conf(), pedidoBling(), null, LIVRES, { emailDaNotaResultado: "FALHA: x" }), "SEM_NOTA");
     conferir("parada: aceita a linha inteira da conferencia", etapa(...tudoFeito, LIVRES, { emailDaNotaResultado: "FALHA: x", situacao: "CONCLUIDA" }), "EMAIL_PENDENTE");
-    // O que o Rise nao faz nao e parada: a etiqueta do ML e a do Enviali (LI transportadora).
-    conferir("parada: ML com a nota feita e a etiqueta do ML (de fora) nao e parada", etapa(conf(), pedidoML({ nf: nota() })), null);
+    // O que o Rise nao faz nao e parada: a etiqueta do Enviali (LI transportadora). A do ML o Rise imprime, entao conta.
+    conferir("parada: ML com a nota feita e a etiqueta liberada do ML sem imprimir", etapa(conf(), pedidoML({ nf: nota("authorized"), envio: envioML() })), "ETIQUETA_SEM_IMPRESSAO");
+    conferir("parada: ML com tudo impresso nao e parada", etapa(conf({ etiquetaImpressaEm: agora }), pedidoML({ nf: nota("authorized"), envio: envioML() })), null);
     conferir("parada: ML sem a nota continua parada na nota", etapa(conf(), pedidoML()), "SEM_NOTA");
     conferir("parada: LI transportadora, nota impressa, etiqueta do Enviali (de fora) nao e parada", etapa(conf({ notaImpressaEm: agora }), pedidoLI({ nf: nota() })), null);
     conferir("parada: LI motoboy com a nota impressa so falta a etiqueta do Rise", etapa(conf({ comoVai: "MOTOBOY", notaImpressaEm: agora }), pedidoLI({ nf: nota() })), "ETIQUETA_SEM_IMPRESSAO");
     conferir("parada: trava da compra de etiqueta fechada continua parada (e config do Rise, nao do canal)", etapa(conf({ notaImpressaEm: agora }), pedidoBling({ nf: nota() }), null, negadaDaEtiqueta), "SEM_ETIQUETA");
-    conferir("parada: so a etiqueta do canal leva a marca de fora", [passos(conf({ notaImpressaEm: agora }), pedidoML({ nf: nota() })).filter((x) => x.deFora).map((x) => x.id), passos(conf(), pedidoBling()).some((x) => x.deFora)], [["gerarEtiqueta", "imprimirEtiqueta"], false]);
+    conferir("parada: so a etiqueta do Enviali leva a marca de fora", [passos(conf({ notaImpressaEm: agora }), pedidoLI({ nf: nota() })).filter((x) => x.deFora).map((x) => x.id), passos(conf(), pedidoBling()).some((x) => x.deFora), passos(conf(), pedidoML({ envio: envioML() })).some((x) => x.deFora)], [["gerarEtiqueta", "imprimirEtiqueta"], false, false]);
     conferir("parada: lista vazia ou sem a lista", [etapaParada([]), etapaParada(undefined)], [null, null]);
   }
 
@@ -538,11 +563,11 @@ try {
     const mapa = await etapasDasConferidasParadas({ travas: TRAVAS });
     const dos = (...ids) => ids.map((id) => mapa.get(id) ?? null);
     conferir("cada etapa sai da regra do banco", dos(semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou), ["SEM_NOTA", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "ETIQUETA_SEM_IMPRESSAO", "EMAIL_PENDENTE"]);
-    conferir("a venda com tudo feito, o e-mail travado e o ML so com a etiqueta do canal nao entram", dos(tudoCerto, emailTrava, mlSoComEtiquetaDoCanal), [null, null, null]);
+    conferir("a venda com tudo feito e o e-mail travado nao entram; o ML com a nota e sem etiqueta do ML liberada entra", dos(tudoCerto, emailTrava, mlSoComEtiquetaDoCanal), [null, null, "ETIQUETA_SEM_IMPRESSAO"]);
     conferir("a venda que ja saiu, a cancelada e a devolvida nao entram", dos(jaSaiu, entregue, finalizado, cancelado, devolvido), Array(5).fill(null));
     conferir("a conferencia ainda aberta nao entra, e o aguardando pecas entra", dos(aberta, aguardando), [null, "SEM_NOTA"]);
-    const nossas = new Set([semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou, aguardando]);
-    conferir("o filtro conta as nossas seis (e so elas entre as ZZ)", [...mapa.keys()].filter((id) => nossas.has(id)).length, 6);
+    const nossas = new Set([semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou, aguardando, mlSoComEtiquetaDoCanal]);
+    conferir("o filtro conta as nossas sete (e so elas entre as ZZ)", [...mapa.keys()].filter((id) => nossas.has(id)).length, 7);
     conferir("a contagem do Telegram e a mesma conta do filtro", await contarConferidasParadas({ travas: TRAVAS }), mapa.size);
     conferir("texto curto de cada etapa", Object.values(TEXTO_DA_ETAPA), ["Sem nota", "Nota sem impressão", "Sem etiqueta", "Etiqueta sem impressão", "E-mail pendente"]);
     // Sem a trava de emissao a nota fica fechada, mas a etapa segue a mesma (a pessoa ve o motivo na janela).
@@ -552,7 +577,7 @@ try {
     // A lista de Vendas: o filtro `?parada=1` entra como os ids da conta acima e a linha leva a etapa.
     const { listarPedidosDeVenda } = await import("../src/lib/pedidos/banco.js");
     const filtrada = await listarPedidosDeVenda({ busca: "ZZ-CONF-PAR", paradas: [...mapa.keys()], etapas: mapa, porPagina: 100 });
-    conferir("filtro Conferidas paradas: so as seis, cada uma com a sua etapa", [filtrada.total, filtrada.linhas.map((l) => l.etapaParada).sort()], [6, ["EMAIL_PENDENTE", "ETIQUETA_SEM_IMPRESSAO", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "SEM_NOTA", "SEM_NOTA"]]);
+    conferir("filtro Conferidas paradas: so as sete, cada uma com a sua etapa", [filtrada.total, filtrada.linhas.map((l) => l.etapaParada).sort()], [7, ["EMAIL_PENDENTE", "ETIQUETA_SEM_IMPRESSAO", "ETIQUETA_SEM_IMPRESSAO", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "SEM_NOTA", "SEM_NOTA"]]);
     // O periodo nao vale no filtro: uma venda parada de ha 40 dias aparece mesmo com o periodo de hoje.
     await prisma.pedidoDeVenda.update({ where: { id: semNota }, data: { dataDaVenda: new Date(Date.now() - 40 * 86_400_000) } });
     const hojeApenas = { busca: "ZZ-CONF-PAR", desde: new Date(Date.now() - 86_400_000), ate: new Date(Date.now() + 86_400_000), porPagina: 100 };
@@ -1778,7 +1803,7 @@ try {
           const trancada = await venda({ conferencia: { notaImpressaEm: new Date() } });
           conferir("preparar com FRETE_COMPRA fechada: recusado com o motivo do passo", (await prepararEtiquetaDaConferencia(trancada.conferenciaId, { login: "ana", travas: { ...travasAbertas, freteCompra: false } })).erro, "Compra de etiqueta desligada (FRETE_COMPRA).");
           const ml = await venda({ origem: "MERCADO_LIVRE", nf: { ...NF_OK, origem: "MERCADO_LIVRE" }, conferencia: { notaImpressaEm: new Date() } });
-          conferir("preparar no ML: recusado com o motivo do passo", (await prepararEtiquetaDaConferencia(ml.conferenciaId, { login: "ana", travas: travasAbertas })).erro, "Etiqueta do Mercado Livre: próxima entrega.");
+          conferir("preparar no ML: recusado, o ML não tem o passo Gerar etiqueta", (await prepararEtiquetaDaConferencia(ml.conferenciaId, { login: "ana", travas: travasAbertas })).erro, "Esta venda não compra etiqueta no Melhor Envio.");
           const li = await venda({ origem: "LOJA_INTEGRADA", nf: { ...NF_OK, origem: "LOJA_INTEGRADA" }, conferencia: { notaImpressaEm: new Date() } });
           conferir("preparar na LI TRANSPORTADORA: recusado com o motivo do passo", (await prepararEtiquetaDaConferencia(li.conferenciaId, { login: "ana", travas: travasAbertas })).erro, "Etiqueta do Enviali: próxima entrega.");
           const moto = await venda({ conferencia: { notaImpressaEm: new Date(), comoVai: "MOTOBOY" } });

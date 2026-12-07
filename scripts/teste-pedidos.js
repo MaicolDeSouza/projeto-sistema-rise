@@ -24,7 +24,7 @@ const { criarMLFalso } = await import("./lib/mlFalso.js");
 const { criarLojaIntegradaFalsa } = await import("./lib/lojaIntegradaFalsa.js");
 const { criarBlingFalso } = await import("./lib/blingFalso.js");
 const { readFileSync } = await import("node:fs");
-const { normalizarPedidoML } = await import("../src/lib/pedidos/ml.js");
+const { normalizarPedidoML, nfDoML } = await import("../src/lib/pedidos/ml.js");
 const { normalizarPedidoLI, escolherEtiquetaEnviali } = await import("../src/lib/pedidos/li.js");
 const { normalizarPedidoBling, classificarLojaDoBling } = await import("../src/lib/pedidos/bling.js");
 const { statusDoPedido, statusDoEnvio, situacaoDoPedido, condicaoDaSituacao, ehPedidoSoDeServico, SITUACOES } = await import("../src/lib/pedidos/status.js");
@@ -231,6 +231,14 @@ try {
       (({ despacharAte, despachoEstimado }) => [despacharAte, despachoEstimado])(normalizarPedidoML({ order: fx("ml-order"), shipment: { ...fx("ml-shipment"), shipping_option: { buffering: { date: "2026-11-12T00:00:00.000Z" } } } }).envio),
       ["2026-11-12T19:30:00.000Z", true],
     );
+    {
+      const nenvio = normalizarPedidoML({ order: fx("ml-order"), shipment: { ...fx("ml-shipment"), id: 4330, mode: "me2", lead_time: { buffering: { date: "2026-12-08T00:00:00.000-03:00" } } } }).envio;
+      conferir("ML: envio guarda id, modo e liberação", [nenvio.id, nenvio.modo, nenvio.liberaEtiquetaEm], ["4330", "me2", "2026-12-08T03:00:00.000Z"]);
+      const semEnvio = normalizarPedidoML({ order: fx("ml-order"), shipment: null }).envio;
+      conferir("ML: sem envio, id e liberação nulos", [semEnvio.id, semEnvio.liberaEtiquetaEm], [null, null]);
+      conferir("ML: nfDoML igual ao p.nf", nfDoML(fx("ml-invoice")), normalizarPedidoML({ order: fx("ml-order"), invoice: fx("ml-invoice") }).nf);
+      conferir("ML: nfDoML sem fatura é null", nfDoML(null), null);
+    }
     conferir("ML: sem sla nem buffering, sem prazo", normalizarPedidoML({ order: fx("ml-order"), shipment: null }).envio.despacharAte, null);
     {
       const { situacaoDoDespacho, fimDoDiaEmSaoPaulo } = await import("../src/lib/pedidos/despacho.js");
