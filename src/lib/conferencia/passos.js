@@ -21,6 +21,9 @@ const NOTA_ESPERANDO = new Set(["enviada_aguardando_protocolo", "aguardando_reci
 const NOTA_ESPERANDO_SE_EMITIDA = new Set(["pendente", "pending"]);
 
 const NOTA_RECUSADA = new Set(["rejeitada", "denegada"]);
+// ML: os nomes de recusa da nota do canal NAO foram medidos numa nota real; estes quatro (ingles, minusculo) sao o palpite
+// seguro. Qualquer outro status fora das autorizadas, ja pedido pelo Rise, segue "esperando" com o Atualizar.
+const NOTA_RECUSADA_DO_ML = new Set(["rejected", "denied", "cancelled", "error"]);
 
 // Etiqueta comprada no Melhor Envio: ainda nao postada ou ja postada.
 const ETIQUETA_COMPRADA = new Set(["A_POSTAR", "POSTADO"]);
@@ -73,7 +76,7 @@ function estadoDaNota({ conferencia, nf, travas, embalagem, origem }) {
   // `notaErro` gravado junto (a nota perdida, o gerar-nfe sem resposta) diz a saida.
   if (conferencia.notaIncerta) return { estado: "incerta", detalhe: conferencia.notaErro || "Não sei se o Bling criou a nota." };
   const bloqueio = bloqueioDaNota({ travas, embalagem, origem });
-  const erro = conferencia.notaErro || (NOTA_RECUSADA.has(status) ? "Nota rejeitada pela Sefaz." : null);
+  const erro = conferencia.notaErro || ((NOTA_RECUSADA.has(status) || (origem === "MERCADO_LIVRE" && NOTA_RECUSADA_DO_ML.has(status))) ? "Nota rejeitada pela Sefaz." : null);
   // Com erro o Gerar retoma a MESMA nota (o REENVIAR do notaBling); `erro` vai a parte para a tela mostrar mesmo fechado.
   if (erro) return bloqueio ? { ...bloqueio, erro } : { estado: "aberto", detalhe: erro, erro };
   // ML: o nome do status de espera do canal nao foi medido, entao qualquer nota fora das autorizadas, ja pedida pelo Rise e
@@ -152,7 +155,10 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   if (origem === "MERCADO_LIVRE") {
     // Sem `deFora`: o Rise faz este passo, e a conferida parada conta "Etiqueta sem impressao".
     const e = etiquetaDoML({ envio: pedido?.envio, notaAutorizada: notaFeita, impressaEm: c.etiquetaImpressaEm });
-    lista.push(comMotivo("imprimirEtiqueta", "Imprimir etiqueta", embalagem || e.estado === "feito" ? e : semEmbalagem));
+    // Etiqueta que nunca vai existir (sem envio do ML, nao-me2 ou cancelado) nao e parada do Rise: `deFora`. As demais
+    // esperas (nota, liberacao, Atualizar) sao do operador e contam.
+    const nuncaExiste = e.estado === "fechado" && (!pedido?.envio?.id || pedido.envio.modo !== "me2" || pedido.envio.statusDaOrigem === "cancelled");
+    lista.push(comMotivo("imprimirEtiqueta", "Imprimir etiqueta", { ...(embalagem || e.estado === "feito" ? e : semEmbalagem), ...(nuncaExiste && embalagem && { deFora: true }) }));
     return lista;
   }
 
@@ -162,7 +168,7 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   else if (notaFeita) imprimirNF = { estado: "aberto" };
   else imprimirNF = { estado: "fechado", motivo: "Gere a nota primeiro." };
   const notaImpressa = imprimirNF.estado === "feito";
-  if (origem !== "MERCADO_LIVRE") lista.push(comMotivo("imprimirNF", "Imprimir NF", imprimirNF));
+  lista.push(comMotivo("imprimirNF", "Imprimir NF", imprimirNF));
 
   const motivoDaNota = notaFeita ? "Imprima a nota primeiro." : "Gere a nota primeiro.";
 

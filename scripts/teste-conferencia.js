@@ -436,7 +436,20 @@ try {
     conferir("ML: nota processing com notaEm = esperando", por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota("processing"), envio: envioML() })), "gerarNF").estado, "esperando");
     conferir("ML: status de espera desconhecido com notaEm = esperando", por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").estado, "esperando");
     conferir("ML: status desconhecido sem notaEm = aberto", por(passos(conf(), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").estado, "aberto");
-    conferir("ML: com notaErro vale o erro, não a espera", [por(passos(conf({ notaEm: agora, notaErro: "Rejeitada" }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").estado, por(passos(conf({ notaEm: agora, notaErro: "Rejeitada" }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF").erro], ["aberto", "Rejeitada"]);
+    const comErro = por(passos(conf({ notaEm: agora, notaErro: "Rejeitada" }), pedidoML({ nf: nota("aguardando_x"), envio: envioML() })), "gerarNF");
+    conferir("ML: com notaErro vale o erro, não a espera", [comErro.estado, comErro.erro], ["aberto", "Rejeitada"]);
+    for (const st of ["rejected", "denied", "cancelled", "error"]) {
+      const g = por(passos(conf({ notaEm: agora }), pedidoML({ nf: nota(st), envio: envioML() })), "gerarNF");
+      conferir(`ML: nota ${st} com notaEm = recusada (erro), não esperando`, [g.estado, typeof g.erro], ["aberto", "string"]);
+    }
+    const invPend = por(passos(conf(), pedidoML({ nf: nota("authorized"), envio: envioML({ statusDaOrigem: "pending", substatus: "invoice_pending" }) })), "imprimirEtiqueta");
+    conferir("ML: nota autorizada e envio invoice_pending = fechado com Atualizar", [invPend.estado, invPend.motivo, invPend.deFora ?? false], ["fechado", "O Mercado Livre ainda não liberou a etiqueta. Clique em Atualizar.", false]);
+    const comNota = (envio, c = {}) => passos(conf(c), pedidoML({ nf: nota("authorized"), envio }));
+    for (const [nome, envio] of [["sem id", envioML({ id: null })], ["modo me1", envioML({ modo: "me1" })], ["cancelado", envioML({ statusDaOrigem: "cancelled" })]]) {
+      conferir(`ML: etiqueta que nunca existe (${nome}) fica de fora da parada`, [por(comNota(envio), "imprimirEtiqueta").deFora, etapaParada(comNota(envio, { notaImpressaEm: agora }))], [true, null]);
+    }
+    conferir("ML: etiqueta que nunca existe + e-mail com FALHA = EMAIL_PENDENTE", etapaParada(comNota(envioML({ id: null })), { emailDaNotaResultado: "FALHA: x" }), "EMAIL_PENDENTE");
+    conferir("ML: esperas do operador (nota, liberação) não são deFora", [por(passos(conf(), pedidoML({ envio: envioML() })), "imprimirEtiqueta").deFora, por(comNota(envioML({ substatus: "buffered" })), "imprimirEtiqueta").deFora], [undefined, undefined]);
     conferir("ML: sem embalagem, Gerar NF pede a embalagem", por(passos({ embalagemId: null }, pedidoML({ envio: envioML() })), "gerarNF").motivo, "Escolha a embalagem.");
 
     // etiquetaDoML: cada linha da regra, na ordem.
@@ -563,11 +576,11 @@ try {
     const mapa = await etapasDasConferidasParadas({ travas: TRAVAS });
     const dos = (...ids) => ids.map((id) => mapa.get(id) ?? null);
     conferir("cada etapa sai da regra do banco", dos(semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou), ["SEM_NOTA", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "ETIQUETA_SEM_IMPRESSAO", "EMAIL_PENDENTE"]);
-    conferir("a venda com tudo feito e o e-mail travado nao entram; o ML com a nota e sem etiqueta do ML liberada entra", dos(tudoCerto, emailTrava, mlSoComEtiquetaDoCanal), [null, null, "ETIQUETA_SEM_IMPRESSAO"]);
+    conferir("a venda com tudo feito e o e-mail travado nao entram; o ML com a nota e sem envio do ML (etiqueta que nunca existe) tambem nao", dos(tudoCerto, emailTrava, mlSoComEtiquetaDoCanal), [null, null, null]);
     conferir("a venda que ja saiu, a cancelada e a devolvida nao entram", dos(jaSaiu, entregue, finalizado, cancelado, devolvido), Array(5).fill(null));
     conferir("a conferencia ainda aberta nao entra, e o aguardando pecas entra", dos(aberta, aguardando), [null, "SEM_NOTA"]);
-    const nossas = new Set([semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou, aguardando, mlSoComEtiquetaDoCanal]);
-    conferir("o filtro conta as nossas sete (e so elas entre as ZZ)", [...mapa.keys()].filter((id) => nossas.has(id)).length, 7);
+    const nossas = new Set([semNota, semImpressao, semEtiqueta, etiquetaSemImpressao, emailFalhou, aguardando]);
+    conferir("o filtro conta as nossas seis (e so elas entre as ZZ)", [...mapa.keys()].filter((id) => nossas.has(id)).length, 6);
     conferir("a contagem do Telegram e a mesma conta do filtro", await contarConferidasParadas({ travas: TRAVAS }), mapa.size);
     conferir("texto curto de cada etapa", Object.values(TEXTO_DA_ETAPA), ["Sem nota", "Nota sem impressão", "Sem etiqueta", "Etiqueta sem impressão", "E-mail pendente"]);
     // Sem a trava de emissao a nota fica fechada, mas a etapa segue a mesma (a pessoa ve o motivo na janela).
@@ -577,7 +590,7 @@ try {
     // A lista de Vendas: o filtro `?parada=1` entra como os ids da conta acima e a linha leva a etapa.
     const { listarPedidosDeVenda } = await import("../src/lib/pedidos/banco.js");
     const filtrada = await listarPedidosDeVenda({ busca: "ZZ-CONF-PAR", paradas: [...mapa.keys()], etapas: mapa, porPagina: 100 });
-    conferir("filtro Conferidas paradas: so as sete, cada uma com a sua etapa", [filtrada.total, filtrada.linhas.map((l) => l.etapaParada).sort()], [7, ["EMAIL_PENDENTE", "ETIQUETA_SEM_IMPRESSAO", "ETIQUETA_SEM_IMPRESSAO", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "SEM_NOTA", "SEM_NOTA"]]);
+    conferir("filtro Conferidas paradas: so as seis, cada uma com a sua etapa", [filtrada.total, filtrada.linhas.map((l) => l.etapaParada).sort()], [6, ["EMAIL_PENDENTE", "ETIQUETA_SEM_IMPRESSAO", "NOTA_SEM_IMPRESSAO", "SEM_ETIQUETA", "SEM_NOTA", "SEM_NOTA"]]);
     // O periodo nao vale no filtro: uma venda parada de ha 40 dias aparece mesmo com o periodo de hoje.
     await prisma.pedidoDeVenda.update({ where: { id: semNota }, data: { dataDaVenda: new Date(Date.now() - 40 * 86_400_000) } });
     const hojeApenas = { busca: "ZZ-CONF-PAR", desde: new Date(Date.now() - 86_400_000), ate: new Date(Date.now() + 86_400_000), porPagina: 100 };
