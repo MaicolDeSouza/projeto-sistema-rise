@@ -27,7 +27,7 @@ const { readFileSync } = await import("node:fs");
 const { normalizarPedidoML, nfDoML } = await import("../src/lib/pedidos/ml.js");
 const { normalizarPedidoLI, escolherEtiquetaEnviali } = await import("../src/lib/pedidos/li.js");
 const { normalizarPedidoBling, classificarLojaDoBling } = await import("../src/lib/pedidos/bling.js");
-const { statusDoPedido, statusDoEnvio, situacaoDoPedido, condicaoDaSituacao, ehPedidoSoDeServico, SITUACOES } = await import("../src/lib/pedidos/status.js");
+const { statusDoPedido, statusDoEnvio, situacaoDoPedido, condicaoDaSituacao, ehPedidoSoDeServico, ONDE_SO_SERVICO, SITUACOES } = await import("../src/lib/pedidos/status.js");
 const { clienteDoPedido } = await import("../src/lib/pedidos/cliente.js");
 const { custoCongeladoDoProduto, casarItens } = await import("../src/lib/pedidos/itens.js");
 const { parcelasDaEstimativa, parcelasDoReal, devolvido, lucroDivergente, lucroFechado, estimativaValida, estimativaPelasContas, divergenciaAceitaVale } = await import("../src/lib/pedidos/lucro.js");
@@ -571,6 +571,17 @@ try {
       // O servico sem custo: lucro = o valor da linha (1).
       conferir("metricas: lucro do servico = valor - custo", Math.round((comLucro.servicos.lucro - (antes.lucro ?? 0)) * 100) / 100 >= 1, true);
       await prisma.pedidoDeVenda.delete({ where: { id: pedidoServico.id } });
+      // O filtro do banco (08/12/2026, PV310): item sem custo (`custoOrigem` NULL) NAO e servico. O `every` com OR deixava
+      // passar o NULL e a venda do ML a enviar aparecia "Concluido".
+      const soServico = await novoPedido("ZZ-PED-24", "13:30", [{ produtoId: sv.id, quantidade: 1 }]);
+      const servicoPeloItem = await prisma.pedidoDeVenda.create({ data: { origem: "BLING", canal: "BLING", idExterno: "ZZ-PED-25", numero: "ZZ-PED-25", dataDaVenda: new Date("2026-11-04T13:40:00-03:00"), atualizadoNaOrigemEm: new Date(), statusDaOrigem: "Em andamento", status: "PAGO", enderecoDeEntrega: {}, pagamento: [], envio: {}, historico: [], totalProdutos: 1, desconto: 0, freteCobrado: 0, total: 1, itens: { create: [{ ordem: 0, produtoId: null, titulo: "x", quantidade: 1, precoUnitario: 1, desconto: 0, total: 1, custoOrigem: "servico" }] } } });
+      const foraDoRise = await novoPedido("ZZ-PED-26", "13:50", [{ produtoId: null, quantidade: 1 }]);
+      const ids = [pedidoAntigo.id, pedidoNovo.id, soServico.id, servicoPeloItem.id, foraDoRise.id];
+      const casados = new Set((await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids }, ...ONDE_SO_SERVICO }, select: { id: true } })).map((p) => p.id));
+      conferir("filtro so de servico: sem custo nao, servico pelo produto e pelo item sim", ids.map((id) => casados.has(id)), [false, false, true, true, false]);
+      const naoServico = new Set((await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids }, NOT: ONDE_SO_SERVICO }, select: { id: true } })).map((p) => p.id));
+      conferir("filtro so de servico: o NOT e o complemento exato", ids.map((id) => naoServico.has(id)), [true, true, false, false, true]);
+      await prisma.pedidoDeVenda.deleteMany({ where: { id: { in: [soServico.id, servicoPeloItem.id, foraDoRise.id] } } });
     }
     const r1 = await calcularPecas(prisma, pedidoAntigo);
     conferir("primeiro pedido tem", [r1.falta, r1.pecas[0].disponivel, r1.pecas[0].falta], [false, 3, 0]);

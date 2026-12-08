@@ -87,7 +87,13 @@ export const SITUACOES = ["EM_ABERTO", "AGUARDANDO_PAGAMENTO", "AGUARDANDO_PECAS
  * (`custoCongeladoDoProduto`, o produto com a chave Servico). O `where` do Prisma e a regra da linha (`ehPedidoSoDeServico`)
  * dizem a mesma coisa.
  */
-export const ONDE_SO_SERVICO = Object.freeze({ itens: { some: {}, every: { OR: [{ custoOrigem: "servico" }, { produto: { servico: true } }] } } });
+// Escrito como "nenhum item que NAO e servico", e nao como `every: { OR: [...] }`: o `every` vira um NOT EXISTS, e com
+// `custoOrigem` NULL (produto sem custo) a comparacao da NULL, o NOT de NULL nao recusa o item e o pedido passava por
+// "so de servico" (PV310 do ML, fonte sem custo, aparecia "Concluido" ainda a enviar; 08/12/2026). Aqui cada NULL e tratado.
+const ITEM_QUE_NAO_E_SERVICO = Object.freeze({
+  AND: [{ OR: [{ custoOrigem: null }, { custoOrigem: { not: "servico" } }] }, { OR: [{ produto: { is: null } }, { produto: { is: { servico: false } } }] }],
+});
+export const ONDE_SO_SERVICO = Object.freeze({ itens: { some: {}, none: ITEM_QUE_NAO_E_SERVICO } });
 export const ehPedidoSoDeServico = (itens) => Array.isArray(itens) && itens.length > 0 && itens.every((item) => item?.custoOrigem === "servico" || item?.produto?.servico === true);
 
 export const TEXTO_DA_SITUACAO = {
