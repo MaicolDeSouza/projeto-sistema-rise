@@ -24,8 +24,13 @@ no dia da volta.
 `attributes` leva o prefixo `body.` (`body.id,body.sale_terms`); sem ele vem só o `id`. `GET /items?ids=` deu 403
 `ResourceDeprecated`. Candidatos ao teste real: MLB1909553964 (comum, 0 vendas) e MLB2194675985 (catálogo, 0 vendas).
 
-**Não medido:** se o ML aceita o prazo em anúncio de catálogo; a data-limite de postagem (`sla`) de uma venda real com
-prazo. O primeiro é medido na tarefa de teste antes de ligar; o segundo, na 1ª venda das férias (aviso no Telegram).
+**Medido em 08/12/2026 (escrita real, com o ok do dono, trava só na linha de comando):** `PUT /items/{id}` com
+`MANUFACTURING_TIME` "3 dias" deu 200 no MLB1909553964 (comum) e no MLB2194675985 (**catálogo: o ML aceita o prazo**); a
+releitura trouxe o termo e a garantia (`WARRANTY_TYPE`/`WARRANTY_TIME`) igual. Tirar (`value_id` e `value_name` nulos) deu
+200 nos dois e o termo sumiu. Os dois anúncios seguiram `active`. Nada a mudar na rotina.
+
+**Não medido:** a data-limite de postagem (`sla`) de uma venda real com prazo: fica para a 1ª venda das férias (aviso no
+Telegram).
 
 ## Como funciona
 
