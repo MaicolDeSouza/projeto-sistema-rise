@@ -67,6 +67,8 @@ export async function lerPropostaParaCliente({ numero }, { pode }) {
       total: totalDoItem(i),
       prazo: textoDoPrazo(i),
       observacao: i.observacao,
+      // Interno como as observacoes internas: quem le a proposta precisa ver o link para nao o perder ao trocar os itens.
+      linkDeCompra: i.linkDeCompra ?? null,
       ...(veCusto ? { custoUnitario: i.custoUnitario } : {}),
     })),
     totais: veCusto ? p.totais : { subtotal: p.totais.subtotal, desconto: p.totais.desconto, frete: p.totais.frete, total: p.totais.total },

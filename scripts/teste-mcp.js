@@ -1881,6 +1881,38 @@ try {
     );
     const mudada = lerJson(await chamar("gravarPropostaParaCliente", { numero: proposta.numero, itens: [{ sku: "ZZ-MCP-SV", quantidade: 2, descontoPercentual: 30 }], confirmo: true }));
     conferir("gravarPropostaParaCliente com numero troca os itens", [mudada.total, await prisma.itemDaPropostaParaCliente.count({ where: { propostaId: gravada?.id } })], [140, 1]);
+
+    // O link de compra (08/12/2026): trocar o avulso pelo produto do Rise apagava o link sem aviso (propostas 2031 a 2034).
+    const linkDoItem = async () => (await prisma.itemDaPropostaParaCliente.findMany({ where: { propostaId: gravada?.id }, orderBy: { ordem: "asc" } })).map((item) => item.linkDeCompra);
+    await chamar("gravarPropostaParaCliente", {
+      numero: proposta.numero,
+      itens: [{ descricao: "ZZ avulso", descricaoCliente: "Fresa do cliente", quantidade: 1, precoUnitario: 10, linkDeCompra: "https://exemplo.com/fresa" }],
+      confirmo: true,
+    });
+    conferir("o avulso grava o link de compra passado", await linkDoItem(), ["https://exemplo.com/fresa"]);
+    const previaTroca = lerJson(await chamar("gravarPropostaParaCliente", { numero: proposta.numero, itens: [{ sku: "ZZ-MCP-SV", descricaoCliente: "Fresa do cliente", quantidade: 1 }] }));
+    conferir(
+      "a previa da troca mostra o link herdado e avisa",
+      [previaTroca.itens?.[0]?.linkDeCompra, previaTroca.avisos?.some((aviso) => aviso.includes("mantém o link de compra"))],
+      ["https://exemplo.com/fresa", true],
+    );
+    await chamar("gravarPropostaParaCliente", { numero: proposta.numero, itens: [{ sku: "ZZ-MCP-SV", descricaoCliente: "Fresa do cliente", quantidade: 1 }], confirmo: true });
+    conferir("trocar o avulso pelo produto mantem o link de compra", await linkDoItem(), ["https://exemplo.com/fresa"]);
+    conferir("lerPropostaParaCliente mostra o link de compra", lerJson(await chamar("lerPropostaParaCliente", { numero: proposta.numero })).itens?.[0]?.linkDeCompra, "https://exemplo.com/fresa");
+    await chamar("gravarPropostaParaCliente", { numero: proposta.numero, itens: [{ sku: "ZZ-MCP-SV", quantidade: 2, descontoPercentual: 30, linkDeCompra: "" }], confirmo: true });
+    conferir('linkDeCompra "" tira o link', await linkDoItem(), [null]);
+    const { herdarLinksDeCompra } = await import("../src/lib/mcp/propostasParaClienteEscrita.js");
+    const novosItens = [{ codigoInterno: "B" }, { descricaoCliente: "outra" }, { codigoInterno: "X", linkDeCompra: "https://novo" }];
+    const herdados = herdarLinksDeCompra(novosItens, [
+      { descricaoCliente: "x", codigoInterno: "A", linkDeCompra: "https://a" },
+      { descricaoCliente: "y", codigoInterno: "B", linkDeCompra: "https://b" },
+      { descricaoCliente: "z", codigoInterno: "C", linkDeCompra: "https://c" },
+    ]);
+    conferir(
+      "herdar o link: pelo codigo, senao pela posicao livre, e o passado vale",
+      [herdados, novosItens.map((item) => item.linkDeCompra)],
+      [1, ["https://b", null, "https://novo"]],
+    );
     const previaSituacao = lerJson(await chamar("mudarSituacaoDaProposta", { numero: proposta.numero, para: "APROVADA" }));
     conferir("mudarSituacaoDaProposta sem confirmo nao muda", [previaSituacao.previa, previaSituacao.para, (await prisma.propostaParaCliente.findUnique({ where: { numero: proposta.numero } }))?.situacao], [true, "Aprovada", "RASCUNHO"]);
     conferir("recusar sem motivo e recusado", erroDe(await chamar("mudarSituacaoDaProposta", { numero: proposta.numero, para: "RECUSADA" }))?.includes("motivo"), true);

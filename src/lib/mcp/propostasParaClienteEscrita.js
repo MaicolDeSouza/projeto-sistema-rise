@@ -44,6 +44,8 @@ async function montarItens(itens) {
       prontaEntrega: !(prazo > 0),
       prazoDiasUteis: prazo > 0 ? prazo : null,
       observacao: item.observacao ?? null,
+      // undefined = herda o link do item que este substitui (herdarLinksDeCompra); "" = tira o link.
+      linkDeCompra: item.linkDeCompra,
     };
     if (item.sku) {
       const achado = await acharProdutoPorSku(item.sku, { id: true, sku: true, blingId: true });
@@ -71,6 +73,39 @@ async function montarItens(itens) {
     }
   }
   return montados;
+}
+
+const textoLimpo = (valor) => String(valor ?? "").trim().toLowerCase();
+
+/**
+ * Os itens passados TROCAM os da proposta, e o "Link de compra" (so no Rise) nao vinha na conversa: em 08/12/2026 trocar os
+ * avulsos das propostas 2031 a 2034 pelos produtos cadastrados apagou 10 links do AliExpress sem aviso. O item que nao diz
+ * o link herda o do item que ele substitui: o de mesma descricao do cliente, senao o de mesmo codigo, senao o da mesma
+ * posicao (cada antigo uma vez so). Devolve quantos herdaram, para a previa dizer.
+ */
+export function herdarLinksDeCompra(novos, antigos) {
+  const livres = antigos.map((item, posicao) => ({ item, posicao, usado: false }));
+  const pegar = (achar) => {
+    const achado = livres.find((antigo) => !antigo.usado && achar(antigo));
+    if (achado) achado.usado = true;
+    return achado?.item;
+  };
+  // Primeiro os casamentos fortes de todos os itens, so depois a posicao: senao a posicao de um tomaria o antigo de outro.
+  const pares = novos.map((novo) => {
+    if (novo.linkDeCompra !== undefined) return null;
+    const descricao = textoLimpo(novo.descricaoCliente);
+    return pegar(({ item }) => descricao && textoLimpo(item.descricaoCliente) === descricao)
+      ?? pegar(({ item }) => novo.codigoInterno && textoLimpo(item.codigoInterno) === textoLimpo(novo.codigoInterno))
+      ?? null;
+  });
+  let herdados = 0;
+  novos.forEach((novo, indice) => {
+    if (novo.linkDeCompra !== undefined) return;
+    const antigo = pares[indice] ?? pegar(({ posicao }) => posicao === indice);
+    novo.linkDeCompra = antigo?.linkDeCompra || null;
+    if (novo.linkDeCompra) herdados += 1;
+  });
+  return herdados;
 }
 
 const semMarcas = (item) => Object.fromEntries(Object.entries(item).filter(([chave]) => !chave.startsWith("_")));
@@ -114,6 +149,7 @@ function resumoDaEntrada(entrada, { veCusto }) {
     precoUnitario: Number(item.precoUnitario),
     descontoPercentual: Number(item.descontoPercentual ?? 0),
     total: totalDoItem({ quantidade: Number(item.quantidade), precoUnitario: Number(item.precoUnitario), descontoPercentual: Number(item.descontoPercentual ?? 0) }),
+    ...(item.linkDeCompra ? { linkDeCompra: item.linkDeCompra } : {}),
   }));
   const totais = totaisDaProposta({
     itens: entrada.itens.map((item) => ({ ...item, quantidade: Number(item.quantidade), precoUnitario: Number(item.precoUnitario), descontoPercentual: Number(item.descontoPercentual ?? 0), custoUnitario: item.custoUnitario })),
@@ -153,6 +189,7 @@ export async function gravarPropostaParaCliente(argumentos, { pode, usuario }) {
 
   const cliente = argumentos.cliente ? await clienteDaConversa(argumentos) : null;
   const montados = itens ? await montarItens(itens) : null;
+  const linksHerdados = montados ? herdarLinksDeCompra(montados, atual?.itens ?? []) : 0;
   // Proposta nova: o formulario de uma em branco com os padroes que `criarProposta` grava (validade de 15 dias).
   const base = atual ? formularioDaProposta(atual) : formularioDaProposta({ itens: [], validadeAte: validadePadrao(hojeEmSaoPaulo()), parcelas: 1 });
   const entrada = aplicar(base, argumentos, cliente, montados);
@@ -166,6 +203,7 @@ export async function gravarPropostaParaCliente(argumentos, { pode, usuario }) {
     else if (!item._noBling) avisos.push(`${item._sku} não tem cadastro no Bling: o pedido de venda vai recusar.`);
   }
   if (numero && montados) avisos.push(`Os itens da proposta ${numero} serão TROCADOS pelos desta lista.`);
+  if (linksHerdados) avisos.push(`${linksHerdados} ${linksHerdados === 1 ? "item mantém" : "itens mantêm"} o link de compra do item que substituem.`);
 
   const resumo = {
     proposta: numero ?? "nova",
@@ -252,6 +290,7 @@ const ITEM = z.object({
   codigoCliente: TEXTO(100).optional(),
   prazoDiasUteis: z.number().int().min(0).max(3650).optional().describe("Vazio ou 0 = pronta entrega"),
   observacao: TEXTO(2000).optional(),
+  linkDeCompra: TEXTO(1000).optional().describe('Onde comprar o item (só no Rise, nunca no PDF). Sem ele, mantém o link do item que este substitui; "" tira'),
 });
 
 export const FERRAMENTAS_DE_PROPOSTAS_ESCRITA = [
