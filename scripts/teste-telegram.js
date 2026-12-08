@@ -807,6 +807,9 @@ try {
 
     // A rotina: domingo 20:30 manda uma vez, na segunda nao repete, e o tipo desmarcado nao manda.
     await prisma.avisoTelegram.updateMany({ where: { chatId: { startsWith: "zz-tg-" }, enviadoEm: null }, data: { enviadoEm: new Date() } });
+    // As rodadas de antes usam o relogio de verdade: rodando no domingo depois das 20h ou na segunda (06 e 07/12/2026, o
+    // domingo fixo daqui), elas ja deixam o relatorio deste mesmo domingo gravado e o envio abaixo nao sairia.
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: "produtos-parados:" }, chatId: { startsWith: "zz-tg-" } } });
     const soParados = (ligado) => ({ telegram: { ligado: true, avisos: Object.fromEntries(TODOS.map((tipo) => [tipo, ligado && tipo === "produtosParados"])) } });
     await gravarConfiguracao(soParados(true), { usuario: "zz-tg-admin" });
     const falsoP = criarTelegramFalso();
