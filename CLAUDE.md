@@ -7530,8 +7530,11 @@ migration `20261202_etiquetas_de_estoque` (tabelas `LoteDeEstoque`, `Saquinho`, 
   Reflexivo travado, e a calibração cuspia etiquetas); o ribbon de tinta para fora sai **por baixo** do rolo de trás (ao
   contrário, tudo sai em branco, até o auto teste); e o rolo **centralizado** nas guias (deslocado, a etiqueta da direita
   passa dos 104 mm da cabeça). A chave do programa foi gerada no PC (só o hash foi à VPS). **Ainda não medido:** a leitura
-  do Code 128 de 6,5 mm e do QR com celular de verdade. A tarefa do Agendador "Sistema Rise - Impressão" (subir o programa
-  com o Windows) não foi criada: pede o ok do dono.
+  do Code 128 de 6,5 mm e do QR com celular de verdade. **Tarefa do Agendador "Sistema Rise - Impressão"** criada em
+  09/12/2026 ("Sim, criar" do dono): no logon do usuário, `powershell -WindowStyle Hidden` roda `node
+  scripts\impressao-pc.js` na pasta do projeto, com o log em `dados\logs\impressao-pc.log` (o `[Console]::OutputEncoding`
+  em UTF-8 é o que deixa os acentos certos no log), sem limite de tempo, religando a cada 1 min se cair (999 vezes) e sem
+  segunda cópia (`IgnoreNew`).
 - **NO AR desde 03.12.2026.170** (deploy de outra sessão), com o lote 1 gravado na VPS no mesmo dia ("pode rodar" do dono):
   1.115 lotes INICIAL, 76.534 peças. O 100101 já tinha um lote 1 manual de teste (1 peça); virou o INICIAL de 37 peças.
 - **Impressora com ribbon (03/12/2026, pedido do dono: "Irei mudar a impressora para usar a impressora com Ribbon, para que
