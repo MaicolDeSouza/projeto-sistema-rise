@@ -307,6 +307,26 @@ conferir("peso bruto = soma + 15% e volume = soma + 250% de acomodacao", A.autom
 conferir("acomodacao informada vale so para o volume", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }], 0.15, 1), { pesoBrutoKg: 23, volumeM3: 0.02 });
 conferir("acomodacao invalida cai no padrao", A.automaticosDosItens([{ quantidade: 10, pesoKg: 2, volumeSistemaM3: 0.001 }], 0.15, -1).volumeM3, 0.035);
 conferir("percentual invalido cai no padrao", A.automaticosDosItens([{ quantidade: 1, pesoKg: 100 }], -1).pesoBrutoKg, 115);
+// Medida COM embalagem do cadastro (09/12/2026): o item fica fora dos % de embalagem e de acomodacao.
+const embaladoZz = { quantidade: 10, pesoKg: 2, pesoEmbalado: true, volumeSistemaM3: 0.001, volumeEmbalado: true };
+conferir("item embalado: peso e volume entram como estao", A.automaticosDosItens([embaladoZz]), { pesoBrutoKg: 20, volumeM3: 0.01 });
+// 20 + 10 x 1,15 = 31,5 kg; 0,01 + 0,02 x 3,5 = 0,08 m3
+conferir("carga mista: so o item nu ganha os %", A.automaticosDosItens([embaladoZz, { quantidade: 10, pesoKg: 1, volumeSistemaM3: 0.002 }]), { pesoBrutoKg: 31.5, volumeM3: 0.08 });
+conferir("so o peso embalado: o volume segue com a acomodacao", A.automaticosDosItens([{ ...embaladoZz, volumeEmbalado: false }]), { pesoBrutoKg: 20, volumeM3: 0.035 });
+conferir("so o volume embalado: o peso segue com os 15%", A.automaticosDosItens([{ ...embaladoZz, pesoEmbalado: false }]), { pesoBrutoKg: 23, volumeM3: 0.01 });
+conferir("volume digitado na linha do item embalado ganha a acomodacao", A.automaticosDosItens([{ ...embaladoZz, volumeM3: 0.01 }]).volumeM3, 0.035);
+// 10 kg em 0,01 m3 embalado; os 5 kg sem medida sao estimados na mesma proporcao (0,005), sem acomodacao por cima.
+conferir("estimado pelo peso segue a proporcao dos medidos", A.automaticosDosItens([{ ...embaladoZz, pesoKg: 1 }, { quantidade: 5, pesoKg: 1 }]).volumeM3, 0.015);
+conferir("volumesDosItens marca o embalado (e so ele)", A.volumesDosItens([{ quantidade: 2, pesoKg: 1, volumeSistemaM3: 0.001, volumeEmbalado: true }, { quantidade: 2, pesoKg: 1, volumeSistemaM3: 0.001 }]), [
+  { valor: 0.002, origem: "CADASTRO", embalado: true },
+  { valor: 0.002, origem: "CADASTRO" },
+]);
+conferir("simulacao: o que o item embalado tira e o que ele pos", [A.pesoComEmbalagem([embaladoZz], 0.15), A.volumeComAcomodacao([embaladoZz], 2.5)], [20, 0.01]);
+// O peso digitado por cima do embalado (ambar) volta a ganhar o %: a marca e do numero do sistema, nao do digitado.
+const itEmbalado = F.itemParaFormulario({ id: "e", descricao: "x", quantidade: 1, precoUsd: 1, pesoKg: 0.12, pesoSistemaKg: 0.12, pesoEmbalado: true, volumeSistemaM3: 0.0001, volumeEmbalado: true, origemAliquotas: "TABELA" });
+conferir("formulario: as marcas vao para a conta e para o Salvar", [F.itemParaConta(itEmbalado, tabZz).pesoEmbalado, F.itemParaConta(itEmbalado, tabZz).volumeEmbalado, F.itemParaEnvio(itEmbalado, 0).pesoEmbalado, F.itemParaEnvio(itEmbalado, 0).volumeEmbalado], [true, true, true, true]);
+conferir("formulario: peso digitado por cima do embalado perde a marca na conta", F.itemParaConta({ ...itEmbalado, pesoKg: "0,2" }, tabZz).pesoEmbalado, false);
+conferir("formulario: item sem medida embalada nao tem marca", [F.itemParaConta(itZz, tabZz).pesoEmbalado, F.itemParaConta(itZz, tabZz).volumeEmbalado], [false, false]);
 conferir(
   "cenario: manual fica, automatico segue os itens",
   [A.cenarioComAutomaticos({ pesoBrutoKg: 50, pesoBrutoManual: true, volumeM3: 9, volumeManual: false }, { pesoBrutoKg: 23, volumeM3: 1 })].map((c) => [c.pesoBrutoKg, c.volumeM3])[0],
@@ -667,6 +687,22 @@ try {
     const comFator = await banco.lerEstudo((await banco.criarEstudoDoPedido(pedidoZz.id, { cotacao: cot5 })).id);
     conferir("pedido em caixas: peso do item = peso x fator", comFator.itens[0].pesoKg, 0.5);
     conferir("lista do fornecedor: peso do item = peso x fator do vinculo", (await banco.buscarNaListaDoFornecedor({ fornecedorId: fornZz.id, busca: "arduino" }))[0].pesoKg, 0.4);
+    // Medida COM embalagem no cadastro (09/12/2026): vale no lugar da peca nua, marca o item e a conta nao soma os %.
+    conferir("sem medida embalada no cadastro: item sem as marcas", [comFator.itens[0].pesoEmbalado, comFator.itens[0].volumeEmbalado], [false, false]);
+    await prisma.produto.update({ where: { id: prodA.id }, data: { pesoEmbaladoKg: 0.12, comprimentoEmbaladoCm: 10, larguraEmbaladaCm: 5, alturaEmbaladaCm: 2 } });
+    const comEmbalagem = await banco.lerEstudo((await banco.criarEstudoDoPedido(pedidoZz.id, { cotacao: cot5 })).id);
+    const itEmb = comEmbalagem.itens[0];
+    // 0,12 kg x 5 = 0,6; 10 x 5 x 2 cm = 0,0001 m3 x 5 = 0,0005
+    conferir("medida embalada: peso e volume x fator do pedido, com as marcas", [itEmb.pesoKg, itEmb.pesoSistemaKg, itEmb.pesoEmbalado, itEmb.volumeSistemaM3, itEmb.volumeEmbalado], [0.6, 0.6, true, 0.0005, true]);
+    const brutoEsperado = Math.round(comEmbalagem.itens.reduce((s, i) => s + (i.pesoKg ?? 0) * i.quantidade * (i.pesoEmbalado ? 1 : 1.15), 0) * 1000) / 1000;
+    conferir("cenario do estudo: o item embalado entra sem os 15%", [comEmbalagem.cenariosConta.length > 0, ...new Set(comEmbalagem.cenariosConta.map((c) => c.pesoBrutoKg))], [true, brutoEsperado]);
+    const daLista = (await banco.buscarNaListaDoFornecedor({ fornecedorId: fornZz.id, busca: "arduino" }))[0];
+    conferir("lista do fornecedor: medida embalada x fator do vinculo, com as marcas", [daLista.pesoKg, daLista.pesoEmbalado, daLista.volumeSistemaM3, daLista.volumeEmbalado], [0.48, true, 0.0004, true]);
+    // So o peso embalado: o volume volta a ser o da peca nua (aqui, sem medida nenhuma) e so o peso fica marcado.
+    await prisma.produto.update({ where: { id: prodA.id }, data: { comprimentoEmbaladoCm: null } });
+    const soPeso = (await banco.buscarNaListaDoFornecedor({ fornecedorId: fornZz.id, busca: "arduino" }))[0];
+    conferir("so o peso embalado no cadastro: volume sem marca", [soPeso.pesoEmbalado, soPeso.volumeSistemaM3, soPeso.volumeEmbalado], [true, null, false]);
+    await prisma.produto.update({ where: { id: prodA.id }, data: { pesoEmbaladoKg: null, larguraEmbaladaCm: null, alturaEmbaladaCm: null } });
     // Valor nulo na lista nao e US$ 0: segue o mesmo caminho de "sem preco" do pedido.
     await prisma.produtoColetado.update({ where: { id: colA.id }, data: { precoNormal: null, precoOriginal: { moeda: "USD", valor: null } } });
     await prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: pedidoZz.id, produtoId: prodA.id }, data: { precoUnitario: null } });

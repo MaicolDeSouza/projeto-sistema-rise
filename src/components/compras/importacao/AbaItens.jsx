@@ -282,7 +282,13 @@ export default function AbaItens({ f, mudar, tabela, taxa, itensConta, fornecedo
                       onBlur={() => soltarPeso(item)}
                       aria-label="Peso unitário em kg"
                       inputMode="decimal"
-                      title={item.pesoSistemaKg !== null ? `Peso do sistema: ${emTexto(item.pesoSistemaKg)} kg` : digitado ? "Peso digitado (o sistema não tem peso para este item)" : undefined}
+                      title={
+                        item.pesoSistemaKg !== null
+                          ? `Peso do sistema${item.pesoEmbalado ? ", com embalagem (fica fora do % de embalagem)" : ""}: ${emTexto(item.pesoSistemaKg)} kg`
+                          : digitado
+                            ? "Peso digitado (o sistema não tem peso para este item)"
+                            : undefined
+                      }
                       className={`${celula} text-right tabular-nums ${digitado ? DIGITADO : ""}`}
                     />
                   </td>
@@ -303,7 +309,9 @@ export default function AbaItens({ f, mudar, tabela, taxa, itensConta, fornecedo
                           : volume.origem === "ESTIMADO"
                             ? "Sem medidas no cadastro: estimado pelo peso"
                             : volume.origem === "CADASTRO"
-                              ? "Quantidade × medidas do cadastro"
+                              ? volume.embalado
+                                ? "Quantidade × medidas com embalagem do cadastro (fica fora do % de acomodação)"
+                                : "Quantidade × medidas do cadastro"
                               : "Sem medidas nem peso para estimar"
                       }
                       className={`${celula} text-right tabular-nums ${volumeDigitado ? DIGITADO : volume.origem === "ESTIMADO" ? "text-suave" : ""}`}
@@ -427,6 +435,8 @@ export default function AbaItens({ f, mudar, tabela, taxa, itensConta, fornecedo
                   pesoKg: a.pesoKg ?? null,
                   pesoSistemaKg: a.pesoKg ?? null,
                   volumeSistemaM3: a.volumeSistemaM3 ?? null,
+                  pesoEmbalado: Boolean(a.pesoEmbalado),
+                  volumeEmbalado: Boolean(a.volumeEmbalado),
                   origemAliquotas: "TABELA",
                 }),
                 // A foto da lista, para o item sem vinculo (o com vinculo usa a do Rise). So tela: nao vai ao Salvar.

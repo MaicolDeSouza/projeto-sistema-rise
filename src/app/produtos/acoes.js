@@ -548,6 +548,13 @@ const ProdutoSchema = z.object({
   alturaCm: decimal(),
   larguraCm: decimal(),
   comprimentoCm: decimal(),
+  // A peca com a embalagem em que chega (09/12/2026): so o estudo de importacao le. Sem comparar com a peca nua de cima:
+  // o dono informa o que mediu. `optional`: quem monta o formulario por codigo (testes, clone antigo) nao manda estes
+  // campos, e sem ele o campo ausente seria recusado; ausente nao mexe no que esta gravado.
+  pesoEmbaladoKg: decimal().optional(),
+  alturaEmbaladaCm: decimal().optional(),
+  larguraEmbaladaCm: decimal().optional(),
+  comprimentoEmbaladoCm: decimal().optional(),
 
   estoqueMinimo: opcional(z.coerce.number().int().min(0)),
   estoqueMaximo: opcional(z.coerce.number().int().min(0)),

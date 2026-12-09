@@ -59,6 +59,9 @@ export function itemParaFormulario(item, tabela) {
     pesoSistemaKg: item.pesoSistemaKg ?? null,
     volume: emTexto(item.volumeM3),
     volumeSistemaM3: item.volumeSistemaM3 ?? null,
+    // O peso / o volume do sistema sao os da peca COM embalagem do cadastro (09/12/2026): ficam fora dos % do cenario.
+    pesoEmbalado: Boolean(item.pesoEmbalado),
+    volumeEmbalado: Boolean(item.volumeEmbalado),
     st: Boolean(item.st),
     // Riscado no Comparativo ("Sem"), gravado no Salvar (Opcao 1 do dono, 06/12/2026).
     simulado: Boolean(item.simulado),
@@ -164,6 +167,9 @@ export function itemParaConta(item, tabela) {
     pesoKg: lerNumeroBrasileiro(item.pesoKg),
     volumeM3: embranco(item.volume) ? null : lerNumeroBrasileiro(item.volume),
     volumeSistemaM3: item.volumeSistemaM3 ?? null,
+    // Fora do % de embalagem so enquanto o peso for o embalado do cadastro; digitado por cima (ambar), volta a ganhar o %.
+    pesoEmbalado: Boolean(item.pesoEmbalado) && !embranco(item.pesoKg) && !pesoDigitado(item),
+    volumeEmbalado: Boolean(item.volumeEmbalado),
     // NCM vazio ou fora da tabela, sem aliquota digitada: o 0% nao e de verdade (aviso "sem aliquota").
     semAliquota: origemDasAliquotas(item, tabela) === "SEM_NCM",
     ...Object.fromEntries(ALIQUOTAS.map(([campo]) => [campo, aliquotaEmFracao(item, campo, tabela)])),
@@ -193,6 +199,8 @@ export function itemParaEnvio(item, indice) {
     pesoSistemaKg: item.pesoSistemaKg ?? null,
     volumeM3: embranco(item.volume) ? null : numeroObrigatorio(item.volume, `O volume do item ${n} precisa ser um número, como 0,0125.`),
     volumeSistemaM3: item.volumeSistemaM3 ?? null,
+    pesoEmbalado: Boolean(item.pesoEmbalado),
+    volumeEmbalado: Boolean(item.volumeEmbalado),
     st: item.st,
     simulado: Boolean(item.simulado),
     mva: embranco(item.mva) ? 0 : percentualParaFracao(numeroObrigatorio(item.mva, `O MVA do item ${n} precisa ser um número, como 40.`)),

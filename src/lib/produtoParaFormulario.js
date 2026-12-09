@@ -101,6 +101,11 @@ export async function carregarProdutoParaFormulario(id) {
     alturaCm: registro.alturaCm ? Number(registro.alturaCm) : "",
     larguraCm: registro.larguraCm ? Number(registro.larguraCm) : "",
     comprimentoCm: registro.comprimentoCm ? Number(registro.comprimentoCm) : "",
+    // A peca com a embalagem em que chega (09/12/2026), para o estudo de importacao.
+    pesoEmbaladoKg: registro.pesoEmbaladoKg ? Number(registro.pesoEmbaladoKg) : "",
+    alturaEmbaladaCm: registro.alturaEmbaladaCm ? Number(registro.alturaEmbaladaCm) : "",
+    larguraEmbaladaCm: registro.larguraEmbaladaCm ? Number(registro.larguraEmbaladaCm) : "",
+    comprimentoEmbaladoCm: registro.comprimentoEmbaladoCm ? Number(registro.comprimentoEmbaladoCm) : "",
     ativo: registro.ativo,
     servico: registro.servico ?? false,
     // Insumo (03/12/2026): a chave, o tipo e os campos do tipo; no produto comum, o saquinho padrao dele.

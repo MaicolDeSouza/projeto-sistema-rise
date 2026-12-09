@@ -222,7 +222,7 @@ export default function AbaCenario({
                 className={`${campo} text-right tabular-nums ${cenario.pesoBrutoManual ? DIGITADO : ""}`}
               />
             </Campo>
-            <Campo rotulo="+ % emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso dos itens. Vale para os 3 cenários.">
+            <Campo rotulo="+ % emb." ajuda="Acréscimo de embalagem (caixas, paletes) sobre o peso dos itens. Vale para os 3 cenários. O item com peso com embalagem no cadastro fica de fora.">
               <input value={percentualEmbalagem} onChange={(e) => aoMudarPercentual(e.target.value)} inputMode="decimal" placeholder="15" className={`${campo} text-right tabular-nums`} />
             </Campo>
           </div>
@@ -239,7 +239,7 @@ export default function AbaCenario({
                 className={`${campo} text-right tabular-nums ${cenario.volumeManual ? DIGITADO : ""}`}
               />
             </Campo>
-            <Campo rotulo="+ % acom." ajuda="Acomodação: quanto o volume embarcado passa do volume das peças (saquinhos, caixas e folga). 250% = 3,5 vezes a medida das peças. Vale para os 3 cenários; troque pelo volume do packing list quando tiver.">
+            <Campo rotulo="+ % acom." ajuda="Acomodação: quanto o volume embarcado passa do volume das peças (saquinhos, caixas e folga). 250% = 3,5 vezes a medida das peças. Vale para os 3 cenários; troque pelo volume do packing list quando tiver. O item com medidas com embalagem no cadastro fica de fora.">
               <input value={percentualAcomodacao} onChange={(e) => aoMudarAcomodacao(e.target.value)} inputMode="decimal" placeholder="250" className={`${campo} text-right tabular-nums`} />
             </Campo>
           </div>

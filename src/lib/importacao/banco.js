@@ -137,6 +137,10 @@ function itemParaConta(i) {
     pesoKg: num(i.pesoKg),
     volumeM3: num(i.volumeM3),
     volumeSistemaM3: num(i.volumeSistemaM3),
+    // Fora do % de embalagem so enquanto o peso da linha for o embalado que veio do cadastro: digitado por cima, volta a
+    // ganhar o % (a mesma regra do ambar da tela, `pesoDigitado`).
+    pesoEmbalado: Boolean(i.pesoEmbalado) && i.pesoKg !== null && i.pesoSistemaKg !== null && Math.abs(num(i.pesoKg) - num(i.pesoSistemaKg)) < 1e-9,
+    volumeEmbalado: Boolean(i.volumeEmbalado),
     ii: num(i.ii),
     ipi: num(i.ipi),
     pis: num(i.pis),
@@ -298,6 +302,9 @@ function prepararItem(bruto, n, tabela) {
     pesoSistemaKg,
     volumeM3,
     volumeSistemaM3,
+    // A marca so vale junto do numero do sistema a que ela se refere.
+    pesoEmbalado: Boolean(bruto.pesoEmbalado) && pesoSistemaKg !== null,
+    volumeEmbalado: Boolean(bruto.volumeEmbalado) && volumeSistemaM3 !== null,
     ...dado,
     origemAliquotas,
     st: Boolean(bruto.st),
@@ -564,7 +571,29 @@ function volumePorUnidadeDoFornecedor(produto, item) {
   return Math.round(((a * l * c) / 1e6) * fatorDoItem(item) * 1e10) / 1e10;
 }
 
-const MEDIDAS = { alturaCm: true, larguraCm: true, comprimentoCm: true };
+const MEDIDAS = { alturaCm: true, larguraCm: true, comprimentoCm: true, pesoEmbaladoKg: true, alturaEmbaladaCm: true, larguraEmbaladaCm: true, comprimentoEmbaladoCm: true };
+
+/**
+ * Peso e volume do item do estudo pelo cadastro do produto, por unidade do fornecedor (x fator). A medida COM embalagem
+ * (pedido do dono em 09/12/2026) vale no lugar da peca nua e marca o item, para a conta nao somar os % de embalagem e de
+ * acomodacao em cima dela. Peso e volume sao independentes: so o peso embalado preenchido marca so o peso. So le o Produto.
+ */
+function medidasDoCadastro(produto, item) {
+  const embalado = num(produto?.pesoEmbaladoKg);
+  const pesoEmbalado = embalado !== null && embalado > 0;
+  const pesoKg = pesoPorUnidadeDoFornecedor(pesoEmbalado ? embalado : num(produto?.pesoKg), item);
+  const volumeEmbalado = volumePorUnidadeDoFornecedor(
+    { alturaCm: produto?.alturaEmbaladaCm, larguraCm: produto?.larguraEmbaladaCm, comprimentoCm: produto?.comprimentoEmbaladoCm },
+    item,
+  );
+  return {
+    pesoKg,
+    pesoSistemaKg: pesoKg,
+    pesoEmbalado: pesoEmbalado && pesoKg !== null,
+    volumeSistemaM3: volumeEmbalado ?? volumePorUnidadeDoFornecedor(produto, item),
+    volumeEmbalado: volumeEmbalado !== null,
+  };
+}
 
 const semCodigo = (c) => !c || String(c).trim() === "" || String(c).trim().toUpperCase() === "N/A";
 
@@ -627,8 +656,8 @@ export async function buscarNaListaDoFornecedor({ fornecedorId, busca, limite = 
       ...(vinculo
         ? {
             produtoId: vinculo.produto.id,
-            pesoKg: pesoPorUnidadeDoFornecedor(num(vinculo.produto.pesoKg), vinculo),
-            volumeSistemaM3: volumePorUnidadeDoFornecedor(vinculo.produto, vinculo),
+            // pesoKg, pesoSistemaKg, volumeSistemaM3 e as duas marcas de "veio com embalagem".
+            ...medidasDoCadastro(vinculo.produto, vinculo),
           }
         : {}),
     };
@@ -677,9 +706,7 @@ export async function criarEstudoDoPedido(pedidoDeCompraId, { cotacao } = {}) {
       ncm: item.produto.ncm,
       quantidade: item.quantidade,
       precoUsd: usd,
-      pesoKg: pesoPorUnidadeDoFornecedor(num(item.produto.pesoKg), item),
-      pesoSistemaKg: pesoPorUnidadeDoFornecedor(num(item.produto.pesoKg), item),
-      volumeSistemaM3: volumePorUnidadeDoFornecedor(item.produto, item),
+      ...medidasDoCadastro(item.produto, item),
     };
   });
 

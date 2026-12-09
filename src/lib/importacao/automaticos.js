@@ -26,7 +26,8 @@ const arredondar = (n, casas) => Math.round(n * 10 ** casas) / 10 ** casas;
 export function volumesDosItens(itens) {
   const conhecidos = itens.map((i) => {
     if (finito(i.volumeM3)) return { valor: i.volumeM3, origem: "MANUAL" };
-    if (finito(i.volumeSistemaM3) && i.volumeSistemaM3 > 0) return { valor: (i.quantidade || 0) * i.volumeSistemaM3, origem: "CADASTRO" };
+    // `embalado` so aparece quando verdadeiro: a medida do cadastro ja e a da peca com embalagem (09/12/2026).
+    if (finito(i.volumeSistemaM3) && i.volumeSistemaM3 > 0) return { valor: (i.quantidade || 0) * i.volumeSistemaM3, origem: "CADASTRO", ...(i.volumeEmbalado ? { embalado: true } : {}) };
     return null;
   });
   // Proporcao m3 por kg das linhas com volume conhecido E peso: a estimativa so vale para carga parecida.
@@ -54,15 +55,52 @@ export const pesoDosItens = (itens) => itens.reduce((s, i) => s + (finito(i.peso
 export const volumeDosItens = (itens) => volumesDosItens(itens).reduce((s, v) => s + (v.valor ?? 0), 0);
 
 /**
+ * O peso das linhas com o % de embalagem (kg, sem arredondar). A linha cujo peso ja e o da peca COM embalagem do cadastro
+ * (`pesoEmbalado`, 09/12/2026) entra como esta: o % em cima dela contaria a embalagem duas vezes.
+ * Sem nenhuma linha embalada a conta e a de sempre, com a mesma ordem das operacoes (estudo antigo nao muda um centavo).
+ */
+export function pesoComEmbalagem(itens, percentual) {
+  if (!itens.some((i) => i.pesoEmbalado)) return pesoDosItens(itens) * (1 + percentual);
+  return itens.reduce((s, i) => {
+    const peso = finito(i.pesoKg) ? i.pesoKg * (i.quantidade || 0) : 0;
+    return s + (i.pesoEmbalado ? peso : peso * (1 + percentual));
+  }, 0);
+}
+
+/**
+ * O volume das linhas com o % de acomodacao (m3, sem arredondar). A linha com a medida COM embalagem do cadastro
+ * (`embalado`) entra como esta; a medida da peca nua e o volume digitado na linha ganham o %, como sempre. A linha
+ * ESTIMADA pelo peso segue a proporcao das que tem medida, ja com a acomodacao delas: carga toda embalada nao infla a
+ * estimada, carga toda nua da o mesmo de antes.
+ */
+export function volumeComAcomodacao(itens, acomodacao) {
+  const volumes = volumesDosItens(itens);
+  if (!volumes.some((v) => v.embalado)) return volumes.reduce((s, v) => s + (v.valor ?? 0), 0) * (1 + acomodacao);
+  let nu = 0;
+  let embalado = 0;
+  let estimado = 0;
+  for (const v of volumes) {
+    if (v.valor === null) continue;
+    if (v.origem === "ESTIMADO") estimado += v.valor;
+    else if (v.embalado) embalado += v.valor;
+    else nu += v.valor;
+  }
+  const medido = nu + embalado;
+  const acomodado = nu * (1 + acomodacao) + embalado;
+  return acomodado + (medido > 0 ? estimado * (acomodado / medido) : estimado * (1 + acomodacao));
+}
+
+/**
  * Peso bruto e volume automaticos de um cenario (3 casas no peso, 4 no volume, as do banco): o peso e a soma dos itens +
- * % de embalagem; o volume e a soma dos itens + % de acomodacao (a embalagem nao entra de novo no volume).
+ * % de embalagem; o volume e a soma dos itens + % de acomodacao (a embalagem nao entra de novo no volume). O item que ja
+ * vem com a medida embalada do cadastro fica fora dos dois % (`pesoComEmbalagem`, `volumeComAcomodacao`).
  */
 export function automaticosDosItens(itens, percentual = PERCENTUAL_EMBALAGEM_PADRAO, acomodacao = PERCENTUAL_ACOMODACAO_PADRAO) {
   const p = finito(percentual) && percentual >= 0 ? percentual : PERCENTUAL_EMBALAGEM_PADRAO;
   const a = finito(acomodacao) && acomodacao >= 0 ? acomodacao : PERCENTUAL_ACOMODACAO_PADRAO;
   return {
-    pesoBrutoKg: arredondar(pesoDosItens(itens) * (1 + p), 3),
-    volumeM3: arredondar(volumeDosItens(itens) * (1 + a), 4),
+    pesoBrutoKg: arredondar(pesoComEmbalagem(itens, p), 3),
+    volumeM3: arredondar(volumeComAcomodacao(itens, a), 4),
   };
 }
 

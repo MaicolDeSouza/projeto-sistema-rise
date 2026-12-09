@@ -4395,6 +4395,23 @@ export default function FormularioProduto({
                   vazio="Nenhuma referência (lupa ou vínculos salvos) publica a altura na ficha técnica."
                 />
               </div>
+              {/* A peca com a embalagem em que chega (pedido do dono em 09/12/2026): so o estudo de importacao le. No kit
+                  fica montada e escondida (kit nao e importado), porque campo desmontado nao entra no Salvar. */}
+              <fieldset className={`mt-4 rounded-lg border border-borda p-4 ${ehKit ? "hidden" : ""}`}>
+                <legend className="flex items-center gap-1 px-1 text-sm font-semibold">
+                  Com embalagem
+                  <BolhaDeAjuda
+                    variante="inline"
+                    texto="A peça já com a embalagem em que chega do fornecedor, por unidade. Usado no estudo de importação: o item entra sem os acréscimos de embalagem e de volume. Em branco, o estudo usa a medida da peça com os acréscimos."
+                  />
+                </legend>
+                <div className="grid gap-4 sm:grid-cols-4">
+                  <Campo nome="pesoEmbaladoKg" rotulo="Peso (kg)" type="number" step="0.001" min="0" defaultValue={v("pesoEmbaladoKg")} erro={erros.pesoEmbaladoKg} />
+                  <Campo nome="comprimentoEmbaladoCm" rotulo="Comprimento (cm)" type="number" step="0.01" min="0" defaultValue={v("comprimentoEmbaladoCm")} erro={erros.comprimentoEmbaladoCm} />
+                  <Campo nome="larguraEmbaladaCm" rotulo="Largura (cm)" type="number" step="0.01" min="0" defaultValue={v("larguraEmbaladaCm")} erro={erros.larguraEmbaladaCm} />
+                  <Campo nome="alturaEmbaladaCm" rotulo="Altura (cm)" type="number" step="0.01" min="0" defaultValue={v("alturaEmbaladaCm")} erro={erros.alturaEmbaladaCm} />
+                </div>
+              </fieldset>
               {ehKit && (
                 <MedidasDoKit pecas={pecas} />
               )}

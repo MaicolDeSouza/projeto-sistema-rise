@@ -11,7 +11,7 @@ import Pergunta from "@/components/compras/Pergunta";
 import { marcarTelaIniciada } from "@/components/mercados/NavegacaoDoTopo";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
-import { PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO, pesoDosItens, volumeDosItens } from "@/lib/importacao/automaticos";
+import { PERCENTUAL_ACOMODACAO_PADRAO, PERCENTUAL_EMBALAGEM_PADRAO, pesoComEmbalagem, volumeComAcomodacao } from "@/lib/importacao/automaticos";
 import { calcularCenario } from "@/lib/importacao/calculo";
 import {
   automaticosDoFormulario,
@@ -71,8 +71,9 @@ function contar({ f, itensConta, taxa, embalagemUsd, fora = null }) {
   const itens = fora ? itensConta.filter((i) => !fora.has(i.id)) : itensConta;
   const automaticos = automaticosDoFormulario(itens, f.percentualEmbalagem, f.percentualAcomodacao);
   const tirados = fora ? itensConta.filter((i) => fora.has(i.id)) : [];
-  const menosPeso = pesoDosItens(tirados) * (1 + fracaoDoPercentual(f.percentualEmbalagem));
-  const menosVolume = volumeDosItens(tirados) * (1 + fracaoDoPercentual(f.percentualAcomodacao, PERCENTUAL_ACOMODACAO_PADRAO));
+  // As mesmas contas do automatico: o item que veio com a medida embalada do cadastro sai sem os % (09/12/2026).
+  const menosPeso = pesoComEmbalagem(tirados, fracaoDoPercentual(f.percentualEmbalagem));
+  const menosVolume = volumeComAcomodacao(tirados, fracaoDoPercentual(f.percentualAcomodacao, PERCENTUAL_ACOMODACAO_PADRAO));
   const saida = {};
   for (const tipo of TIPOS) {
     const cenario = f.cenarios[tipo];

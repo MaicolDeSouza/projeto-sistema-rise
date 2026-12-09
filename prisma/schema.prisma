@@ -183,6 +183,13 @@ model Produto {
   alturaCm      Decimal? @db.Decimal(10, 2)
   larguraCm     Decimal? @db.Decimal(10, 2)
   comprimentoCm Decimal? @db.Decimal(10, 2)
+  /// A mesma peca COM a embalagem em que ela chega (pedido do dono em 09/12/2026), por unidade do Rise. So o estudo de
+  /// importacao le: com ela o item entra sem os % de embalagem e de acomodacao. Os canais, o frete e a caixinha continuam
+  /// nas quatro de cima (a peca nua).
+  pesoEmbaladoKg        Decimal? @db.Decimal(10, 3)
+  alturaEmbaladaCm      Decimal? @db.Decimal(10, 2)
+  larguraEmbaladaCm     Decimal? @db.Decimal(10, 2)
+  comprimentoEmbaladoCm Decimal? @db.Decimal(10, 2)
   garantiaMeses Int?
 
   /// Unidade de medida. Lista fechada porque o Bling valida esse valor ao
@@ -4404,6 +4411,10 @@ model ItemEstudoImportacao {
   volumeM3          Decimal?         @db.Decimal(12, 6)
   /// Volume por unidade do fornecedor tirado das medidas do cadastro (alt x larg x comp / 1e6 x fator). Nunca grava no Produto.
   volumeSistemaM3   Decimal?         @db.Decimal(16, 10)
+  /// O peso / o volume do sistema vieram da medida COM embalagem do cadastro (09/12/2026): a linha entra na conta sem o
+  /// % de embalagem (peso, enquanto nao for digitado por cima) e sem o % de acomodacao (volume automatico).
+  pesoEmbalado      Boolean          @default(false)
+  volumeEmbalado    Boolean          @default(false)
   /// Aliquotas em fracao (0.108 = 10,8%).
   ii                Decimal          @default(0) @db.Decimal(7, 4)
   ipi               Decimal          @default(0) @db.Decimal(7, 4)
