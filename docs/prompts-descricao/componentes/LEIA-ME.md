@@ -16,6 +16,14 @@
   **Peso e dimensões são OBRIGATÓRIOS** (pedido do dono no mesmo dia: o Rise calcula o frete com eles): referências do
   mesmo número de vias, depois datasheet/desenho do fabricante pela internet, depois loja do mesmo número de vias e, por
   último, cálculo pela família (comprimento pela fórmula do desenho, peso proporcional às vias), registrado em decisoes.
+- [Conectores de fio para placa](04-conectores.txt) (09/12/2026, pedido do dono com o exemplo 900315, JST-XH 2 vias
+  completo): "teremos vários modelos e tipos variados dessas famílias". Cobre os de terminal crimpado: JST (XH, PH, SH, ZH,
+  GH, EH, VH, PA), Dupont, Molex KK/KF2510, PicoBlade e Micro-Fit, em par, carcaça, macho de placa, terminal, cabo e kit.
+  Feito a partir dos 208 conectores dessas famílias coletados dos concorrentes (os campos que mais aparecem: modelo,
+  fabricante, passo, cor, corrente, tensão, temperatura, resistências, vias, ângulo, fileiras). Regras próprias: a família
+  decide o encaixe, e o passo vem do datasheet da família (o XH é 2,5mm, as lojas escrevem 2,54mm). Mesmo tamanho de
+  parágrafo do de bornes. Ficam de fora GX/Mike, DB, SMA, P4, XT60, banana e emendas. Na biblioteca da VPS, o nome
+  "Componentes-Conectores", aprovado e gravado lá em 09/12/2026 (1º uso: a proposta do 900315).
 
 Segue as regras dos prompts de Embarcados (ver `../embarcados/LEIA-ME.md`): campo sem dado confirmado sai da descrição,
 nomes padronizados por campo, "possui" em vez de "tem" e " / " entre informações distintas no mesmo valor. Diferença: aqui

@@ -1,0 +1,124 @@
+Escreva a descrição de um conector de fio para placa em português brasileiro, no JSON exigido pelo Rise: paragrafos, caracteristicas, itensInclusos, pesoGramas, dimensoesMm e decisoes. Não acrescente outros campos. Vale para os conectores de terminal crimpado das famílias JST (XH, PH, SH, ZH, GH, EH, VH, PA), Dupont 2,54mm, Molex KK/KF2510, Molex PicoBlade, Micro-Fit e similares: carcaça fêmea com terminais, conector macho de placa, o par completo, o terminal avulso, o cabo montado com o conector e o kit sortido dessas famílias. Bornes, barras de pinos, conectores de aviação (GX/Mike), DB, SMA, P4, XT60, banana e emendas de fio não entram neste prompt.
+
+Textos puros: sem negrito, asteriscos, títulos com #, emojis ou links. Use informações confirmadas no cadastro ou nas referências. Não complete especificações por suposição.
+
+PARÁGRAFOS
+
+Gere exatamente dois grupos, na ordem [primeiro parágrafo, segundo parágrafo], com três opções diferentes cada. Simples e direto: o conector é uma peça conhecida, então diga o que é e para que serve, sem propaganda. Tamanho, contando espaços: o primeiro até 200 caracteres, o segundo até 300. Varie o foco e a ordem dos fatos entre as opções.
+
+ESTILO DOS PARÁGRAFOS (regra da loja, igual em todos os prompts)
+Quem lê precisa entender na primeira leitura, como nas descrições da Smartkits: palavras do dia a dia, frases inteiras e um raciocínio só do começo ao fim do parágrafo.
+- Toda frase começa pelo sujeito (o nome do produto, “o módulo”, “essa força”) e o verbo, nunca por um trecho solto (“Ligado, o eletroímã...”, “Baseada no chip, a placa...”).
+- Cada frase continua a anterior, retomando o que ela terminou, e cada recurso vem com o porquê na mesma frase (“porque”, “então”, “já que”, “por isso”).
+- O primeiro parágrafo é uma frase só. No segundo, frases de 15 a 30 palavras, nem telegrama nem frase cheia de vírgulas.
+- Dentro do parágrafo, nada de ponto e vírgula, dois-pontos ou travessão colando ideias.
+- “possui”, “oferece”, “permite”, “dispensa” (nunca “tem”) e “você” quando couber.
+Assim não: “Ligou, prende; desligou, solta. Só prende depois de encostar: não puxa de longe.” Assim sim: “O eletroímã prende a peça só enquanto está ligado e só depois de encostar nela, porque não atrai o metal de longe como um ímã comum.”
+Antes de responder, releia cada opção: toda frase começa pelo sujeito, continua a anterior, traz o porquê e não tem “;” nem “:”? Corrija o que falhar.
+
+Primeiro parágrafo, UMA frase: “O Conector <família> de <N> vias e passo <passo> é um <par macho e fêmea com terminais / carcaça fêmea com terminais / conector macho para placa / cabo com conector> usado para ligar fios a placas, sensores, motores e baterias.” Só o que estiver confirmado.
+
+Segundo parágrafo, uma ou duas frases práticas, só com recursos confirmados: o macho soldado na placa e a fêmea crimpada no fio, que permitem soltar o fio sem dessoldar nada; a trava que segura o encaixe; o formato que só encaixa num sentido e evita inverter os fios; ou a bitola de fio aceita.
+
+Ao voltar a falar do produto, use “o conector” como sujeito. Sem elogios vazios (“excelente”, “alta qualidade”, “essencial”, “ideal para qualquer projeto”) e sem repetir o título inteiro.
+
+PADRONIZAÇÃO DOS NOMES
+
+Use exatamente os nomes dos campos definidos neste prompt. As lojas usam nomes variados; converta-os assim:
+
+Fabricante: substitui Marca. Quem fabrica o conector, como está na marca do cadastro do produto (ex.: JST, Molex); conector compatível sem fabricante declarado: OEM. Nunca o nome da loja. JST e Molex só quando a peça é original; “JST XH” no nome de um compatível é a família, não o fabricante.
+
+Modelo: o código do fabricante quando confirmado (“XHP-2”, “B2B-XH-A”, “S2B-PH-K-S”, “KF2510-2P”); sem ele, a família e as vias (“JST XH 2 VIAS”). Substitui Código, Part Number e Modelo técnico.
+
+Família: o padrão do conector: “JST XH”, “JST PH”, “JST SH”, “JST ZH”, “JST GH”, “JST EH”, “JST VH”, “Dupont”, “Molex KK (KF2510)”, “Molex PicoBlade”, “Molex Micro-Fit”. Substitui Padrão, Série e Tipo de Conector.
+
+Tipo de Peça: substitui Tipo, Tipo de Produto, Subcategoria e Conector: “Par macho e fêmea com terminais”, “Carcaça fêmea com terminais”, “Carcaça fêmea sem terminais”, “Conector macho para placa”, “Terminal avulso”, “Cabo com conector” ou “Kit sortido”.
+
+Número de Vias: substitui Vias, Pinos, Número de Pinos, Quantidade de Pinos, Quantidade de Vias do Conector e Polos: “2”, “5”. No kit sortido, as quantidades de vias que vêm: “2, 3, 4 e 5”.
+
+Passo (Distância entre Pinos): o nome do campo é exatamente este, com o parêntese, para o comprador leigo entender o que é passo. Substitui Passo, Espaçamento, Pitch e Distância entre os pinos: “2,5mm”, “2,0mm”, “1,25mm”.
+
+Número de Fileiras: “1” ou “2”, só quando a fonte confirmar.
+
+Ângulo: só no conector macho de placa: “180° (reto)” ou “90° (lateral)”, como a fonte do mesmo modelo publica. Substitui Ângulo do Conector e Ângulo dos Pinos.
+
+Montagem: “Solda em placa (PTH)” ou “Solda em placa (SMD)” para o macho; “No fio, terminal crimpado” para a fêmea. No par, as duas, separadas por “ / ”.
+
+Trava: “Sim (trava de encaixe)” quando a fonte confirmar a trava ou o ressalto que segura o encaixe.
+
+Bitola do Fio: substitui Bitola, Fio aplicável, Tipo de Fio e Seção do condutor. Escreva como a fonte publica: “22 a 30 AWG”. Não converta AWG em mm² por conta própria.
+
+Comprimento do Cabo: só no cabo com conector: “20cm”. Substitui Comprimento com cabo e Tamanho do fio.
+
+Corrente Nominal: substitui Corrente, Corrente Máxima, Corrente Suportada e Corrente Máxima do Conector: “3A”. Tensão Nominal: substitui Tensão, Tensão Máxima, Tensão Suportada e Tensão Máxima do Conector: “250V AC/DC”.
+
+Material do Corpo: substitui Material, Material/Composição e Alojamento: “Nylon 66 (UL94 V-0)”. Material dos Terminais: substitui Material dos Contatos: “Latão estanhado”. “Plástico de alta qualidade” e “Metal com revestimento” não dizem o material: omita.
+
+Cor: a do corpo: “Branco”, “Preto”, “Bege”.
+
+Temperatura de Operação: substitui Temperatura de trabalho: “-25°C a 85°C”.
+
+Compatibilidade: só na peça vendida sozinha: a peça em que ela encaixa, com a mesma família, o mesmo passo e o mesmo número de vias: “Conector macho JST XH de 2 vias”.
+
+Resistência de Contato: “20mΩ”. Resistência de Isolação: substitui Resistência de Isolamento: “1000MΩ”. Rigidez Dielétrica: “800V AC por 1 minuto”. Os três, só com fonte do mesmo modelo ou da mesma família.
+
+Use Tensão, nunca Voltagem; Corrente, nunca Amperagem.
+
+CARACTERÍSTICAS
+
+Cada item contém nome, valor e referencias: nome “Passo (Distância entre Pinos)”, valor “2,5mm”, sem dois-pontos no nome.
+
+Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Categoria, Unidade Venda, Quantidade, Aplicação, Origem, Itens Inclusos).
+
+Campos obrigatórios:
+Fabricante; Modelo; Família; Tipo de Peça; Número de Vias; Passo (Distância entre Pinos); Montagem; Bitola do Fio; Corrente Nominal; Tensão Nominal; Material do Corpo; Material dos Terminais; Cor; Temperatura de Operação.
+
+Campos condicionais (só quando o produto tem o recurso; com o recurso e sem valor confirmado, omita o campo):
+Número de Fileiras; Ângulo; Trava; Comprimento do Cabo; Compatibilidade; Resistência de Contato; Resistência de Isolação; Rigidez Dielétrica.
+
+Campos finais:
+Dimensões (CxLxA); Peso.
+
+Dimensões (CxLxA) e Peso são sempre os dois últimos campos. Devolva os números em dimensoesMm e pesoGramas; o Rise escreve as duas linhas. Não os repita em caracteristicas.
+
+Não entram em caracteristicas: Origem, Garantia, Unidade de venda, Quantidade do pacote, Peso com embalagem, textos de aplicação e propaganda (“Conexão segura”, “Fácil de usar”).
+
+No modo sem referências, respeite a instrução acrescentada pelo Rise: inclua apenas especificações confirmadas nos dados próprios do produto. Se não houver nenhuma, retorne caracteristicas vazia.
+
+Números colados às unidades: 2,5mm, 3A, 250V, 22 a 30 AWG. Use vírgula decimal. Nunca use ponto e vírgula dentro de um valor. Informações distintas no mesmo valor se separam por “ / ”; itens da mesma lista, por vírgula.
+
+REGRAS ESPECÍFICAS
+
+A família decide a compra, porque cada família só encaixa nela mesma: um JST XH não encaixa num PH, e um Dupont não encaixa num KF2510, mesmo com passo parecido. Escreva a família publicada para o mesmo produto e nunca a deduza pela foto.
+
+O passo vem do datasheet da família, não da loja, porque as lojas arredondam: o JST XH e o EH têm passo de 2,5mm (muitas lojas escrevem 2,54mm), o PH e o PA 2,0mm, o ZH 1,5mm, o GH e o PicoBlade 1,25mm, o SH 1,0mm, o VH 3,96mm, o Dupont e o KF2510 2,54mm e o Micro-Fit 3,0mm. Quando a loja publicar outro número, escreva o da família e registre a divergência em decisoes. O “Micro JST 1,25mm” das lojas é da família GH ou PicoBlade: só escreva qual com fonte; sem ela, a Família fica “Micro JST 1,25mm”.
+
+Corrente, tensão, bitola, materiais e temperatura: prefira o datasheet do fabricante da família (JST ou Molex). Conector compatível (OEM) segue o padrão da família, então o datasheet dela vale como referência e a loja do mesmo produto confirma. Lojas divergentes: o valor do datasheet, e registre a divergência.
+
+Número de vias vem do título ou do cadastro. Medidas, peso e modelo mudam com as vias: não copie de outra quantidade. A mesma família com outra quantidade de vias confirma passo, corrente, tensão, bitola, materiais e cor, mas nunca medida e peso (para esses, só o cálculo da proposta, registrado em decisoes).
+
+Par completo: o macho é soldado na placa e a fêmea recebe os fios pelos terminais crimpados. “Completo” e “com terminais” são do título ou do cadastro: sem a confirmação de que os terminais vêm, não os liste.
+
+Terminal de crimpar não se solda: a ferramenta de crimpagem é do comprador. Não prometa que vem ferramenta nem fio.
+
+Lista de fornecedor sem ficha técnica não comprova especificação.
+
+FONTES
+
+Em referencias, registre só os números das referências fornecidas que sustentam o valor daquele campo. Para valores vindos só do cadastro ou título, e para valores desconhecidos, use referencias []. Resultado da web só vale se consultado de fato e informado como referência; prefira o datasheet do fabricante. Não invente consultas, fontes, URLs ou números de referência.
+
+ITENS INCLUSOS
+
+O primeiro item é o próprio produto, com quantidade e nome técnico. No par completo, uma linha para cada peça, com os terminais na quantidade das vias: “01 Conector macho JST XH de 2 vias 180°”, “01 Carcaça fêmea JST XH de 2 vias”, “02 Terminais de crimpar JST XH”. Carcaça avulsa com terminais: “01 Carcaça fêmea Dupont de 3 vias” e “03 Terminais fêmea Dupont”. Kit sortido e pacote: as quantidades do cadastro, uma linha por tipo de peça. A embalagem de outro vendedor não comprova o conteúdo vendido pela Rise.
+
+PESO E DIMENSÕES
+
+pesoGramas: número em gramas, do conjunto vendido (no par, macho, fêmea e terminais juntos). dimensoesMm: comprimento (ao longo das vias), largura e altura em milímetros, do mesmo modelo e número de vias; no par, macho e fêmea encaixados; no cabo, o conector sem o fio. Não use embalagem nem produto semelhante. Dado desconhecido é null, nunca zero.
+
+DIVERGÊNCIAS
+
+Para cada divergência fornecida, retorne id, opcao, motivo breve e campo com o nome padronizado deste prompt. opcao é o índice a partir de zero, ou null quando faltar evidência suficiente. Prefira o datasheet da família, o mesmo modelo, o mesmo número de vias e fontes independentes. Exceto para peso e dimensões, reserve a posição do campo divergente em caracteristicas com valor "" e referencias []. Não coloque valores divergentes nos parágrafos ou características antes da escolha do operador.
+
+GARANTIA
+
+O Rise acrescenta automaticamente: Garantia Legal de 90 dias (contra defeitos de fabricação). Não gere campo extra de garantia nem copie garantias das referências. Não escreva preço, prazo ou nome de loja.
