@@ -7522,10 +7522,16 @@ migration `20261202_etiquetas_de_estoque` (tabelas `LoteDeEstoque`, `Saquinho`, 
   (só o hash no banco), com entrada no Caddyfile. **Nunca reimprime sozinho:** trabalho pego e sem resposta em 2 min vira
   "sem confirmação" e a tela oferece Reimprimir. "Baixar PDF" de um lote ainda na fila tira o trabalho da fila antes
   (`retirarDaFilaAcao`), para não sair duas vezes.
-- **Não medido:** nada foi testado na IT-200 (não chegou): o bitmap em TSPL/ZPL, a escrita crua pela USB, o sensor e o vão
-  do rolo de 2 colunas (o GAP usa 3 mm), a leitura do Code 128 de 6,5 mm e do QR com celular de verdade. O programa foi
-  conferido gravando em arquivo (`--arquivo`) e o PDF pela rota. A tarefa do Agendador "Sistema Rise - Impressão" (subir o
-  programa com o Windows) não foi criada: pede o ok do dono.
+- **Medido na Elgin L42 Pro Full (09/12/2026, com o dono; a IT-200 não veio):** o "Imprimir teste" da VPS sai em ~3 s pelo
+  `npm run impressao:pc` e pelo spooler (fila "ELGIN L42PRO FULL", driver Seagull da Elgin, USB). O bitmap em ZPL sai certo,
+  e um teste antigo em TSPL também saiu (a Elgin aceita os dois). Configurações › Etiquetas na VPS: **ZPL, Ribbon, margem
+  lateral 2 mm, espaço entre colunas 3 mm** (com 1,5 mm a coluna da direita ficou à esquerda demais, pelo olho do dono). Na
+  impressora (L42PRO FULL Utility): sensor **Gap (Transmissivo)** destravado, com o sensor móvel todo à esquerda (vinha
+  Reflexivo travado, e a calibração cuspia etiquetas); o ribbon de tinta para fora sai **por baixo** do rolo de trás (ao
+  contrário, tudo sai em branco, até o auto teste); e o rolo **centralizado** nas guias (deslocado, a etiqueta da direita
+  passa dos 104 mm da cabeça). A chave do programa foi gerada no PC (só o hash foi à VPS). **Ainda não medido:** a leitura
+  do Code 128 de 6,5 mm e do QR com celular de verdade. A tarefa do Agendador "Sistema Rise - Impressão" (subir o programa
+  com o Windows) não foi criada: pede o ok do dono.
 - **NO AR desde 03.12.2026.170** (deploy de outra sessão), com o lote 1 gravado na VPS no mesmo dia ("pode rodar" do dono):
   1.115 lotes INICIAL, 76.534 peças. O 100101 já tinha um lote 1 manual de teste (1 peça); virou o INICIAL de 37 peças.
 - **Impressora com ribbon (03/12/2026, pedido do dono: "Irei mudar a impressora para usar a impressora com Ribbon, para que
