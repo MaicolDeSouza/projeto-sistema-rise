@@ -7540,8 +7540,11 @@ migration `20261202_etiquetas_de_estoque` (tabelas `LoteDeEstoque`, `Saquinho`, 
   de 6,5 mm (`100101_5-3-1`) e o QR abriu no celular (09/12/2026). **Tarefa do Agendador "Sistema Rise - Impressão"** criada em
   09/12/2026 ("Sim, criar" do dono): no logon do usuário, `powershell -WindowStyle Hidden` roda `node
   scripts\impressao-pc.js` na pasta do projeto, com o log em `dados\logs\impressao-pc.log` (o `[Console]::OutputEncoding`
-  em UTF-8 é o que deixa os acentos certos no log), sem limite de tempo, religando a cada 1 min se cair (999 vezes) e sem
-  segunda cópia (`IgnoreNew`).
+  em UTF-8 é o que deixa os acentos certos no log), sem limite de tempo e sem segunda cópia (`IgnoreNew`). **O "religar se
+  falhar" do Agendador NÃO religa um programa que saiu** (só vale para a tarefa que falha ao começar): no mesmo dia o
+  programa saiu às 15:15 com 0xC000013A (Ctrl+C/console fechado, causa não achada) e os 12 saquinhos do 200104 ficaram na
+  fila. Por isso a tarefa tem um 2º gatilho, **a cada 1 min para sempre**: com o `IgnoreNew`, ele não abre outra cópia e só
+  liga o programa quando não há nenhum rodando.
 - **NO AR desde 03.12.2026.170** (deploy de outra sessão), com o lote 1 gravado na VPS no mesmo dia ("pode rodar" do dono):
   1.115 lotes INICIAL, 76.534 peças. O 100101 já tinha um lote 1 manual de teste (1 peça); virou o INICIAL de 37 peças.
 - **Impressora com ribbon (03/12/2026, pedido do dono: "Irei mudar a impressora para usar a impressora com Ribbon, para que
