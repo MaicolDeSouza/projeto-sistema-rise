@@ -687,6 +687,13 @@ sessão (migration `20261215_ferias`, com o backup de 481 MB antes; nada agendad
 relatório de produtos parados, que vieram com o commit das férias `03a21e0c`. 603 s. Conferido: as 6 respostas de fora. A tela não foi
 vista na VPS (pede login). As seções acima que dizem "SEM deploy" para esses itens estão obsoletas.
 
+**Deploy 09.12.2026.191 (commit `465606ea`, a `main`, 09/12/2026):** "Sim, subir" do dono, sem migration; 599 s. Levou duas
+correções de outras sessões: a venda com produto sem custo que aparecia "Concluído" como só de serviço (`00fa853c`, a PV310 do
+ML) e a `gravarPropostaParaCliente` do MCP que mantém o link de compra ao trocar os itens (`a186732e`; os 10 links já
+perdidos das propostas 2031 a 2034 não voltam), além do teste do Telegram que não depende do dia (`dc7a069c`) e textos.
+Antes, no PC: `teste:pedidos`, `teste:mcp` e `teste:telegram` ok e o lint dos arquivos. Conferido: as 6 respostas de fora, o
+chat da loja respondendo e os 6 contêineres de pé. A Elgin L42 Pro Full não dependeu de deploy (configurada no banco da VPS).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
