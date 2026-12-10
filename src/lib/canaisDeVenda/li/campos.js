@@ -248,19 +248,3 @@ export function diferencasLI(rise, li) {
 export function contarDivergencias(lista) {
   return (lista ?? []).filter((item) => item.tipo === "diferente").length;
 }
-
-/**
- * Origem e tipo de producao: so aviso. "vazioNaLI" = a NF-e usara o padrao do emissor;
- * "diferente" = ajustar no painel da LI. Sem valor no Rise nao ha o que avisar.
- */
-export function avisosFiscaisLI(rise, li) {
-  const lista = [];
-  for (const { id, rotulo } of CAMPOS_SO_LEITURA_LI) {
-    const deRise = rise?.[id] ?? null;
-    const daLI = li?.[id] ?? null;
-    if (deRise === null) continue;
-    if (daLI === null) lista.push({ campo: id, rotulo, rise: deRise, li: null, tipo: "vazioNaLI" });
-    else if (deRise !== daLI) lista.push({ campo: id, rotulo, rise: deRise, li: daLI, tipo: "diferente" });
-  }
-  return lista;
-}

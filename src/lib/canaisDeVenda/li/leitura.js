@@ -4,7 +4,7 @@ import { normalizarProdutoLojaIntegrada } from "@/lib/integracoes/lojaIntegrada/
 import { paginarLojaIntegrada } from "@/lib/integracoes/lojaIntegrada/paginacao";
 import { anuncioLIDoProduto, contextoDoProduto, documentosDoProduto, fotosDoProduto, rascunhoDoAnuncio, vincularPeloSku } from "./banco";
 import { fotosDaLoja, fotosDoAnuncio, fotosEnviadas, planoDasFotosLI, resumoDasFotosLI } from "./fotos";
-import { CAMPOS_DE_ENVIO_LI, TEXTO_DO_TIPO_PRODUCAO, avisosFiscaisLI, diferencasLI, normalizarDaLI, normalizarDoRiseLI } from "./campos";
+import { CAMPOS_DE_ENVIO_LI, diferencasLI, normalizarDaLI, normalizarDoRiseLI } from "./campos";
 import { semAncestraisRedundantes } from "./categorias";
 import { clienteLI } from "./cliente";
 
@@ -148,20 +148,6 @@ export function escritaDoProduto(sku) {
   }
 }
 
-const origemEmTexto = (valor) => (valor === null || valor === undefined ? "vazia" : String(valor));
-const tipoEmTexto = (valor) => (valor ? TEXTO_DO_TIPO_PRODUCAO[valor] ?? valor : "vazio");
-
-/** Origem e tipo de producao viram frase: a API nao os grava, entao o dono ajusta no painel. */
-function textosDosAvisosFiscais(avisos) {
-  return avisos.map((aviso) => {
-    const emTexto = aviso.campo === "origem" ? origemEmTexto : tipoEmTexto;
-    if (aviso.tipo === "vazioNaLI") {
-      return `${aviso.rotulo}: vazio na Loja Integrada (no Rise: ${emTexto(aviso.rise)}); a NF-e usará o padrão do emissor. A API não grava este campo: ajuste no painel da Loja Integrada.`;
-    }
-    return `${aviso.rotulo}: a Loja Integrada tem ${emTexto(aviso.li)} e o Rise tem ${emTexto(aviso.rise)}. A API não grava este campo: ajuste no painel da Loja Integrada.`;
-  });
-}
-
 function resultado(campos) {
   return {
     ok: false,
@@ -177,7 +163,6 @@ function resultado(campos) {
     iguais: 0,
     avisos: [],
     escrita: { liberada: false, motivo: null },
-    fiscais: [],
     daLoja: { gtin: null, origem: null, tipoProducao: null },
     // O que o editor usa para oferecer "Completar o cadastro" (etapasCadastro.js): nulo = nao se sabe.
     ativoNaLI: null,
@@ -267,10 +252,9 @@ export async function lerParaPopupLI(produtoId, cliente = clienteLI()) {
       liComparado = { ...li, categorias: semAncestraisRedundantes(li.categorias, arvore) };
     }
     const diferencas = diferencasLI(comparado, liComparado);
-    // Os fiscais vao em lista para a aba Fiscal do editor (aviso grande com o link do painel) e em
-    // texto para quem so le os avisos.
-    const fiscais = avisosFiscaisLI(rise, li);
-    avisos.push(...textosDosAvisosFiscais(fiscais));
+    // Origem e tipo de producao NAO viram aviso nem "!" (pedido do dono em 10/12/2026): o painel novo da LI tirou os dois
+    // campos e a API nao os grava, entao o aviso nao tinha onde ser resolvido. A aba Tributacao continua mostrando como a
+    // loja esta (`daLoja`).
 
     let marcaExisteNaLI = null;
     if (rise.marca) {
@@ -292,7 +276,6 @@ export async function lerParaPopupLI(produtoId, cliente = clienteLI()) {
       diferencas,
       iguais: CAMPOS_DE_ENVIO_LI.length - diferencas.length,
       avisos,
-      fiscais,
       fotos,
       daLoja: { gtin: li.gtin, origem: li.origem, tipoProducao: li.tipoProducao },
       ativoNaLI: detalhe.produto?.ativo === true,

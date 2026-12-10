@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { CircleCheck, ExternalLink, Loader, X } from "lucide-react";
 
 import { abrirAnuncioLI, listarCategoriasLI, salvarAnuncioLI, vinculoBlingLI } from "@/app/canais-de-venda/loja-integrada/acoes";
-import { abrirJanelaLI, cadastrarProdutoNaLI, completarCadastroNaLI, confirmarAjusteFiscalNaLI, sincronizarComLI } from "@/app/produtos/acoes-li";
+import { abrirJanelaLI, cadastrarProdutoNaLI, completarCadastroNaLI, sincronizarComLI } from "@/app/produtos/acoes-li";
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import AndamentoDoEnvio from "@/components/produtos/AndamentoDoEnvio";
@@ -588,9 +588,7 @@ export default function EditorAnuncioLI({ anuncioId, rascunhoInicial, contextoIn
     <div inert={travado || somenteLeitura} aria-busy={travado} className={travado ? "opacity-70" : undefined}>
       {divergencias > 0 && (
         <Painel id="divergencias" aba={abaVisivel}>
-          <AbaDivergencias leitura={leitura} lerLoja={lerLoja} lendo={lendo} linkDoPainel={linkDoPainelLI(leitura?.idExterno ?? vinculoAtual?.idExterno)}
-            aoConfirmarAjuste={acessos.editar ? () => chamar(confirmarAjusteFiscalNaLI, produtoId) : null}
-          />
+          <AbaDivergencias leitura={leitura} lerLoja={lerLoja} lendo={lendo} />
         </Painel>
       )}
       {ABAS_LI.map(({ id }) => {

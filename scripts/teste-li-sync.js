@@ -25,7 +25,7 @@ const { LIMITE_DO_SLUG, slugDe, slugValido } = await import("../src/lib/canaisDe
 const { LIMITE_DA_DESCRIPTION_SEO, LIMITE_DO_TITULO_SEO, cortarNaFrase, cortarNaPalavra, descriptionCitaNomeAntigo, descriptionPadrao, tituloSeoAcompanhaNome, tituloSeoAtrasado, tituloSeoPadrao } = await import("../src/lib/canaisDeVenda/li/seo.js");
 const { montarDescricaoLI } = await import("../src/lib/canaisDeVenda/li/descricao.js");
 const { htmlParaTexto } = await import("../src/lib/integracoes/normalizacao.js");
-const { CAMPOS_DE_ENVIO_LI, CAMPOS_SO_LEITURA_LI, TEXTO_DO_TIPO_PRODUCAO, TIPO_PRODUCAO_DA_LI, assinaturaLI, avisosFiscaisLI, contarDivergencias, diferencasLI, normalizarDaLI, normalizarDoRiseLI } = await import("../src/lib/canaisDeVenda/li/campos.js");
+const { CAMPOS_DE_ENVIO_LI, CAMPOS_SO_LEITURA_LI, TEXTO_DO_TIPO_PRODUCAO, TIPO_PRODUCAO_DA_LI, assinaturaLI, contarDivergencias, diferencasLI, normalizarDaLI, normalizarDoRiseLI } = await import("../src/lib/canaisDeVenda/li/campos.js");
 const { CHAVES_SO_LEITURA, formatarNcmLI, mesclarCorpoLI, montarCorpoDeCadastroLI } = await import("../src/lib/canaisDeVenda/li/corpo.js");
 const { rascunhoDaLI, rascunhoInicialLI } = await import("../src/lib/canaisDeVenda/li/rascunho.js");
 const { LIMITES_LI, RascunhoLISchema } = await import("../src/lib/canaisDeVenda/li/esquema.js");
@@ -240,8 +240,6 @@ try {
     conferir("slug atual e o url (o /alias nao muda o apelido)", normalizarDaLI({ ...produtoLI, url: "/clp-novo" }, null, {}).slug, "clp-novo");
     conferir("SEO cai no seo_title do detalhe sem o /seo", normalizarDaLI({ ...produtoLI, seo_title: "Titulo LI" }, null, {}).seoTitulo, "Titulo LI");
     conferir("fiscais diferentes nao contam como divergencia", diferencasLI(rise, { ...li, origem: 5, tipoProducao: "FABRICACAO_PROPRIA" }), []);
-    conferir("avisos fiscais: diferente e vazio na LI", avisosFiscaisLI(rise, { ...li, origem: 5, tipoProducao: null }).map((a) => [a.campo, a.tipo]), [["origem", "diferente"], ["tipoProducao", "vazioNaLI"]]);
-    conferir("avisos fiscais: iguais nao avisam", avisosFiscaisLI(rise, li), []);
     conferir("medida e peso invalidos viram null", (({ peso, altura }) => ({ peso, altura }))(normalizarDoRiseLI({ pesoKg: "0", alturaCm: "abc" }, { titulo: "x" }, {})), { peso: null, altura: null });
   }
 
@@ -531,9 +529,10 @@ try {
     conferir("token recusado vira recado", /Personal Token/.test((await lerParaPopupLI(prodL.id, liToken)).erro), true);
     await prisma.produto.update({ where: { id: prodL.id }, data: { tipoProducao: "FABRICACAO_PROPRIA" } });
     const popFiscal = await lerParaPopupLI(prodL.id, li2);
-    conferir("aviso fiscal: tipo de producao diferente, ajuste no painel", popFiscal.avisos.some((a) => /Tipo de produção/.test(a) && /painel da Loja Integrada/.test(a)), true);
-    conferir("aviso fiscal nao entra nas diferencas", popFiscal.diferencas.some((d) => d.campo === "tipoProducao"), false);
-    conferir("leitura traz os fiscais em lista (para a aba Fiscal)", popFiscal.fiscais.map((f) => [f.campo, f.tipo, f.rise, f.li]), [["tipoProducao", "diferente", "FABRICACAO_PROPRIA", "REVENDA"]]);
+    // Desde 10/12/2026 (pedido do dono) origem e tipo de producao diferentes nao viram aviso: o painel novo da LI tirou os campos.
+    conferir("fiscal: tipo de producao diferente NAO vira aviso", popFiscal.avisos.some((a) => /Tipo de produção|Origem/.test(a)), false);
+    conferir("fiscal: tipo de producao nao entra nas diferencas", popFiscal.diferencas.some((d) => d.campo === "tipoProducao"), false);
+    conferir("fiscal: a leitura nao traz mais a lista de avisos fiscais", "fiscais" in popFiscal, false);
     conferir("leitura traz o que a loja tem de GTIN, origem e tipo", Object.keys(popFiscal.daLoja).sort(), ["gtin", "origem", "tipoProducao"]);
   }
 
@@ -609,12 +608,12 @@ try {
     );
     conferir("resumo do cadastro que parou antes do conteudo terminar: como era", resumirEnvioLI("cadastrar", { ok: false, idExterno: "9", etapa: "seo", etapas: [] }).titulo, "O produto foi criado na Loja Integrada (id 9), mas o envio não terminou.");
     conferir("completar muda a LI", [mudouNaLI("completar", { ok: true }), mudouNaLI("completar", { ok: false, idExterno: "9" }), mudouNaLI("completar", { ok: false })], [true, true, false]);
-    // A aba Divergencias abre com qualquer motivo do "!" (25/10/2026: origem e tipo de producao vazios na loja, inativo).
+    // A aba Divergencias abre com todo motivo do "!" (25/10/2026). Origem e tipo de producao sairam em 10/12/2026.
     {
       const { resumoDasDivergenciasLI } = await import("../src/lib/canaisDeVenda/li/apresentacao.js");
-      const lida = { ok: true, situacao: "existe", diferencas: [], fiscais: [], ativoNaLI: true, cadastroFalhou: null };
+      const lida = { ok: true, situacao: "existe", diferencas: [], ativoNaLI: true, cadastroFalhou: null };
       conferir("divergencias: loja igual, nada", resumoDasDivergenciasLI(lida).total, 0);
-      conferir("divergencias: origem e tipo vazios na loja abrem a aba", resumoDasDivergenciasLI({ ...lida, fiscais: [{ campo: "origem" }, { campo: "tipoProducao" }] }), { diferentes: 0, fiscais: 2, total: 2, estoque: null });
+      conferir("divergencias: avisos fiscais de leitura antiga nao abrem a aba", resumoDasDivergenciasLI({ ...lida, fiscais: [{ campo: "origem" }, { campo: "tipoProducao" }] }), { diferentes: 0, total: 0, estoque: null });
       // Desde 26/10/2026 o inativo na loja e o campo "Ativo na loja" contra o liga/desliga do Rise, e nao mais um aviso a parte.
       const ativoDiferente = [{ campo: "ativo", rotulo: "Ativo na loja", tipo: "diferente", rise: true, li: false }];
       conferir("divergencias: loja inativa com o Rise ligado abre a aba", resumoDasDivergenciasLI({ ...lida, ativoNaLI: false, diferencas: ativoDiferente }).total, 1);
@@ -1222,8 +1221,8 @@ try {
     const depois = await monitor();
     conferir("limite da LI: para a rodada e guarda o erro sem perder o lido", [Boolean(rFora.parou), depois.estoque, depois.ativo, Boolean(depois.erro), depois.diferentes], [true, 5, true, true, antes.diferentes]);
 
-    // Fiscal (opcao 1 do dono em 25/10/2026): origem e tipo de producao so mudam pelo painel da LI. Vazios ou diferentes na
-    // loja acendem o "!", e a releitura o apaga sozinha depois de o dono corrigir no painel.
+    // Fiscal (pedido do dono em 10/12/2026): origem e tipo de producao vazios ou diferentes na loja NAO acendem mais o "!"
+    // (o painel novo da LI tirou os dois campos e a API nao os grava). Antes, desde 25/10/2026, acendiam.
     const fiscal = await prisma.produto.create({ data: { ...MEDIDAS, sku: "ZZ-LI-41", tituloBase: "Monitor fiscal", descricaoBase: "Texto fiscal.", ncm: "85364900", conferido: true, origem: 0, seoTituloLI: "Fiscal", seoDescricaoLI: "Texto fiscal." } });
     const cadFiscal = await cadastrarNaLI(fiscal.id, li, criarBlingDaLI({ saldo: 5 }));
     li.mudarProduto(cadFiscal.idExterno, { icms_origin_code: null, production_type: "Revenda" });
@@ -1231,28 +1230,12 @@ try {
     const iconeFiscal = async () => iconeLIDoProduto(await prisma.produto.findUnique({ where: { id: fiscal.id } }), await prisma.anuncio.findUnique({ where: { id: anFiscal.id } }), { documentos: [] });
     await relerMonitorLI({ cliente: li, agora: new Date("2026-10-25T17:00:00Z"), anuncioIds: [anFiscal.id], espera: 0 });
     const f1 = await iconeFiscal();
-    conferir("fiscal: origem vazia na loja acende o '!' com o texto", [f1.alertaNaLoja, texto(f1)], [true, "fiscal na loja: Origem (NF-e) sem valor (ajuste no painel da LI)"]);
-    li.mudarProduto(cadFiscal.idExterno, { icms_origin_code: "0" });
-    await relerMonitorLI({ cliente: li, agora: new Date("2026-10-25T18:00:00Z"), anuncioIds: [anFiscal.id], espera: 0 });
-    conferir("fiscal: corrigido no painel, a releitura apaga", (await iconeFiscal()).alertaNaLoja, false);
-
-    // "Ja ajustei no painel" (25/10/2026): tira o "!" na hora; a leitura do editor respeita; a do worker traz de volta se a
-    // loja continuar vazia.
-    const { confirmarAjusteFiscalLI, guardarLeituraNoMonitorLI } = await import("../src/lib/canaisDeVenda/li/monitor.js");
-    const rodarFiscal = (hora) => relerMonitorLI({ cliente: li, agora: new Date(hora), anuncioIds: [anFiscal.id], espera: 0 });
-    conferir("confirmar: sem aviso fiscal acesso, nao muda nada", await confirmarAjusteFiscalLI(fiscal.id), { ok: true, mudou: false });
-    li.mudarProduto(cadFiscal.idExterno, { icms_origin_code: null });
-    await rodarFiscal("2026-10-25T19:00:00Z");
-    conferir("confirmar: origem vazia na loja, '!' aceso", (await iconeFiscal()).alertaNaLoja, true);
-    conferir("confirmar: o botao registra", await confirmarAjusteFiscalLI(fiscal.id, { agora: new Date("2026-10-25T19:05:00Z") }), { ok: true, mudou: true });
-    conferir("confirmar: o '!' sai na hora", (await iconeFiscal()).alertaNaLoja, false);
-    await guardarLeituraNoMonitorLI(fiscal.id, await lerParaPopupLI(fiscal.id, li));
-    conferir("confirmar: a leitura do editor respeita a confirmacao", (await iconeFiscal()).alertaNaLoja, false);
-    await rodarFiscal("2026-10-25T20:00:00Z");
-    const volta = await iconeFiscal();
-    conferir("confirmar: o worker le a loja, ainda vazia, e o '!' volta", [volta.alertaNaLoja, texto(volta)], [true, "fiscal na loja: Origem (NF-e) sem valor (ajuste no painel da LI)"]);
-    conferir("confirmar: a confirmacao some quando o worker grava", (await prisma.anuncio.findUnique({ where: { id: anFiscal.id }, select: { dados: true } })).dados.monitorLI.fiscaisConfirmadosEm ?? null, null);
-    conferir("confirmar: produto sem anuncio publicado e recusado", (await confirmarAjusteFiscalLI("inexistente")).ok, false);
+    const gravado = (await prisma.anuncio.findUnique({ where: { id: anFiscal.id }, select: { dados: true } })).dados.monitorLI;
+    conferir("fiscal: origem vazia na loja NAO acende o '!' nem vira texto", [f1.alertaNaLoja, texto(f1), "fiscais" in gravado], [false, "", false]);
+    // O monitor gravado antes de 10/12/2026 ainda tem `fiscais`: o icone o ignora, sem esperar a rodada do worker.
+    await prisma.anuncio.update({ where: { id: anFiscal.id }, data: { dados: { ...(await prisma.anuncio.findUnique({ where: { id: anFiscal.id }, select: { dados: true } })).dados, monitorLI: { ...gravado, fiscais: [{ rotulo: "Origem (NF-e)", tipo: "vazioNaLI" }] } } } });
+    const antigo = await iconeFiscal();
+    conferir("fiscal: aviso fiscal gravado por rodada antiga e ignorado", [antigo.alertaNaLoja, texto(antigo)], [false, ""]);
   }
 
   {

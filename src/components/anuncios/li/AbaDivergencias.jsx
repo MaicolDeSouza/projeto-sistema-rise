@@ -1,7 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { Check, ExternalLink, Loader, RefreshCw } from "lucide-react";
+import { Loader, RefreshCw } from "lucide-react";
 
 import { resumoDasDivergenciasLI, valorParaTela } from "@/lib/canaisDeVenda/li/apresentacao";
 
@@ -47,23 +46,15 @@ function LinhaDeDiferenca({ item }) {
   );
 }
 
-export default function AbaDivergencias({ leitura, lerLoja, lendo, linkDoPainel = null, aoConfirmarAjuste = null }) {
-  // "Já ajustei no painel": o "!" do ícone sai agora; o worker confere na próxima rodada e o traz de volta se não foi.
-  const [confirmacao, setConfirmacao] = useState({ estado: "parado", erro: null });
-  async function confirmarAjuste() {
-    setConfirmacao({ estado: "enviando", erro: null });
-    const resultado = await aoConfirmarAjuste();
-    setConfirmacao(resultado?.ok ? { estado: "feito", erro: null } : { estado: "parado", erro: resultado?.erro ?? "Não foi possível registrar." });
-  }
+export default function AbaDivergencias({ leitura, lerLoja, lendo }) {
   const diferencas = leitura?.diferencas ?? [];
   const avisos = leitura?.avisos ?? [];
   const iguais = leitura?.iguais ?? 0;
   const fotos = leitura?.fotos ?? null;
   const fotosMudam = ["diferentes", "faltam"].includes(fotos?.estado);
-  // Os motivos do "!" do icone: campos que o Sincronizar corrige (o "Ativo na loja" inclusive), e o que so o painel da LI
-  // corrige (origem e tipo de producao). A aba abre com qualquer um deles (`resumoDasDivergenciasLI`).
-  const { diferentes, fiscais, estoque } = resumoDasDivergenciasLI(leitura);
-  const soNoPainel = fiscais;
+  // Os motivos do "!" do icone: campos que o Sincronizar corrige (o "Ativo na loja" inclusive). Origem e tipo de producao
+  // nao entram mais (pedido do dono em 10/12/2026): a aba Tributacao mostra como a loja esta, sem aviso.
+  const { diferentes, estoque } = resumoDasDivergenciasLI(leitura);
 
   return (
     <div className="space-y-4">
@@ -72,13 +63,7 @@ export default function AbaDivergencias({ leitura, lerLoja, lendo, linkDoPainel 
           {diferentes > 0 && (
             <>
               <span className="font-semibold">{diferentes} campo(s) diferente(s)</span> entre o anúncio salvo no Rise e a Loja Integrada.{" "}
-              <span className="text-suave">O &quot;Sincronizar com a LI&quot;, no rodapé, envia o que está no Rise.</span>{" "}
-            </>
-          )}
-          {soNoPainel > 0 && (
-            <>
-              <span className="font-semibold">{soNoPainel} ajuste(s) só no painel da LI</span>
-              <span className="text-suave"> (o Sincronizar não os grava, a API da loja não deixa).</span>
+              <span className="text-suave">O &quot;Sincronizar com a LI&quot;, no rodapé, envia o que está no Rise.</span>
             </>
           )}
         </p>
@@ -132,30 +117,6 @@ export default function AbaDivergencias({ leitura, lerLoja, lendo, linkDoPainel 
             <li key={`${indice}-${aviso}`}>{aviso}</li>
           ))}
         </ul>
-      )}
-      {soNoPainel > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          {linkDoPainel && (
-            <a href={linkDoPainel} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded border border-borda px-3 py-1.5 text-xs text-acento hover:bg-fundo">
-              Abrir no painel da LI
-              <ExternalLink size={13} />
-            </a>
-          )}
-          {fiscais > 0 && aoConfirmarAjuste && (
-            <button
-              type="button"
-              onClick={confirmarAjuste}
-              disabled={confirmacao.estado !== "parado"}
-              title="Tira o ! do ícone agora. O Rise confere a loja na próxima rodada e o ! volta se a origem ou o tipo de produção continuarem vazios ou diferentes."
-              className="inline-flex items-center gap-1.5 rounded border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {confirmacao.estado === "enviando" ? <Loader size={13} className="animate-spin" /> : <Check size={13} />}
-              {confirmacao.estado === "feito" ? "Registrado" : "Já ajustei no painel"}
-            </button>
-          )}
-          {confirmacao.estado === "feito" && <span className="text-xs text-suave">O ! saiu do ícone. O Rise confere a loja na próxima rodada.</span>}
-          {confirmacao.erro && <span className="text-xs text-red-700">{confirmacao.erro}</span>}
-        </div>
       )}
     </div>
   );

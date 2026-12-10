@@ -4455,7 +4455,14 @@ publicou, os 1.007 antigos da conta ficam de fora):**
   kit de composição no Bling, criado pelo Publicar): a rodada lê o saldo do KIT no Bling (`lerSaldosDoBling` pelo
   `composicao.codigo`, casando pelo `blingProdutoId`), não o do produto principal; a dica da coluna Estoque do principal
   deixa o kit de fora. Rise x Bling já era o "!" do Bling (ajuste pendente).
-- **Fiscal no "!" (opção 1 do dono, 25/10/2026):** origem e tipo de produção (só o painel da LI os grava) vazios ou
+- **Fiscal FORA do "!" e da aba Divergências (pedido do dono em 10/12/2026, SEM deploy):** o painel novo da LI tirou origem e
+  tipo de produção e a API não os grava, então o aviso não tinha onde ser resolvido. Saíram `avisosFiscaisLI`
+  (`campos.js`), `leitura.fiscais` e os textos em `avisos` (`leitura.js`), `monitorLI.fiscais`/`fiscaisConfirmadosEm` e
+  `confirmarAjusteFiscalLI` (`monitor.js`), a ação `confirmarAjusteFiscalNaLI` e, na aba, a frase "N ajuste(s) só no painel
+  da LI", o link e o botão "Já ajustei no painel". `alertaDoMonitorLI` ignora o `fiscais` de gravações antigas (o "!" apaga
+  sem esperar o worker). A aba Tributação continua mostrando como a loja está (`daLoja`), em âmbar quando difere. O que
+  segue neste item e o botão "Já ajustei no painel", mais abaixo, são HISTÓRICO.
+- **(Histórico, revogado em 10/12/2026) Fiscal no "!" (opção 1 do dono, 25/10/2026):** origem e tipo de produção (só o painel da LI os grava) vazios ou
   diferentes na loja entram em `monitorLI.fiscais` (os mesmos avisos da aba Fiscal, `avisosFiscaisLI`) e acendem o "!"
   ("fiscal na loja: Origem (NF-e) sem valor (ajuste no painel da LI)"); a releitura apaga depois da correção no painel.
   Antes ficavam de fora porque o "!" só apagava num Sincronizar, que não os grava. O padrão do Rise é REVENDA: produto
@@ -5902,7 +5909,7 @@ existirá mais a proposta para a LI, pois tudo será feito na proposta do produt
   `resumoDasDivergenciasLI` (`li/apresentacao.js`); a aba diz "N ajuste(s) só no painel da LI" e traz o link do painel. O motivo
   "estoque diferente do Bling" entrou na aba em 05/11/2026 (linha "Estoque", Bling × loja, já na 1ª leitura; o "!" do ícone continua esperando 2 leituras do worker), e o **Sincronizar grava na loja o saldo do Bling** quando difere (etapa "Acertar o estoque pelo Bling", `acertarEstoqueLI` em `envio.js`: saldo lido na hora, negativo vira 0, só loja que controla estoque; Bling sem saldo não derruba o envio). Não visto na tela com o caso do 100110
   (o PC é cópia e esse produto está diferente lá): só nas regras puras.
-  **Botão "Já ajustei no painel"** (pedido do dono no mesmo dia, para não esperar a rodada): aparece na aba quando há origem ou tipo
+  **Botão "Já ajustei no painel"** (REMOVIDO em 10/12/2026 com o aviso fiscal; pedido do dono no mesmo dia, para não esperar a rodada): aparece na aba quando há origem ou tipo
   de produção vazios ou diferentes; tira o "!" na hora SEM ler a loja (`confirmarAjusteFiscalLI`, grava
   `monitorLI.fiscais = []` e `fiscaisConfirmadosEm`; ação `confirmarAjusteFiscalNaLI`, precisa editar a tela da LI). A leitura do
   editor respeita a confirmação (`manterConfirmacao`); a rodada do worker a descarta e grava os avisos de verdade, então o "!"

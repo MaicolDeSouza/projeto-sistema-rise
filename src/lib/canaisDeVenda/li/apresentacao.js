@@ -127,18 +127,19 @@ export function resumirEnvioLI(tipo, resultado, rotulos = {}) {
  *
  * - `diferentes`: campos diferentes na loja (o Sincronizar corrige), mais as fotos quando elas mudariam. O "Ativo na loja"
  *   conta aqui (o liga/desliga do anuncio contra o estado da loja, 26/10/2026), menos com o cadastro automatico falho: a faixa
- *   do editor ja explica, e o Sincronizar nao ativa nesse caso;
- * - `fiscais`: origem e tipo de producao vazios ou diferentes (so o painel da LI os grava).
+ *   do editor ja explica, e o Sincronizar nao ativa nesse caso.
+ *
+ * Origem e tipo de producao vazios ou diferentes na loja NAO contam mais (pedido do dono em 10/12/2026: o painel novo da LI
+ * tirou os dois campos e a API nao os grava, entao o aviso nao tinha onde ser resolvido).
  */
 export function resumoDasDivergenciasLI(leitura) {
-  if (!leitura?.ok || leitura.situacao !== "existe") return { diferentes: 0, fiscais: 0, total: 0, estoque: null };
+  if (!leitura?.ok || leitura.situacao !== "existe") return { diferentes: 0, total: 0, estoque: null };
   const estoque = estoqueDiferenteNaLeitura(leitura);
   const diferentes =
     (leitura.diferencas ?? []).filter((item) => item.tipo === "diferente" && !(leitura.cadastroFalhou && item.campo === "ativo")).length +
     (["diferentes", "faltam"].includes(leitura.fotos?.estado) ? 1 : 0) +
     (estoque ? 1 : 0);
-  const fiscais = (leitura.fiscais ?? []).length;
-  return { diferentes, fiscais, total: diferentes + fiscais, estoque };
+  return { diferentes, total: diferentes, estoque };
 }
 
 /**
