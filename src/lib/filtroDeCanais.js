@@ -28,6 +28,9 @@ export const CANAIS_DO_FILTRO = [
       catalogo: "Concorrendo num catálogo do ML (C)",
     },
   },
+  // O "E" das etiquetas de estoque (pedido do dono em 10/12/2026): com etiqueta impressa valendo, ou "acabaram" (o E
+  // riscado: ja teve, nao sobrou nenhuma e ainda ha estoque). Nao tem "nao tem": quem nunca imprimiu fica sem E na linha.
+  { id: "etq", rotulo: "Etiquetas", estados: { sim: "Com etiqueta impressa (E)", acabou: "Etiquetas acabaram (E riscado)" } },
   // O "!" aplica e fecha o popup no clique (pedido do dono em 08/11/2026).
   { id: "div", rotulo: "Com aviso (!)", estados: { sim: "Com aviso (!) em algum ícone", nao: "Sem aviso (!)" }, fechaAoClicar: true },
 ];
@@ -66,12 +69,20 @@ const PUBLICADO_NO_ML = { canal: "MERCADO_LIVRE", status: "PUBLICADO", situacaoC
 const COM_BLING = { AND: [{ blingId: { not: null } }, { blingId: { not: "" } }] };
 const COM_LI = { OR: [{ AND: [{ urlLojaIntegrada: { not: null } }, { urlLojaIntegrada: { not: "" } }] }, { anuncios: { some: { canal: "LOJA_INTEGRADA", idExterno: { not: null } } } }] };
 
+// Ja teve etiqueta impressa: os dois estados do "E" saem daqui. O banco so ESTREITA (de ~1.300 produtos para os que tem
+// saquinho impresso); quem e verde e quem e riscado o icone calculado decide, com a mesma conta que desenha a linha.
+const COM_ETIQUETA_IMPRESSA = { lotesDeEstoque: { some: { saquinhos: { some: { impressoEm: { not: null } } } } } };
+
 const CONDICOES = {
   rise: { sim: { conferido: true }, nao: { conferido: false } },
   bling: { sim: COM_BLING, nao: { NOT: COM_BLING } },
   li: { sim: COM_LI, nao: { NOT: COM_LI } },
   ml: { sim: { anuncios: { some: PUBLICADO_NO_ML } }, nao: { anuncios: { none: PUBLICADO_NO_ML } } },
+  etq: { sim: COM_ETIQUETA_IMPRESSA, acabou: COM_ETIQUETA_IMPRESSA },
 };
+
+// Icones cuja condicao do banco so estreita os candidatos: continuam pedindo o icone calculado.
+const ESTREITA_E_CALCULA = new Set(["etq"]);
 
 /** As condicoes do Prisma do filtro (para juntar com AND), ou lista vazia sem filtro. Os calculados ficam de fora. */
 export function condicoesDoFiltroDeCanais(filtro) {
@@ -82,18 +93,21 @@ export function condicoesDoFiltroDeCanais(filtro) {
 
 /** Ha algum filtro que so os icones calculados respondem (o que nao tem condicao do banco)? */
 export function temFiltroCalculado(filtro) {
-  return Object.entries(filtro ?? {}).some(([canal, valor]) => !CONDICOES[canal]?.[valor]);
+  return Object.entries(filtro ?? {}).some(([canal, valor]) => !CONDICOES[canal]?.[valor] || ESTREITA_E_CALCULA.has(canal));
 }
 
 /**
  * O produto passa nos filtros calculados? `catalogo`: algum anuncio publicado concorre num catalogo do ML (o selo "C");
  * `aviso`: algum icone da linha tem o "!"; `propostaDoProduto`: o "P" do icone R (proposta pronta e produto nao
- * conferido); `propostaDoML`: o "P" do icone do ML (proposta de anuncio gravada).
+ * conferido); `propostaDoML`: o "P" do icone do ML (proposta de anuncio gravada); `etiqueta`: o estado do "E" da linha
+ * ("tem", "acabou" ou nada).
  */
-export function passaNosCalculados(filtro, { catalogo, aviso, propostaDoProduto, propostaDoML }) {
+export function passaNosCalculados(filtro, { catalogo, aviso, propostaDoProduto, propostaDoML, etiqueta } = {}) {
   if (filtro?.rise === "proposta" && !propostaDoProduto) return false;
   if (filtro?.ml === "proposta" && !propostaDoML) return false;
   if (filtro?.ml === "catalogo" && !catalogo) return false;
+  if (filtro?.etq === "sim" && etiqueta !== "tem") return false;
+  if (filtro?.etq === "acabou" && etiqueta !== "acabou") return false;
   if (filtro?.div && (filtro.div === "sim") !== Boolean(aviso)) return false;
   return true;
 }

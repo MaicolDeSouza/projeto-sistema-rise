@@ -214,6 +214,19 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   acervo filtrado (`iconesDosProdutos` em `lib/iconesDaListaDeProdutos.js`, a MESMA conta que desenha a linha; ~1 s nos
   1.320 do PC; a proposta do produto é um `findMany` em `PropostaDeProduto` só quando o filtro pede). Regras em
   `lib/filtroDeCanais.js`, testadas no `teste:navegacao`.
+  **"E" das etiquetas de estoque (10/12/2026, Opção 1 do dono, SEM deploy):** embaixo do ícone Rise, um "E" pequeno
+  (22×15 px, a linha não cresce): **verde** = há saquinho com etiqueta impressa valendo (`impressoEm` preenchido, sem
+  `canceladoEm` e sem `saiuEm`), com "N saquinhos com etiqueta (M peças)" no `title`; **riscado** (caixa branca, letra
+  cinza, risco vermelho) = já teve etiqueta impressa, não sobrou nenhuma **e ainda há estoque** (o "imprimir mais");
+  **sem "E"** = nunca imprimiu, ou acabou junto com o estoque. Clicar abre a mesma janela do "Etiquetas" do menu ⋮. Só
+  para quem vê Estoque › Etiquetas (`acessos.etiquetas`; sem o acesso o `?etq=` da URL é ignorado e o ícone some do
+  filtro, `ocultos` do `FiltroDeCanais`). Regra pura e a consulta agregada em `src/lib/etiquetas/iconeDaLista.js`
+  (`estadoDoIconeDeEtiqueta`, `iconesDeEtiquetaDosProdutos`), chamada dentro do `iconesDosProdutos` (`iconeEtiqueta`).
+  No filtro da coluna é o ícone `etq`, com o ciclo desligado → com etiqueta → acabaram (riscado) → desligado; o banco só
+  estreita por "já teve saquinho impresso" e a decisão é do ícone calculado (`ESTREITA_E_CALCULA`). **Limite:** o Rise só
+  sabe que um saquinho saiu quando a etiqueta é bipada no "Conferir vendas"; venda sem bipe deixa o "E" verde. É outra
+  conta que o `comEtiqueta` do lote (que soma o etiquetado, saído ou não). Testes no `teste:navegacao` e no
+  `teste:etiquetas`. Conferido no PC com lotes de teste (apagados depois).
 - **Cartões das páginas de bloco trocam de lugar** (pedido do dono em 07/11/2026, Opção 1: salvo POR USUÁRIO): segurar o cartão
   0,4 s (mouse ou dedo) pega ele (cresce com borda azul), passar por cima de outro troca os dois, soltar grava; o clique depois
   de um arrastar não abre o cartão; "Ordem padrão" embaixo volta a do Rise. `GradeDeCartoes` (servidor, lê a ordem) +

@@ -123,6 +123,8 @@ export default function LinhaProduto({
   iconeBling = ICONE_BLING_PADRAO,
   // Cor e selo do icone da Loja Integrada, tambem do servidor (`iconeLIDoProduto`).
   iconeLI = { cor: "cinza", divergente: false, conferido: false },
+  // O "E" das etiquetas de estoque (10/12/2026), do servidor (`estadoDoIconeDeEtiqueta`): nulo = sem E.
+  iconeEtiqueta = null,
   // "Bling 5 · Rise 5 · ML 3 · LI 5" (25/10/2026): a dica da coluna Estoque; nulo sem numero dos canais.
   estoquesNosCanais = null,
   // Estoque virtual (07/11/2026): o que esta a caminho nos pedidos de compra e a previsao de cada um.
@@ -405,6 +407,29 @@ export default function LinhaProduto({
           </button>
           )}
         </div>
+
+        {/* O "E" das etiquetas de estoque (pedido do dono em 10/12/2026, Opcao 1), embaixo do icone Rise: verde = ha
+            saquinho com etiqueta impressa valendo; riscado = ja teve, nao sobrou nenhuma e ainda ha estoque (imprimir
+            mais). Quem nunca imprimiu fica sem E. Abre a mesma janela do "Etiquetas" do menu. */}
+        {iconeEtiqueta && (
+          <button
+            type="button"
+            onClick={() => setJanelaEtiquetas(true)}
+            title={`${iconeEtiqueta.rotulo}. Clique para abrir as etiquetas.`}
+            aria-label={`${iconeEtiqueta.rotulo}. Clique para abrir as etiquetas.`}
+            className={`relative mt-1 flex h-[15px] w-[22px] items-center justify-center overflow-hidden rounded text-[10px] leading-none font-bold hover:ring-2 hover:ring-sky-200 focus-visible:ring-2 focus-visible:ring-sky-300 focus-visible:outline-none ${
+              // O riscado e claro com a letra escura: no fundo cinza o risco vermelho escondia o "E" (visto na tela).
+              iconeEtiqueta.estado === "tem" ? "bg-emerald-600 text-white" : "border border-red-300 bg-white text-neutral-600"
+            }`}
+          >
+            E
+            {iconeEtiqueta.estado === "acabou" && (
+              <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <span className="h-[1.5px] w-7 -rotate-[32deg] rounded-full bg-red-600" />
+              </span>
+            )}
+          </button>
+        )}
 
         {editando === "localizacao" && <PopupLocalizacao produto={produto} aoFechar={fecharEdicao} />}
         {editando === "pecasDoKit" && <PopupPecasDoKit produto={produto} aoFechar={fecharEdicao} />}

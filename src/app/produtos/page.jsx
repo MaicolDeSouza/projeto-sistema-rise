@@ -101,6 +101,8 @@ export default async function ProdutosPage({ searchParams }) {
 
   // FILTRO DA COLUNA CANAIS (pedido do dono em 24/10/2026): vinculados ou nao, por canal, no banco e antes de paginar.
   const filtroCanais = filtroDeCanaisDaUrl(params);
+  // Quem nao ve Estoque > Etiquetas nao ve o "E" na linha nem filtra por ele (um link com `?etq=` e ignorado).
+  if (!acessos.etiquetas) delete filtroCanais.etq;
   const condicoesDosCanais = condicoesDoFiltroDeCanais(filtroCanais);
   if (condicoesDosCanais.length > 0) where = { AND: [...(where ? [where] : []), ...condicoesDosCanais] };
   // O "ML com catalogo", o "!" (28/10/2026) e o "em proposta" (08/11/2026) sao calculados pelos icones: le os candidatos
@@ -129,6 +131,7 @@ export default async function ProdutosPage({ searchParams }) {
             aviso: temSeloDeAviso(icones),
             propostaDoProduto: comPropostaPronta.has(produto.id) && !produto.conferido,
             propostaDoML: Boolean(icones.iconeML.proposta),
+            etiqueta: icones.iconeEtiqueta?.estado ?? null,
           });
         })
         .map((produto) => produto.id);
@@ -284,6 +287,8 @@ export default async function ProdutosPage({ searchParams }) {
     iconeML: icones.get(produto.id).iconeML,
     iconeBling: icones.get(produto.id).iconeBling,
     iconeLI: icones.get(produto.id).iconeLI,
+    // O "E" das etiquetas de estoque (10/12/2026): so para quem ve Estoque > Etiquetas, como o item do menu da linha.
+    iconeEtiqueta: acessos.etiquetas ? icones.get(produto.id).iconeEtiqueta : null,
   }));
 
   // A lista como esta (pesquisa, pagina, ordem): o cadastro volta para ela (pedido do dono em 20/10/2026).

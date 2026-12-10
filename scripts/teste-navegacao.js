@@ -53,6 +53,15 @@ conferir("filtro: 'sem aviso' fica com quem nao tem", passaNosCalculados({ div: 
 conferir("filtro: catalogo e aviso valem juntos", !passaNosCalculados({ ml: "catalogo", div: "sim" }, { catalogo: true, aviso: false }) && passaNosCalculados({ ml: "catalogo", div: "sim" }, { catalogo: true, aviso: true }));
 conferir("filtro: 'em proposta' do Rise fica com o P do icone R", passaNosCalculados({ rise: "proposta" }, { propostaDoProduto: true }) && !passaNosCalculados({ rise: "proposta" }, { propostaDoProduto: false, propostaDoML: true }));
 conferir("filtro: 'em proposta' do ML fica com o P do icone do ML", passaNosCalculados({ ml: "proposta" }, { propostaDoML: true }) && !passaNosCalculados({ ml: "proposta" }, { propostaDoML: false, propostaDoProduto: true }));
+// 10/12/2026: o "E" das etiquetas de estoque (com etiqueta impressa -> etiquetas acabaram -> desligado).
+const CANAL_ETQ = CANAIS_DO_FILTRO.find((canal) => canal.id === "etq");
+conferir("filtro: o E das etiquetas tem 'com etiqueta' e 'acabaram', sem 'nao tem'", JSON.stringify(estadosDoCanal(CANAL_ETQ)) === JSON.stringify(["sim", "acabou"]));
+conferir("filtro: o E vem depois dos canais e antes do '!'", CANAIS_DO_FILTRO.map((canal) => canal.id).join(",") === "rise,bling,li,ml,etq,div");
+conferir("filtro: a URL traz o E e ignora valor que ele nao tem", JSON.stringify(filtroDeCanaisDaUrl({ etq: "acabou" })) === JSON.stringify({ etq: "acabou" }) && JSON.stringify(filtroDeCanaisDaUrl({ etq: "nao" })) === "{}");
+conferir("filtro: o E estreita no banco (quem ja imprimiu) e ainda pede o icone calculado", condicoesDoFiltroDeCanais({ etq: "sim" }).length === 1 && condicoesDoFiltroDeCanais({ etq: "acabou" }).length === 1 && temFiltroCalculado({ etq: "sim" }) && temFiltroCalculado({ etq: "acabou" }));
+conferir("filtro: 'com etiqueta' fica so com o E verde", passaNosCalculados({ etq: "sim" }, { etiqueta: "tem" }) && !passaNosCalculados({ etq: "sim" }, { etiqueta: "acabou" }) && !passaNosCalculados({ etq: "sim" }, { etiqueta: null }));
+conferir("filtro: 'acabaram' fica so com o E riscado", passaNosCalculados({ etq: "acabou" }, { etiqueta: "acabou" }) && !passaNosCalculados({ etq: "acabou" }, { etiqueta: "tem" }) && !passaNosCalculados({ etq: "acabou" }, {}));
+conferir("filtro: sem o E ligado, a etiqueta nao tira ninguem", passaNosCalculados({ div: "sim" }, { aviso: true, etiqueta: null }));
 
 // A ordem dos cartoes e dos botoes do menu lateral (07/11/2026 e 09/11/2026): regras puras, a mesma para os dois.
 const BOTOES = ["/", "/indicadores", "/cadastros", "/compras", "/estoque"];

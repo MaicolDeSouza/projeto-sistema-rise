@@ -15,6 +15,10 @@ function DesenhoDoIcone({ id }) {
   if (id === "rise") {
     return <span className="flex h-7 w-7 items-center justify-center rounded bg-emerald-600 text-[15px] leading-none font-bold text-white">R</span>;
   }
+  if (id === "etq") {
+    // O "E" das etiquetas de estoque, deitado como na linha (ali ele fica embaixo do icone Rise).
+    return <span className="flex h-5 w-7 items-center justify-center rounded bg-emerald-600 text-[13px] leading-none font-bold text-white">E</span>;
+  }
   if (id === "div") {
     return <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-400 text-[15px] leading-none font-bold text-amber-950">!</span>;
   }
@@ -29,8 +33,11 @@ const CLASSE_DO_ESTADO = {
   nao: "border-red-500 bg-red-50",
   proposta: "border-amber-400 bg-amber-50",
   catalogo: "border-sky-500 bg-sky-50",
+  // "Etiquetas acabaram": o E riscado da linha, com o mesmo risco vermelho do "nao tem".
+  acabou: "border-red-500 bg-red-50",
 };
-const COR_DO_RESUMO = { sim: "text-emerald-700", nao: "text-red-700", proposta: "text-amber-700", catalogo: "text-sky-700" };
+const COR_DO_RESUMO = { sim: "text-emerald-700", nao: "text-red-700", proposta: "text-amber-700", catalogo: "text-sky-700", acabou: "text-red-700" };
+const SEM_OCULTOS = [];
 
 /**
  * O filtro da coluna Canais da lista de Produtos. Desde 28/10/2026 (pedido do dono, Opcao 1) o popup mostra os proprios
@@ -41,9 +48,13 @@ const COR_DO_RESUMO = { sim: "text-emerald-700", nao: "text-red-700", proposta: 
  * lado e cortaria um menu `absolute`). Cada clique vai para a URL na hora (`aoMudar`), e a lista volta a pagina 1. A
  * Shopee fica de fora enquanto nao tiver integracao (nao haveria o que filtrar).
  *
- * @param {{ filtro: Record<string, string>, aoMudar: (canal: string, valor: string|null) => void, aoLimpar: () => void }} props
+ * Desde 10/12/2026 o "E" das etiquetas de estoque tambem filtra (com etiqueta -> acabaram -> desligado); `ocultos` tira do
+ * popup o icone que a pessoa nao ve na linha (o "E" de quem nao ve Estoque > Etiquetas).
+ *
+ * @param {{ filtro: Record<string, string>, aoMudar: (canal: string, valor: string|null) => void, aoLimpar: () => void, ocultos?: string[] }} props
  */
-export default function FiltroDeCanais({ filtro, aoMudar, aoLimpar }) {
+export default function FiltroDeCanais({ filtro, aoMudar, aoLimpar, ocultos = SEM_OCULTOS }) {
+  const canais = CANAIS_DO_FILTRO.filter((canal) => !ocultos.includes(canal.id));
   const botao = useRef(null);
   const [posicao, setPosicao] = useState(null);
   const ativos = Object.keys(filtro ?? {}).length;
@@ -83,7 +94,7 @@ export default function FiltroDeCanais({ filtro, aoMudar, aoLimpar }) {
               </button>
             </div>
             <div className="flex items-center gap-2">
-              {CANAIS_DO_FILTRO.map((canal) => {
+              {canais.map((canal) => {
                 const atual = filtro?.[canal.id] ?? null;
                 const estado = rotuloDoEstado(canal, atual) ?? `${canal.rotulo}: sem filtro`;
                 const proximo = proximoValorDoFiltro(atual, estadosDoCanal(canal));
@@ -106,7 +117,7 @@ export default function FiltroDeCanais({ filtro, aoMudar, aoLimpar }) {
                   >
                     <DesenhoDoIcone id={canal.id} />
                     {/* "Nao tem": o risco vermelho na diagonal por cima do icone. */}
-                    {atual === "nao" && (
+                    {(atual === "nao" || atual === "acabou") && (
                       <span aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-center">
                         <span className="h-[3px] w-12 rotate-45 rounded-full bg-red-600 ring-1 ring-white" />
                       </span>
@@ -129,7 +140,7 @@ export default function FiltroDeCanais({ filtro, aoMudar, aoLimpar }) {
             {ativos > 0 && (
               <div className="mt-3 flex items-start justify-between gap-4 border-t border-borda pt-2 text-xs">
                 <ul className="space-y-0.5 text-suave">
-                  {CANAIS_DO_FILTRO.filter((canal) => filtro?.[canal.id]).map((canal) => (
+                  {canais.filter((canal) => filtro?.[canal.id]).map((canal) => (
                     <li key={canal.id} className={COR_DO_RESUMO[filtro[canal.id]] ?? "text-suave"}>
                       {rotuloDoEstado(canal, filtro[canal.id])}
                     </li>

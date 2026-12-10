@@ -11,6 +11,7 @@ import { mudancasDosAnunciosML } from "@/lib/canaisDeVenda/ml/banco";
 import { documentosDoProduto } from "@/lib/canaisDeVenda/li/banco";
 import { iconeLIDoProduto } from "@/lib/canaisDeVenda/li/estado";
 import { mudancasDosKits } from "@/lib/composicaoBanco";
+import { iconesDeEtiquetaDosProdutos } from "@/lib/etiquetas/iconeDaLista";
 
 /** O que cada produto precisa trazer do banco para os icones. */
 export const INCLUDE_DOS_ICONES = {
@@ -63,7 +64,7 @@ export function temSeloDeAviso({ pecasAlteradas, ncmAviso, iconeBling, iconeLI, 
 }
 
 /**
- * Os icones de cada produto: `Map<id, { pecasAlteradas, iconeBling, iconeLI, iconeML }>`. Cada parte que falha fica sem
+ * Os icones de cada produto: `Map<id, { pecasAlteradas, iconeBling, iconeLI, iconeML, iconeEtiqueta }>`. Cada parte que falha fica sem
  * o selo dela e nao derruba a lista (era assim na pagina).
  * @param {object[]} produtos lidos com `INCLUDE_DOS_ICONES`
  */
@@ -95,10 +96,20 @@ export async function iconesDosProdutos(produtos) {
     console.error("[loja integrada] icone", excecao);
   }
 
+  // O "E" das etiquetas de estoque (10/12/2026): uma consulta agregada para a lista inteira.
+  let etiquetas = new Map();
+  try {
+    etiquetas = await iconesDeEtiquetaDosProdutos(lista);
+  } catch (excecao) {
+    console.error("[etiquetas] icone da lista", excecao);
+  }
+
   return new Map(
     lista.map((produto) => [
       produto.id,
       {
+        // Nulo = sem E (nunca imprimiu etiqueta, ou acabou junto com o estoque).
+        iconeEtiqueta: etiquetas.get(produto.id) ?? null,
         pecasAlteradas: alteracoesDosKits.get(produto.id)?.length ?? 0,
         // O "!" do icone Rise pelo NCM trocado fora do cadastro (22/11/2026), para o filtro "!" achar o que a linha mostra.
         ncmAviso: produto.ncmAviso ?? null,

@@ -21,6 +21,9 @@ import FiltroDeCanais from "./FiltroDeCanais";
 import LinhaProduto from "./LinhaProduto";
 
 /// Rotulo de cada coluna ordenavel, na ordem da tabela.
+// Quem nao ve Estoque > Etiquetas nao ve o "E" na linha nem no filtro da coluna Canais.
+const SEM_O_E = ["etq"];
+
 const COLUNAS_ORDENAVEIS = [
   { campo: "codigo", rotulo: "Código" },
   { campo: "localizacao", rotulo: "Localização" },
@@ -306,12 +309,12 @@ export default function TabelaProdutos({
                   />
                 ))}
                 <th className="px-3 py-2.5 font-medium">
-                  <FiltroDeCanais filtro={filtroCanais} aoMudar={mudarFiltroDeCanal} aoLimpar={limparFiltroDeCanais} />
+                  <FiltroDeCanais filtro={filtroCanais} aoMudar={mudarFiltroDeCanal} aoLimpar={limparFiltroDeCanais} ocultos={pode.etiquetas ? undefined : SEM_O_E} />
                 </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-borda">
-              {linhas.map(({ produto, iconeML, iconeBling, iconeLI, achado, estoquesNosCanais, estoqueVirtual }) => (
+              {linhas.map(({ produto, iconeML, iconeBling, iconeLI, iconeEtiqueta, achado, estoquesNosCanais, estoqueVirtual }) => (
                 <LinhaProduto
                   key={produto.id}
                   produto={produto}
@@ -322,6 +325,7 @@ export default function TabelaProdutos({
                   iconeML={iconeML}
                   iconeBling={iconeBling}
                   iconeLI={iconeLI}
+                  iconeEtiqueta={iconeEtiqueta}
                   estoquesNosCanais={estoquesNosCanais}
                   estoqueVirtual={estoqueVirtual}
                 />

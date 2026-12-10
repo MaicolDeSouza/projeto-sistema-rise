@@ -650,6 +650,82 @@ try {
     conferir("pagina alem do fim volta para a ultima", (await listarProdutosParaEtiquetas({ busca: "zz-etq-l", pagina: 9, porPagina: 3 })).pagina, 2);
   }
 
+  {
+    // O "E" da coluna Canais da lista de Produtos (10/12/2026, Opcao 1 do dono): verde com saquinho etiquetado valendo,
+    // riscado quando ja teve etiqueta impressa, nao sobrou nenhuma e ainda ha estoque; quem nunca imprimiu fica sem.
+    console.log("\nO E da lista de Produtos");
+    const { estadoDoIconeDeEtiqueta, iconesDeEtiquetaDosProdutos } = await import("../src/lib/etiquetas/iconeDaLista.js");
+    const lotes = await import("../src/lib/etiquetas/lotes.js");
+
+    conferir("nunca imprimiu: sem E", estadoDoIconeDeEtiqueta({ impressos: 0, vivos: 0, pecas: 0, estoque: 9 }), null);
+    conferir("sem nada do banco: sem E", estadoDoIconeDeEtiqueta({ estoque: 9 }), null);
+    conferir(
+      "com saquinho valendo: E verde com a conta",
+      estadoDoIconeDeEtiqueta({ impressos: 6, vivos: 6, pecas: 60, estoque: 64 }),
+      { estado: "tem", saquinhos: 6, pecas: 60, rotulo: "Etiquetas: 6 saquinhos com etiqueta (60 peças)" },
+    );
+    conferir(
+      "um so: singular",
+      estadoDoIconeDeEtiqueta({ impressos: 3, vivos: 1, pecas: 1, estoque: 2 })?.rotulo,
+      "Etiquetas: 1 saquinho com etiqueta (1 peça)",
+    );
+    conferir(
+      "teve, acabou e ha estoque: E riscado",
+      estadoDoIconeDeEtiqueta({ impressos: 4, vivos: 0, pecas: 0, estoque: 3 }),
+      { estado: "acabou", saquinhos: 0, pecas: 0, rotulo: "Etiquetas: acabaram (nenhum saquinho com etiqueta e ainda há estoque)" },
+    );
+    conferir("teve, acabou e o estoque zerou: sem E", estadoDoIconeDeEtiqueta({ impressos: 4, vivos: 0, pecas: 0, estoque: 0 }), null);
+    conferir("E verde mesmo com o estoque zerado", estadoDoIconeDeEtiqueta({ impressos: 2, vivos: 2, pecas: 20, estoque: 0 })?.estado, "tem");
+
+    const agora = new Date();
+    const comLote = async (sku, estoque, saquinhos) => {
+      const produto = await criarProdutoEtq(sku, { estoque });
+      if (saquinhos.length) {
+        const { lote } = await lotes.criarLoteManual(produto.id, { quantidade: 50 });
+        await prisma.saquinho.createMany({
+          data: saquinhos.map((dados, i) => ({ loteId: lote.id, numero: i + 1, codigo: `${sku}-1-${i + 1}`, ...dados })),
+        });
+      }
+      return produto;
+    };
+    const tem = await comLote("ZZ-ETQ-E1", 30, [
+      { unidades: 10, impressoEm: agora },
+      { unidades: 5, impressoEm: agora },
+      { unidades: 10, impressoEm: agora, canceladoEm: agora },
+      { unidades: 10, impressoEm: agora, saiuEm: agora },
+      { unidades: 1 },
+    ]);
+    const acabou = await comLote("ZZ-ETQ-E2", 4, [
+      { unidades: 10, impressoEm: agora, canceladoEm: agora },
+      { unidades: 10, impressoEm: agora, saiuEm: agora },
+    ]);
+    const zerado = await comLote("ZZ-ETQ-E3", 0, [{ unidades: 2, impressoEm: agora, saiuEm: agora }]);
+    const naoImpresso = await comLote("ZZ-ETQ-E4", 8, [{ unidades: 2 }, { unidades: 2, canceladoEm: agora }]);
+    const semLote = await comLote("ZZ-ETQ-E5", 8, []);
+    const icones = await iconesDeEtiquetaDosProdutos([tem, acabou, zerado, naoImpresso, semLote]);
+    conferir(
+      "banco: so o impresso que nao foi cancelado nem saiu em venda conta",
+      icones.get(tem.id),
+      { estado: "tem", saquinhos: 2, pecas: 15, rotulo: "Etiquetas: 2 saquinhos com etiqueta (15 peças)" },
+    );
+    conferir("banco: cancelado e saido em venda, com estoque: riscado", icones.get(acabou.id)?.estado, "acabou");
+    conferir(
+      "banco: sem estoque, nao impresso e sem lote ficam sem E",
+      [icones.get(zerado.id) ?? null, icones.get(naoImpresso.id) ?? null, icones.get(semLote.id) ?? null],
+      [null, null, null],
+    );
+    conferir("banco: lista vazia nao consulta nada", (await iconesDeEtiquetaDosProdutos([])).size, 0);
+
+    // O filtro estreita no banco por quem ja teve etiqueta impressa (os dois estados do E saem dai).
+    const { condicoesDoFiltroDeCanais } = await import("../src/lib/filtroDeCanais.js");
+    const estreitados = await prisma.produto.findMany({
+      where: { AND: [{ sku: { startsWith: "ZZ-ETQ-E" } }, ...condicoesDoFiltroDeCanais({ etq: "sim" })] },
+      select: { sku: true },
+      orderBy: { sku: "asc" },
+    });
+    conferir("filtro no banco: so quem ja imprimiu etiqueta", estreitados.map((p) => p.sku), ["ZZ-ETQ-E1", "ZZ-ETQ-E2", "ZZ-ETQ-E3"]);
+  }
+
   // (proximos blocos com banco)
 } finally {
   await limparEtiquetas();
