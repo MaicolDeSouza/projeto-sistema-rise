@@ -36,7 +36,7 @@ Tipo de Peça: substitui Tipo, Tipo de Produto, Subcategoria e Conector: “Par 
 
 Número de Vias: substitui Vias, Pinos, Número de Pinos, Quantidade de Pinos, Quantidade de Vias do Conector e Polos: “2”, “5”. No kit sortido, as quantidades de vias que vêm: “2, 3, 4 e 5”.
 
-Passo (Distância entre Pinos): o nome do campo é exatamente este, com o parêntese, para o comprador leigo entender o que é passo. Substitui Passo, Espaçamento, Pitch e Distância entre os pinos: “2,5mm”, “2,0mm”, “1,25mm”.
+Passo (Distância entre Pinos): o nome do campo é exatamente este, com o parêntese, para o comprador leigo entender o que é passo. Substitui Passo, Espaçamento, Pitch e Distância entre os pinos: “2,54mm”, “2,0mm”, “1,25mm”.
 
 Número de Fileiras: “1” ou “2”, só quando a fonte confirmar.
 
@@ -66,7 +66,7 @@ Use Tensão, nunca Voltagem; Corrente, nunca Amperagem.
 
 CARACTERÍSTICAS
 
-Cada item contém nome, valor e referencias: nome “Passo (Distância entre Pinos)”, valor “2,5mm”, sem dois-pontos no nome.
+Cada item contém nome, valor e referencias: nome “Passo (Distância entre Pinos)”, valor “2,54mm”, sem dois-pontos no nome.
 
 Com referências disponíveis, os campos obrigatórios abaixo aparecem nesta ordem. Sem valor confirmado, omita o campo: nunca escreva “?” nem “não informado”. Não acrescente campos fora das listas, mesmo que uma loja os publique (ex.: Categoria, Unidade Venda, Quantidade, Aplicação, Origem, Itens Inclusos).
 
@@ -91,7 +91,7 @@ REGRAS ESPECÍFICAS
 
 A família decide a compra, porque cada família só encaixa nela mesma: um JST XH não encaixa num PH, e um Dupont não encaixa num KF2510, mesmo com passo parecido. Escreva a família publicada para o mesmo produto e nunca a deduza pela foto.
 
-O passo vem do datasheet da família, não da loja, porque as lojas arredondam: o JST XH e o EH têm passo de 2,5mm (muitas lojas escrevem 2,54mm), o PH e o PA 2,0mm, o ZH 1,5mm, o GH e o PicoBlade 1,25mm, o SH 1,0mm, o VH 3,96mm, o Dupont e o KF2510 2,54mm e o Micro-Fit 3,0mm. Quando a loja publicar outro número, escreva o da família e registre a divergência em decisoes. O “Micro JST 1,25mm” das lojas é da família GH ou PicoBlade: só escreva qual com fonte; sem ela, a Família fica “Micro JST 1,25mm”.
+O passo vem do datasheet da família, não da loja, porque as lojas arredondam, com uma exceção da 4hobby: o JST XH se escreve 2,54mm, como a loja e os concorrentes publicam (o datasheet diz 2,5mm; decisão do dono no 900315 conferido, sem registrar divergência). O EH tem passo de 2,5mm (muitas lojas escrevem 2,54mm), o PH e o PA 2,0mm, o ZH 1,5mm, o GH e o PicoBlade 1,25mm, o SH 1,0mm, o VH 3,96mm, o Dupont e o KF2510 2,54mm e o Micro-Fit 3,0mm. Quando a loja publicar outro número, escreva o da família e registre a divergência em decisoes. O “Micro JST 1,25mm” das lojas é da família GH ou PicoBlade: só escreva qual com fonte; sem ela, a Família fica “Micro JST 1,25mm”.
 
 Corrente, tensão, bitola, materiais e temperatura: prefira o datasheet do fabricante da família (JST ou Molex). Conector compatível (OEM) segue o padrão da família, então o datasheet dela vale como referência e a loja do mesmo produto confirma. Lojas divergentes: o valor do datasheet, e registre a divergência.
 
