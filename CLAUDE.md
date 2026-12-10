@@ -214,7 +214,7 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   acervo filtrado (`iconesDosProdutos` em `lib/iconesDaListaDeProdutos.js`, a MESMA conta que desenha a linha; ~1 s nos
   1.320 do PC; a proposta do produto é um `findMany` em `PropostaDeProduto` só quando o filtro pede). Regras em
   `lib/filtroDeCanais.js`, testadas no `teste:navegacao`.
-  **"E" das etiquetas de estoque (10/12/2026, Opção 1 do dono, SEM deploy):** embaixo do ícone Rise, um "E" pequeno
+  **"E" das etiquetas de estoque (10/12/2026, Opção 1 do dono, NO AR em 10.12.2026.192):** embaixo do ícone Rise, um "E" pequeno
   (22×15 px, a linha não cresce): **verde** = há saquinho com etiqueta impressa valendo (`impressoEm` preenchido, sem
   `canceladoEm` e sem `saiuEm`), com "N saquinhos com etiqueta (M peças)" no `title`; **riscado** (caixa branca, letra
   cinza, risco vermelho) = já teve etiqueta impressa, não sobrou nenhuma **e ainda há estoque** (o "imprimir mais");
@@ -706,6 +706,14 @@ ML) e a `gravarPropostaParaCliente` do MCP que mantém o link de compra ao troca
 perdidos das propostas 2031 a 2034 não voltam), além do teste do Telegram que não depende do dia (`dc7a069c`) e textos.
 Antes, no PC: `teste:pedidos`, `teste:mcp` e `teste:telegram` ok e o lint dos arquivos. Conferido: as 6 respostas de fora, o
 chat da loja respondendo e os 6 contêineres de pé. A Elgin L42 Pro Full não dependeu de deploy (configurada no banco da VPS).
+
+**Deploy 10.12.2026.192 (commit `6c6a7315`, a `main`, 10/12/2026):** "Sim, subir" do dono para o "E" das etiquetas de estoque na
+coluna Canais de Produtos e, perguntado, "Opção 1: subir tudo". Levou junto a **medida com embalagem** do produto para o Estudo de
+importação (`2e4ce75d`, de outra sessão; migration `20261216_medidas_com_embalagem`, aplicada com o backup antes) e dois commits só
+de prompts (`docs/`). 616 s. Antes, no PC: `teste:navegacao`, `teste:etiquetas` e `teste:anuncios-ml` ok e o lint dos arquivos.
+Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. A tela não foi vista na VPS (pede login).
+As seções que dizem "SEM deploy" para a medida com embalagem estão obsoletas. **1 falha antiga no `teste:acessos`** (os cartões de
+Configurações: o cartão "Atividades" não está na lista esperada do teste), que não veio desta entrega: não investigada.
 
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
