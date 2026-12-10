@@ -16,8 +16,8 @@ function DesenhoDoIcone({ id }) {
     return <span className="flex h-7 w-7 items-center justify-center rounded bg-emerald-600 text-[15px] leading-none font-bold text-white">R</span>;
   }
   if (id === "etq") {
-    // O "E" das etiquetas de estoque, deitado como na linha (ali ele fica embaixo do icone Rise).
-    return <span className="flex h-5 w-7 items-center justify-center rounded bg-emerald-600 text-[13px] leading-none font-bold text-white">E</span>;
+    // O "E" das etiquetas de estoque, redondo como o selo da linha (ali ele fica no canto inferior esquerdo do icone Rise).
+    return <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-700 text-[14px] leading-none font-bold text-white">E</span>;
   }
   if (id === "div") {
     return <span className="flex h-7 w-7 items-center justify-center rounded-full bg-amber-400 text-[15px] leading-none font-bold text-amber-950">!</span>;

@@ -27,7 +27,7 @@ const NOMES_DAS_SECOES = {
  * foram verificados" de verdade. `produto.conferido` e o valor vindo do
  * servidor; o clique confirma no popup e so entao chama a acao.
  */
-export default function ConferidoProduto({ produto }) {
+export default function ConferidoProduto({ produto, etiqueta = null }) {
   const conferido = produto.conferido;
   const [aberto, setAberto] = useState(false);
   const [codigo, setCodigo] = useState("");
@@ -89,7 +89,9 @@ export default function ConferidoProduto({ produto }) {
   }
   // Produto inativo (28/10/2026): o X vermelho em todos os icones da linha, este incluido.
   const inativo = produto.ativo === false;
-  const rotuloDoIcone = `Rise: ${partes.join(" e ")}${inativo ? " (produto inativo)" : ""}`;
+  // O "E" das etiquetas de estoque (pedido do dono em 10/12/2026: "junto ao R ... igual o P de proposta, porem no canto
+  // inferior esquerdo"): `etiqueta` vem do servidor (`estadoDoIconeDeEtiqueta`), nulo = sem E. O texto vai na mesma dica.
+  const rotuloDoIcone = `Rise: ${partes.join(" e ")}${inativo ? " (produto inativo)" : ""}${etiqueta ? `. ${etiqueta.rotulo}` : ""}`;
 
   return (
     <>
@@ -125,6 +127,22 @@ export default function ConferidoProduto({ produto }) {
             className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 text-[10px] leading-none font-bold text-amber-950 ring-2 ring-superficie"
           >
             !
+          </span>
+        )}
+        {/* Verde = ha saquinho com etiqueta impressa valendo; riscado = ja teve, nao sobrou nenhuma e ainda ha estoque. */}
+        {etiqueta && (
+          <span
+            aria-hidden="true"
+            className={`absolute -bottom-1.5 -left-1.5 flex h-3.5 w-3.5 items-center justify-center overflow-hidden rounded-full text-[9px] leading-none font-bold ring-2 ring-superficie ${
+              etiqueta.estado === "tem" ? "bg-emerald-700 text-white" : "bg-red-100 text-red-900"
+            }`}
+          >
+            E
+            {etiqueta.estado === "acabou" && (
+              <span className="absolute inset-0 flex items-center justify-center">
+                <span className="h-[1.5px] w-5 -rotate-45 rounded-full bg-red-600" />
+              </span>
+            )}
           </span>
         )}
       </button>

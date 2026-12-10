@@ -214,11 +214,14 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   acervo filtrado (`iconesDosProdutos` em `lib/iconesDaListaDeProdutos.js`, a MESMA conta que desenha a linha; ~1 s nos
   1.320 do PC; a proposta do produto é um `findMany` em `PropostaDeProduto` só quando o filtro pede). Regras em
   `lib/filtroDeCanais.js`, testadas no `teste:navegacao`.
-  **"E" das etiquetas de estoque (10/12/2026, Opção 1 do dono, NO AR em 10.12.2026.192):** embaixo do ícone Rise, um "E" pequeno
-  (22×15 px, a linha não cresce): **verde** = há saquinho com etiqueta impressa valendo (`impressoEm` preenchido, sem
-  `canceladoEm` e sem `saiuEm`), com "N saquinhos com etiqueta (M peças)" no `title`; **riscado** (caixa branca, letra
-  cinza, risco vermelho) = já teve etiqueta impressa, não sobrou nenhuma **e ainda há estoque** (o "imprimir mais");
-  **sem "E"** = nunca imprimiu, ou acabou junto com o estoque. Clicar abre a mesma janela do "Etiquetas" do menu ⋮. Só
+  **"E" das etiquetas de estoque (10/12/2026, Opção 1 do dono, NO AR em 10.12.2026.192):** um **selo "E" redondo no canto
+  inferior esquerdo do ícone Rise**, no molde do "P" de proposta (`ConferidoProduto`, propriedade `etiqueta`; pedido do dono
+  no mesmo dia ao ver a 1ª versão no ar, um "E" separado embaixo do R com clique próprio: "a ideia era ficar um E junto ao
+  R ... igual o P de proposta, porém no canto inferior esquerdo"; o selo está SEM deploy): **verde** = há saquinho com
+  etiqueta impressa valendo (`impressoEm` preenchido, sem `canceladoEm` e sem `saiuEm`), com "Etiquetas: N saquinhos com
+  etiqueta (M peças)" na dica do ícone Rise; **riscado** (fundo rosado, letra escura, risco vermelho) = já teve etiqueta
+  impressa, não sobrou nenhuma **e ainda há estoque** (o "imprimir mais"); **sem "E"** = nunca imprimiu, ou acabou junto
+  com o estoque. O selo não tem clique próprio (a janela de etiquetas continua no menu ⋮). Só
   para quem vê Estoque › Etiquetas (`acessos.etiquetas`; sem o acesso o `?etq=` da URL é ignorado e o ícone some do
   filtro, `ocultos` do `FiltroDeCanais`). Regra pura e a consulta agregada em `src/lib/etiquetas/iconeDaLista.js`
   (`estadoDoIconeDeEtiqueta`, `iconesDeEtiquetaDosProdutos`), chamada dentro do `iconesDosProdutos` (`iconeEtiqueta`).
