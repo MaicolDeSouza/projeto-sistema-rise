@@ -217,7 +217,7 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   **"E" das etiquetas de estoque (10/12/2026, Opção 1 do dono, NO AR em 10.12.2026.192):** um **selo "E" redondo no canto
   inferior esquerdo do ícone Rise**, no molde do "P" de proposta (`ConferidoProduto`, propriedade `etiqueta`; pedido do dono
   no mesmo dia ao ver a 1ª versão no ar, um "E" separado embaixo do R com clique próprio: "a ideia era ficar um E junto ao
-  R ... igual o P de proposta, porém no canto inferior esquerdo"; o selo está SEM deploy): **verde** = há saquinho com
+  R ... igual o P de proposta, porém no canto inferior esquerdo"; o selo NO AR em 10.12.2026.193): **verde** = há saquinho com
   etiqueta impressa valendo (`impressoEm` preenchido, sem `canceladoEm` e sem `saiuEm`), com "Etiquetas: N saquinhos com
   etiqueta (M peças)" na dica do ícone Rise; **riscado** (fundo rosado, letra escura, risco vermelho) = já teve etiqueta
   impressa, não sobrou nenhuma **e ainda há estoque** (o "imprimir mais"); **sem "E"** = nunca imprimiu, ou acabou junto
@@ -717,6 +717,13 @@ de prompts (`docs/`). 616 s. Antes, no PC: `teste:navegacao`, `teste:etiquetas` 
 Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. A tela não foi vista na VPS (pede login).
 As seções que dizem "SEM deploy" para a medida com embalagem estão obsoletas. **1 falha antiga no `teste:acessos`** (os cartões de
 Configurações: o cartão "Atividades" não está na lista esperada do teste), que não veio desta entrega: não investigada.
+
+**Deploy 10.12.2026.193 (commit `e5d7be2d`, 10/12/2026):** "Sim, subir" do dono para o selo "E" no canto inferior esquerdo do
+ícone Rise (o "E" separado embaixo do R, do 192, saiu), sem migration; 193 s. **Subiu SÓ esse commit**, pelo argumento do script
+(`./deploy/deploy-vps.sh <commit>`): a `main` já tinha o `50745ca1` de outra sessão (origem e tipo de produção fora do "!" da Loja
+Integrada), que **não está no ar** e vai no próximo deploy da `main`. Antes, no PC: `teste:navegacao` ok e o lint dos 3
+componentes. Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. A tela não foi vista na VPS
+(pede login); foi conferida no PC com lotes de teste (apagados depois).
 
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
