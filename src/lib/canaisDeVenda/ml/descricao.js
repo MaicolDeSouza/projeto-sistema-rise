@@ -31,6 +31,12 @@ const TROCAS_FORA_DO_LATIN1 = {
 };
 const FORA_DO_LATIN1 = /[^\u0000-ÿ]/gu;
 
+// O ohm vira "ohms" com espaco (pedido do dono em 12/12/2026: "10Ohm" e "1MOhm" liam mal): "10Ω" -> "10 ohms", "2,2kΩ" ->
+// "2,2k ohms", "1MΩ" -> "1M ohms". So depois de numero ou prefixo (k, M, m, G); o Ω solto vira "ohms" sem espaco a mais. Vale
+// so no ML: a Loja Integrada e o Bling recebem o texto do produto com o Ω.
+const OHM_DEPOIS_DE_VALOR = /([0-9kKmMG])[ΩΩ]/gu;
+const OHM = /[ΩΩ]/gu;
+
 /**
  * A descricao BASE: aparada, sem etiquetas HTML e so com caracteres do Latin-1. Ate 20/11/2026 era o texto inteiro que ia ao
  * ML; hoje e o miolo do texto completo (`montarDescricaoCompletaML`) e continua sendo o que a impressao do anuncio compara
@@ -40,6 +46,8 @@ export function montarDescricaoML({ descricao }) {
   return String(descricao ?? "")
     .trim()
     .replace(ETIQUETA_HTML, "")
+    .replace(OHM_DEPOIS_DE_VALOR, "$1 ohms")
+    .replace(OHM, "ohms")
     .replace(FORA_DO_LATIN1, (caractere) => TROCAS_FORA_DO_LATIN1[caractere] ?? "");
 }
 

@@ -220,7 +220,9 @@ try {
     conferir("descricao: etiqueta HTML sai, o resto fica", montarDescricaoML({ descricao: "Linha 1 com <b>tag</b> & e-comercial\nTensão <5V e < 3,3 V; a<b" }), "Linha 1 com tag & e-comercial\nTensão <5V e < 3,3 V; a<b");
     conferir("sem descricao, texto vazio", montarDescricaoML({ descricao: "  " }), "");
     // Teste real de 27/10/2026 (kit 900212): "20mΩ" fez o ML recusar a descricao inteira; acento, "°" e CRLF passam.
-    conferir("descricao: fora do Latin-1 vira texto ou sai", montarDescricaoML({ descricao: "20mΩ e 5000MΩ;\r\n180° – 5μA 😀" }), "20mOhm e 5000MOhm;\r\n180° - 5µA ");
+    conferir("descricao: fora do Latin-1 vira texto ou sai", montarDescricaoML({ descricao: "20mΩ e 5000MΩ;\r\n180° – 5μA 😀" }), "20m ohms e 5000M ohms;\r\n180° - 5µA ");
+    // Pedido do dono em 12/12/2026: "ohms" com espaco depois do valor; o Ω solto vira "ohms".
+    conferir("descricao: ohm vira ohms depois do valor", montarDescricaoML({ descricao: "10Ω, 2,2kΩ e 1MΩ; 10 Ω; valor (Ω)" }), "10 ohms, 2,2k ohms e 1M ohms; 10 ohms; valor (ohms)");
 
     // "Compre em kit e economize" (spec 2026-11-20): o texto que vai ao ML ganha as boas-vindas, perde a secao "Garantia:"
     // (o ML ja a escreve no fim do anuncio) e ganha o bloco dos kits maiores do mesmo produto.
@@ -237,7 +239,7 @@ try {
     conferir("bloco dos kits: preco quebrado e milhar", blocoDosKits([{ unidades: 2, preco: 43.1, link: "L" }, { unidades: 30, preco: 1234.5, link: "M" }]).split("\n").filter((linha) => linha.startsWith("Kit")), ["Kit com 2 unidades por R$43,10 (R$21,55 por unidade)", "Kit com 30 unidades por R$1.234,50 (R$41,15 por unidade)"]);
     conferir("bloco dos kits: sem kits, vazio", [blocoDosKits([]), blocoDosKits(null)], ["", ""]);
     const completa = montarDescricaoCompletaML({ descricao: "PLACA X\n\nTexto com <b>tag</b> e 20mΩ.\n\nGarantia:\n- 90 dias;\n", kits: doisKits });
-    conferir("descricao completa: boas-vindas, o texto sem garantia e o bloco dos kits", completa, `${BOAS_VINDAS_ML}\n\nPLACA X\n\nTexto com tag e 20mOhm.\n\n${blocoEsperado}`);
+    conferir("descricao completa: boas-vindas, o texto sem garantia e o bloco dos kits", completa, `${BOAS_VINDAS_ML}\n\nPLACA X\n\nTexto com tag e 20m ohms.\n\n${blocoEsperado}`);
     conferir("descricao completa sem kits: termina no texto", montarDescricaoCompletaML({ descricao: "PLACA X\n\nGarantia:\n- 90 dias;" }), `${BOAS_VINDAS_ML}\n\nPLACA X`);
     conferir("descricao completa: so Latin-1, e vazia sem descricao", [/[^\u0000-ÿ]/.test(completa), montarDescricaoCompletaML({ descricao: "  ", kits: doisKits })], [false, ""]);
 
