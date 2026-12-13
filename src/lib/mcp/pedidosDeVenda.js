@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { listarPedidosDeVenda as listarDoBanco, lerPedidoDeVenda as lerDoBanco, lucroQueConta } from "@/lib/pedidos/banco";
+import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
 import { TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO } from "@/lib/pedidos/status";
 import { RESTRITO } from "@/lib/riseAi/busca";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
@@ -26,6 +27,17 @@ const centavos = (valor) => Math.round(valor * 100) / 100;
 const emTexto = (data) => (data instanceof Date ? data.toISOString() : data ?? null);
 /** O dia de Sao Paulo de um instante, "AAAA-MM-DD". */
 const diaDeSaoPaulo = (data) => new Date(data).toLocaleDateString("sv-SE", { timeZone: FUSO });
+
+/**
+ * O prazo de envio do pedido, o MESMO texto da coluna Status de Vendas (pedido do dono em 13/12/2026: o Claude ver o prazo de
+ * cada venda do ML). `texto` e `situacao` so existem enquanto o pedido ainda nao saiu (a regra da tela, `situacaoDoDespacho`);
+ * `despacharAte` vem sempre que o canal deu um prazo. Pedido so de servico nao tem envio.
+ */
+function prazoDeEnvio(pedido, agora = new Date()) {
+  if (!pedido.despacharAte || pedido.soServico) return null;
+  const despacho = situacaoDoDespacho(pedido, agora);
+  return { despacharAte: emTexto(pedido.despacharAte), texto: despacho?.texto ?? null, situacao: despacho?.chave ?? null };
+}
 
 function exigirAcesso(pode) {
   if (typeof pode !== "function" || !pode("tela.pedidos", "ver")) throw new ErroDeFerramenta("Este login não pode ver os pedidos de venda.");
@@ -144,6 +156,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
   const veCusto = pode("dado.custo", "ver");
   const p = periodo({ desde, ate });
   const { linhas, total } = await listarDoBanco({ desde: p.de, ate: p.atePor, canais, status, busca: termos, porPagina: limite });
+  const agora = new Date();
   return {
     periodo: { desde: p.desde, ate: p.ate },
     total,
@@ -156,6 +169,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
       status: linha.status,
       statusTexto: TEXTO_DO_STATUS[linha.status] ?? linha.status,
       envio: TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio,
+      prazoDeEnvio: prazoDeEnvio(linha, agora),
       total: linha.total,
       lucro: veCusto ? lucroQueConta(linha) : RESTRITO,
       itens: linha.quantidadeDeItens,
@@ -240,6 +254,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
     pagamento: (Array.isArray(p.pagamento) ? p.pagamento : []).map((pg) => ({ forma: pg?.forma ?? null, parcelas: pg?.parcelas ?? 1, valor: numero(pg?.valor), status: pg?.status ?? null, aprovadoEm: pg?.aprovadoEm ?? null })),
     envio: {
       status: TEXTO_DO_STATUS_DO_ENVIO[p.statusDoEnvio] ?? p.statusDoEnvio,
+      prazo: prazoDeEnvio(p),
       tipo: p.envio?.tipo ?? null,
       servico: p.envio?.servico ?? null,
       transportadora: p.envio?.transportadora ?? null,
@@ -279,7 +294,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "listarPedidosDeVenda",
-    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
+    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, prazo de envio (prazoDeEnvio: o mesmo texto da coluna Status de Vendas, \"Enviar amanhã até 16:30\", \"Enviar qua 16/12\" ou \"Atrasado: era hoje até 16:30\", só enquanto o pedido não saiu, e a data-limite despacharAte), total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
     esquema: z.object({
       ...PERIODO,
       status: z.array(z.enum(STATUS)).max(9).optional().describe("AGUARDANDO_PAGAMENTO, PAGO, AGUARDANDO_PECAS, EM_SEPARACAO, ENVIADO, ENTREGUE, FINALIZADO, CANCELADO, DEVOLVIDO; vazio = todos"),
@@ -291,7 +306,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "lerPedidoDeVenda",
-    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, envio com rastreio, nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
+    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
     esquema: z.object({ pedido: z.string().trim().min(1).max(60).describe("O número do pedido (ex.: 2000019299804380, 5001, o número no Bling ou PV311, o código da folha de separação)") }),
     anotacoes: LEITURA,
     executar: lerPedidoDeVenda,
