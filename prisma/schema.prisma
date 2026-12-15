@@ -4031,9 +4031,13 @@ enum SituacaoDoTrabalho {
   SEM_CONFIRMACAO
 }
 
+/// ETIQUETA_ML e TESTE_ML sao a etiqueta 10x15 do Mercado Livre (15/12/2026): vao para a impressora do ML, nao a de
+/// estoque, e nao descontam etiqueta de estoque nem ribbon.
 enum TipoDoTrabalho {
   SAQUINHOS
   TESTE
+  ETIQUETA_ML
+  TESTE_ML
 }
 
 enum LinguagemDaImpressora {
@@ -4215,11 +4219,17 @@ model TrabalhoDeImpressao {
   situacao    SituacaoDoTrabalho    @default(PENDENTE)
   erro        String?
   pedidoPor   String?
+  /// So na etiqueta do ML (tipo ETIQUETA_ML): a conferencia que o resultado da impressao marca como "etiqueta impressa".
+  /// Sem relacao de proposito: o trabalho e registro de impressao e sobrevive a conferencia.
+  /// Ha um indice unico PARCIAL que vive so na migration 20261217 ("TrabalhoDeImpressao_conferencia_viva_key":
+  /// conferenciaId onde a situacao e PENDENTE ou IMPRIMINDO): uma venda nunca tem dois trabalhos vivos.
+  conferenciaId String?
   criadoEm    DateTime              @default(now())
   pegoEm      DateTime?
   terminadoEm DateTime?
 
   @@index([situacao, criadoEm])
+  @@index([conferenciaId, criadoEm])
 }
 
 /// Uma linha so (id "etiquetas"): as medidas do rolo, a impressora e o destino do QR.
@@ -4240,6 +4250,13 @@ model ConfigDeEtiquetas {
   contraste            Int?
   velocidade           Int?
   impressora           String?
+  /// A impressora da etiqueta 10x15 do Mercado Livre (15/12/2026; a POS-9250, fila "ZIJIANG LABEL", TSPL). Vazia =
+  /// o Imprimir etiqueta da venda do ML abre o PDF, como antes. Contraste 12 e velocidade 3 foram os que o dono
+  /// escolheu na etiqueta de comparacao (endereco legivel).
+  impressoraML         String?
+  linguagemML          LinguagemDaImpressora @default(TSPL)
+  contrasteML          Int?                  @default(12)
+  velocidadeML         Int?                  @default(3)
   /// "loja" (Loja Integrada, senao ML, senao a pagina publica do Rise) ou "fixo" (destinoFixo + o codigo).
   destinoQr            String                @default("loja")
   destinoFixo          String?
