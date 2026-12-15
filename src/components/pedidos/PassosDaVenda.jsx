@@ -6,10 +6,13 @@ import { ChevronRight, Circle, CircleCheck, ExternalLink, Loader2, Mail, MoreVer
 import {
   atualizarNotaAcao,
   buscarNotaAcao,
+  cancelarEtiquetaAcao,
   confirmarSemNotaNoCanalAcao,
   emitirNotaAcao,
   escolherComoVaiAcao,
+  estadoDaEtiquetaAcao,
   imprimirEtiquetaAcao,
+  imprimirEtiquetaDiretoAcao,
   imprimirNotaAcao,
   informarEtiquetaAcao,
   informarNotaAcao,
@@ -21,7 +24,7 @@ import {
 import JanelaDeCompra from "@/components/frete/JanelaDeCompra";
 import { emDinheiro } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
-import { COMO_VAI_NA_TELA, avisoDoEmail, enterConfirma, mostraComoVai, mostraImprimirNotaDoML, mostraLinkDoFaturador, opcoesDaNota, passoEmDestaque, podeAtualizarEtiqueta, podeInformarEtiqueta, textosDoCanal } from "@/lib/conferencia/telaDosPassos";
+import { COMO_VAI_NA_TELA, avisoDoEmail, enterConfirma, estadoDaImpressaoDireta, mostraComoVai, mostraImprimirNotaDoML, mostraLinkDoFaturador, opcoesDaNota, passoEmDestaque, podeAtualizarEtiqueta, podeInformarEtiqueta, textosDoCanal } from "@/lib/conferencia/telaDosPassos";
 import { LINK_DO_FATURADOR_ML } from "@/lib/pedidos/reclamacoesTextos";
 
 /**
@@ -155,7 +158,63 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
       });
     }, 1500);
   }
-  const imprimirEtiqueta = () => imprimir("imprimirEtiqueta", () => imprimirEtiquetaAcao(id), canal === "MERCADO_LIVRE" ? releituraDaEtiqueta : undefined);
+  // O caminho de hoje: abre o PDF do ML (ou a etiqueta do Rise) em aba nova. Na venda do ML no modo direto, e o "Abrir o PDF".
+  const abrirPdfDaEtiqueta = () => imprimir("imprimirEtiqueta", () => imprimirEtiquetaAcao(id), canal === "MERCADO_LIVRE" ? releituraDaEtiqueta : undefined);
+
+  // Venda do ML com a impressora do ML e o programa do PC no ar (15/12/2026): o clique poe a etiqueta na fila, sem aba. A
+  // linha do passo acompanha o trabalho a cada 1 s ate ele terminar; a venda so vira "impressa" quando a impressora responde.
+  const etiquetaDoML = conferencia.etiquetaDoML ?? null;
+  const modoDireto = canal === "MERCADO_LIVRE" && etiquetaDoML?.modo === "DIRETO";
+  // O que a pergunta de 1 s leu, da venda da tela; o retrato novo (de uma acao) passa por cima e zera isto. `agoraMs` e o
+  // relogio da linha (os 30 s de espera do programa); anda com as perguntas e com o clique.
+  const [acompanhado, setAcompanhado] = useState(null);
+  const [agoraMs, setAgoraMs] = useState(() => Date.now());
+  const doRetrato = etiquetaDoML?.trabalho ?? null;
+  const trabalhoNaTela = acompanhado?.venda === id && acompanhado.trabalho?.id === doRetrato?.id ? acompanhado.trabalho : doRetrato;
+  const trabalhoVivo = ["PENDENTE", "IMPRIMINDO"].includes(trabalhoNaTela?.situacao);
+  const passoDaEtiqueta = passo("imprimirEtiqueta");
+  const segundosDesdeOClique = trabalhoNaTela ? Math.max(0, (agoraMs - new Date(trabalhoNaTela.criadoEm).getTime()) / 1000) : 0;
+  // O fim de um trabalho antigo (de ontem, ja resolvido pelo PDF) nao volta a assustar: com o passo feito, so o vivo aparece.
+  const linhaDaImpressao =
+    canal === "MERCADO_LIVRE" && (trabalhoVivo || passoDaEtiqueta?.estado !== "feito") ? estadoDaImpressaoDireta(trabalhoNaTela, segundosDesdeOClique) : null;
+
+  const idDoVivo = trabalhoVivo ? trabalhoNaTela.id : null;
+  useEffect(() => {
+    if (!idDoVivo) return undefined;
+    const daVenda = id;
+    const relogio = window.setInterval(async () => {
+      let resposta;
+      try {
+        resposta = await estadoDaEtiquetaAcao(daVenda);
+      } catch {
+        return; // Sem rede: pergunta de novo no proximo segundo.
+      }
+      // A venda trocou ou a janela fechou enquanto a pergunta voava: a resposta e de outra venda.
+      if (!montado.current || idAtual.current !== daVenda) return;
+      setAgoraMs(Date.now());
+      if (resposta?.conferencia) {
+        setAcompanhado(null);
+        aoMudar(resposta.conferencia);
+      } else if (resposta?.trabalho) setAcompanhado({ venda: daVenda, trabalho: resposta.trabalho });
+    }, 1000);
+    return () => window.clearInterval(relogio);
+  }, [id, idDoVivo, aoMudar]);
+
+  function imprimirDireto() {
+    agir("imprimirEtiqueta", () => imprimirEtiquetaDiretoAcao(id), (resposta) => {
+      setAcompanhado(null);
+      // O relogio da linha parte do clique (senao, parado desde a abertura, ja passaria dos 30 s).
+      setAgoraMs(new Date().getTime());
+      // A recusa da impressao direta (programa caiu, etiqueta fora de 10x15) ainda deixa o PDF de hoje como saida.
+      if (!resposta.ok && resposta.abrirPdf) setErro({ texto: resposta.erro ?? FALHA, abrirPdf: true });
+    });
+  }
+
+  function cancelarImpressao() {
+    agir("cancelarEtiqueta", () => cancelarEtiquetaAcao(id), () => setAcompanhado(null));
+  }
+
+  const imprimirEtiqueta = modoDireto ? imprimirDireto : abrirPdfDaEtiqueta;
 
   function gerarEtiqueta() {
     agir("gerarEtiqueta", () => prepararEtiquetaAcao(id), (resposta) => {
@@ -298,22 +357,31 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
         </>
       );
     }
+    // Modo direto: o PDF de hoje continua a um clique, no menu do passo (impressora sem papel, programa que caiu).
+    const menuDoPdf =
+      p.id === "imprimirEtiqueta" && modoDireto && (p.estado === "aberto" || p.estado === "feito") ? (
+        <MenuDoPasso rotulo="Mais ações da etiqueta" itens={[{ rotulo: "Abrir o PDF", aoClicar: abrirPdfDaEtiqueta }]} ocupado={ocupado} />
+      ) : null;
     if (p.estado === "feito" && (p.id === "imprimirNF" || (p.id === "imprimirEtiqueta" && !conferencia.etiquetaManual))) {
       const nome = p.id === "imprimirNF" ? "a nota" : "a etiqueta";
       return (
-        <button
-          type="button"
-          onMouseDown={naoRoubarFoco}
-          onClick={() => (p.id === "imprimirNF" ? imprimir(p.id, () => imprimirNotaAcao(id)) : imprimirEtiqueta())}
-          disabled={ocupado}
-          aria-label={`Imprimir ${nome} de novo`}
-          title={`Imprimir ${nome} de novo`}
-          className={BOTAO_ICONE}
-        >
-          {agindo === p.id ? <Loader2 size={15} aria-hidden="true" className="animate-spin" /> : <Printer size={15} aria-hidden="true" />}
-        </button>
+        <>
+          <button
+            type="button"
+            onMouseDown={naoRoubarFoco}
+            onClick={() => (p.id === "imprimirNF" ? imprimir(p.id, () => imprimirNotaAcao(id)) : imprimirEtiqueta())}
+            disabled={ocupado}
+            aria-label={`Imprimir ${nome} de novo`}
+            title={`Imprimir ${nome} de novo`}
+            className={BOTAO_ICONE}
+          >
+            {agindo === p.id ? <Loader2 size={15} aria-hidden="true" className="animate-spin" /> : <Printer size={15} aria-hidden="true" />}
+          </button>
+          {menuDoPdf}
+        </>
       );
     }
+    if (menuDoPdf) return menuDoPdf;
     if (p.id === "gerarEtiqueta") {
       if (p.estado === "feito" && conferencia.etiquetaManual) {
         return (
@@ -405,13 +473,45 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
           </button>
         </p>
       )}
+      {linhaDaImpressao && (
+        <p
+          role={linhaDaImpressao.tom === "erro" ? "alert" : "status"}
+          className={`flex items-center gap-1.5 text-sm ${linhaDaImpressao.tom === "erro" ? "font-medium text-red-700" : linhaDaImpressao.tom === "aviso" ? "text-amber-800" : "text-emerald-800"}`}
+        >
+          {linhaDaImpressao.tom === "neutro" ? <Loader2 size={14} aria-hidden="true" className="shrink-0 animate-spin" /> : <TriangleAlert size={14} aria-hidden="true" className="shrink-0" />}
+          <span className="min-w-0 truncate" title={linhaDaImpressao.texto}>
+            {linhaDaImpressao.texto}
+          </span>
+          {linhaDaImpressao.acoes.includes("cancelar") && (
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={cancelarImpressao} disabled={ocupado} className={BOTAO_DISCRETO}>
+              {agindo === "cancelarEtiqueta" && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
+              Cancelar
+            </button>
+          )}
+          {linhaDaImpressao.acoes.includes("imprimirDeNovo") && (
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={imprimirEtiqueta} disabled={ocupado} className={BOTAO_DISCRETO}>
+              Imprimir de novo
+            </button>
+          )}
+          {linhaDaImpressao.acoes.includes("abrirPdf") && (
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={abrirPdfDaEtiqueta} disabled={ocupado} className={BOTAO_DISCRETO}>
+              <ExternalLink size={14} aria-hidden="true" /> Abrir o PDF
+            </button>
+          )}
+        </p>
+      )}
       {erro && (
-        <p role="alert" className="text-sm font-medium text-red-700">
+        <p role="alert" className="flex flex-wrap items-center gap-x-2 text-sm font-medium text-red-700">
           {erro.texto}
           {erro.link && (
-            <a href={erro.link} target="_blank" rel="noreferrer" className="ml-2 font-semibold underline underline-offset-2 hover:text-red-900">
+            <a href={erro.link} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-2 hover:text-red-900">
               Abrir a cotação
             </a>
+          )}
+          {erro.abrirPdf && (
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={abrirPdfDaEtiqueta} disabled={ocupado} className={BOTAO_DISCRETO}>
+              <ExternalLink size={14} aria-hidden="true" /> Abrir o PDF
+            </button>
           )}
         </p>
       )}

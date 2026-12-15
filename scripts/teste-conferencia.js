@@ -2698,6 +2698,21 @@ try {
     conferir("destaque: tudo feito", t.passoEmDestaque([p("gerarNF", "feito")]), null);
     conferir("destaque: sem passos", t.passoEmDestaque(null), null);
 
+    // A etiqueta do ML impressa direto: o que a linha do passo diz enquanto o programa do PC imprime (15/12/2026)
+    {
+      const d = t.estadoDaImpressaoDireta;
+      conferir("direta: espera do programa", t.ESPERA_DO_PROGRAMA_S, 30);
+      conferir("direta: sem trabalho", d(null, 0), null);
+      conferir("direta: na fila", d({ situacao: "PENDENTE" }, 5), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
+      conferir("direta: na fila até 30 s", d({ situacao: "PENDENTE" }, 30), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
+      conferir("direta: ninguem pegou", d({ situacao: "PENDENTE" }, 31), { texto: "O programa de impressão do PC não pegou a etiqueta.", tom: "aviso", acoes: ["cancelar", "abrirPdf"] });
+      conferir("direta: imprimindo", d({ situacao: "IMPRIMINDO" }, 40), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
+      conferir("direta: impresso some", d({ situacao: "IMPRESSO" }, 3), null);
+      conferir("direta: falhou", d({ situacao: "FALHOU", erro: "sem papel" }, 3), { texto: "A etiqueta não saiu: sem papel", tom: "erro", acoes: ["imprimirDeNovo", "abrirPdf"] });
+      conferir("direta: cancelado nao e erro", d({ situacao: "FALHOU", erro: "Cancelado." }, 3), null);
+      conferir("direta: sem confirmacao", d({ situacao: "SEM_CONFIRMACAO" }, 130), { texto: "Não sei se a etiqueta saiu. Olhe a impressora.", tom: "aviso", acoes: ["imprimirDeNovo", "abrirPdf"] });
+    }
+
     conferir("e-mail: sem e-mail do cliente", t.avisoDoEmail({ emailResultado: "SEM_EMAIL" }), "Cliente sem e-mail: a nota não foi enviada.");
     conferir("e-mail: trava", t.avisoDoEmail({ emailResultado: "TRAVA" }), "E-mail da nota não enviado (trava EMAIL_ENVIO).");
     conferir("e-mail: falha com o motivo numa linha", t.avisoDoEmail({ emailResultado: "FALHA: SMTP recusou." }), "E-mail da nota não enviado: SMTP recusou.");

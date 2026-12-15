@@ -34,11 +34,11 @@ export async function modoDaEtiquetaDoML(agora = new Date()) {
 /**
  * O que o retrato da venda do ML leva para a tela: o modo do botao e a ultima etiqueta pedida pelo Rise (com o que o tempo
  * ja decidiu: vencida, sem confirmacao).
- * @returns {Promise<{ modo: "DIRETO" | "PDF", trabalho: { situacao: string, erro: string | null, criadoEm: Date } | null }>}
+ * @returns {Promise<{ modo: "DIRETO" | "PDF", trabalho: { id: string, situacao: string, erro: string | null, criadoEm: Date } | null }>}
  */
 export async function etiquetaDoMLDoRetrato(conferenciaId, agora = new Date()) {
   const [modo, ultimo] = await Promise.all([modoDaEtiquetaDoML(agora), conferenciaId ? estadoDaEtiquetaDaConferencia(conferenciaId, agora) : null]);
-  return { modo, trabalho: ultimo ? { situacao: ultimo.situacao, erro: ultimo.erro, criadoEm: ultimo.criadoEm } : null };
+  return { modo, trabalho: ultimo ? { id: ultimo.id, situacao: ultimo.situacao, erro: ultimo.erro, criadoEm: ultimo.criadoEm } : null };
 }
 
 function erroDoDesenho(lido) {
