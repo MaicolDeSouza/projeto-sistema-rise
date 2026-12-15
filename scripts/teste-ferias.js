@@ -139,7 +139,17 @@ try {
     const antigo = JSON.stringify({ ultimoDiaDePostagem: "2026-12-22", volta: "2027-01-05", estado: "agendada", ml: "modoFerias", li: true });
     await prisma.$executeRaw`UPDATE "ConfigCanal" SET "ferias" = ${antigo}::jsonb WHERE "canal" = 'MERCADO_LIVRE'`;
     const legado = await B.lerFerias("ml");
-    conferir("formato antigo: ml vira modo e li sai", [legado.modo, "li" in legado, "ml" in legado, await B.lerFerias("li")], ["modoFerias", false, false, null]);
+    conferir("formato antigo: ml vira modo e li sai", [legado.modo, "li" in legado, "ml" in legado], ["modoFerias", false, false]);
+    // O `li: true` antigo passa as datas para a LI (15/12/2026: 731 produtos travados e a LI "Sem ferias").
+    const herdada = await B.lerFerias("li");
+    conferir("formato antigo: a LI herda as datas", [herdada?.ultimoDiaDePostagem, herdada?.volta, "ml" in (herdada ?? {})], ["2026-12-22", "2027-01-05", false]);
+    await B.cancelarFerias("ml");
+    conferir("gravar o ML separa a LI de vez", [(await B.lerFerias("li"))?.volta, await B.lerFerias("ml")], ["2027-01-05", null]);
+    await B.cancelarFerias("li");
+    conferir("cancelar a LI herdada nao a faz voltar", await B.lerFerias("li"), null);
+    await prisma.$executeRaw`UPDATE "ConfigCanal" SET "ferias" = ${antigo}::jsonb WHERE "canal" = 'MERCADO_LIVRE'`;
+    await B.cancelarFerias("li");
+    conferir("cancelar a LI antes do ML tambem tira o li antigo", [await B.lerFerias("li"), (await B.lerFerias("ml"))?.modo], [null, "modoFerias"]);
     await B.cancelarFerias("ml");
 
     await prisma.feriasDoProdutoLI.create({ data: { idExterno: "ZZ-FER-PRESO", nome: "preso", sobConsultaOriginal: false, bloqueado: true } });

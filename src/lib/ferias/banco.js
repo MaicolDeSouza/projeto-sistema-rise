@@ -9,7 +9,9 @@ import { diaEmSP, prazoDeFerias, validarFerias } from "@/lib/ferias/regras";
  * Livre tem ainda `modo`: "prazo" | "modoFerias". O que foi APLICADO em cada anuncio e produto fica nas duas tabelas.
  *
  * De 06 a 15/12/2026 era uma configuracao so na linha MERCADO_LIVRE ({ ..., ml: modo, li: boolean }); lida aqui, a do ML
- * vira `modo` e o `li` antigo e ignorado (nada estava agendado na VPS quando mudou).
+ * vira `modo`. Com `li: true` e a linha da LI vazia, a LI herda as datas da antiga: em 14/12/2026 havia ferias agendadas
+ * assim na VPS, a rotina travou 731 produtos e, com o `li` ignorado, a LI ficou "Sem ferias" com tudo sob consulta e
+ * nada para soltar (corrigido a mao na VPS em 15/12/2026, scripts/ferias-li-orfas.js).
  */
 
 export const CANAIS_DE_FERIAS = { ml: "MERCADO_LIVRE", li: "LOJA_INTEGRADA" };
@@ -26,19 +28,46 @@ function linhaDo(canal) {
 export async function lerFerias(canal) {
   const linha = await prisma.configCanal.findUnique({ where: { canal: linhaDo(canal) }, select: { ferias: true } });
   const ferias = linha?.ferias;
-  if (!ferias || typeof ferias !== "object" || Array.isArray(ferias)) return null;
+  if (!ferias || typeof ferias !== "object" || Array.isArray(ferias)) return canal === "li" ? feriasAntigasDaLI() : null;
   if (canal !== "ml") return ferias;
   const { li: _antigo, ml: modoAntigo, ...resto } = ferias;
   return { ...resto, modo: resto.modo ?? modoAntigo ?? "prazo" };
 }
 
-async function gravar(canal, ferias) {
+/** As ferias da LI que ainda moram no formato antigo (linha MERCADO_LIVRE com `li: true`), ou nulo. */
+async function feriasAntigasDaLI() {
+  const linha = await prisma.configCanal.findUnique({ where: { canal: CANAIS_DE_FERIAS.ml }, select: { ferias: true } });
+  const antiga = linha?.ferias;
+  if (!antiga || typeof antiga !== "object" || antiga.li !== true) return null;
+  const { ultimoDiaDePostagem, volta, agendadoEm, desligarPedidoEm, encerradoEm, ligadoEm, liConferidaEm, resumoDaLI } = antiga;
+  const herdadas = { ultimoDiaDePostagem, volta, agendadoEm, desligarPedidoEm, encerradoEm, ligadoEm, liConferidaEm, resumoDaLI };
+  return Object.fromEntries(Object.entries(herdadas).filter(([, valor]) => valor !== undefined));
+}
+
+async function gravarLinha(linha, ferias) {
   // `null` puro e recusado pelo Prisma num Json?; o SQL cru grava o nulo de verdade.
   const texto = ferias ? JSON.stringify(ferias) : null;
-  const linha = linhaDo(canal);
   await prisma.$executeRaw`
     INSERT INTO "ConfigCanal" ("canal", "ferias", "atualizadoEm") VALUES (${linha}::"Canal", ${texto}::jsonb, now())
     ON CONFLICT ("canal") DO UPDATE SET "ferias" = ${texto}::jsonb, "atualizadoEm" = now()`;
+}
+
+/**
+ * Leva de vez a parte da LI do formato antigo para a linha da LI e tira o `li` da linha do ML. Roda antes de toda
+ * gravacao: sem isso, o primeiro Salvar do ML (que grava sem o `li`) apagaria a heranca da LI no meio das ferias, e
+ * um Cancelar da LI (linha nula) faria a antiga reaparecer.
+ */
+async function separarFeriasAntigasDaLI() {
+  const herdadas = await feriasAntigasDaLI();
+  if (!herdadas) return;
+  const daLI = await prisma.configCanal.findUnique({ where: { canal: CANAIS_DE_FERIAS.li }, select: { ferias: true } });
+  if (!daLI?.ferias) await gravarLinha(CANAIS_DE_FERIAS.li, herdadas);
+  await gravarLinha(CANAIS_DE_FERIAS.ml, await lerFerias("ml"));
+}
+
+async function gravar(canal, ferias) {
+  await separarFeriasAntigasDaLI();
+  await gravarLinha(linhaDo(canal), ferias);
 }
 
 /** Quantos anuncios/produtos ainda tem as ferias aplicadas no canal. */
