@@ -732,9 +732,10 @@ model ConfigCanal {
   /// Vazio = META_PADRAO de src/lib/pedidos/mercadoLider.js.
   mercadoLider Json?
 
-  /// Ferias da loja (06/12/2026), uma configuracao para todos os canais, na linha MERCADO_LIVRE:
-  /// { ultimoDiaDePostagem, volta, ml: "prazo" | "modoFerias", li, estado, agendadoEm, desligarPedidoEm?, encerradoEm?,
-  /// ...o que a rotina anota }. Ver src/lib/ferias/banco.js.
+  /// Ferias da loja (06/12/2026; cada canal independente desde 15/12/2026), na linha DO PROPRIO canal (MERCADO_LIVRE ou
+  /// LOJA_INTEGRADA): { ultimoDiaDePostagem, volta, modo? ("prazo" | "modoFerias", so no ML), agendadoEm, desligarPedidoEm?,
+  /// encerradoEm?, ...o que a rotina anota }. O formato antigo (ml/li juntos na linha do ML) e lido pelo lerFerias("ml").
+  /// Ver src/lib/ferias/banco.js.
   ferias Json?
 
   atualizadoEm DateTime @updatedAt

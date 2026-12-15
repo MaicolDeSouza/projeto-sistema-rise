@@ -7,13 +7,14 @@ import { aplicarPrazoNoML, retirarPrazoDoML } from "@/lib/ferias/ml";
 import { diaEmSP, estadoDasFerias, prazoDeFerias } from "@/lib/ferias/regras";
 
 /**
- * A rotina das Ferias da loja no worker (spec 2026-12-06-ferias-da-loja-design.md). A cada volta olha em que ponto as
- * ferias estao e faz so o que falta. Nunca lanca, e o worker a chama SEM `await` (a rodada do 1o dia leva minutos).
+ * A rotina das Ferias da loja no worker (spec 2026-12-06-ferias-da-loja-design.md). A cada volta olha, CANAL POR CANAL
+ * (as ferias do ML e da LI sao independentes desde 15/12/2026), em que ponto as ferias estao e faz so o que falta.
+ * Nunca lanca, e o worker a chama SEM `await` (a rodada do 1o dia leva minutos).
  *
- * - ligada: a rodada do prazo no Mercado Livre quando o dia virou, e de hora em hora uma conferencia (anuncio que
- *   voltou a ativo sem prazo, PUT que tinha falhado); o bloqueio da Loja Integrada, tambem conferido de hora em hora
- *   (o Bling pode regravar o preco e desfazer).
- * - saindo (Desligar agora, ou chegou o dia da volta): devolve o prazo e libera a loja; com nada pendente, encerra.
+ * - ML ligada (modo "prazo"): a rodada do prazo quando o dia virou, e de hora em hora uma conferencia (anuncio que
+ *   voltou a ativo sem prazo, PUT que tinha falhado). No "modoFerias" o Rise nao mexe nos anuncios.
+ * - LI ligada: o bloqueio, conferido de hora em hora (o Bling pode regravar o preco e desfazer).
+ * - saindo (Desligar agora, ou chegou o dia da volta): devolve o prazo / libera a loja; com nada pendente, encerra.
  */
 
 export const FERIAS_MS = 5 * 60 * 1000;
@@ -30,77 +31,89 @@ const contarLI = async () => ({
   falhas: await prisma.feriasDoProdutoLI.count({ where: { erro: { not: null } } }),
 });
 
-async function voltaLigada(ferias, { ml, li, agora, pausaMs }) {
-  const resultado = {};
-  const hoje = diaEmSP(agora);
+// No 429 e na falha nada e anotado: a volta seguinte continua (a rodada so escreve onde falta). Com a trava fechada a
+// conferencia fica anotada, para tentar de hora em hora e nao a cada volta.
+const anotavel = (resultado) => resultado.parou !== "429" && resultado.parou !== "erro";
+
+async function mlLigada(ferias, { ml, agora, pausa }) {
+  if (!ferias.ligadoEm) await gravarFerias("ml", { ligadoEm: new Date(agora).toISOString() });
+  if (ferias.modo !== "prazo") return null;
+  const dias = prazoDeFerias(ferias, agora);
+  if (ferias.prazoDaUltimaRodada === dias && !passou(ferias.mlConferidoEm, agora, HORA)) return null;
   // O "Desligar agora" no meio de uma rodada: cada lote pergunta, e a rodada para antes de por mais prazo.
-  const continuar = async () => estadoDasFerias(await lerFerias(), agora) === "ligada";
-  if (!ferias.ligadoEm) await gravarFerias({ ligadoEm: new Date(agora).toISOString() });
-
-  if (ferias.ml === "prazo") {
-    const dias = prazoDeFerias(ferias, agora);
-    if (ferias.prazoDaUltimaRodada !== dias || passou(ferias.mlConferidoEm, agora, HORA)) {
-      resultado.ml = await aplicarPrazoNoML({ ml, dias, agora, continuar, ...(pausaMs === undefined ? {} : { pausaMs }) });
-      if (resultado.ml.parou === "desligado") return resultado;
-      // No 429 nada e anotado: a volta seguinte continua (a rodada so escreve onde falta). Com a trava fechada a
-      // conferencia fica anotada, para tentar de hora em hora e nao a cada volta.
-      if (resultado.ml.parou !== "429" && resultado.ml.parou !== "erro") {
-        await gravarFerias({
-          mlConferidoEm: new Date(agora).toISOString(),
-          ...(resultado.ml.parou ? {} : { prazoDaUltimaRodada: dias, resumoDaRodada: { dia: hoje, dias, ...(await contarML()) } }),
-        });
-      }
-    }
-  }
-
-  if (ferias.li && passou(ferias.liConferidaEm, agora, HORA)) {
-    if (!(await continuar())) return resultado;
-    resultado.li = await bloquearNaLI({ li, agora, continuar, ...(pausaMs === undefined ? {} : { pausaMs }) });
-    if (resultado.li.parou === "desligado") return resultado;
-    if (resultado.li.parou !== "429" && resultado.li.parou !== "erro") {
-      const atual = await lerFerias();
-      await gravarFerias({
-        liConferidaEm: new Date(agora).toISOString(),
-        ...(resultado.li.parou ? {} : { resumoDaLI: { dia: atual?.resumoDaLI?.dia ?? hoje, ...(await contarLI()) } }),
-      });
-    }
-  }
+  const continuar = async () => estadoDasFerias(await lerFerias("ml"), agora) === "ligada";
+  const resultado = await aplicarPrazoNoML({ ml, dias, agora, continuar, ...pausa });
+  if (resultado.parou === "desligado" || !anotavel(resultado)) return resultado;
+  await gravarFerias("ml", {
+    mlConferidoEm: new Date(agora).toISOString(),
+    ...(resultado.parou ? {} : { prazoDaUltimaRodada: dias, resumoDaRodada: { dia: diaEmSP(agora), dias, ...(await contarML()) } }),
+  });
   return resultado;
 }
 
-async function voltaSaindo(ferias, { ml, li, agora, pausaMs }) {
-  const resultado = {};
-  const pausa = pausaMs === undefined ? {} : { pausaMs };
-  if ((await contarML()).comPrazo > 0) resultado.ml = await retirarPrazoDoML({ ml, agora, ...pausa });
-  if ((await contarLI()).bloqueados > 0) resultado.li = await liberarNaLI({ li, agora, ...pausa });
+async function liLigada(ferias, { li, agora, pausa }) {
+  if (!ferias.ligadoEm) await gravarFerias("li", { ligadoEm: new Date(agora).toISOString() });
+  if (!passou(ferias.liConferidaEm, agora, HORA)) return null;
+  const continuar = async () => estadoDasFerias(await lerFerias("li"), agora) === "ligada";
+  const resultado = await bloquearNaLI({ li, agora, continuar, ...pausa });
+  if (resultado.parou === "desligado" || !anotavel(resultado)) return resultado;
+  await gravarFerias("li", {
+    liConferidaEm: new Date(agora).toISOString(),
+    ...(resultado.parou ? {} : { resumoDaLI: { dia: ferias.resumoDaLI?.dia ?? diaEmSP(agora), ...(await contarLI()) } }),
+  });
+  return resultado;
+}
 
-  const pendentes = (await contarML()).comPrazo + (await contarLI()).bloqueados;
-  const anterior = ferias.saida ?? { desde: new Date(agora).toISOString(), dia: diaEmSP(agora), anuncios: 0, produtos: 0 };
-  const saida = { ...anterior, anuncios: anterior.anuncios + (resultado.ml?.devolvidos ?? 0), produtos: anterior.produtos + (resultado.li?.liberados ?? 0) };
-  const resumo = { dia: saida.dia, anuncios: saida.anuncios, produtos: saida.produtos, pendentes };
+/** A saida de um canal: desfaz o que falta e, sem pendente, encerra. `feitos` = quantos o canal ja desfez na saida. */
+async function saindo(canal, ferias, { agora, desfazer, pendentes }) {
+  const resultado = (await pendentes()) > 0 ? await desfazer() : null;
+  const restam = await pendentes();
+  const feitos = canal === "ml" ? (resultado?.devolvidos ?? 0) : (resultado?.liberados ?? 0);
+  const anterior = ferias.saida ?? { desde: new Date(agora).toISOString(), dia: diaEmSP(agora), feitos: 0 };
+  const saida = { ...anterior, feitos: (anterior.feitos ?? 0) + feitos };
+  const resumo = { dia: saida.dia, feitos: saida.feitos, pendentes: restam };
   // Ferias que nunca ligaram (desligadas ainda agendadas) encerram caladas: nao ha o que resumir.
   const houveFerias = Boolean(ferias.ligadoEm);
-  if (pendentes === 0) {
-    await gravarFerias({ saida, encerradoEm: new Date(agora).toISOString(), ...(houveFerias ? { resumoDaSaida: resumo } : {}) });
+  if (restam === 0) {
+    await gravarFerias(canal, { saida, encerradoEm: new Date(agora).toISOString(), ...(houveFerias ? { resumoDaSaida: resumo } : {}) });
   } else {
     // Presa por falha: depois de uma hora o resumo sai mesmo assim, com os pendentes, para o aviso chegar ao dono.
-    await gravarFerias({ saida, ...(passou(saida.desde, agora, HORA) ? { resumoDaSaida: resumo } : {}) });
+    await gravarFerias(canal, { saida, ...(passou(saida.desde, agora, HORA) ? { resumoDaSaida: resumo } : {}) });
   }
   return resultado;
 }
 
+const ativo = (estado) => estado === "ligada" || estado === "saindo";
+
 /**
- * Uma volta da rotina.
- * @returns {Promise<{ ok: boolean, estado?: string, ml?: object, li?: object, motivo?: string, erro?: string }>}
+ * Uma volta da rotina, nos dois canais.
+ * @returns {Promise<{ ok: boolean, estado?: string, estados?: { ml: string, li: string }, ml?: object, li?: object, motivo?: string, erro?: string }>}
  */
 export async function rodarFerias({ agora = Date.now(), ml = null, li = null, pausaMs } = {}) {
   try {
-    const ferias = await lerFerias();
-    const estado = estadoDasFerias(ferias, agora);
-    if (estado !== "ligada" && estado !== "saindo") return { ok: true, estado };
-    const clientes = { ml: ml ?? clienteML(), li: li ?? clienteLI(), agora, pausaMs };
-    const feito = estado === "ligada" ? await voltaLigada(ferias, clientes) : await voltaSaindo(ferias, clientes);
-    return { ok: true, estado, ...feito };
+    const pausa = pausaMs === undefined ? {} : { pausaMs };
+    const doML = await lerFerias("ml");
+    const daLI = await lerFerias("li");
+    const estados = { ml: estadoDasFerias(doML, agora), li: estadoDasFerias(daLI, agora) };
+    const resposta = { ok: true, estado: `ML ${estados.ml}, LI ${estados.li}`, estados };
+
+    if (ativo(estados.ml)) {
+      const cliente = ml ?? clienteML();
+      const feito =
+        estados.ml === "ligada"
+          ? await mlLigada(doML, { ml: cliente, agora, pausa })
+          : await saindo("ml", doML, { agora, pendentes: async () => (await contarML()).comPrazo, desfazer: () => retirarPrazoDoML({ ml: cliente, agora, ...pausa }) });
+      if (feito) resposta.ml = feito;
+    }
+    if (ativo(estados.li)) {
+      const cliente = li ?? clienteLI();
+      const feito =
+        estados.li === "ligada"
+          ? await liLigada(daLI, { li: cliente, agora, pausa })
+          : await saindo("li", daLI, { agora, pendentes: async () => (await contarLI()).bloqueados, desfazer: () => liberarNaLI({ li: cliente, agora, ...pausa }) });
+      if (feito) resposta.li = feito;
+    }
+    return resposta;
   } catch (erro) {
     return { ok: false, motivo: "erro", erro: String(erro?.message ?? erro) };
   }

@@ -101,6 +101,7 @@ const DIA_A_DIA_LEITURA = ["listarLicencasDeSoftware", "listarOrdensDeProducao"]
 const INSUMOS = ["listarInsumos"];
 // Cupom, faixa e lista de espera da Loja Integrada (05/12/2026): trabalho do dono (sem o lembrete); 3 so leem.
 const LOJA_INTEGRADA_MARKETING = ["listarCuponsLI", "criarCupomLI", "alterarCupomLI", "listarFaixasLI", "publicarFaixaLI", "removerFaixaLI", "listaDeEsperaLI"];
+const FERIAS = ["lerFerias", "agendarFerias", "desligarFerias"];
 
 async function lerRespostaMcp(resposta) {
   const texto = await resposta.text();
@@ -810,7 +811,7 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, "consultarAtividades"].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "desligarCorrecaoDaDescricao", "filtrarProdutos", "folhaDeContato", "gravarCorrecaoDaDescricao", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarCorrecoesDaDescricao", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, "consultarAtividades"].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
@@ -818,7 +819,8 @@ try {
         // +1 de leitura dos insumos (listarInsumos), 04/12/2026.
         // +3 de leitura da Loja Integrada (cupons, faixas e lista de espera), 05/12/2026.
         // +1 de leitura do registro de atividades (consultarAtividades), 06/12/2026.
-        55,
+        // +1 de leitura das Ferias da loja (lerFerias), 15/12/2026.
+        56,
         true,
       ],
     );
@@ -1260,7 +1262,7 @@ try {
       [2, true, 1],
     );
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), quem)))?.result?.tools ?? [];
-    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !CORRECOES.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
+    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !CORRECOES.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !FERIAS.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
 
     // --- as Correcoes da descricao (07/11/2026): gravadas pelo chat com o login da conexao, sem o lembrete ---
     await prisma.correcaoDaDescricao.deleteMany({ where: { criadoPor: "zz-mcp-lembrete" } });

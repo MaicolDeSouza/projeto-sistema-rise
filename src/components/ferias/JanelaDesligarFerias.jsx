@@ -8,10 +8,10 @@ import { propsDoFundo } from "@/lib/fundoDaJanela";
 const tantos = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 /**
- * A confirmacao do "Desligar agora": diz o que sera desfeito em cada canal e deixa o destrutivo por ultimo. Quem desfaz
- * e a rotina do worker, nas voltas seguintes; aqui so se anota o pedido.
+ * A confirmacao do "Desligar agora" de UM canal (as ferias do ML e da LI sao independentes): diz o que sera desfeito
+ * e deixa o destrutivo por ultimo. Quem desfaz e a rotina do worker, nas voltas seguintes; aqui so se anota o pedido.
  */
-export default function JanelaDesligarFerias({ anuncios, produtos, modoFerias, aoFechar }) {
+export default function JanelaDesligarFerias({ canal, nome, aplicados, modoFerias, aoFechar }) {
   const [ocupado, setOcupado] = useState(false);
   const [erro, setErro] = useState(null);
 
@@ -26,15 +26,15 @@ export default function JanelaDesligarFerias({ anuncios, produtos, modoFerias, a
   async function desligar() {
     setOcupado(true);
     setErro(null);
-    const resposta = await desligarFeriasAcao();
+    const resposta = await desligarFeriasAcao({ canal });
     setOcupado(false);
     if (!resposta?.ok) setErro(resposta?.erro ?? "Não foi possível desligar.");
     else aoFechar(true);
   }
 
   const oQueDesfaz = [
-    anuncios > 0 ? `Tirar o prazo de ${tantos(anuncios, "anúncio", "anúncios")} do Mercado Livre` : null,
-    produtos > 0 ? `Liberar as compras de ${tantos(produtos, "produto", "produtos")} da Loja Integrada` : null,
+    aplicados > 0 && canal === "ml" ? `Tirar o prazo de ${tantos(aplicados, "anúncio", "anúncios")} do Mercado Livre` : null,
+    aplicados > 0 && canal === "li" ? `Liberar as compras de ${tantos(aplicados, "produto", "produtos")} da Loja Integrada` : null,
     modoFerias ? "O modo férias do Mercado Livre continua ligado: desligue no painel dele" : null,
   ].filter(Boolean);
 
@@ -42,7 +42,7 @@ export default function JanelaDesligarFerias({ anuncios, produtos, modoFerias, a
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" {...propsDoFundo(() => !ocupado && aoFechar(false))}>
       <section role="alertdialog" aria-modal="true" aria-labelledby="desligar-ferias-titulo" className="w-full max-w-md rounded-lg border border-borda bg-superficie p-5 shadow-2xl">
         <h2 id="desligar-ferias-titulo" className="font-semibold text-balance">
-          Desligar as férias agora?
+          Desligar as férias do {nome} agora?
         </h2>
         {oQueDesfaz.length > 0 ? (
           <ul className="mt-3 divide-y divide-borda rounded-md border border-borda text-sm">
@@ -53,7 +53,7 @@ export default function JanelaDesligarFerias({ anuncios, produtos, modoFerias, a
             ))}
           </ul>
         ) : (
-          <p className="mt-2 text-sm text-suave">Nada foi aplicado nos canais ainda.</p>
+          <p className="mt-2 text-sm text-suave">Nada foi aplicado neste canal ainda.</p>
         )}
         {erro && (
           <p className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">

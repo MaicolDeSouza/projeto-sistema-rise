@@ -122,18 +122,25 @@ const diaEMes = (dia) => String(dia ?? "").slice(5).split("-").reverse().join("/
 
 /** Ferias da loja (07/12/2026): um tipo so, e o `fato` de quem calculou (src/lib/ferias/avisos.js) escolhe o texto. */
 const FERIAS = {
-  rodada: ({ dias, comPrazo, falhasML, bloqueados, falhasLI, titulos = [] }) => [
-    dias == null ? "Férias da loja ligadas" : `Férias da loja: prazo de ${tantos(dias, "dia", "dias")} no Mercado Livre`,
-    dias == null ? "" : `${tantos(comPrazo, "anúncio", "anúncios")} com o prazo${falhasML ? ` · ${tantos(falhasML, "falha", "falhas")}` : ""}`,
-    bloqueados == null ? "" : bloqueados < 0 ? "Loja Integrada: bloqueio ainda não aplicado" : `Loja Integrada: ${tantos(bloqueados, "produto", "produtos")} sem compra${falhasLI ? ` · ${tantos(falhasLI, "falha", "falhas")}` : ""}`,
+  // Desde 15/12/2026 as ferias do ML e da LI sao independentes: cada canal tem o proprio aviso.
+  rodadaML: ({ dias, comPrazo, falhas, titulos = [] }) => [
+    `Férias no Mercado Livre: prazo de ${tantos(dias, "dia", "dias")}`,
+    `${tantos(comPrazo, "anúncio", "anúncios")} com o prazo${falhas ? ` · ${tantos(falhas, "falha", "falhas")}` : ""}`,
     titulos.length ? trechoSeguro(`Falhou: ${titulos.join(", ")}`) : "",
   ],
-  venda: ({ numero, dias }) => ["Venda no Mercado Livre durante as férias", `Pedido ${trechoSeguro(numero, 40)}${dias ? ` · prazo de ${tantos(dias, "dia", "dias")} no anúncio` : ""}`],
-  saida: ({ anuncios, produtos, pendentes }) => [
-    pendentes ? "Férias da loja: a volta ficou presa" : "Férias da loja encerradas: tudo de volta",
-    `${tantos(anuncios, "anúncio", "anúncios")} sem o prazo · ${tantos(produtos, "produto liberado", "produtos liberados")}`,
-    pendentes ? `${Number(pendentes)} ainda por desfazer: o Rise segue tentando` : "",
+  rodadaLI: ({ bloqueados, falhas }) => [
+    "Férias na Loja Integrada ligadas",
+    `${tantos(bloqueados, "produto", "produtos")} sem compra${falhas ? ` · ${tantos(falhas, "falha", "falhas")}` : ""}`,
   ],
+  venda: ({ numero, dias }) => ["Venda no Mercado Livre durante as férias", `Pedido ${trechoSeguro(numero, 40)}${dias ? ` · prazo de ${tantos(dias, "dia", "dias")} no anúncio` : ""}`],
+  saida: ({ canal, feitos, pendentes }) => {
+    const nome = canal === "li" ? "na Loja Integrada" : "no Mercado Livre";
+    return [
+      pendentes ? `Férias ${nome}: a volta ficou presa` : `Férias ${nome} encerradas: tudo de volta`,
+      canal === "li" ? tantos(feitos, "produto liberado", "produtos liberados") : `${tantos(feitos, "anúncio", "anúncios")} sem o prazo`,
+      pendentes ? `${Number(pendentes)} ainda por desfazer: o Rise segue tentando` : "",
+    ];
+  },
   ligarModo: ({ de, ate }) => ["Férias da loja: ligue o modo férias no Mercado Livre", `Sem postagem de ${diaEMes(de)} a ${diaEMes(ate)}. O Rise não mexe no prazo dos anúncios.`],
   desligarModo: ({ hoje }) => ["Férias da loja: desligue o modo férias no Mercado Livre", hoje ? "A loja voltou hoje." : "As férias foram desligadas no Rise."],
 };

@@ -5,11 +5,13 @@ import { diaEmSP, estadoDasFerias, prazoDeFerias } from "@/lib/ferias/regras";
 /**
  * Os avisos das Ferias da loja no Telegram (spec 2026-12-06-ferias-da-loja-design.md), no formato da rotina comum
  * (`[{ chave, dados }]`; a chave nao repete por destinatario). Tudo sai do que a rotina das ferias ja anotou em
- * `ConfigCanal.ferias`: aqui nada e escrito e nenhum canal e chamado.
+ * `ConfigCanal.ferias` de cada canal: aqui nada e escrito e nenhum canal e chamado. Desde 15/12/2026 as ferias do ML e
+ * da LI sao independentes, entao cada canal tem os proprios avisos:
  *
- * - `ferias-rodada:<dia>`: o resumo da rodada do dia (prazo no Mercado Livre e bloqueio na Loja Integrada).
- * - `ferias-venda:<pedidoId>`: a 1a venda do Mercado Livre depois de ligar, uma vez.
- * - `ferias-saida:<dia>:<ok|pendente>`: a volta; presa e completa sao dois avisos, porque o resumo e gravado duas vezes.
+ * - `ferias-rodada-ml:<dia>`: o prazo do dia no Mercado Livre. `ferias-rodada-li:<dia>`: o bloqueio da Loja Integrada,
+ *   uma vez quando liga (a conferencia de hora em hora nao gera aviso).
+ * - `ferias-venda:<pedidoId>`: a 1a venda do Mercado Livre depois de ligar as ferias DO ML, uma vez.
+ * - `ferias-saida-<ml|li>:<dia>:<ok|pendente>`: a volta do canal; presa e completa sao dois avisos.
  * - `ferias-ligar-modo:<ultimo dia>` e `ferias-desligar-modo:<volta>`: so quando o dono escolheu o modo ferias do
  *   proprio Mercado Livre, que o Rise nao liga nem desliga.
  */
@@ -28,33 +30,20 @@ function somarDias(dia, quantos) {
   return data.toISOString().slice(0, 10);
 }
 
-async function avisoDaRodada(ferias, agora) {
+async function rodadaDoML(ferias, agora) {
   // Depois de desligadas quem fala e o aviso da saida.
-  if (estadoDasFerias(ferias, agora) !== "ligada") return [];
-  const doML = ferias.ml === "prazo" ? ferias.resumoDaRodada : null;
-  const daLI = ferias.li ? ferias.resumoDaLI : null;
-  if (ferias.ml === "prazo" && !doML) return [];
-  if (!doML && !daLI) return [];
-  // No 1o dia o Mercado Livre termina minutos antes da loja: o aviso espera a 1a volta dela, para sair um so.
-  if (ferias.li && !ferias.liConferidaEm) return [];
-  const comErro = doML?.falhas
+  if (ferias.modo !== "prazo" || estadoDasFerias(ferias, agora) !== "ligada" || !ferias.resumoDaRodada) return [];
+  const resumo = ferias.resumoDaRodada;
+  const comErro = resumo.falhas
     ? await prisma.feriasDoAnuncioML.findMany({ where: { erro: { not: null } }, select: { titulo: true }, orderBy: { itemId: "asc" }, take: MAXIMO_DE_TITULOS })
     : [];
-  return [
-    {
-      chave: `ferias-rodada:${doML?.dia ?? daLI.dia}`,
-      dados: {
-        fato: "rodada",
-        dias: doML?.dias ?? null,
-        comPrazo: doML?.comPrazo ?? 0,
-        falhasML: doML?.falhas ?? 0,
-        // `null` = a loja nao entra nestas ferias; `-1` = entra, mas o bloqueio ainda nao foi aplicado (trava fechada).
-        bloqueados: ferias.li ? (daLI?.bloqueados ?? -1) : null,
-        falhasLI: daLI?.falhas ?? 0,
-        titulos: comErro.map((linha) => linha.titulo),
-      },
-    },
-  ];
+  return [{ chave: `ferias-rodada-ml:${resumo.dia}`, dados: { fato: "rodadaML", dias: resumo.dias, comPrazo: resumo.comPrazo ?? 0, falhas: resumo.falhas ?? 0, titulos: comErro.map((linha) => linha.titulo) } }];
+}
+
+function rodadaDaLI(ferias, agora) {
+  if (estadoDasFerias(ferias, agora) !== "ligada" || !ferias.resumoDaLI) return [];
+  const resumo = ferias.resumoDaLI;
+  return [{ chave: `ferias-rodada-li:${resumo.dia}`, dados: { fato: "rodadaLI", bloqueados: resumo.bloqueados ?? 0, falhas: resumo.falhas ?? 0 } }];
 }
 
 async function avisoDaPrimeiraVenda(ferias, agora) {
@@ -65,18 +54,18 @@ async function avisoDaPrimeiraVenda(ferias, agora) {
     select: { id: true, numero: true },
   });
   if (!venda) return [];
-  return [{ chave: `ferias-venda:${venda.id}`, dados: { fato: "venda", pedidoId: venda.id, numero: venda.numero, dias: ferias.ml === "prazo" ? prazoDeFerias(ferias, agora) : null } }];
+  return [{ chave: `ferias-venda:${venda.id}`, dados: { fato: "venda", pedidoId: venda.id, numero: venda.numero, dias: ferias.modo === "prazo" ? prazoDeFerias(ferias, agora) : null } }];
 }
 
-function avisoDaSaida(ferias) {
+function avisoDaSaida(canal, ferias) {
   const resumo = ferias.resumoDaSaida;
   if (!resumo) return [];
   const pendentes = Number(resumo.pendentes) || 0;
-  return [{ chave: `ferias-saida:${resumo.dia}:${pendentes ? "pendente" : "ok"}`, dados: { fato: "saida", anuncios: resumo.anuncios ?? 0, produtos: resumo.produtos ?? 0, pendentes } }];
+  return [{ chave: `ferias-saida-${canal}:${resumo.dia}:${pendentes ? "pendente" : "ok"}`, dados: { fato: "saida", canal, feitos: resumo.feitos ?? 0, pendentes } }];
 }
 
 function lembretesDoModoFerias(ferias, agora) {
-  if (ferias.ml !== "modoFerias") return [];
+  if (ferias.modo !== "modoFerias") return [];
   const avisos = [];
   const estado = estadoDasFerias(ferias, agora);
   if ((estado === "agendada" || estado === "ligada") && agora >= instanteEmSP(ferias.ultimoDiaDePostagem, HORA_DE_LIGAR)) {
@@ -92,9 +81,12 @@ function lembretesDoModoFerias(ferias, agora) {
   return avisos;
 }
 
-/** Os avisos devidos agora. Sem ferias gravadas, nenhum. */
+/** Os avisos devidos agora, dos dois canais. Canal sem ferias gravadas nao avisa nada. */
 export async function avisosDasFerias({ agora = Date.now() } = {}) {
-  const ferias = await lerFerias();
-  if (!ferias) return [];
-  return [...(await avisoDaRodada(ferias, agora)), ...(await avisoDaPrimeiraVenda(ferias, agora)), ...avisoDaSaida(ferias), ...lembretesDoModoFerias(ferias, agora)];
+  const doML = await lerFerias("ml");
+  const daLI = await lerFerias("li");
+  return [
+    ...(doML ? [...(await rodadaDoML(doML, agora)), ...(await avisoDaPrimeiraVenda(doML, agora)), ...avisoDaSaida("ml", doML), ...lembretesDoModoFerias(doML, agora)] : []),
+    ...(daLI ? [...rodadaDaLI(daLI, agora), ...avisoDaSaida("li", daLI)] : []),
+  ];
 }

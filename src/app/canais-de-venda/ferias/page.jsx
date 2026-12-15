@@ -19,7 +19,8 @@ const CAMINHO = "/canais-de-venda/ferias";
 
 /**
  * Ferias da loja (spec 2026-12-06-ferias-da-loja-design.md). Linha-guia: nesta tela o operador precisa ver primeiro se
- * as ferias estao agendadas ou ligadas e o que cada canal faz; a acao principal e Agendar ferias (ou Desligar agora).
+ * as ferias de cada canal (ML e LI sao independentes, cada um com as suas datas) estao agendadas ou ligadas; a acao
+ * principal e Agendar ferias (ou Desligar agora) na linha do canal.
  *
  * A lista de baixo so existe quando a rotina ja aplicou algo: a aba (`?aba=li`), o filtro (`?falhas=1`), a busca, a
  * ordem e o "100 por pagina" moram na URL.
@@ -67,7 +68,7 @@ export default async function FeriasPage({ searchParams }) {
       />
 
       <PainelDeFerias
-        key={`${resumo.estado}:${resumo.ferias?.agendadoEm ?? ""}`}
+        key={`${resumo.ml.estado}:${resumo.ml.ferias?.agendadoEm ?? ""}:${resumo.li.estado}:${resumo.li.ferias?.agendadoEm ?? ""}`}
         resumo={resumo}
         travas={{ ml: Boolean(config.travas.mlPublicacao), li: Boolean(config.travas.liEscrita) }}
         podeEditar={podeEditar}

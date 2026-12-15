@@ -28,14 +28,17 @@ export function diasEntre(de, ate) {
   return Math.round((instanteDoDia(ate) - instanteDoDia(de)) / 86400000);
 }
 
-/** Confere as duas datas ao agendar. O erro e o texto que a pessoa le. */
-export function validarFerias({ ultimoDiaDePostagem, volta, hoje }) {
+/**
+ * Confere as duas datas ao agendar. O erro e o texto que a pessoa le. `teto` e o maximo de dias (o do prazo do Mercado
+ * Livre); a Loja Integrada agenda sem teto (`null`): o "sob consulta" nao tem limite.
+ */
+export function validarFerias({ ultimoDiaDePostagem, volta, hoje, teto = PRAZO_MAXIMO_ML }) {
   if (Number.isNaN(instanteDoDia(ultimoDiaDePostagem))) return { ok: false, erro: "Informe o último dia de postagem." };
   if (Number.isNaN(instanteDoDia(volta))) return { ok: false, erro: "Informe o dia em que volta a postar." };
   if (diasEntre(ultimoDiaDePostagem, volta) <= 0) return { ok: false, erro: "A volta tem de ser depois do último dia de postagem." };
   if (diasEntre(hoje, volta) <= 0) return { ok: false, erro: "A volta tem de ser uma data futura." };
-  if (diasEntre(ultimoDiaDePostagem, volta) > PRAZO_MAXIMO_ML) {
-    return { ok: false, erro: `O Mercado Livre aceita no máximo ${PRAZO_MAXIMO_ML} dias de prazo: encurte o período.` };
+  if (teto && diasEntre(ultimoDiaDePostagem, volta) > teto) {
+    return { ok: false, erro: `O Mercado Livre aceita no máximo ${teto} dias de prazo: encurte o período.` };
   }
   return { ok: true };
 }

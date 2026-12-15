@@ -11,9 +11,12 @@ import { estadoDasFerias, prazoDeFerias } from "@/lib/ferias/regras";
 export const COLUNAS_DO_ML = ["titulo", "sku", "prazoAplicado", "prazoOriginal", "conferidoEm"];
 export const COLUNAS_DA_LI = ["titulo", "sku", "conferidoEm"];
 
-/** O resumo do topo: as ferias gravadas, em que ponto estao e quanto ja foi aplicado em cada canal. */
+/**
+ * O resumo do topo, POR CANAL (as ferias do ML e da LI sao independentes desde 15/12/2026): as ferias gravadas de cada
+ * um, em que ponto estao e quanto ja foi aplicado.
+ */
 export async function resumoDasFerias({ agora = Date.now() } = {}) {
-  const ferias = await lerFerias();
+  const [doML, daLI] = await Promise.all([lerFerias("ml"), lerFerias("li")]);
   const [mlTotal, comPrazo, mlFalhas, liTotal, bloqueados, liFalhas] = await Promise.all([
     prisma.feriasDoAnuncioML.count(),
     prisma.feriasDoAnuncioML.count({ where: { prazoAplicado: { not: null } } }),
@@ -23,11 +26,15 @@ export async function resumoDasFerias({ agora = Date.now() } = {}) {
     prisma.feriasDoProdutoLI.count({ where: { erro: { not: null } } }),
   ]);
   return {
-    ferias,
-    estado: estadoDasFerias(ferias, agora),
-    prazoDeHoje: ferias ? prazoDeFerias(ferias, agora) : 0,
-    ml: { total: mlTotal, comPrazo, falhas: mlFalhas },
-    li: { total: liTotal, bloqueados, falhas: liFalhas },
+    ml: {
+      ferias: doML,
+      estado: estadoDasFerias(doML, agora),
+      prazoDeHoje: doML?.modo === "prazo" ? prazoDeFerias(doML, agora) : 0,
+      total: mlTotal,
+      comPrazo,
+      falhas: mlFalhas,
+    },
+    li: { ferias: daLI, estado: estadoDasFerias(daLI, agora), total: liTotal, bloqueados, falhas: liFalhas },
   };
 }
 
