@@ -297,6 +297,9 @@ const { prisma } = await import("../src/lib/db.js");
 const ZZ = { sku: { startsWith: "ZZ-ETQ" } };
 
 async function limparEtiquetas() {
+  // As vendas de apoio da etiqueta do ML (a conferencia sai junto, em cascata) e os trabalhos de impressao delas.
+  await prisma.trabalhoDeImpressao.deleteMany({ where: { OR: [{ pedidoPor: { startsWith: "zz-etq" } }, { conferenciaId: "zz-etq-apagada" }] } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-ETQ-ML" }, nomeDoComprador: "ZZ Etq" } });
   await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { startsWith: "ZZ Etq" } } } });
   await prisma.ordemDeProducao.deleteMany({ where: { produto: ZZ } });
   await prisma.pecaPropriaDoProduto.deleteMany({ where: { produto: ZZ } });
@@ -601,6 +604,197 @@ try {
     } finally {
       if (insumosPausados.length) await prisma.produto.updateMany({ where: { id: { in: insumosPausados } }, data: { ativo: true } });
       await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: "zz-etq" } });
+      if (original) {
+        const { id, atualizadoEm, ...resto } = original;
+        void atualizadoEm;
+        const { Prisma } = await import("../src/generated/prisma/client.ts");
+        await prisma.configDeEtiquetas.update({ where: { id }, data: { ...resto, programaImpressoras: resto.programaImpressoras ?? Prisma.DbNull } });
+      }
+    }
+  }
+
+  {
+    console.log("\nEtiqueta do ML na fila");
+    const fila = await import("../src/lib/etiquetas/fila.js");
+    const config = await import("../src/lib/etiquetas/config.js");
+    const { linhasDoPdf, pdfDeTeste10x15 } = await import("../src/lib/etiquetas/etiqueta10x15.js");
+    const { aoImprimir } = await import("../src/lib/insumos/gatilhos.js");
+    const M = fila.MENSAGENS_DA_ETIQUETA_10X15;
+
+    const original = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" } });
+    const { linhas } = await linhasDoPdf(await pdfDeTeste10x15());
+    const novaConferencia = async (numero) => {
+      const pedido = await prisma.pedidoDeVenda.create({
+        data: {
+          canal: "MERCADO_LIVRE", origem: "MERCADO_LIVRE", idExterno: numero, numero, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), enderecoDeEntrega: {},
+          status: "EM_SEPARACAO", statusDaOrigem: "zz", pagamento: [], envio: {}, totalProdutos: 0, desconto: 0, freteCobrado: 0, total: 0, historico: [], nomeDoComprador: "ZZ Etq",
+        },
+      });
+      return prisma.conferenciaDeVenda.create({ data: { pedidoId: pedido.id, situacao: "CONCLUIDA" } });
+    };
+    const trabalhosDa = (conferenciaId) => prisma.trabalhoDeImpressao.findMany({ where: { conferenciaId }, orderBy: { criadoEm: "asc" } });
+    const trabalho = (id) => prisma.trabalhoDeImpressao.findUnique({ where: { id } });
+    const conferencia = (id) => prisma.conferenciaDeVenda.findUnique({ where: { id }, select: { etiquetaImpressaPor: true, etiquetaImpressaEm: true } });
+    // O programa do PC pegando UM trabalho escolhido (o `pegarProximoTrabalho` leva o mais antigo da fila inteira).
+    const imprimindo = (id, pegoEm) => prisma.trabalhoDeImpressao.update({ where: { id }, data: { situacao: "IMPRIMINDO", pegoEm } });
+    const agora = new Date();
+    const depois = (minutos) => new Date(agora.getTime() + minutos * 60_000);
+    const pedir = (conferenciaId, pedidoPor = "zz-etq-ana", quando = agora) =>
+      fila.enfileirarEtiqueta10x15({ tipo: "ETIQUETA_ML", linhas, conferenciaId, pedidoPor }, quando);
+    let consumos = 0;
+    const semInsumo = (t) => aoImprimir(t, { consumir: async () => void consumos++, consumirLote: async () => void consumos++ });
+
+    try {
+      await config.lerConfigDeEtiquetas();
+      await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { impressoraML: null, linguagemML: "TSPL", contrasteML: 12, velocidadeML: 3 } });
+      conferir("ml: ajustes da config", config.impressaoMLDaConfig(await config.lerConfigDeEtiquetas()), { impressora: null, linguagem: "TSPL", contraste: 12, velocidade: 3 });
+
+      const c1 = await novaConferencia("ZZ-ETQ-ML1");
+      conferir("ml: sem impressora recusa", await pedir(c1.id), { ok: false, erro: M.semImpressora });
+      conferir("ml: sem impressora nao cria trabalho", (await trabalhosDa(c1.id)).length, 0);
+      conferir("ml: teste sem impressora recusa", await fila.enfileirarTesteML({ pedidoPor: "zz-etq-ana" }), { ok: false, erro: M.semImpressora });
+
+      await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: { impressoraML: "ZZ-ETQ ML" } });
+      const primeiro = await pedir(c1.id);
+      const [t1] = await trabalhosDa(c1.id);
+      conferir("ml: enfileira", [primeiro.ok, primeiro.jaNaFila, primeiro.trabalhoId === t1?.id], [true, false, true]);
+      conferir(
+        "ml: trabalho gravado",
+        [t1?.tipo, t1?.impressora, t1?.linguagem, t1?.conferenciaId === c1.id, t1?.pedidoPor, t1?.situacao, t1?.saquinhoIds.length],
+        ["ETIQUETA_ML", "ZZ-ETQ ML", "TSPL", true, "zz-etq-ana", "PENDENTE", 0],
+      );
+      const inicio = Buffer.from(t1?.bytes ?? []).subarray(0, 80).toString("latin1");
+      conferir("ml: bytes 10x15 com o contraste e a velocidade", inicio.startsWith("SIZE 100 mm,150 mm\r\nGAP 3 mm,0 mm\r\nDENSITY 12\r\nSPEED 3\r\n"), true);
+
+      const segundo = await pedir(c1.id, "zz-etq-bia");
+      conferir("ml: segundo clique devolve o mesmo", [segundo.ok, segundo.trabalhoId, segundo.jaNaFila, (await trabalhosDa(c1.id)).length], [true, primeiro.trabalhoId, true, 1]);
+      const estado1 = await fila.estadoDaEtiquetaDaConferencia(c1.id, agora);
+      conferir("ml: estado da conferencia", [estado1?.id, estado1?.situacao, estado1?.erro, estado1?.criadoEm instanceof Date], [primeiro.trabalhoId, "PENDENTE", null, true]);
+      conferir("ml: conferencia sem trabalho nao tem estado", await fila.estadoDaEtiquetaDaConferencia("zz-etq-nenhuma", agora), null);
+
+      await imprimindo(primeiro.trabalhoId, agora);
+      conferir("ml: imprimindo ainda segura o clique", (await pedir(c1.id)).jaNaFila, true);
+      conferir("ml: resultado ok", await fila.registrarResultado(primeiro.trabalhoId, { ok: true }, { aoImprimir: semInsumo }), { ok: true });
+      const marcada = await conferencia(c1.id);
+      conferir("ml: conferencia marcada com quem pediu", [marcada.etiquetaImpressaPor, marcada.etiquetaImpressaEm instanceof Date], ["zz-etq-ana", true]);
+      conferir("ml: a etiqueta do ML nao desconta insumo", consumos, 0);
+      conferir("ml: impresso sem bytes", [(await trabalho(primeiro.trabalhoId)).situacao, (await trabalho(primeiro.trabalhoId)).bytes], ["IMPRESSO", null]);
+
+      // Reimprimir cria outro trabalho, mas quem imprimiu primeiro e quando continuam valendo.
+      const deNovo = await pedir(c1.id, "zz-etq-bia");
+      conferir("ml: impresso libera outro trabalho", [deNovo.ok, deNovo.jaNaFila, deNovo.trabalhoId !== primeiro.trabalhoId], [true, false, true]);
+      await imprimindo(deNovo.trabalhoId, agora);
+      await fila.registrarResultado(deNovo.trabalhoId, { ok: true }, { aoImprimir: semInsumo });
+      const depoisDaSegunda = await conferencia(c1.id);
+      conferir(
+        "ml: reimprimir nao troca quem nem quando",
+        [depoisDaSegunda.etiquetaImpressaPor, depoisDaSegunda.etiquetaImpressaEm?.getTime()],
+        ["zz-etq-ana", marcada.etiquetaImpressaEm?.getTime()],
+      );
+
+      // Dois cliques ao mesmo tempo na mesma venda (Foco da revisao 1): um trabalho so.
+      const c2 = await novaConferencia("ZZ-ETQ-ML2");
+      const juntos = await Promise.all([pedir(c2.id), pedir(c2.id, "zz-etq-bia")]);
+      conferir(
+        "ml: dois ao mesmo tempo, um trabalho",
+        [juntos.map((r) => r.ok), juntos[0].trabalhoId === juntos[1].trabalhoId, (await trabalhosDa(c2.id)).length],
+        [[true, true], true, 1],
+      );
+      conferir(
+        "ml: o banco recusa dois trabalhos vivos da mesma venda",
+        await prisma.trabalhoDeImpressao
+          .create({ data: { tipo: "ETIQUETA_ML", saquinhoIds: [], linguagem: "TSPL", conferenciaId: c2.id, pedidoPor: "zz-etq-direto" } })
+          .then(() => "criou", (erro) => erro?.code),
+        "P2002",
+      );
+
+      // A impressora recusou: a venda fica sem marca e pode imprimir de novo.
+      const [t2] = await trabalhosDa(c2.id);
+      await imprimindo(t2.id, agora);
+      await fila.registrarResultado(t2.id, { ok: false, erro: "sem papel" });
+      conferir("ml: falhou", [(await trabalho(t2.id)).situacao, (await trabalho(t2.id)).erro, (await conferencia(c2.id)).etiquetaImpressaEm], ["FALHOU", "sem papel", null]);
+      const aposFalha = await pedir(c2.id);
+      conferir("ml: falhou libera outro trabalho", [aposFalha.jaNaFila, aposFalha.trabalhoId !== t2.id], [false, true]);
+      conferir("ml: o estado e o do trabalho mais novo", (await fila.estadoDaEtiquetaDaConferencia(c2.id, agora))?.id, aposFalha.trabalhoId);
+
+      // Cancelar: so o que ainda esta na fila.
+      conferir("ml: cancela o pendente", await fila.cancelarEtiquetaDaConferencia(c2.id), { ok: true, cancelado: true });
+      const cancelado = await trabalho(aposFalha.trabalhoId);
+      conferir("ml: cancelado vira falhou sem bytes", [cancelado.situacao, cancelado.erro, cancelado.bytes], ["FALHOU", M.cancelado, null]);
+      conferir("ml: cancelar de novo nao acha nada", await fila.cancelarEtiquetaDaConferencia(c2.id), { ok: true, cancelado: false });
+      const emCurso = await pedir(c2.id);
+      await imprimindo(emCurso.trabalhoId, agora);
+      conferir(
+        "ml: nao cancela o que ja esta imprimindo",
+        [await fila.cancelarEtiquetaDaConferencia(c2.id), (await trabalho(emCurso.trabalhoId)).situacao],
+        [{ ok: true, cancelado: false }, "IMPRIMINDO"],
+      );
+
+      // O programa caiu depois de pegar: 2 min depois vira "nao sei se saiu" mesmo sem o programa voltar (a tela nao
+      // fica presa em Imprimindo), a venda pode imprimir de novo, e a resposta atrasada ainda marca (Foco da revisao 4).
+      conferir("ml: um minuto depois ainda imprimindo", (await fila.estadoDaEtiquetaDaConferencia(c2.id, depois(1)))?.situacao, "IMPRIMINDO");
+      conferir("ml: sem resposta em 2 min vira sem confirmacao", (await fila.estadoDaEtiquetaDaConferencia(c2.id, depois(3)))?.situacao, "SEM_CONFIRMACAO");
+      const aposDuvida = await pedir(c2.id, "zz-etq-bia", depois(3));
+      conferir("ml: sem confirmacao libera outro trabalho", [aposDuvida.ok, aposDuvida.jaNaFila], [true, false]);
+      await fila.cancelarEtiquetaDaConferencia(c2.id);
+      conferir("ml: resposta atrasada", await fila.registrarResultado(emCurso.trabalhoId, { ok: true }, { aoImprimir: semInsumo }), { ok: true });
+      conferir("ml: a resposta atrasada marca a conferencia", (await conferencia(c2.id)).etiquetaImpressaPor, "zz-etq-ana");
+
+      // Ninguem pegou em 2 min: a etiqueta do ML vence (nao sai quando o programa voltar); a de estoque continua na fila.
+      const c3 = await novaConferencia("ZZ-ETQ-ML3");
+      const parada = await pedir(c3.id);
+      const deEstoque = await fila.enfileirarTeste({ pedidoPor: "zz-etq" });
+      conferir("ml: um minuto depois o programa ainda pega a do ML", (await fila.pegarProximoTrabalho(depois(1)))?.id, parada.trabalhoId);
+      await prisma.trabalhoDeImpressao.update({ where: { id: parada.trabalhoId }, data: { situacao: "PENDENTE", pegoEm: null } });
+      conferir("ml: tres minutos depois o programa pega so a de estoque", (await fila.pegarProximoTrabalho(depois(3)))?.id, deEstoque.trabalhoId);
+      const vencida = await trabalho(parada.trabalhoId);
+      conferir("ml: a parada venceu", [vencida.situacao, vencida.erro, vencida.bytes], ["FALHOU", M.venceu, null]);
+      await fila.registrarResultado(deEstoque.trabalhoId, { ok: false, erro: "zz" });
+      const aposVencer = await pedir(c3.id, "zz-etq-ana", depois(3));
+      conferir("ml: a vencida nao segura a venda", [aposVencer.ok, aposVencer.jaNaFila], [true, false]);
+      conferir("ml: vencer devolve quantas", await fila.vencerEtiquetasParadas(depois(6)), 1);
+      conferir("ml: a conferencia nao foi marcada", (await conferencia(c3.id)).etiquetaImpressaEm, null);
+
+      // Conferencia apagada depois do clique: o resultado nao quebra o programa.
+      const orfa = await pedir("zz-etq-apagada");
+      await imprimindo(orfa.trabalhoId, agora);
+      conferir("ml: conferencia que nao existe", await fila.registrarResultado(orfa.trabalhoId, { ok: true }, { aoImprimir: semInsumo }), { ok: true });
+
+      // O teste 10x15 de Configuracoes
+      const teste = await fila.enfileirarTesteML({ pedidoPor: "zz-etq-ana" });
+      const gravado = teste.ok ? await trabalho(teste.trabalhoId) : null;
+      conferir(
+        "ml: teste 10x15",
+        [teste.ok, gravado?.tipo, gravado?.conferenciaId, gravado?.impressora, Buffer.from(gravado?.bytes ?? []).subarray(0, 18).toString("latin1")],
+        [true, "TESTE_ML", null, "ZZ-ETQ ML", "SIZE 100 mm,150 mm"],
+      );
+      conferir("ml: dois testes ao mesmo tempo podem", (await fila.enfileirarTesteML({ pedidoPor: "zz-etq-ana" })).ok, true);
+      await imprimindo(teste.trabalhoId, agora);
+      await fila.registrarResultado(teste.trabalhoId, { ok: true }, { aoImprimir: semInsumo });
+      conferir("ml: o teste 10x15 nao desconta insumo", consumos, 0);
+
+      // Configuracoes > Etiquetas: os quatro campos do ML
+      const lida = await config.lerConfigDeEtiquetas();
+      conferir("ml config: grava", await config.salvarConfigDeEtiquetas({ ...lida, impressoraML: " ZZ-ETQ Outra ", linguagemML: "ZPL", contrasteML: "20", velocidadeML: "4" }), { ok: true });
+      conferir("ml config: gravado", config.impressaoMLDaConfig(await config.lerConfigDeEtiquetas()), { impressora: "ZZ-ETQ Outra", linguagem: "ZPL", contraste: 20, velocidade: 4 });
+      const { impressoraML, linguagemML, contrasteML, velocidadeML, ...semML } = lida;
+      void [impressoraML, linguagemML, contrasteML, velocidadeML];
+      conferir("ml config: salvar sem os campos do ML", await config.salvarConfigDeEtiquetas(semML), { ok: true });
+      conferir("ml config: quem salva sem eles nao apaga", config.impressaoMLDaConfig(await config.lerConfigDeEtiquetas()), { impressora: "ZZ-ETQ Outra", linguagem: "ZPL", contraste: 20, velocidade: 4 });
+      conferir("ml config: vazio vira nulo", await config.salvarConfigDeEtiquetas({ ...lida, impressoraML: "", linguagemML: "TSPL", contrasteML: "", velocidadeML: "" }), { ok: true });
+      conferir("ml config: nulo gravado", config.impressaoMLDaConfig(await config.lerConfigDeEtiquetas()), { impressora: null, linguagem: "TSPL", contraste: null, velocidade: null });
+      const erros = async (dados) => Object.keys((await config.salvarConfigDeEtiquetas({ ...lida, ...dados })).erros ?? {});
+      conferir("ml config: contraste 16 no TSPL", await erros({ linguagemML: "TSPL", contrasteML: "16" }), ["contrasteML"]);
+      conferir("ml config: velocidade 7", await erros({ linguagemML: "TSPL", velocidadeML: "7" }), ["velocidadeML"]);
+      conferir("ml config: linguagem estranha", await erros({ linguagemML: "EPL" }), ["linguagemML"]);
+      conferir(
+        "ml config: a mesma impressora do estoque",
+        (await config.salvarConfigDeEtiquetas({ ...lida, impressora: "ZZ-ETQ Igual", impressoraML: "zz-etq igual", linguagemML: "TSPL" })).erros,
+        { impressoraML: "Escolha impressoras diferentes para o estoque e para o Mercado Livre." },
+      );
+      conferir("ml config: a recusa nao gravou nada", (await config.lerConfigDeEtiquetas()).impressoraML, null);
+    } finally {
+      await prisma.trabalhoDeImpressao.deleteMany({ where: { OR: [{ pedidoPor: { startsWith: "zz-etq" } }, { conferenciaId: "zz-etq-apagada" }] } });
       if (original) {
         const { id, atualizadoEm, ...resto } = original;
         void atualizadoEm;

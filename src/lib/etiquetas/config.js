@@ -36,6 +36,22 @@ export function impressaoDaConfig(config) {
   return { modo: config.modoDeImpressao, contraste: config.contraste ?? null, velocidade: config.velocidade ?? null };
 }
 
+/**
+ * A impressora da etiqueta 10x15 do Mercado Livre e os ajustes dela (15/12/2026). E outra impressora, com papel e
+ * linguagem proprios: nada daqui vem da configuracao da etiqueta de estoque. Sem impressora, o Rise abre o PDF.
+ * @returns {{ impressora: string | null, linguagem: "TSPL" | "ZPL", contraste: number | null, velocidade: number | null }}
+ */
+export function impressaoMLDaConfig(config) {
+  return {
+    impressora: config.impressoraML || null,
+    linguagem: config.linguagemML,
+    contraste: config.contrasteML ?? null,
+    velocidade: config.velocidadeML ?? null,
+  };
+}
+
+export const MESMA_IMPRESSORA = "Escolha impressoras diferentes para o estoque e para o Mercado Livre.";
+
 const numero = (valor) => Number(String(valor ?? "").trim().replace(",", "."));
 
 /** @returns {Promise<{ ok: true } | { ok: false, erros: Record<string, string> }>} */
@@ -76,6 +92,21 @@ export async function salvarConfigDeEtiquetas(dados = {}) {
     erros.destinoFixo = "Informe o endereço (http ou https) para onde o QR leva.";
   }
   const impressora = String(dados.impressora ?? "").trim() || null;
+
+  // Os campos da etiqueta do ML so sao lidos (e gravados) quando vem: quem chama so com os de estoque nao os apaga.
+  const comML = dados.linguagemML !== undefined;
+  let doML = null;
+  if (comML) {
+    const linguagemML = String(dados.linguagemML ?? "");
+    if (!LINGUAGENS.includes(linguagemML)) erros.linguagemML = "Linguagem: TSPL ou ZPL.";
+    const contrasteML = inteiroOpcional("contrasteML", 0, CONTRASTE_MAXIMO[linguagemML] ?? 15, "Contraste");
+    const velocidadeML = inteiroOpcional("velocidadeML", VELOCIDADE.minimo, VELOCIDADE.maximo, "Velocidade");
+    const impressoraML = String(dados.impressoraML ?? "").trim() || null;
+    // Na mesma fila do Windows a etiqueta 10x15 sairia no rolo de 50x30 (e a de estoque, no de 10x15), sem erro nenhum.
+    // O Windows nao distingue maiusculas no nome da impressora.
+    if (impressoraML && impressora && impressoraML.toLowerCase() === impressora.toLowerCase()) erros.impressoraML = MESMA_IMPRESSORA;
+    doML = { impressoraML, linguagemML, contrasteML, velocidadeML };
+  }
   if (Object.keys(erros).length) return { ok: false, erros };
 
   await prisma.configDeEtiquetas.upsert({
@@ -100,6 +131,7 @@ export async function salvarConfigDeEtiquetas(dados = {}) {
       destinoQr,
       destinoFixo,
       impressora,
+      ...(doML ?? {}),
     },
   });
   return { ok: true };
