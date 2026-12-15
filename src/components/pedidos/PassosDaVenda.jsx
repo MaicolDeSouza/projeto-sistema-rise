@@ -182,22 +182,32 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
   useEffect(() => {
     if (!idDoVivo) return undefined;
     const daVenda = id;
-    const relogio = window.setInterval(async () => {
+    let ligado = true;
+    let relogio = null;
+    // Um `setTimeout` por vez, nunca `setInterval`: as acoes do Next andam em fila, e com a rede lenta uma pergunta por
+    // segundo sem esperar a anterior empilharia chamadas (o bipe e os passos ficariam atras delas). A proxima pergunta so
+    // sai 1 s depois da resposta.
+    const perguntar = async () => {
       let resposta;
       try {
         resposta = await estadoDaEtiquetaAcao(daVenda);
       } catch {
-        return; // Sem rede: pergunta de novo no proximo segundo.
+        resposta = null; // Sem rede: pergunta de novo no proximo segundo.
       }
       // A venda trocou ou a janela fechou enquanto a pergunta voava: a resposta e de outra venda.
-      if (!montado.current || idAtual.current !== daVenda) return;
+      if (!ligado || !montado.current || idAtual.current !== daVenda) return;
       setAgoraMs(Date.now());
       if (resposta?.conferencia) {
         setAcompanhado(null);
         aoMudar(resposta.conferencia);
       } else if (resposta?.trabalho) setAcompanhado({ venda: daVenda, trabalho: resposta.trabalho });
-    }, 1000);
-    return () => window.clearInterval(relogio);
+      relogio = window.setTimeout(perguntar, 1000);
+    };
+    relogio = window.setTimeout(perguntar, 1000);
+    return () => {
+      ligado = false;
+      window.clearTimeout(relogio);
+    };
   }, [id, idDoVivo, aoMudar]);
 
   function imprimirDireto() {

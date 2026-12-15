@@ -2647,6 +2647,27 @@ try {
               conferir("direto: A4 não marca", (await confEtq(v)).etiquetaImpressaEm, null);
             }
             {
+              // Revisao final #1: o PDF aberto com a etiqueta ainda na fila sairia em dobro quando o programa voltasse.
+              const { marcarEtiquetaImpressa } = await import("../src/lib/conferencia/banco.js");
+              await configurar("ZZ-CONF ML", 10);
+              const v = await vendaEtq();
+              await imprimir(v, buscarFalso(ETIQUETA).buscar);
+              const r = await marcarEtiquetaImpressa(v.conferenciaId, { login: "zz-conf-ana" });
+              const [t] = await trabalhosDa(v);
+              conferir("direto: abrir o PDF cancela a etiqueta que esperava na fila", [r.ok, Boolean(r.url), t.situacao, t.erro], [true, true, "FALHOU", "Cancelado."]);
+
+              const w = await vendaEtq();
+              await imprimir(w, buscarFalso(ETIQUETA).buscar);
+              const [u] = await trabalhosDa(w);
+              await prisma.trabalhoDeImpressao.update({ where: { id: u.id }, data: { situacao: "IMPRIMINDO", pegoEm: new Date() } });
+              const s = await marcarEtiquetaImpressa(w.conferenciaId, { login: "zz-conf-ana" });
+              conferir(
+                "direto: com a etiqueta saindo na impressora o PDF espera",
+                [s.ok, s.erro, (await trabalhosDa(w))[0].situacao],
+                [false, "A etiqueta está saindo na impressora. Espere ela terminar.", "IMPRIMINDO"],
+              );
+            }
+            {
               const bling = await vendaBling();
               conferir("direto: venda do Bling não tem a etiqueta do ML no retrato", "etiquetaDoML" in (await retratoDaConferencia(bling.conferenciaId)), false);
             }
@@ -2789,6 +2810,14 @@ try {
       const lerAcao = fim > 0 ? corpo.slice(0, fim) : corpo;
       conferir("lerConferenciaAcao: existe, confere o acesso e só lê o retrato", [acoes.includes("export async function lerConferenciaAcao"), /negarSemAcesso\(ACESSO, "executar"\)/.test(lerAcao), /retratoDaConferencia\(/.test(lerAcao), /abrirConferencia\(|alinhar|acertar/.test(lerAcao)], [true, true, true, false]);
       conferir("PassosDaVenda relê pelo lerConferenciaAcao, nunca pelo abrirConferenciaAcao", [tela.includes("lerConferenciaAcao"), tela.includes("abrirConferenciaAcao")], [true, false]);
+      // Revisao final #2: as acoes do Next andam em fila; com a rede lenta, uma pergunta por segundo sem esperar a anterior
+      // empilharia chamadas e o bipe ficaria atras delas. A proxima pergunta so sai depois da resposta.
+      const relogio = tela.slice(tela.indexOf("estadoDaEtiquetaAcao(daVenda)") - 400, tela.indexOf("estadoDaEtiquetaAcao(daVenda)") + 900);
+      conferir(
+        "PassosDaVenda: a pergunta da etiqueta espera a resposta antes da próxima",
+        [/setInterval\(/.test(relogio), /setTimeout\(/.test(relogio), /clearTimeout\(/.test(relogio)],
+        [false, true, true],
+      );
     }
   }
 

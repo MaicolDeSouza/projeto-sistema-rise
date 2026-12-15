@@ -7558,7 +7558,7 @@ do Rise é a entrega 2 (ligar `NFE_EMISSAO` na VPS com o dono olhando). **Migrat
   Salvar recusa a mesma impressora nos dois; "Imprimir teste 10x15" desabilitado sem impressora salva ou com o programa
   desligado. O programa do PC (`scripts/impressao-pc.js`) **não mudou**: o tipo do trabalho e a impressora vêm da fila.
 - **Conversão** (`src/lib/etiquetas/etiqueta10x15.js`): PDF do ML → `pdf-parse` v2 → `sharp` → 1 bit com corte 228 → bytes
-  TSPL/ZPL (`bytesDaLinguagem`). Recusa o que não é 10x15 ou tem mais de uma página (a tela oferece o PDF).
+  TSPL/ZPL (`bytesDaLinguagem`). Recusa o que não é 10x15 ou tem mais de 4 páginas (`MAXIMO_DE_PAGINAS`; a tela oferece o PDF).
 - **Fila** (`src/lib/etiquetas/fila.js`): tipos `ETIQUETA_ML` e `TESTE_ML`, **um trabalho vivo por venda** (o clique duplo
   devolve o mesmo, índice único no banco), pendente que ninguém pegou **vence em 2 min**, imprimindo sem resposta vira
   SEM_CONFIRMACAO; a venda só fica "impressa" quando o programa diz que imprimiu (`registrarResultado`). Cancelar só o

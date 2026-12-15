@@ -23,6 +23,7 @@ import { avisoDoReabrir } from "@/lib/conferencia/telaDosPassos";
 import { MENSAGENS_DA_NOTA, emissaoEmCurso } from "@/lib/conferencia/notaBling";
 import { dadosDosPassos, passosDaConferencia } from "@/lib/conferencia/dosPassos";
 import { etiquetaDoMLDoRetrato } from "@/lib/conferencia/etiquetaDireta";
+import { cancelarEtiquetaDaConferencia, estadoDaEtiquetaDaConferencia } from "@/lib/etiquetas/fila";
 import { conferirPacote, linkDaEtiqueta, lerEnvioDoPedido, salvarRascunhoDoPedido } from "@/lib/frete/envios";
 import { cotarFrete } from "@/lib/frete/cotacao";
 import { servicoCompravel } from "@/lib/frete/regras";
@@ -926,7 +927,14 @@ export async function marcarEtiquetaImpressa(conferenciaId, { login = null } = {
   if (passo.estado === "fechado") return recusar(lido, passo.motivo);
 
   // A etiqueta do ML e baixada do ML pela rota; so la, com o PDF em maos, ela passa a valer como impressa.
-  if (lido.pedido.origem === "MERCADO_LIVRE") return { ...(await responder({ pedidoId: lido.pedido.id })), url: `/pedidos/conferencia/${lido.conferencia.id}/etiqueta-ml` };
+  if (lido.pedido.origem === "MERCADO_LIVRE") {
+    // Impressao direta (15/12/2026): a etiqueta que ainda espera o programa do PC sairia em dobro quando ele voltasse, por
+    // isso o PDF a cancela; a que ja esta saindo na impressora faz o PDF esperar (cancelar ali nao para o papel).
+    const naFila = await estadoDaEtiquetaDaConferencia(lido.conferencia.id);
+    if (naFila?.situacao === "IMPRIMINDO") return recusar(lido, "A etiqueta está saindo na impressora. Espere ela terminar.");
+    if (naFila?.situacao === "PENDENTE") await cancelarEtiquetaDaConferencia(lido.conferencia.id);
+    return { ...(await responder({ pedidoId: lido.pedido.id })), url: `/pedidos/conferencia/${lido.conferencia.id}/etiqueta-ml` };
+  }
 
   let url = null;
   if (lido.comoVai !== "TRANSPORTADORA") url = `/pedidos/conferencia/${lido.conferencia.id}/etiqueta`;
