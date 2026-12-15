@@ -116,6 +116,32 @@ export function podeAtualizarEtiqueta(passo, { canal } = {}) {
   return /^O Mercado Livre /.test(String(passo.motivo ?? "")) && !/cancelado/.test(String(passo.motivo));
 }
 
+/** Quanto a linha do passo espera o programa do PC pegar a etiqueta antes de oferecer Cancelar e o PDF. */
+export const ESPERA_DO_PROGRAMA_S = 30;
+
+/**
+ * A linha do passo Imprimir etiqueta enquanto a etiqueta do ML sai direto na impressora (15/12/2026). `null` = nada a dizer
+ * (sem trabalho, impressa, ou cancelada por quem clicou). As acoes sao o que a linha oferece: imprimir de novo, cancelar o
+ * que esta parado na fila, abrir o PDF (o caminho de hoje).
+ * @returns {null | { texto: string, tom: "neutro" | "erro" | "aviso", acoes: Array<"imprimirDeNovo" | "cancelar" | "abrirPdf"> }}
+ */
+export function estadoDaImpressaoDireta(trabalho, segundosDesdeOClique) {
+  const situacao = trabalho?.situacao;
+  if (situacao === "IMPRIMINDO" || (situacao === "PENDENTE" && segundosDesdeOClique <= ESPERA_DO_PROGRAMA_S)) {
+    return { texto: "Imprimindo…", tom: "neutro", acoes: [] };
+  }
+  if (situacao === "PENDENTE") return { texto: "O programa de impressão do PC não pegou a etiqueta.", tom: "aviso", acoes: ["cancelar", "abrirPdf"] };
+  if (situacao === "SEM_CONFIRMACAO") return { texto: "Não sei se a etiqueta saiu. Olhe a impressora.", tom: "aviso", acoes: ["imprimirDeNovo", "abrirPdf"] };
+  // "Cancelado." e a pessoa que pediu: a linha volta ao normal, sem erro.
+  if (situacao === "FALHOU" && trabalho.erro !== "Cancelado.") {
+    // O programa do PC repassa a excecao do PowerShell inteira (`Excecao ao chamar "Enviar" com "2" argumento(s): "<motivo>"`),
+    // com os acentos quebrados pela pagina de codigo do Windows: a tela mostra so o motivo entre as ultimas aspas.
+    const motivo = trabalho.erro?.match(/argumento\(s\):\s*"(.+)"\s*$/)?.[1] ?? trabalho.erro;
+    return { texto: `A etiqueta não saiu: ${motivo ?? "a impressora recusou."}`, tom: "erro", acoes: ["imprimirDeNovo", "abrirPdf"] };
+  }
+  return null;
+}
+
 /** O erro da nota no ML leva o link do faturador do ML (a nota se refaz la); o do Bling nao tem esse link. */
 export const mostraLinkDoFaturador = (canal, erro) => canal === "MERCADO_LIVRE" && Boolean(erro);
 

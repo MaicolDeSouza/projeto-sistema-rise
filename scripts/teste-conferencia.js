@@ -29,6 +29,8 @@ function conferir(nome, obtido, esperado) {
 const ZZ = { sku: { startsWith: "ZZ-CONF-" } };
 
 async function limpar() {
+  // A etiqueta do ML impressa direto: os trabalhos de impressao das vendas do teste (pedidos por "zz-conf-*").
+  await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: { startsWith: "zz-conf" } } });
   await prisma.envio.deleteMany({ where: { numero: { gte: 99_700_001, lt: 99_700_200 } } });
   // Os envios que o rascunho do frete cria levam o proximo numero da fila: saem pelo pedido (a chave estrangeira so solta o vinculo).
   await prisma.envio.deleteMany({ where: { pedidoDeVenda: { numero: { startsWith: "ZZ-CONF-" } } } });
@@ -2546,6 +2548,153 @@ try {
           conferir("ML etiqueta: venda que não é do ML recusa", (await etiquetaDoMLParaImprimir(bling.conferenciaId, { login: "ana", buscar, obterToken })).ok, false);
         }
 
+        // ---- Etiqueta do ML impressa direto na impressora do ML, pela fila (15/12/2026, Entrega 1, Task 5)
+        console.log("\nEtiqueta do ML direto na impressora");
+        {
+          const { baixarEtiquetaDoML } = await import("../src/lib/conferencia/paraImprimir.js");
+          const direta = await import("../src/lib/conferencia/etiquetaDireta.js");
+          const { pdfDeTeste10x15 } = await import("../src/lib/etiquetas/etiqueta10x15.js");
+          const { registrarResultado } = await import("../src/lib/etiquetas/fila.js");
+          const { retratoDaConferencia } = await import("../src/lib/conferencia/banco.js");
+          const { retratoPeloAcesso } = await import("../src/lib/conferencia/regras.js");
+          const { default: PDFDocument } = await import("pdfkit");
+          const M = direta.MENSAGENS_DA_ETIQUETA_DIRETA;
+          const ETIQUETA = new Uint8Array(await pdfDeTeste10x15());
+          const A4 = await new Promise((resolve) => {
+            const doc = new PDFDocument({ size: "A4" });
+            const partes = [];
+            doc.on("data", (p) => partes.push(p));
+            doc.on("end", () => resolve(new Uint8Array(Buffer.concat(partes))));
+            doc.fontSize(40).text("ETIQUETA A4", 100, 100);
+            doc.end();
+          });
+          const agora = new Date();
+          const configAntes = await prisma.configDeEtiquetas.findUnique({ where: { id: "etiquetas" }, select: { impressora: true, impressoraML: true, programaSinalEm: true } });
+          const configurar = (impressoraML, sinalHaSegundos) =>
+            prisma.configDeEtiquetas.update({
+              where: { id: "etiquetas" },
+              data: { impressoraML, impressora: null, programaSinalEm: sinalHaSegundos === null ? null : new Date(agora.getTime() - sinalHaSegundos * 1000) },
+            });
+          const trabalhosDa = (v) => prisma.trabalhoDeImpressao.findMany({ where: { conferenciaId: v.conferenciaId } });
+          const imprimir = (v, buscar, login = "zz-conf-ana") => direta.imprimirEtiquetaDoMLDireto(v.conferenciaId, { login, buscar, obterToken, agora });
+          try {
+            await prisma.configDeEtiquetas.upsert({ where: { id: "etiquetas" }, create: { id: "etiquetas" }, update: {} });
+            {
+              const v = await vendaEtq();
+              const { buscar, pedidos } = buscarFalso(ETIQUETA);
+              const r = await baixarEtiquetaDoML(v.conferenciaId, { buscar, obterToken });
+              conferir("direto: baixar sem marcar", [r.ok, Buffer.from(r.bytes ?? []).subarray(0, 4).toString("latin1"), pedidos.length, (await confEtq(v)).etiquetaImpressaEm], [true, "%PDF", 1, null]);
+            }
+
+            await configurar(null, 10);
+            conferir("direto: sem impressora do ML abre o PDF", await direta.modoDaEtiquetaDoML(agora), "PDF");
+            await configurar("ZZ-CONF ML", 10);
+            conferir("direto: impressora e programa no ar", await direta.modoDaEtiquetaDoML(agora), "DIRETO");
+            await configurar("ZZ-CONF ML", 40);
+            conferir("direto: programa sem sinal há 40 s abre o PDF", await direta.modoDaEtiquetaDoML(agora), "PDF");
+            {
+              const v = await vendaEtq();
+              const { buscar, pedidos } = buscarFalso(ETIQUETA);
+              conferir("direto: no modo PDF recusa sem chamar o ML", [await imprimir(v, buscar), pedidos.length], [{ ok: false, erro: M.semPrograma, abrirPdf: true }, 0]);
+            }
+
+            await configurar("ZZ-CONF ML", 10);
+            {
+              const v = await vendaEtq();
+              const retratoAntes = await retratoDaConferencia(v.conferenciaId);
+              conferir("direto: retrato da venda do ML antes do clique", retratoAntes.etiquetaDoML, { modo: "DIRETO", trabalho: null });
+              const { buscar, pedidos } = buscarFalso(ETIQUETA);
+              const r = await imprimir(v, buscar);
+              const [t] = await trabalhosDa(v);
+              conferir(
+                "direto: põe a etiqueta na fila",
+                [r.ok, r.jaNaFila, r.trabalhoId === t?.id, t?.tipo, t?.impressora, t?.pedidoPor, t?.situacao, pedidos.length],
+                [true, false, true, "ETIQUETA_ML", "ZZ-CONF ML", "zz-conf-ana", "PENDENTE", 1],
+              );
+              conferir("direto: a conferência só é marcada quando a impressora responde", (await confEtq(v)).etiquetaImpressaEm, null);
+              const naFila = (await retratoDaConferencia(v.conferenciaId)).etiquetaDoML;
+              conferir("direto: retrato com o trabalho na fila", [naFila.modo, naFila.trabalho?.situacao, naFila.trabalho?.erro, naFila.trabalho?.criadoEm instanceof Date], ["DIRETO", "PENDENTE", null, true]);
+
+              const outra = buscarFalso(ETIQUETA);
+              const r2 = await imprimir(v, outra.buscar, "zz-conf-bia");
+              conferir("direto: segundo clique devolve o mesmo sem baixar de novo", [r2.ok, r2.trabalhoId, r2.jaNaFila, outra.pedidos.length, (await trabalhosDa(v)).length], [true, r.trabalhoId, true, 0, 1]);
+
+              await prisma.trabalhoDeImpressao.update({ where: { id: r.trabalhoId }, data: { situacao: "IMPRIMINDO", pegoEm: agora } });
+              await registrarResultado(r.trabalhoId, { ok: true }, { aoImprimir: async () => {} });
+              const c = await confEtq(v);
+              conferir("direto: impressa marca quem clicou", [c.etiquetaImpressaPor, c.etiquetaImpressaEm instanceof Date], ["zz-conf-ana", true]);
+              const impresso = await retratoDaConferencia(v.conferenciaId);
+              conferir("direto: retrato depois de impressa", [impresso.etiquetaDoML.trabalho?.situacao, impresso.passos.find((p) => p.id === "imprimirEtiqueta")?.estado], ["IMPRESSO", "feito"]);
+              const cortado = retratoPeloAcesso(impresso, () => false);
+              conferir("direto: o corte pelo acesso mantém a etiqueta do ML", cortado.etiquetaDoML, impresso.etiquetaDoML);
+            }
+            {
+              const v = await vendaEtq({ nf: null });
+              const { buscar, pedidos } = buscarFalso(ETIQUETA);
+              conferir("direto: passo fechado dá o motivo, sem PDF e sem trabalho", [await imprimir(v, buscar), pedidos.length, (await trabalhosDa(v)).length], [{ ok: false, erro: "Gere a nota primeiro." }, 0, 0]);
+            }
+            {
+              const v = await vendaEtq();
+              const { buscar } = buscarFalso(new TextEncoder().encode('{"error":"not_printable_status"}'), { ok: false, status: 400 });
+              conferir("direto: o ML não liberou dá a frase de hoje, sem PDF", await imprimir(v, buscar), { ok: false, erro: "O Mercado Livre não liberou a etiqueta agora. Feche e abra a venda de novo em alguns minutos." });
+            }
+            {
+              const v = await vendaEtq();
+              const { buscar } = buscarFalso(A4);
+              conferir("direto: etiqueta em A4 recusa com as medidas e oferece o PDF", [await imprimir(v, buscar), (await trabalhosDa(v)).length], [{ ok: false, erro: M.foraDe10x15(210, 297), abrirPdf: true }, 0]);
+              conferir("direto: a frase do A4", M.foraDe10x15(210, 297), "A etiqueta do Mercado Livre não veio em 10x15 (veio 210 x 297 mm).");
+              conferir("direto: a frase das páginas", M.paginas(5), "A etiqueta do Mercado Livre veio com 5 páginas.");
+              conferir("direto: A4 não marca", (await confEtq(v)).etiquetaImpressaEm, null);
+            }
+            {
+              // Revisao final #1: o PDF aberto com a etiqueta ainda na fila sairia em dobro quando o programa voltasse.
+              const { marcarEtiquetaImpressa } = await import("../src/lib/conferencia/banco.js");
+              await configurar("ZZ-CONF ML", 10);
+              const v = await vendaEtq();
+              await imprimir(v, buscarFalso(ETIQUETA).buscar);
+              const r = await marcarEtiquetaImpressa(v.conferenciaId, { login: "zz-conf-ana" });
+              const [t] = await trabalhosDa(v);
+              conferir("direto: abrir o PDF cancela a etiqueta que esperava na fila", [r.ok, Boolean(r.url), t.situacao, t.erro], [true, true, "FALHOU", "Cancelado."]);
+
+              const w = await vendaEtq();
+              await imprimir(w, buscarFalso(ETIQUETA).buscar);
+              const [u] = await trabalhosDa(w);
+              await prisma.trabalhoDeImpressao.update({ where: { id: u.id }, data: { situacao: "IMPRIMINDO", pegoEm: new Date() } });
+              const s = await marcarEtiquetaImpressa(w.conferenciaId, { login: "zz-conf-ana" });
+              conferir(
+                "direto: com a etiqueta saindo na impressora o PDF espera",
+                [s.ok, s.erro, (await trabalhosDa(w))[0].situacao],
+                [false, "A etiqueta está saindo na impressora. Espere ela terminar.", "IMPRIMINDO"],
+              );
+            }
+            {
+              const bling = await vendaBling();
+              conferir("direto: venda do Bling não tem a etiqueta do ML no retrato", "etiquetaDoML" in (await retratoDaConferencia(bling.conferenciaId)), false);
+            }
+            {
+              // As tres acoes da tela, estatico sobre o fonte: o mesmo acesso do Imprimir etiqueta de hoje e o protegendo.
+              const fonte = readFileSync(new URL("../src/app/pedidos/conferencia/acoes.js", import.meta.url), "utf8");
+              const corpo = (nome) => {
+                const ini = fonte.indexOf(`export async function ${nome}(`);
+                const fim = fonte.indexOf("\nexport ", ini + 1);
+                return ini < 0 ? "" : fonte.slice(ini, fim > 0 ? fim : undefined);
+              };
+              const tres = ["imprimirEtiquetaDiretoAcao", "estadoDaEtiquetaAcao", "cancelarEtiquetaAcao"].map(corpo);
+              conferir("direto: as três ações existem", tres.map((t) => t.length > 0), [true, true, true]);
+              conferir("direto: as três conferem o acesso da etiqueta primeiro", tres.map((t) => /^[^\n]*\n\s*const negado = await negarSemAcessoAEtiqueta\(\);/.test(t)), [true, true, true]);
+              conferir("direto: as três passam pelo protegendo", tres.map((t) => /protegendo\(/.test(t)), [true, true, true]);
+              conferir(
+                "direto: cada uma chama a sua função",
+                [/imprimirEtiquetaDoMLDireto\(conferenciaId, \{ login \}\)/.test(tres[0]), /estadoDaEtiquetaDaConferencia\(conferenciaId\)/.test(tres[1]), /cancelarEtiquetaDaConferencia\(conferenciaId\)/.test(tres[2])],
+                [true, true, true],
+              );
+            }
+          } finally {
+            await prisma.trabalhoDeImpressao.deleteMany({ where: { pedidoPor: { startsWith: "zz-conf" } } });
+            if (configAntes) await prisma.configDeEtiquetas.update({ where: { id: "etiquetas" }, data: configAntes });
+          }
+        }
+
         const fonteRota = readFileSync(new URL("../src/app/pedidos/conferencia/[id]/etiqueta-ml/route.js", import.meta.url), "utf8");
         conferir("rota etiqueta-ml: pede comprarEtiqueta e manda nosniff", [/acao\.envios\.comprarEtiqueta/.test(fonteRota), /recusarRota\(\)/.test(fonteRota), /X-Content-Type-Options": "nosniff"/.test(fonteRota), /private, no-store/.test(fonteRota), /Etiqueta-ML-/.test(fonteRota), /status: 409/.test(fonteRota), /application\/pdf/.test(fonteRota)], [true, true, true, true, true, true, true]);
         conferir("rota etiqueta-ml: exige também acao.pedidos.conferir", /acao.pedidos.conferir/.test(fonteRota), true);
@@ -2569,6 +2718,27 @@ try {
     conferir("destaque: esperando não leva botão cheio", t.passoEmDestaque([p("gerarNF", "esperando"), p("imprimirNF", "fechado")]), null);
     conferir("destaque: tudo feito", t.passoEmDestaque([p("gerarNF", "feito")]), null);
     conferir("destaque: sem passos", t.passoEmDestaque(null), null);
+
+    // A etiqueta do ML impressa direto: o que a linha do passo diz enquanto o programa do PC imprime (15/12/2026)
+    {
+      const d = t.estadoDaImpressaoDireta;
+      conferir("direta: espera do programa", t.ESPERA_DO_PROGRAMA_S, 30);
+      conferir("direta: sem trabalho", d(null, 0), null);
+      conferir("direta: na fila", d({ situacao: "PENDENTE" }, 5), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
+      conferir("direta: na fila até 30 s", d({ situacao: "PENDENTE" }, 30), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
+      conferir("direta: ninguem pegou", d({ situacao: "PENDENTE" }, 31), { texto: "O programa de impressão do PC não pegou a etiqueta.", tom: "aviso", acoes: ["cancelar", "abrirPdf"] });
+      conferir("direta: imprimindo", d({ situacao: "IMPRIMINDO" }, 40), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
+      conferir("direta: impresso some", d({ situacao: "IMPRESSO" }, 3), null);
+      conferir("direta: falhou", d({ situacao: "FALHOU", erro: "sem papel" }, 3), { texto: "A etiqueta não saiu: sem papel", tom: "erro", acoes: ["imprimirDeNovo", "abrirPdf"] });
+      // O erro do PowerShell chega com o envelope da excecao e os acentos quebrados: a tela mostra so a frase de dentro.
+      conferir(
+        "direta: falhou sem o envelope do PowerShell",
+        d({ situacao: "FALHOU", erro: 'Exce��o ao chamar "Enviar" com "2" argumento(s): "Impressora nao encontrada: ZZ Inexistente (erro 1801)"' }, 3).texto,
+        "A etiqueta não saiu: Impressora nao encontrada: ZZ Inexistente (erro 1801)",
+      );
+      conferir("direta: cancelado nao e erro", d({ situacao: "FALHOU", erro: "Cancelado." }, 3), null);
+      conferir("direta: sem confirmacao", d({ situacao: "SEM_CONFIRMACAO" }, 130), { texto: "Não sei se a etiqueta saiu. Olhe a impressora.", tom: "aviso", acoes: ["imprimirDeNovo", "abrirPdf"] });
+    }
 
     conferir("e-mail: sem e-mail do cliente", t.avisoDoEmail({ emailResultado: "SEM_EMAIL" }), "Cliente sem e-mail: a nota não foi enviada.");
     conferir("e-mail: trava", t.avisoDoEmail({ emailResultado: "TRAVA" }), "E-mail da nota não enviado (trava EMAIL_ENVIO).");
@@ -2640,6 +2810,14 @@ try {
       const lerAcao = fim > 0 ? corpo.slice(0, fim) : corpo;
       conferir("lerConferenciaAcao: existe, confere o acesso e só lê o retrato", [acoes.includes("export async function lerConferenciaAcao"), /negarSemAcesso\(ACESSO, "executar"\)/.test(lerAcao), /retratoDaConferencia\(/.test(lerAcao), /abrirConferencia\(|alinhar|acertar/.test(lerAcao)], [true, true, true, false]);
       conferir("PassosDaVenda relê pelo lerConferenciaAcao, nunca pelo abrirConferenciaAcao", [tela.includes("lerConferenciaAcao"), tela.includes("abrirConferenciaAcao")], [true, false]);
+      // Revisao final #2: as acoes do Next andam em fila; com a rede lenta, uma pergunta por segundo sem esperar a anterior
+      // empilharia chamadas e o bipe ficaria atras delas. A proxima pergunta so sai depois da resposta.
+      const relogio = tela.slice(tela.indexOf("estadoDaEtiquetaAcao(daVenda)") - 400, tela.indexOf("estadoDaEtiquetaAcao(daVenda)") + 900);
+      conferir(
+        "PassosDaVenda: a pergunta da etiqueta espera a resposta antes da próxima",
+        [/setInterval\(/.test(relogio), /setTimeout\(/.test(relogio), /clearTimeout\(/.test(relogio)],
+        [false, true, true],
+      );
     }
   }
 

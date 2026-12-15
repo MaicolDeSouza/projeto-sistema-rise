@@ -3,8 +3,9 @@
 import { useState, useTransition } from "react";
 import { CheckCircle2, Copy, KeyRound, Loader2 } from "lucide-react";
 
-import { gerarChaveDaImpressoraAcao, salvarConfigDeEtiquetasAcao } from "@/app/configuracoes/etiquetas/acoes";
+import { gerarChaveDaImpressoraAcao, imprimirTesteMLAcao, salvarConfigDeEtiquetasAcao } from "@/app/configuracoes/etiquetas/acoes";
 import Campo, { bordaDoCampo, CLASSE_CAMPO } from "@/components/cadastros/Campo";
+import BotaoImprimirTeste from "@/components/etiquetas/BotaoImprimirTeste";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import Card from "@/components/ui/Card";
 
@@ -37,7 +38,11 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
     dpi: String(inicial.dpi),
     contraste: String(inicial.contraste ?? ""),
     velocidade: String(inicial.velocidade ?? ""),
+    contrasteML: String(inicial.contrasteML ?? ""),
+    velocidadeML: String(inicial.velocidadeML ?? ""),
   });
+  // A impressora do ML que esta GRAVADA: o teste 10x15 vai para ela, e nao para a escolhida e ainda nao salva.
+  const [impressoraMLSalva, setImpressoraMLSalva] = useState(inicial.impressoraML ?? "");
   const [erros, setErros] = useState({});
   const [salvo, setSalvo] = useState(false);
   const [pendente, iniciar] = useTransition();
@@ -60,6 +65,7 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
       if (resposta?.ok) {
         setErros({});
         setSalvo(true);
+        setImpressoraMLSalva(campos.impressoraML ?? "");
       } else setErros(resposta?.erros ?? { geral: resposta?.erro ?? "Não foi possível salvar." });
     });
   }
@@ -85,8 +91,18 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
     }
   }
 
-  // A impressora gravada continua na lista mesmo que o programa nao a mande agora (PC desligado).
-  const impressoras = [...new Set([...(programa.impressoras ?? []), ...(campos.impressora ? [campos.impressora] : [])])];
+  // As impressoras gravadas continuam na lista mesmo que o programa nao as mande agora (PC desligado).
+  const impressoras = [
+    ...new Set([...(programa.impressoras ?? []), ...[campos.impressora, campos.impressoraML].filter(Boolean)]),
+  ];
+  // O teste 10x15 so faz sentido com a impressora do ML gravada e o programa no ar (spec, secao 6.1).
+  const motivoDoTesteML = !impressoraMLSalva
+    ? "Escolha a impressora do Mercado Livre e salve antes do teste."
+    : (campos.impressoraML ?? "") !== impressoraMLSalva
+      ? "Salve a impressora escolhida antes do teste."
+      : !programa.conectada
+        ? "O programa de impressão do PC está desligado."
+        : null;
   const situacao = programa.conectada
     ? `Conectado${programa.versao ? ` · versão ${programa.versao}` : ""}`
     : programa.ultimoSinal
@@ -249,6 +265,63 @@ export default function FormularioDeEtiquetas({ inicial, programa, podeEditar })
           />
           <Campo nome="velocidade" rotulo="Velocidade" ajuda="Mais devagar imprime mais escuro e mais nítido." erro={erros.velocidade}>
             <select id="velocidade" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.velocidade)}`} value={campos.velocidade} onChange={(e) => mudar("velocidade", e.target.value)}>
+              <option value="">Da impressora</option>
+              {[1, 2, 3, 4, 5, 6].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n} pol/s
+                </option>
+              ))}
+            </select>
+          </Campo>
+        </div>
+
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-borda pt-4">
+          <h2 className="text-sm font-semibold">Etiqueta do Mercado Livre (10x15)</h2>
+          <BotaoImprimirTeste
+            podeEditar={podeEditar}
+            acao={imprimirTesteMLAcao}
+            rotulo="Imprimir teste 10x15"
+            dica="Imprime uma etiqueta 10x15 de exemplo pelo mesmo caminho da etiqueta do Mercado Livre"
+            peso="secundario"
+            motivo={motivoDoTesteML}
+          />
+        </div>
+        <div className="mt-3 grid gap-4 sm:grid-cols-3">
+          <Campo
+            nome="impressoraML"
+            rotulo="Impressora do Windows"
+            ajuda="A impressora térmica da etiqueta 10x15. Em Nenhuma, o Imprimir etiqueta da venda abre o PDF do Mercado Livre."
+            erro={erros.impressoraML}
+          >
+            <select id="impressoraML" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.impressoraML)}`} value={campos.impressoraML ?? ""} onChange={(e) => mudar("impressoraML", e.target.value)}>
+              <option value="">Nenhuma (abrir o PDF)</option>
+              {impressoras.map((nome) => (
+                <option key={nome} value={nome}>
+                  {nome}
+                </option>
+              ))}
+            </select>
+          </Campo>
+          <Campo nome="linguagemML" rotulo="Linguagem" ajuda="A POS-9250 (Zjiang) fala TSPL. ZPL nas Zebra e compatíveis." erro={erros.linguagemML}>
+            <select id="linguagemML" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.linguagemML)}`} value={campos.linguagemML} onChange={(e) => mudar("linguagemML", e.target.value)}>
+              <option value="TSPL">TSPL</option>
+              <option value="ZPL">ZPL</option>
+            </select>
+          </Campo>
+          <div className="hidden sm:block" aria-hidden />
+          <Campo
+            nome="contrasteML"
+            rotulo="Contraste"
+            ajuda={`De 0 a ${CONTRASTE_MAXIMO[campos.linguagemML] ?? 15} no ${campos.linguagemML}. Mais alto imprime mais escuro. Vazio usa o que está gravado na impressora.`}
+            erro={erros.contrasteML}
+            inputMode="numeric"
+            placeholder="Da impressora"
+            disabled={!podeEditar}
+            value={campos.contrasteML}
+            onChange={(e) => mudar("contrasteML", e.target.value.replace(/\D/g, ""))}
+          />
+          <Campo nome="velocidadeML" rotulo="Velocidade" ajuda="Mais devagar imprime mais escuro e mais nítido." erro={erros.velocidadeML}>
+            <select id="velocidadeML" disabled={!podeEditar} className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.velocidadeML)}`} value={campos.velocidadeML} onChange={(e) => mudar("velocidadeML", e.target.value)}>
               <option value="">Da impressora</option>
               {[1, 2, 3, 4, 5, 6].map((n) => (
                 <option key={n} value={String(n)}>

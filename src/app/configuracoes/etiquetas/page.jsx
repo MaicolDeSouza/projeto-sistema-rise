@@ -50,6 +50,10 @@ export default async function EtiquetasConfigPage() {
           impressora: config.impressora ?? "",
           destinoQr: config.destinoQr,
           destinoFixo: config.destinoFixo ?? "",
+          impressoraML: config.impressoraML ?? "",
+          linguagemML: config.linguagemML,
+          contrasteML: config.contrasteML ?? "",
+          velocidadeML: config.velocidadeML ?? "",
         }}
         programa={{
           conectada: impressora.conectada,

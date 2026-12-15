@@ -24,6 +24,10 @@ const avisar = (onde, erro) => console.error(`[insumos] gatilho ${onde}`, erro);
  * @param {{ id: string, tipo: string, saquinhoIds: string[] }} trabalho
  */
 export async function aoImprimir(trabalho, { consumir = consumirInsumo, consumirLote = consumirInsumoEmLote } = {}) {
+  // A etiqueta 10x15 do Mercado Livre (e o teste dela) sai em outra impressora, termica direta: nao gasta a etiqueta
+  // 50x30 nem o ribbon. O rolo 10x15 (etiqueta de envio) tem a baixa propria, pelo pedido (mais abaixo): contar aqui
+  // tambem descontaria duas vezes, e de novo a cada reimpressao.
+  if (trabalho?.tipo === "ETIQUETA_ML" || trabalho?.tipo === "TESTE_ML") return;
   const saquinhoIds = Array.isArray(trabalho?.saquinhoIds) ? trabalho.saquinhoIds : [];
   let config = null;
   let fisicas = 0;

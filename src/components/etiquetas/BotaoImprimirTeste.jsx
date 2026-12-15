@@ -15,11 +15,26 @@ const TEXTO = {
 const COR = { IMPRESSO: "text-emerald-700", FALHOU: "text-red-600", SEM_CONFIRMACAO: "text-amber-700" };
 const FIM = new Set(["IMPRESSO", "FALHOU", "SEM_CONFIRMACAO"]);
 
+const PESO = {
+  principal: "rounded bg-acento px-4 py-2 text-sm font-medium text-white hover:opacity-90",
+  secundario: "rounded border border-borda px-3 py-1.5 text-sm hover:bg-zinc-50",
+};
+
 /**
- * A acao principal de Configuracoes > Etiquetas: uma linha de calibracao com a etiqueta de exemplo. Acompanha o trabalho
- * a cada 2 s (ate 3 min) e mostra o estado ao lado, em uma linha.
+ * Um teste de impressao que acompanha o trabalho a cada 2 s (ate 3 min) e mostra o estado ao lado, em uma linha.
+ *
+ * Sem propriedades e a acao principal de Configuracoes > Etiquetas (uma linha de calibracao da etiqueta de estoque). O
+ * teste 10x15 do Mercado Livre usa o mesmo botao com outra `acao`, em peso secundario, e `motivo` quando nao pode
+ * imprimir (o motivo vai no title do botao desabilitado).
  */
-export default function BotaoImprimirTeste({ podeEditar }) {
+export default function BotaoImprimirTeste({
+  podeEditar,
+  acao = imprimirTesteAcao,
+  rotulo = "Imprimir teste",
+  dica = "Imprime uma linha com a etiqueta de exemplo para conferir o rolo",
+  peso = "principal",
+  motivo = null,
+}) {
   const [pendente, iniciar] = useTransition();
   const [trabalho, setTrabalho] = useState(null); // { id, situacao, erro, desligado }
   const relogio = useRef(null);
@@ -39,7 +54,7 @@ export default function BotaoImprimirTeste({ podeEditar }) {
 
   function imprimir() {
     iniciar(async () => {
-      const resposta = await imprimirTesteAcao();
+      const resposta = await acao();
       if (!resposta?.ok || !resposta.trabalhoId) {
         setTrabalho({ situacao: "FALHOU", erro: resposta?.erro ?? "Não foi possível pôr na fila." });
         return;
@@ -66,12 +81,12 @@ export default function BotaoImprimirTeste({ podeEditar }) {
       <button
         type="button"
         onClick={imprimir}
-        disabled={!podeEditar || pendente}
-        title={podeEditar ? "Imprime uma linha com a etiqueta de exemplo para conferir o rolo" : "Sem permissão para editar"}
-        className="inline-flex items-center gap-1.5 rounded bg-acento px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+        disabled={!podeEditar || pendente || Boolean(motivo)}
+        title={!podeEditar ? "Sem permissão para editar" : (motivo ?? dica)}
+        className={`inline-flex items-center gap-1.5 ${PESO[peso] ?? PESO.principal} disabled:cursor-not-allowed disabled:opacity-50`}
       >
         {pendente ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
-        Imprimir teste
+        {rotulo}
       </button>
     </div>
   );

@@ -5,9 +5,12 @@ import { revalidatePath } from "next/cache";
 import { executarComAcesso } from "@/lib/acessos/servidor";
 import { gerarChaveDaImpressora } from "@/lib/etiquetas/chave";
 import { salvarConfigDeEtiquetas } from "@/lib/etiquetas/config";
-import { enfileirarTeste, estadoDaImpressora, estadoDoTrabalho } from "@/lib/etiquetas/fila";
+import { enfileirarTeste, enfileirarTesteML, estadoDaImpressora, estadoDoTrabalho } from "@/lib/etiquetas/fila";
 
-/** Configuracoes > Etiquetas (etiquetas de estoque): as medidas do rolo, a chave do programa do PC e a linha de teste. */
+/**
+ * Configuracoes > Etiquetas: as medidas do rolo de estoque, a chave do programa do PC, a linha de teste e a impressora
+ * da etiqueta 10x15 do Mercado Livre com o teste dela.
+ */
 
 const quem = (sessao) => (sessao?.login ? String(sessao.login) : "pc");
 
@@ -31,6 +34,15 @@ export async function gerarChaveDaImpressoraAcao() {
 export async function imprimirTesteAcao() {
   return executarComAcesso("tela.configuracoes.etiquetas", "editar", async (sessao) => {
     const resultado = await enfileirarTeste({ pedidoPor: quem(sessao) });
+    const impressora = await estadoDaImpressora(new Date());
+    return { ...resultado, conectada: impressora.conectada };
+  });
+}
+
+/** O teste da impressora da etiqueta do Mercado Livre: a pagina 10x15 pelo mesmo caminho da etiqueta de verdade. */
+export async function imprimirTesteMLAcao() {
+  return executarComAcesso("tela.configuracoes.etiquetas", "editar", async (sessao) => {
+    const resultado = await enfileirarTesteML({ pedidoPor: quem(sessao) });
     const impressora = await estadoDaImpressora(new Date());
     return { ...resultado, conectada: impressora.conectada };
   });
