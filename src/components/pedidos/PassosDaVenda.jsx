@@ -482,19 +482,20 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
           <span className="min-w-0 truncate" title={linhaDaImpressao.texto}>
             {linhaDaImpressao.texto}
           </span>
+          {/* Os botoes nao encolhem: quem cede espaco e o texto (truncado, inteiro no title). */}
           {linhaDaImpressao.acoes.includes("cancelar") && (
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={cancelarImpressao} disabled={ocupado} className={BOTAO_DISCRETO}>
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={cancelarImpressao} disabled={ocupado} className={`${BOTAO_DISCRETO} shrink-0 whitespace-nowrap`}>
               {agindo === "cancelarEtiqueta" && <Loader2 size={14} aria-hidden="true" className="animate-spin" />}
               Cancelar
             </button>
           )}
           {linhaDaImpressao.acoes.includes("imprimirDeNovo") && (
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={imprimirEtiqueta} disabled={ocupado} className={BOTAO_DISCRETO}>
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={imprimirEtiqueta} disabled={ocupado} className={`${BOTAO_DISCRETO} shrink-0 whitespace-nowrap`}>
               Imprimir de novo
             </button>
           )}
           {linhaDaImpressao.acoes.includes("abrirPdf") && (
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={abrirPdfDaEtiqueta} disabled={ocupado} className={BOTAO_DISCRETO}>
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={abrirPdfDaEtiqueta} disabled={ocupado} className={`${BOTAO_DISCRETO} shrink-0 whitespace-nowrap`}>
               <ExternalLink size={14} aria-hidden="true" /> Abrir o PDF
             </button>
           )}

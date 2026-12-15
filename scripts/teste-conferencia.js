@@ -2709,6 +2709,12 @@ try {
       conferir("direta: imprimindo", d({ situacao: "IMPRIMINDO" }, 40), { texto: "Imprimindo…", tom: "neutro", acoes: [] });
       conferir("direta: impresso some", d({ situacao: "IMPRESSO" }, 3), null);
       conferir("direta: falhou", d({ situacao: "FALHOU", erro: "sem papel" }, 3), { texto: "A etiqueta não saiu: sem papel", tom: "erro", acoes: ["imprimirDeNovo", "abrirPdf"] });
+      // O erro do PowerShell chega com o envelope da excecao e os acentos quebrados: a tela mostra so a frase de dentro.
+      conferir(
+        "direta: falhou sem o envelope do PowerShell",
+        d({ situacao: "FALHOU", erro: 'Exce��o ao chamar "Enviar" com "2" argumento(s): "Impressora nao encontrada: ZZ Inexistente (erro 1801)"' }, 3).texto,
+        "A etiqueta não saiu: Impressora nao encontrada: ZZ Inexistente (erro 1801)",
+      );
       conferir("direta: cancelado nao e erro", d({ situacao: "FALHOU", erro: "Cancelado." }, 3), null);
       conferir("direta: sem confirmacao", d({ situacao: "SEM_CONFIRMACAO" }, 130), { texto: "Não sei se a etiqueta saiu. Olhe a impressora.", tom: "aviso", acoes: ["imprimirDeNovo", "abrirPdf"] });
     }

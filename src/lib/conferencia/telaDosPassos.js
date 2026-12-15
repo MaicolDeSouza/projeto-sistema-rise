@@ -134,7 +134,10 @@ export function estadoDaImpressaoDireta(trabalho, segundosDesdeOClique) {
   if (situacao === "SEM_CONFIRMACAO") return { texto: "Não sei se a etiqueta saiu. Olhe a impressora.", tom: "aviso", acoes: ["imprimirDeNovo", "abrirPdf"] };
   // "Cancelado." e a pessoa que pediu: a linha volta ao normal, sem erro.
   if (situacao === "FALHOU" && trabalho.erro !== "Cancelado.") {
-    return { texto: `A etiqueta não saiu: ${trabalho.erro ?? "a impressora recusou."}`, tom: "erro", acoes: ["imprimirDeNovo", "abrirPdf"] };
+    // O programa do PC repassa a excecao do PowerShell inteira (`Excecao ao chamar "Enviar" com "2" argumento(s): "<motivo>"`),
+    // com os acentos quebrados pela pagina de codigo do Windows: a tela mostra so o motivo entre as ultimas aspas.
+    const motivo = trabalho.erro?.match(/argumento\(s\):\s*"(.+)"\s*$/)?.[1] ?? trabalho.erro;
+    return { texto: `A etiqueta não saiu: ${motivo ?? "a impressora recusou."}`, tom: "erro", acoes: ["imprimirDeNovo", "abrirPdf"] };
   }
   return null;
 }
