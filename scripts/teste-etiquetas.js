@@ -206,7 +206,89 @@ function conferir(nome, obtido, esperado) {
   conferir("pela linguagem com ajustes", bytesDaLinguagem("TSPL", [linha], MEDIDAS_PADRAO, { modo: "RIBBON", contraste: 10, velocidade: 3 }).toString("latin1"), tsplRibbon);
 }
 
-// (proximos blocos)
+// ---------------------------------------------------------------------------
+// Etiqueta 10x15 do Mercado Livre (pura): o PDF vira imagem de 800x1200 pontos e bytes da impressora
+// ---------------------------------------------------------------------------
+const { default: PDFDocument10x15 } = await import("pdfkit");
+
+/** Um PDF de teste: uma pagina por tamanho (em pontos), com um quadrado preto de 20 mm e um texto, ou nada. */
+function pdfDe(paginas, { emBranco = false } = {}) {
+  return new Promise((resolve, reject) => {
+    const doc = new PDFDocument10x15({ autoFirstPage: false, margin: 0 });
+    const partes = [];
+    doc.on("data", (parte) => partes.push(parte));
+    doc.on("end", () => resolve(Buffer.concat(partes)));
+    doc.on("error", reject);
+    for (const tamanho of paginas) {
+      doc.addPage({ size: tamanho, margin: 0 });
+      if (emBranco) continue;
+      doc.rect(20, 20, 56.7, 56.7).fill("#000000");
+      doc.fontSize(10).text("ZZ-ETQ pagina de teste", 20, 90, { lineBreak: false });
+    }
+    doc.end();
+  });
+}
+
+/** Quantos pontos pretos (bits ligados) a imagem tem. */
+function pretos(bits) {
+  let soma = 0;
+  for (const byte of bits) for (let b = byte; b; b >>= 1) soma += b & 1;
+  return soma;
+}
+
+{
+  const { linhaDaImagem, linhasDoPdf, bytesDaEtiqueta10x15, pdfDeTeste10x15, PONTOS_10X15, CORTE_DE_PRETO, MAXIMO_DE_PAGINAS, MEDIDAS_10X15 } =
+    await import("../src/lib/etiquetas/etiqueta10x15.js");
+  const DEZ_POR_QUINZE = [283.46, 425.2];
+
+  conferir("10x15: constantes", [PONTOS_10X15, CORTE_DE_PRETO, MAXIMO_DE_PAGINAS], [{ largura: 800, altura: 1200 }, 228, 4]);
+  conferir("10x15: medidas", MEDIDAS_10X15, { larguraMm: 100, alturaMm: 150, colunas: 1, margemLateralMm: 0, espacoEntreColunasMm: 0, vaoMm: 3 });
+  conferir("10x15: corte 228", [...linhaDaImagem(Buffer.from([0, 200, 227, 228, 255, 255, 255, 255]), 8, 1).bits], [0b11100000]);
+  conferir("10x15: corte informado", [...linhaDaImagem(Buffer.from([0, 200, 227, 228, 255, 255, 255, 255]), 8, 1, 100).bits], [0b10000000]);
+
+  const teste = await pdfDeTeste10x15();
+  conferir("10x15: teste e PDF", teste.subarray(0, 4).toString("latin1"), "%PDF");
+  const lido = await linhasDoPdf(teste);
+  conferir(
+    "10x15: uma linha de 800x1200",
+    [lido.ok, lido.linhas?.length, lido.linhas?.[0].largura, lido.linhas?.[0].altura, lido.linhas?.[0].bits.length],
+    [true, 1, 800, 1200, 120000],
+  );
+  const pretosDoTeste = lido.ok ? pretos(lido.linhas[0].bits) : 0;
+  conferir("10x15: tem preto e nao e tudo preto", pretosDoTeste > 20000 && pretosDoTeste < 480000, true);
+
+  conferir(
+    "10x15: A4 recusado com as medidas",
+    await linhasDoPdf(await pdfDe([[595.28, 841.89]])),
+    { ok: false, motivo: "FORA_DE_10X15", larguraMm: 210, alturaMm: 297 },
+  );
+  conferir("10x15: deitado recusado", (await linhasDoPdf(await pdfDe([[425.2, 283.46]]))).motivo, "FORA_DE_10X15");
+  conferir(
+    "10x15: 5 paginas recusadas",
+    await linhasDoPdf(await pdfDe(Array(5).fill(DEZ_POR_QUINZE))),
+    { ok: false, motivo: "PAGINAS", paginas: 5 },
+  );
+  conferir("10x15: 2 paginas, 2 linhas", (await linhasDoPdf(await pdfDe(Array(2).fill(DEZ_POR_QUINZE)))).linhas?.length, 2);
+  conferir("10x15: 4 paginas ainda cabem", (await linhasDoPdf(await pdfDe(Array(4).fill(DEZ_POR_QUINZE)))).linhas?.length, 4);
+  conferir("10x15: pagina em branco recusada", (await linhasDoPdf(await pdfDe([DEZ_POR_QUINZE], { emBranco: true }))).motivo, "EM_BRANCO");
+  conferir("10x15: lixo recusado", await linhasDoPdf(Buffer.from("nao e pdf")), { ok: false, motivo: "ILEGIVEL" });
+  conferir("10x15: vazio recusado", await linhasDoPdf(Buffer.alloc(0)), { ok: false, motivo: "ILEGIVEL" });
+
+  if (lido.ok) {
+    const tspl = bytesDaEtiqueta10x15(lido.linhas, { linguagem: "TSPL", contraste: 12, velocidade: 3 });
+    const cabecalho = "SIZE 100 mm,150 mm\r\nGAP 3 mm,0 mm\r\nDENSITY 12\r\nSPEED 3\r\nDIRECTION 1\r\nCLS\r\nBITMAP 0,0,100,1200,0,";
+    conferir("10x15: cabecalho TSPL", tspl.subarray(0, cabecalho.length).toString("latin1"), cabecalho);
+    conferir("10x15: TSPL sem comando de ribbon", tspl.subarray(0, 200).toString("latin1").includes("RIBBON"), false);
+    conferir("10x15: um BITMAP por pagina", tspl.toString("latin1").split("BITMAP 0,0,100,1200,0,").length - 1, 1);
+    conferir("10x15: tamanho do TSPL", tspl.length, cabecalho.length + 120000 + "\r\nPRINT 1,1\r\n".length);
+    conferir(
+      "10x15: TSPL sem ajustes nao manda DENSITY nem SPEED",
+      /DENSITY|SPEED/.test(bytesDaEtiqueta10x15(lido.linhas, { linguagem: "TSPL" }).subarray(0, 200).toString("latin1")),
+      false,
+    );
+    conferir("10x15: ZPL comeca em ^XA", bytesDaEtiqueta10x15(lido.linhas, { linguagem: "ZPL" }).subarray(0, 20).toString("latin1").startsWith("^XA^PW800^LL1200"), true);
+  }
+}
 
 // ---------------------------------------------------------------------------
 // Banco (Postgres local). So produtos ZZ-ETQ-* e o fornecedor "ZZ Etq *", apagados no comeco e no fim.
