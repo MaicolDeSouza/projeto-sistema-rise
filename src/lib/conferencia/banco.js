@@ -22,6 +22,7 @@ import { NOTA_AUTORIZADA, comoVaiSugerido } from "@/lib/conferencia/passos";
 import { avisoDoReabrir } from "@/lib/conferencia/telaDosPassos";
 import { MENSAGENS_DA_NOTA, emissaoEmCurso } from "@/lib/conferencia/notaBling";
 import { dadosDosPassos, passosDaConferencia } from "@/lib/conferencia/dosPassos";
+import { etiquetaDoMLDoRetrato } from "@/lib/conferencia/etiquetaDireta";
 import { conferirPacote, linkDaEtiqueta, lerEnvioDoPedido, salvarRascunhoDoPedido } from "@/lib/frete/envios";
 import { cotarFrete } from "@/lib/frete/cotacao";
 import { servicoCompravel } from "@/lib/frete/regras";
@@ -140,6 +141,8 @@ async function retrato(pedidoId) {
     etiquetaManual: dosPassos?.etiquetaManual ?? null,
     etiquetaImpressaPor: dosPassos?.etiquetaImpressaPor ?? null,
     etiquetaImpressaEm: dosPassos?.etiquetaImpressaEm ?? null,
+    // Venda do ML: o botao Imprimir etiqueta manda direto para a impressora do ML ou abre o PDF, e a ultima etiqueta pedida.
+    ...(pedido.origem === "MERCADO_LIVRE" ? { etiquetaDoML: await etiquetaDoMLDoRetrato(concluida ? conferencia.id : null) } : {}),
     pedidoId: pedido.id,
     numeroDaVenda: pedido.numeroDaVenda,
     codigo: codigoDaVenda(pedido.numeroDaVenda),

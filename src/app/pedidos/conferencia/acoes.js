@@ -8,6 +8,8 @@ import { aoAutorizarDaNota, enviarEmailDaNota, mensagemDoReenvio } from "@/lib/c
 import { atualizarNotaDaConferencia, confirmarSemNotaNoBling, emitirNotaDaConferencia } from "@/lib/conferencia/notaBling";
 import { atualizarNotaDoML, confirmarSemNotaNoML, emitirNotaDoML, origemDaConferencia } from "@/lib/conferencia/notaML";
 import { retratoPeloAcesso } from "@/lib/conferencia/regras";
+import { imprimirEtiquetaDoMLDireto } from "@/lib/conferencia/etiquetaDireta";
+import { cancelarEtiquetaDaConferencia, estadoDaEtiquetaDaConferencia } from "@/lib/etiquetas/fila";
 
 /**
  * As acoes da janela "Conferir vendas" (05/12/2026, spec 2026-12-05-conferencia-de-vendas-design.md). Cada uma confere
@@ -245,4 +247,38 @@ export async function imprimirEtiquetaAcao(conferenciaId) {
   if (negado) return negado;
   if (!ehTexto(conferenciaId)) return INVALIDO;
   return protegendo((login) => marcarEtiquetaImpressa(conferenciaId, { login }));
+}
+
+/**
+ * Venda do ML com a impressora do ML no ar: a etiqueta vai direto para a fila do programa do PC, sem abrir o PDF. A venda so
+ * conta como impressa quando a impressora responde. `abrirPdf` na recusa = a tela oferece o PDF (o caminho de hoje).
+ */
+export async function imprimirEtiquetaDiretoAcao(conferenciaId) {
+  const negado = await negarSemAcessoAEtiqueta();
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async (login) => ({ ...(await imprimirEtiquetaDoMLDireto(conferenciaId, { login })), conferencia: await retratoDaConferencia(conferenciaId) }));
+}
+
+/**
+ * A tela pergunta a cada segundo enquanto a etiqueta imprime: so o trabalho, leve. O retrato inteiro volta quando o trabalho
+ * termina (o passo pode ter virado "feito"), e nao a cada segundo.
+ */
+export async function estadoDaEtiquetaAcao(conferenciaId) {
+  const negado = await negarSemAcessoAEtiqueta();
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async () => {
+    const trabalho = await estadoDaEtiquetaDaConferencia(conferenciaId);
+    const terminou = trabalho && !["PENDENTE", "IMPRIMINDO"].includes(trabalho.situacao);
+    return { ok: true, trabalho, ...(terminou ? { conferencia: await retratoDaConferencia(conferenciaId) } : {}) };
+  });
+}
+
+/** O Cancelar de quando o programa do PC nao pegou a etiqueta: tira da fila o que ainda nao foi para a impressora. */
+export async function cancelarEtiquetaAcao(conferenciaId) {
+  const negado = await negarSemAcessoAEtiqueta();
+  if (negado) return negado;
+  if (!ehTexto(conferenciaId)) return INVALIDO;
+  return protegendo(async () => ({ ...(await cancelarEtiquetaDaConferencia(conferenciaId)), conferencia: await retratoDaConferencia(conferenciaId) }));
 }

@@ -77,13 +77,13 @@ const FRASE_ML_NAO_LIBEROU = "O Mercado Livre não liberou a etiqueta agora. Fec
 const FRASE_SEM_ETIQUETA_ML = "Esta venda não tem etiqueta do Mercado Livre.";
 
 /**
- * A etiqueta 10x15 do ML da venda, baixada do proprio ML (o Rise so a baixa e a serve). So conta como IMPRESSA depois do PDF
- * baixado de verdade e com bytes de PDF: o ML responde 400 enquanto a etiqueta nao esta liberada, e uma pagina de erro nao
- * pode virar "impressa". Le a conferencia e o passo na hora (o retrato da tela pode estar velho): passo `feito` reimprime
- * (baixa de novo), `fechado` recusa sem chamar o ML. Nenhuma recusa mexe na conferencia.
- * @returns {Promise<{ ok: true, bytes: Uint8Array, numeroDaVenda: number|null } | { ok: false, erro: string }>}
+ * A etiqueta 10x15 do ML da venda, baixada do proprio ML, SEM marcar nada: o PDF (aberto no navegador) e a impressao direta
+ * (pela fila, `etiquetaDireta.js`) partem daqui. So devolve bytes de PDF de verdade: o ML responde 400 enquanto a etiqueta
+ * nao esta liberada, e uma pagina de erro nao pode seguir adiante. Le a conferencia e o passo na hora (o retrato da tela pode
+ * estar velho): passo `feito` baixa de novo (reimpressao), `fechado` recusa sem chamar o ML.
+ * @returns {Promise<{ ok: true, bytes: Uint8Array, conferencia: object } | { ok: false, erro: string }>}
  */
-export async function etiquetaDoMLParaImprimir(conferenciaId, { login = null, buscar = fetch, obterToken, passos: calcularPassos = passosDaConferencia } = {}) {
+export async function baixarEtiquetaDoML(conferenciaId, { buscar = fetch, obterToken, passos: calcularPassos = passosDaConferencia } = {}) {
   const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: true } });
   if (!conferencia || conferencia.pedido.origem !== "MERCADO_LIVRE") return { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
   if (conferencia.situacao !== "CONCLUIDA") return { ok: false, erro: "Conclua a conferência da venda primeiro." };
@@ -109,6 +109,18 @@ export async function etiquetaDoMLParaImprimir(conferenciaId, { login = null, bu
   if (!bytes || bytes.length < 5 || Buffer.from(bytes.subarray(0, 4)).toString("latin1") !== "%PDF") {
     return { ok: false, erro: "O Mercado Livre não devolveu o PDF da etiqueta. Tente de novo." };
   }
+  return { ok: true, bytes, conferencia };
+}
+
+/**
+ * O caminho do PDF (a rota `etiqueta-ml`): a etiqueta baixada e, com o PDF em maos, a venda passa a contar como IMPRESSA.
+ * Nenhuma recusa mexe na conferencia.
+ * @returns {Promise<{ ok: true, bytes: Uint8Array, numeroDaVenda: number|null } | { ok: false, erro: string }>}
+ */
+export async function etiquetaDoMLParaImprimir(conferenciaId, { login = null, ...opcoes } = {}) {
+  const baixada = await baixarEtiquetaDoML(conferenciaId, opcoes);
+  if (!baixada.ok) return baixada;
+  const { conferencia, bytes } = baixada;
   // O updateMany condicional e a trava: reimprimir nao troca quem e quando, e dois cliques gravam um so.
   await prisma.conferenciaDeVenda.updateMany({ where: { id: conferencia.id, etiquetaImpressaEm: null }, data: { etiquetaImpressaPor: login, etiquetaImpressaEm: new Date() } });
   return { ok: true, bytes, numeroDaVenda: conferencia.pedido.numeroDaVenda ?? null };
