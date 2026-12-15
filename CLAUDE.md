@@ -7600,6 +7600,16 @@ migration `20261202_etiquetas_de_estoque` (tabelas `LoteDeEstoque`, `Saquinho`, 
   programa saiu às 15:15 com 0xC000013A (Ctrl+C/console fechado, causa não achada) e os 12 saquinhos do 200104 ficaram na
   fila. Por isso a tarefa tem um 2º gatilho, **a cada 1 min para sempre**: com o `IgnoreNew`, ele não abre outra cópia e só
   liga o programa quando não há nenhum rodando.
+- **Segunda impressora, só para a etiqueta 10x15 do Mercado Livre (15/12/2026, com o dono):** POS-9250 (a ZJ-9250 da
+  Zjiang; térmica direta, 203 dpi, até 104 mm; fala TSPL, CPCL e ESC/POS, **não ZPL**). No USB aparece como "LABEL -9X00"
+  (porta USB002). Driver "ZIJIANG Label Printer Driver 1.2.5" da página oficial da Zjiang, instalado pelo dono; fila do
+  Windows **"ZIJIANG LABEL"**, com o papel **100mm x 150mm** gravado na preferência do usuário e no padrão da fila (o
+  instalador deixa 72x100; o driver só tem papel, orientação e resolução). **Nada mudou no Rise:** a etiqueta do ML é o
+  PDF do botão Imprimir etiqueta da conferência, impresso pelo navegador com essa fila escolhida. O teste 100x150 pelo
+  driver (moldura a 3 mm, régua, barras) saiu certo ("Sim, saiu certa" do dono). **O Windows do dono troca a impressora
+  padrão para a última usada:** imprimir na ZIJIANG a tornou padrão (devolvida à Elgin no mesmo dia). As etiquetas de
+  estoque não erram de impressora porque a VPS manda o nome "ELGIN L42PRO FULL"; com esse campo vazio o
+  `imprimir-cru.ps1` usaria a padrão. **Não visto:** uma etiqueta real do ML impressa nela.
 - **NO AR desde 03.12.2026.170** (deploy de outra sessão), com o lote 1 gravado na VPS no mesmo dia ("pode rodar" do dono):
   1.115 lotes INICIAL, 76.534 peças. O 100101 já tinha um lote 1 manual de teste (1 peça); virou o INICIAL de 37 peças.
 - **Impressora com ribbon (03/12/2026, pedido do dono: "Irei mudar a impressora para usar a impressora com Ribbon, para que
