@@ -254,7 +254,9 @@ export async function registrarSinal({ versao = null, impressoras = [] } = {}) {
   });
 }
 
-export async function estadoDoTrabalho(id) {
+/** Quem acompanha um trabalho (o botao de teste) ja ve o que o tempo decidiu, mesmo com o programa do PC desligado. */
+export async function estadoDoTrabalho(id, agora = new Date()) {
+  await fecharTrabalhosParados(agora);
   const trabalho = await prisma.trabalhoDeImpressao.findUnique({ where: { id: String(id ?? "") }, select: { situacao: true, erro: true } });
   return trabalho ? { situacao: trabalho.situacao, erro: trabalho.erro } : null;
 }

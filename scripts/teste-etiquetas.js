@@ -773,6 +773,12 @@ try {
       await fila.registrarResultado(teste.trabalhoId, { ok: true }, { aoImprimir: semInsumo });
       conferir("ml: o teste 10x15 nao desconta insumo", consumos, 0);
 
+      // O botao Imprimir teste 10x15 acompanha pelo estadoDoTrabalho: com o programa desligado ninguem pede o proximo,
+      // e o teste tem de vencer assim mesmo (senao a tela fica em "Na fila" para sempre).
+      const parado = await fila.enfileirarTesteML({ pedidoPor: "zz-etq-ana" });
+      conferir("ml: teste parado, um minuto depois", (await fila.estadoDoTrabalho(parado.trabalhoId, depois(1)))?.situacao, "PENDENTE");
+      conferir("ml: teste parado vence para quem acompanha", await fila.estadoDoTrabalho(parado.trabalhoId, depois(3)), { situacao: "FALHOU", erro: M.venceu });
+
       // Configuracoes > Etiquetas: os quatro campos do ML
       const lida = await config.lerConfigDeEtiquetas();
       conferir("ml config: grava", await config.salvarConfigDeEtiquetas({ ...lida, impressoraML: " ZZ-ETQ Outra ", linguagemML: "ZPL", contrasteML: "20", velocidadeML: "4" }), { ok: true });
