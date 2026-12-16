@@ -68,6 +68,103 @@ async function cinzaDaPagina(png) {
   return cinza;
 }
 
+/** 8 pontos por mm da impressora sobre os 72 pontos por polegada do PDF: 1 mm do PDF vira 8 pontos da imagem. */
+const PONTOS_POR_MM = PONTOS_10X15.largura / 100;
+const ESCALA_DA_IMPRESSORA = PONTOS_POR_MM / (72 / 25.4);
+
+// O que conta como "tem desenho" ao procurar a etiqueta na folha: a moldura do ML e cinza clara, entao o corte e alto.
+const CLARO_DEMAIS = 245;
+// Duas etiquetas na mesma folha (o ML poe ate 3 reduzidas numa A4) ficam separadas por uma faixa em branco.
+const VAO_ENTRE_ETIQUETAS_MM = 3;
+// Tamanho aceito como etiqueta: a 10x15 e a 9x15 que o ML usa na A4. Fora disso e outra coisa (lista, declaracao).
+const ETIQUETA_MM = { larguraMin: 85, larguraMax: 102, alturaMin: 135, alturaMax: 152 };
+
+/** A pagina desenhada, em cinza, no tamanho em que veio (um byte por ponto, 0 = preto). */
+async function cinzaCru(png) {
+  const { data, info } = await sharp(Buffer.from(png)).flatten({ background: "#ffffff" }).grayscale().raw().toBuffer({ resolveWithObject: true });
+  if (info.channels === 1) return { cinza: data, largura: info.width, altura: info.height };
+  const cinza = Buffer.alloc(info.width * info.height);
+  for (let i = 0; i < cinza.length; i++) cinza[i] = data[i * info.channels];
+  return { cinza, largura: info.width, altura: info.height };
+}
+
+/**
+ * As caixas do tamanho de uma etiqueta numa folha maior: as colunas com desenho separadas por faixas em branco viram
+ * grupos, e cada grupo com largura e altura de etiqueta e uma. Pura (exportada para o teste).
+ * @returns {Array<{ left: number, top: number, width: number, height: number }>}
+ */
+export function caixasDeEtiqueta(cinza, largura, altura, pontosPorMm = PONTOS_POR_MM) {
+  const temNaColuna = new Uint8Array(largura);
+  for (let y = 0; y < altura; y++) {
+    const base = y * largura;
+    for (let x = 0; x < largura; x++) if (cinza[base + x] < CLARO_DEMAIS) temNaColuna[x] = 1;
+  }
+  const vao = Math.round(VAO_ENTRE_ETIQUETAS_MM * pontosPorMm);
+  const grupos = [];
+  let inicio = -1;
+  let ultimo = -1;
+  for (let x = 0; x <= largura; x++) {
+    if (x < largura && temNaColuna[x]) {
+      if (inicio < 0) inicio = x;
+      else if (x - ultimo > vao) {
+        grupos.push([inicio, ultimo]);
+        inicio = x;
+      }
+      ultimo = x;
+    }
+  }
+  if (inicio >= 0) grupos.push([inicio, ultimo]);
+
+  const caixas = [];
+  for (const [x0, x1] of grupos) {
+    let y0 = -1;
+    let y1 = -1;
+    for (let y = 0; y < altura; y++) {
+      const base = y * largura;
+      for (let x = x0; x <= x1; x++) {
+        if (cinza[base + x] < CLARO_DEMAIS) {
+          if (y0 < 0) y0 = y;
+          y1 = y;
+          break;
+        }
+      }
+    }
+    if (y0 < 0) continue;
+    const larguraMm = (x1 - x0 + 1) / pontosPorMm;
+    const alturaMm = (y1 - y0 + 1) / pontosPorMm;
+    if (larguraMm < ETIQUETA_MM.larguraMin || larguraMm > ETIQUETA_MM.larguraMax) continue;
+    if (alturaMm < ETIQUETA_MM.alturaMin || alturaMm > ETIQUETA_MM.alturaMax) continue;
+    caixas.push({ left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
+  }
+  return caixas;
+}
+
+/**
+ * A etiqueta recortada da folha, no tamanho real e centrada nos 800x1200: o ML pede impressao a 100% (encolher ou esticar
+ * estraga a leitura das barras). So a que passaria da etiqueta e encolhida para caber.
+ */
+async function cinzaDoRecorte(png, caixa) {
+  let imagem = sharp(Buffer.from(png)).flatten({ background: "#ffffff" }).extract(caixa);
+  if (caixa.width > PONTOS_10X15.largura || caixa.height > PONTOS_10X15.altura) {
+    imagem = imagem.resize(PONTOS_10X15.largura, PONTOS_10X15.altura, { fit: "contain", background: "#ffffff" });
+  } else {
+    const esquerda = Math.floor((PONTOS_10X15.largura - caixa.width) / 2);
+    const cima = Math.floor((PONTOS_10X15.altura - caixa.height) / 2);
+    imagem = imagem.extend({
+      left: esquerda,
+      right: PONTOS_10X15.largura - caixa.width - esquerda,
+      top: cima,
+      bottom: PONTOS_10X15.altura - caixa.height - cima,
+      background: "#ffffff",
+    });
+  }
+  const { data, info } = await sharp(await imagem.png().toBuffer()).grayscale().raw().toBuffer({ resolveWithObject: true });
+  if (info.channels === 1) return data;
+  const cinza = Buffer.alloc(info.width * info.height);
+  for (let i = 0; i < cinza.length; i++) cinza[i] = data[i * info.channels];
+  return cinza;
+}
+
 /**
  * O PDF da etiqueta em linhas da impressora, uma por pagina. Recusa em vez de imprimir errado: cada recusa custaria uma
  * etiqueta do rolo e, pior, uma venda postada com etiqueta ilegivel.
@@ -95,27 +192,40 @@ export async function linhasDoPdf(pdf) {
     if (paginas < 1) return ilegivel;
     if (paginas > MAXIMO_DE_PAGINAS) return { ok: false, motivo: "PAGINAS", paginas };
 
-    const foto = await leitor.getScreenshot({ desiredWidth: PONTOS_10X15.largura, imageDataUrl: false, imageBuffer: true });
+    // Desenhada na resolucao da impressora (8 pontos por mm): a etiqueta recortada de uma folha A4 sai no tamanho real.
+    const foto = await leitor.getScreenshot({ scale: ESCALA_DA_IMPRESSORA, imageDataUrl: false, imageBuffer: true });
     const desenhadas = foto?.pages ?? [];
     if (desenhadas.length !== paginas) return ilegivel;
 
+    const linhas = [];
+    let primeiraFora = null;
     for (const pagina of desenhadas) {
-      // `scale` e quantos pontos da imagem cada ponto do PDF (1/72 pol) virou: desfazendo, volta o tamanho da pagina.
-      const larguraMm = Math.round((pagina.width / pagina.scale) * MM_POR_PONTO_DO_PDF);
-      const alturaMm = Math.round((pagina.height / pagina.scale) * MM_POR_PONTO_DO_PDF);
       const proporcao = pagina.height / pagina.width;
-      if (!Number.isFinite(proporcao) || Math.abs(proporcao / PROPORCAO - 1) > FOLGA_DA_PROPORCAO) {
-        return { ok: false, motivo: "FORA_DE_10X15", larguraMm, alturaMm };
+      if (Number.isFinite(proporcao) && Math.abs(proporcao / PROPORCAO - 1) <= FOLGA_DA_PROPORCAO) {
+        const linha = linhaDaImagem(await cinzaDaPagina(pagina.data), PONTOS_10X15.largura, PONTOS_10X15.altura);
+        // Pagina sem nenhum ponto preto: o leitor nao conseguiu desenhar (fonte ou imagem que ele nao entende).
+        if (!temPonto(linha.bits)) return { ok: false, motivo: "EM_BRANCO" };
+        linhas.push(linha);
+        continue;
+      }
+      // Folha maior (o ML manda a etiqueta numa A4 deitada, 16/12/2026, venda 364, com a lista de produtos numa 2a A4): as
+      // etiquetas sao as caixas do tamanho de uma 10x15 (ou da 9x15 reduzida do ML). Pagina sem nenhuma fica de fora.
+      const { cinza, largura, altura } = await cinzaCru(pagina.data);
+      const caixas = caixasDeEtiqueta(cinza, largura, altura);
+      if (!caixas.length) {
+        // `scale` e quantos pontos da imagem cada ponto do PDF (1/72 pol) virou: desfazendo, volta o tamanho da pagina.
+        primeiraFora ??= {
+          larguraMm: Math.round((pagina.width / pagina.scale) * MM_POR_PONTO_DO_PDF),
+          alturaMm: Math.round((pagina.height / pagina.scale) * MM_POR_PONTO_DO_PDF),
+        };
+        continue;
+      }
+      for (const caixa of caixas) {
+        const linha = linhaDaImagem(await cinzaDoRecorte(pagina.data, caixa), PONTOS_10X15.largura, PONTOS_10X15.altura);
+        if (temPonto(linha.bits)) linhas.push(linha);
       }
     }
-
-    const linhas = [];
-    for (const pagina of desenhadas) {
-      const linha = linhaDaImagem(await cinzaDaPagina(pagina.data), PONTOS_10X15.largura, PONTOS_10X15.altura);
-      // Pagina sem nenhum ponto preto: o leitor nao conseguiu desenhar (fonte ou imagem que ele nao entende).
-      if (!temPonto(linha.bits)) return { ok: false, motivo: "EM_BRANCO" };
-      linhas.push(linha);
-    }
+    if (!linhas.length) return primeiraFora ? { ok: false, motivo: "FORA_DE_10X15", ...primeiraFora } : { ok: false, motivo: "EM_BRANCO" };
     return { ok: true, linhas };
   } catch {
     return ilegivel;

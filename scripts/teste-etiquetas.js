@@ -271,6 +271,37 @@ function pretos(bits) {
   conferir("10x15: 2 paginas, 2 linhas", (await linhasDoPdf(await pdfDe(Array(2).fill(DEZ_POR_QUINZE)))).linhas?.length, 2);
   conferir("10x15: 4 paginas ainda cabem", (await linhasDoPdf(await pdfDe(Array(4).fill(DEZ_POR_QUINZE)))).linhas?.length, 4);
   conferir("10x15: pagina em branco recusada", (await linhasDoPdf(await pdfDe([DEZ_POR_QUINZE], { emBranco: true }))).motivo, "EM_BRANCO");
+  // O PDF real do ML (venda 364, 16/12/2026): A4 deitada com a etiqueta 9x15 no canto e a lista de produtos numa 2a A4.
+  const MM = 72 / 25.4;
+  const folhaDoML = (etiquetas) =>
+    new Promise((resolve, reject) => {
+      const doc = new PDFDocument10x15({ autoFirstPage: false, margin: 0 });
+      const partes = [];
+      doc.on("data", (p) => partes.push(p));
+      doc.on("end", () => resolve(Buffer.concat(partes)));
+      doc.on("error", reject);
+      doc.addPage({ size: [841.89, 595.28], margin: 0 });
+      for (let i = 0; i < etiquetas; i++) {
+        const x = (11 + i * 95) * MM;
+        doc.lineWidth(1).strokeColor("#cccccc").rect(x, 10 * MM, 90 * MM, 148 * MM).stroke();
+        doc.rect(x + 10 * MM, 30 * MM, 60 * MM, 30 * MM).fill("#000000");
+      }
+      doc.addPage({ size: [595.28, 841.89], margin: 0 });
+      doc.rect(20 * MM, 30 * MM, 170 * MM, 10 * MM).fill("#999999");
+      doc.fillColor("#000000").fontSize(10).text("Identificacao  Produto  SKU 170109", 22 * MM, 50 * MM, { lineBreak: false });
+      doc.end();
+    });
+  const daFolha = await linhasDoPdf(await folhaDoML(1));
+  conferir("10x15: etiqueta recortada da A4 do ML, lista de fora", [daFolha.ok, daFolha.linhas?.length], [true, 1]);
+  if (daFolha.ok) {
+    // Tamanho real e centrada: 90 mm = 720 pontos, entao a moldura comeca perto do ponto 40 (e nao encostada no 0).
+    const linha = daFolha.linhas[0];
+    const ligado = (x, y) => Boolean(linha.bits[y * (linha.largura / 8) + (x >> 3)] & (0x80 >> (x & 7)));
+    let primeiro = -1;
+    for (let x = 0; x < linha.largura && primeiro < 0; x++) if (ligado(x, 600)) primeiro = x;
+    conferir("10x15: recorte no tamanho real e centrado", primeiro >= 36 && primeiro <= 44, true);
+  }
+  conferir("10x15: tres etiquetas numa A4, tres linhas", (await linhasDoPdf(await folhaDoML(3))).linhas?.length, 3);
   conferir("10x15: lixo recusado", await linhasDoPdf(Buffer.from("nao e pdf")), { ok: false, motivo: "ILEGIVEL" });
   conferir("10x15: vazio recusado", await linhasDoPdf(Buffer.alloc(0)), { ok: false, motivo: "ILEGIVEL" });
 
