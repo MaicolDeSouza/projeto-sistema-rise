@@ -12,6 +12,7 @@ import {
   diferencasDoVinculo,
 } from "@/lib/blingSync/campos";
 import { clienteBling, exigirCodigoLiberado } from "@/lib/blingSync/cliente";
+import { assinaturaDasFotos } from "@/lib/blingSync/estado";
 import { fotosDoBling, fotosDoRise, md5DasFotosDoBling, md5DasFotosDoRise, planoDasFotos, resumoDasFotos } from "@/lib/blingSync/fotos";
 
 /**
@@ -234,6 +235,31 @@ async function resumirFotos(produto, bling, { bytesDoRise, bytesDoBling } = {}) 
   return resumoDasFotos(doRise, doBling, planoDasFotos(md5Rise, md5Bling));
 }
 
+/**
+ * A janela que confere as fotos IGUAIS pelo conteudo acerta o registro do "!" de fotos (`Produto.blingFotos`, 17/12/2026,
+ * 121118): o "!" compara os nomes dos arquivos com os do ultimo envio e acendia quando uma foto saia do Rise e o Bling
+ * ficava igual, sem nada que o apagasse. So com a conferencia pelo conteudo (`porContagem` falso) e com o produto ja
+ * sincronizado; e grava como o envio, sem subir o `atualizadoEm` (abrir a janela nao e editar o produto) e so se ninguem
+ * salvou o produto no meio. Falha aqui nao derruba a janela: o registro fica para o proximo Sincronizar.
+ *
+ * @returns {Promise<boolean>} true quando o registro foi acertado (a lista precisa redesenhar o icone).
+ */
+async function acertarRegistroDasFotos(produto, fotos) {
+  if (!produto.blingSincronizadoEm || !fotos || fotos.acao !== "nenhuma" || fotos.porContagem || fotos.rise.total === 0) return false;
+  const atual = assinaturaDasFotos(produto.arquivos);
+  if (produto.blingFotos === atual) return false;
+  try {
+    const gravados = await prisma.produto.updateMany({
+      where: { id: produto.id, atualizadoEm: produto.atualizadoEm },
+      data: { blingFotos: atual, atualizadoEm: produto.atualizadoEm },
+    });
+    return gravados.count > 0;
+  } catch (erro) {
+    console.error("[bling] registro das fotos", erro);
+    return false;
+  }
+}
+
 const soDigitos = (valor) => String(valor ?? "").replace(/\D/g, "");
 const nomeParaComparar = (valor) =>
   String(valor ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -294,7 +320,7 @@ async function compararFornecedores(cliente, produto, idNoBling) {
 }
 
 /// O resultado na forma que a tela espera. Quando falha, `erro` entra logo depois de `ok`.
-function resultado({ ok, erro, sku = "", situacao = null, diferencasLidas = [], iguais = 0, avisos = [], fotos = null, fornecedores = null, blingId = null, estoque, escrita }) {
+function resultado({ ok, erro, sku = "", situacao = null, diferencasLidas = [], iguais = 0, avisos = [], fotos = null, fotosAcertadas = false, fornecedores = null, blingId = null, estoque, escrita }) {
   return {
     ok,
     ...(erro ? { erro } : {}),
@@ -307,6 +333,8 @@ function resultado({ ok, erro, sku = "", situacao = null, diferencasLidas = [], 
     avisos,
     // As fotos dos dois lados (`resumoDasFotos`); null quando nao ha produto no Bling para comparar.
     fotos,
+    // A leitura acertou o registro do "!" de fotos (`acertarRegistroDasFotos`): a acao redesenha a lista.
+    fotosAcertadas,
     // Os vinculos de fornecedor, Rise x Bling (`compararFornecedores`); null sem produto no Bling para comparar.
     fornecedores,
     estoque: estoque ?? { blingSaldo: null, riseEstoque: 0, pendentes: 0 },
@@ -392,13 +420,15 @@ export async function lerParaPopup(produtoId, cliente = clienteBling(), dependen
   // `Number(null)` e 0: sem o saldo no produto lido, fica null (cai no ultimo guardado), nunca 0.
   const bruto = achado.produto.estoque?.saldoVirtualTotal;
   const saldoLido = bruto === null || bruto === undefined || bruto === "" ? null : Number(bruto);
+  const fotos = await resumirFotos(produto, achado.produto, dependencias);
   return resultado({
     ...doRise,
     ok: true,
     situacao: "existe",
     diferencasLidas: lista,
     iguais: CAMPOS_DE_ENVIO.length - lista.length,
-    fotos: await resumirFotos(produto, achado.produto, dependencias),
+    fotos,
+    fotosAcertadas: await acertarRegistroDasFotos(produto, fotos),
     fornecedores: await compararFornecedores(cliente, produto, achado.id),
     blingId: achado.id,
     estoque: estoqueCom(Number.isFinite(saldoLido) ? saldoLido : null),

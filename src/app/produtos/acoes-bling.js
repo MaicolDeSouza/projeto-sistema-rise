@@ -55,13 +55,18 @@ function revalidando(resultado, gravou) {
 
 /**
  * O que o Bling tem sob o codigo do produto, comparado campo a campo com o Rise, para a janela do
- * icone. So le: o Bling nao e escrito e nada e gravado no Rise (o saldo lido nao e guardado aqui).
+ * icone. O Bling nao e escrito, e o saldo lido nao e guardado aqui. A unica gravacao no Rise e o
+ * registro do "!" de fotos, quando as fotos estao iguais pelo conteudo (17/12/2026): ai a lista e
+ * revalidada para o "!" sumir.
  */
 export async function abrirJanelaBling(produtoId) {
   const negado = await negarSemAcessos(["tela.produtos", "ver"], ["dado.custo", "ver"]);
   if (negado) return negado;
   if (!produtoIdValido(produtoId)) return PEDIDO_INVALIDO;
-  return protegendo("Não foi possível ler o Bling. Tente de novo.", () => lerParaPopup(produtoId));
+  return protegendo("Não foi possível ler o Bling. Tente de novo.", async () => {
+    const resultado = await lerParaPopup(produtoId);
+    return revalidando(resultado, resultado.fotosAcertadas === true);
+  });
 }
 
 /** Envia ao Bling os campos que mudaram e os fornecedores de um produto que ja existe la. */

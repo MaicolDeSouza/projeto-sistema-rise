@@ -299,6 +299,8 @@ async function prepararFotos(produto, bling, dependencias) {
     lista: (plano.lista ?? plano.enviar).map((indice) => fotosRise[indice].url),
     jaTem: doBling.length,
     videoUrl: String(bling?.midia?.video?.url ?? ""),
+    // Comparadas pelo CONTEUDO (nao so pela quantidade): so assim "nenhuma" prova que o Bling tem as fotos de agora.
+    conferidas: !plano.porContagem,
   };
 }
 
@@ -456,11 +458,15 @@ async function gravarNoProduto(produto, dados) {
 
 /**
  * As fotos que o envio deixou no Bling, para o "!" de fotos (27/10/2026). So quando elas foram de fato conferidas ou
- * enviadas: produto sem foto ("nenhuma") e envio sem link publico ("pulada") nao mexem no Bling, entao mantem o que
- * estava gravado (`undefined` = nao grava).
+ * enviadas: envio sem link publico ("pulada") e "nenhuma" sem a conferencia pelo conteudo (produto sem foto, ou fotos
+ * do Bling que nao abriram e foram contadas so pela quantidade) mantem o que estava gravado (`undefined` = nao grava).
+ *
+ * "nenhuma" CONFERIDA grava (17/12/2026, 121118): uma foto saiu do Rise depois do envio e o Bling ficou igual; o
+ * registro velho mantinha o "!" aceso para sempre, porque so um envio de fotos o regravava e nao havia o que enviar.
  */
 function fotosDoEnvio(produto, planoDasFotos) {
-  if (!planoDasFotos || planoDasFotos.acao === "nenhuma" || planoDasFotos.acao === "pulada") return undefined;
+  if (!planoDasFotos || planoDasFotos.acao === "pulada") return undefined;
+  if (planoDasFotos.acao === "nenhuma" && !planoDasFotos.conferidas) return undefined;
   return assinaturaDasFotos(produto.arquivos);
 }
 

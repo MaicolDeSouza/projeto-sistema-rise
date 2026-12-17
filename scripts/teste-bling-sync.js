@@ -69,6 +69,27 @@ await limpar();
 
 try {
   // -------------------------------------------------------------------------
+  // A diferenca de texto das divergencias (22/11/2026, Opcao 2 do dono: uma coluna, "-" vermelho sai, "+" verde entra,
+  // como o GitHub; vale na janela do Bling e na aba Divergencias da LI). Puro.
+  // -------------------------------------------------------------------------
+  {
+    console.log("\nDiferenca de texto (estilo GitHub)");
+    const { diferencaDeTexto } = await import("../src/lib/diferencaDeTexto.js");
+    // Cada linha em texto: " " igual, "-" sai, "+" entra; as palavras trocadas entre [colchetes].
+    const emTexto = (linhas) => linhas.map((l) => (l.tipo === "igual" ? " " : l.tipo === "sai" ? "-" : "+") + l.partes.map((p) => (p.mudou ? `[${p.texto}]` : p.texto)).join(""));
+    const marcadas = (linhas, tipo) => linhas.filter((l) => l.tipo === tipo).flatMap((l) => l.partes.filter((p) => p.mudou).map((p) => p.texto.trim())).filter(Boolean);
+    const nome = diferencaDeTexto("CONECTOR DB25 FÊMEA PAINEL PARA CABO FLAT CABLE", "CONECTOR DB25 FÊMEA PAINEL PARA FLAT CABLE");
+    conferir("nome: uma linha sai e uma entra, e so a palavra que saiu e marcada", [nome.map((l) => l.tipo), marcadas(nome, "sai"), marcadas(nome, "entra")], [["sai", "entra"], ["CABO"], []]);
+    const descricao = diferencaDeTexto("TITULO\n\nLinha um.\nLinha dois antiga.\nLinha tres.", "TITULO\n\nLinha um.\nLinha dois nova.\nLinha tres.");
+    conferir("descricao: as iguais ficam, so a linha trocada vira - e +", emTexto(descricao), [" TITULO", " ", " Linha um.", "-Linha dois [antiga.]", "+Linha dois [nova.]", " Linha tres."]);
+    const varias = diferencaDeTexto("a\nb\nc", "a\nx\ny\nc");
+    conferir("bloco trocado: primeiro todas as que saem, depois todas as que entram", varias.map((l) => l.tipo), ["igual", "sai", "entra", "entra", "igual"]);
+    conferir("igual (com \\r\\n de um lado): nada muda", diferencaDeTexto("a\r\nb", "a\nb").map((l) => l.tipo), ["igual", "igual"]);
+    conferir("um lado vazio: tudo sai ou tudo entra", [diferencaDeTexto(null, "a\nb").map((l) => l.tipo), diferencaDeTexto("a", "").map((l) => l.tipo)], [["entra", "entra"], ["sai"]]);
+    conferir("numero vira texto e compara inteiro", emTexto(diferencaDeTexto("R$ 14,90", "R$ 16,90")), ["-R$ [14,90]", "+R$ [16,90]"]);
+  }
+
+  // -------------------------------------------------------------------------
   // Banco: estado do Bling
   // -------------------------------------------------------------------------
   {
@@ -1413,7 +1434,7 @@ try {
         const falso = criarBlingFalso({ produtos: [umNoBling({ codigo: "zz-bs-2" })], saldos: { "zz-bs-2": 12 } });
         const existe = await lerParaPopup(produto.id, falso);
         conferir("popup existe: ok, sku e situacao (o Bling guarda o codigo em outra caixa e ainda assim e o mesmo)", [existe.ok, existe.sku, existe.situacao], [true, "ZZ-BS-2", "existe"]);
-        conferir("popup existe: sem a chave erro, e todas as outras", Object.keys(existe).sort(), ["avisos", "blingId", "diferencas", "escrita", "estoque", "fornecedores", "fotos", "iguais", "ok", "situacao", "sku"]);
+        conferir("popup existe: sem a chave erro, e todas as outras", Object.keys(existe).sort(), ["avisos", "blingId", "diferencas", "escrita", "estoque", "fornecedores", "fotos", "fotosAcertadas", "iguais", "ok", "situacao", "sku"]);
         conferir("popup existe: traz o id do produto no Bling (para o botao 'Abrir no Bling')", /^\d+$/.test(String(existe.blingId)), true);
         conferir("popup existe: so o preco difere (90 no Rise, 95 no Bling); o resto bate depois de normalizar", existe.diferencas.map(resumo), [{ campo: "preco", tipo: "diferente", rise: 90, bling: 95 }]);
         conferir("popup existe: a diferenca traz o rotulo da tela", existe.diferencas[0].rotulo, "Preço");
@@ -1482,7 +1503,7 @@ try {
         const limite = await lerComFalha({ metodo: "GET", caminho: "/produtos", status: 429, mensagem: "Muitas chamadas" });
         conferir("popup falha 429: ok false, situacao null e erro em portugues que fala do limite de chamadas", [limite.ok, limite.situacao, casaTexto(limite.erro, /limite de chamadas/)], [false, null, true]);
         conferir("popup falha: o resultado mantem todas as chaves e o que o Rise ja sabia (estoque e avisos)", [Object.keys(limite).sort(), limite.estoque, limite.avisos.length], [
-          ["avisos", "blingId", "diferencas", "erro", "escrita", "estoque", "fornecedores", "fotos", "iguais", "ok", "situacao", "sku"],
+          ["avisos", "blingId", "diferencas", "erro", "escrita", "estoque", "fornecedores", "fotos", "fotosAcertadas", "iguais", "ok", "situacao", "sku"],
           { blingSaldo: 20, riseEstoque: 7, pendentes: 2 },
           2,
         ]);
@@ -3738,6 +3759,52 @@ try {
         const antes = falso.chamadas.length;
         const segundo = await sincronizarProduto(produto.id, falso, depsDe(falso));
         conferir("sincronizar de novo: ok, sem foto nenhuma enviada e nenhum PATCH", [segundo.ok, segundo.fotos, falso.chamadas.slice(antes).filter((chamada) => chamada.metodo === "PATCH").length], [true, undefined, 0]);
+
+        // Registro velho com as fotos ja iguais (121118, 17/12/2026: uma foto saiu do Rise depois do envio e o Bling
+        // ficou igual): o "!" acendia, a janela dizia "nenhuma diferenca" e o Sincronizar nao apagava o "!".
+        const atual = ORDEM.map((n) => arquivoDe(n)).join("|");
+        const velho = `${atual}|${hex(9)}.jpg`;
+        const envelhecer = () => prisma.produto.update({ where: { id: produto.id }, data: { blingFotos: velho }, select: { atualizadoEm: true } });
+        const lerIcone = () => prisma.produto.findUnique({ where: { id: produto.id }, include: INCLUDE_DO_ICONE_BLING });
+
+        const { atualizadoEm: editadoEm } = await envelhecer();
+        conferir("registro velho com as fotos iguais: o icone acende o selo de fotos", iconeBlingDoProduto(await lerIcone()).motivos, ["fotos"]);
+        const janela = await lerParaPopup(produto.id, falso, depsDe(falso));
+        const depoisDaJanela = await lerIcone();
+        conferir(
+          "abrir a janela com as fotos iguais pelo conteudo acerta o registro (o \"!\" apaga), avisa a tela e nao muda a data da edicao",
+          [janela.fotos.acao, janela.fotosAcertadas, depoisDaJanela.blingFotos, iconeBlingDoProduto(depoisDaJanela).motivos, depoisDaJanela.atualizadoEm.getTime()],
+          ["nenhuma", true, atual, [], editadoEm.getTime()],
+        );
+        const deNovo = await lerParaPopup(produto.id, falso, depsDe(falso));
+        conferir("abrir de novo com o registro certo: nada a acertar", deNovo.fotosAcertadas, false);
+
+        await envelhecer();
+        const semAbrirNoBling = { ...depsDe(falso), bytesDoBling: async () => Promise.reject(new Error("link vencido")) };
+        const porContagem = await lerParaPopup(produto.id, falso, semAbrirNoBling);
+        conferir(
+          "sem abrir as fotos do Bling (so a quantidade) a janela NAO acerta o registro: o \"!\" fica",
+          [porContagem.fotos.porContagem, porContagem.fotosAcertadas, (await lerIcone()).blingFotos],
+          [true, false, velho],
+        );
+
+        const antesDoTerceiro = falso.chamadas.length;
+        const terceiro = await sincronizarProduto(produto.id, falso, depsDe(falso));
+        const depoisDoSincronizar = await lerIcone();
+        conferir(
+          "Sincronizar com as fotos ja iguais grava o registro de agora (o \"!\" apaga) sem mandar foto ao Bling",
+          [terceiro.ok, depoisDoSincronizar.blingFotos, iconeBlingDoProduto(depoisDoSincronizar).motivos, falso.chamadas.slice(antesDoTerceiro).filter((chamada) => chamada.metodo === "PATCH").length],
+          [true, atual, [], 0],
+        );
+
+        await envelhecer();
+        const sincronizarPorContagem = await sincronizarProduto(produto.id, falso, semAbrirNoBling);
+        conferir(
+          "Sincronizar sem abrir as fotos do Bling (iguais so na quantidade) NAO grava o registro",
+          [sincronizarPorContagem.ok, (await lerIcone()).blingFotos],
+          [true, velho],
+        );
+        await prisma.produto.update({ where: { id: produto.id }, data: { blingFotos: atual } });
       }
 
       // --- O Bling tem so a primeira do Rise: acrescenta as 2 que faltam (nunca manda a que ja tem) ---
