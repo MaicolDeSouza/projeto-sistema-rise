@@ -273,7 +273,9 @@ function pretos(bits) {
   conferir("10x15: pagina em branco recusada", (await linhasDoPdf(await pdfDe([DEZ_POR_QUINZE], { emBranco: true }))).motivo, "EM_BRANCO");
   // O PDF real do ML (venda 364, 16/12/2026): A4 deitada com a etiqueta 9x15 no canto e a lista de produtos numa 2a A4.
   const MM = 72 / 25.4;
-  const folhaDoML = (etiquetas) =>
+  // carrinho: a folha da venda de carrinho (17/12/2026), com a linha tracejada de recorte a 3 mm da etiqueta descendo ate o
+  // pe da folha e a lista de produtos ao lado, na mesma A4.
+  const folhaDoML = (etiquetas, { carrinho = false } = {}) =>
     new Promise((resolve, reject) => {
       const doc = new PDFDocument10x15({ autoFirstPage: false, margin: 0 });
       const partes = [];
@@ -285,6 +287,11 @@ function pretos(bits) {
         const x = (11 + i * 95) * MM;
         doc.lineWidth(1).strokeColor("#cccccc").rect(x, 10 * MM, 90 * MM, 148 * MM).stroke();
         doc.rect(x + 10 * MM, 30 * MM, 60 * MM, 30 * MM).fill("#000000");
+      }
+      if (carrinho) {
+        doc.lineWidth(1).strokeColor("#000000").dash(3, { space: 3 }).moveTo(104 * MM, 2 * MM).lineTo(104 * MM, 208 * MM).stroke().undash();
+        doc.rect(107 * MM, 10 * MM, 2 * MM, 90 * MM).fill("#000000");
+        doc.rect(133 * MM, 10 * MM, 130 * MM, 8 * MM).fill("#999999");
       }
       doc.addPage({ size: [595.28, 841.89], margin: 0 });
       doc.rect(20 * MM, 30 * MM, 170 * MM, 10 * MM).fill("#999999");
@@ -301,6 +308,8 @@ function pretos(bits) {
     for (let x = 0; x < linha.largura && primeiro < 0; x++) if (ligado(x, 600)) primeiro = x;
     conferir("10x15: recorte no tamanho real e centrado", primeiro >= 36 && primeiro <= 44, true);
   }
+  const doCarrinho = await linhasDoPdf(await folhaDoML(1, { carrinho: true }));
+  conferir("10x15: venda de carrinho, etiqueta separada da linha de recorte", [doCarrinho.ok, doCarrinho.linhas?.length], [true, 1]);
   conferir("10x15: tres etiquetas numa A4, tres linhas", (await linhasDoPdf(await folhaDoML(3))).linhas?.length, 3);
   conferir("10x15: lixo recusado", await linhasDoPdf(Buffer.from("nao e pdf")), { ok: false, motivo: "ILEGIVEL" });
   conferir("10x15: vazio recusado", await linhasDoPdf(Buffer.alloc(0)), { ok: false, motivo: "ILEGIVEL" });

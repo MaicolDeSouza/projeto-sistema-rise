@@ -78,6 +78,9 @@ const CLARO_DEMAIS = 245;
 const VAO_ENTRE_ETIQUETAS_MM = 3;
 // Tamanho aceito como etiqueta: a 10x15 e a 9x15 que o ML usa na A4. Fora disso e outra coisa (lista, declaracao).
 const ETIQUETA_MM = { larguraMin: 85, larguraMax: 102, alturaMin: 135, alturaMax: 152 };
+// Teto de pedacos de um grupo para procurar a etiqueta dentro dele: texto solto vira centenas de pedacos, e ali nao ha
+// etiqueta com moldura para achar.
+const MAXIMO_DE_PARTES = 60;
 
 /** A pagina desenhada, em cinza, no tamanho em que veio (um byte por ponto, 0 = preto). */
 async function cinzaCru(png) {
@@ -94,47 +97,76 @@ async function cinzaCru(png) {
  * @returns {Array<{ left: number, top: number, width: number, height: number }>}
  */
 export function caixasDeEtiqueta(cinza, largura, altura, pontosPorMm = PONTOS_POR_MM) {
-  const temNaColuna = new Uint8Array(largura);
+  // Primeira e ultima linha com desenho em cada coluna (-1 sem desenho): a caixa de qualquer faixa de colunas sai daqui
+  // sem varrer a imagem de novo.
+  const topo = new Int32Array(largura).fill(-1);
+  const fundo = new Int32Array(largura).fill(-1);
   for (let y = 0; y < altura; y++) {
     const base = y * largura;
-    for (let x = 0; x < largura; x++) if (cinza[base + x] < CLARO_DEMAIS) temNaColuna[x] = 1;
+    for (let x = 0; x < largura; x++) {
+      if (cinza[base + x] < CLARO_DEMAIS) {
+        if (topo[x] < 0) topo[x] = y;
+        fundo[x] = y;
+      }
+    }
   }
-  const vao = Math.round(VAO_ENTRE_ETIQUETAS_MM * pontosPorMm);
-  const grupos = [];
-  let inicio = -1;
-  let ultimo = -1;
-  for (let x = 0; x <= largura; x++) {
-    if (x < largura && temNaColuna[x]) {
+  const faixas = (vao) => {
+    const lista = [];
+    let inicio = -1;
+    let ultimo = -1;
+    for (let x = 0; x < largura; x++) {
+      if (topo[x] < 0) continue;
       if (inicio < 0) inicio = x;
       else if (x - ultimo > vao) {
-        grupos.push([inicio, ultimo]);
+        lista.push([inicio, ultimo]);
         inicio = x;
       }
       ultimo = x;
     }
-  }
-  if (inicio >= 0) grupos.push([inicio, ultimo]);
+    if (inicio >= 0) lista.push([inicio, ultimo]);
+    return lista;
+  };
+  const caixaDe = (x0, x1) => {
+    let y0 = Infinity;
+    let y1 = -1;
+    for (let x = x0; x <= x1; x++) {
+      if (topo[x] < 0) continue;
+      if (topo[x] < y0) y0 = topo[x];
+      if (fundo[x] > y1) y1 = fundo[x];
+    }
+    if (y1 < 0) return null;
+    const larguraMm = (x1 - x0 + 1) / pontosPorMm;
+    const alturaMm = (y1 - y0 + 1) / pontosPorMm;
+    if (larguraMm < ETIQUETA_MM.larguraMin || larguraMm > ETIQUETA_MM.larguraMax) return null;
+    if (alturaMm < ETIQUETA_MM.alturaMin || alturaMm > ETIQUETA_MM.alturaMax) return null;
+    return { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  };
 
   const caixas = [];
-  for (const [x0, x1] of grupos) {
-    let y0 = -1;
-    let y1 = -1;
-    for (let y = 0; y < altura; y++) {
-      const base = y * largura;
-      for (let x = x0; x <= x1; x++) {
-        if (cinza[base + x] < CLARO_DEMAIS) {
-          if (y0 < 0) y0 = y;
-          y1 = y;
+  for (const [x0, x1] of faixas(Math.round(VAO_ENTRE_ETIQUETAS_MM * pontosPorMm))) {
+    const caixa = caixaDe(x0, x1);
+    if (caixa) {
+      caixas.push(caixa);
+      continue;
+    }
+    // O grupo nao tem tamanho de etiqueta: pode ser a etiqueta colada a outra coisa. Na venda de carrinho (17/12/2026,
+    // envio 48830821568) o ML desenha a tesoura e a linha tracejada de recorte a 3 mm da etiqueta, e a linha desce ate o
+    // pe da folha. Separado por qualquer coluna em branco, fica a maior faixa seguida com tamanho de etiqueta.
+    const partes = faixas(1).filter(([a, b]) => a >= x0 && b <= x1);
+    if (partes.length < 2 || partes.length > MAXIMO_DE_PARTES) continue;
+    for (let i = 0; i < partes.length; ) {
+      let achou = false;
+      for (let j = partes.length - 1; j >= i; j--) {
+        const pedaco = caixaDe(partes[i][0], partes[j][1]);
+        if (pedaco) {
+          caixas.push(pedaco);
+          i = j + 1;
+          achou = true;
           break;
         }
       }
+      if (!achou) i++;
     }
-    if (y0 < 0) continue;
-    const larguraMm = (x1 - x0 + 1) / pontosPorMm;
-    const alturaMm = (y1 - y0 + 1) / pontosPorMm;
-    if (larguraMm < ETIQUETA_MM.larguraMin || larguraMm > ETIQUETA_MM.larguraMax) continue;
-    if (alturaMm < ETIQUETA_MM.alturaMin || alturaMm > ETIQUETA_MM.alturaMax) continue;
-    caixas.push({ left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 });
   }
   return caixas;
 }
