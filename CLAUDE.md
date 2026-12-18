@@ -7221,8 +7221,9 @@ ainda), que lê o código de barras desta folha. **Uma migration** (`20261207_nu
   itens** da venda na linha (`linha.itens`). A venda impressa vai para o botão novo **"Em separação"**
   (`?despacho=separacao`, ignora o período; o número fica vermelho com as de prazo vencido, `contarEmSeparacao`), até o
   canal avisar a postagem.
-- **Marcar e imprimir** (`VendasComSelecao.jsx`): quadradinho só nas vendas que podem ir na folha (`vaiNaFolha`: paga,
-  aguardando peças, em separação) e só para quem tem `acao.pedidos.marcarSeparacao`; "Imprimir folha de separação (N)" é um
+- **Marcar e imprimir** (`VendasComSelecao.jsx`): quadradinho em TODAS as vendas desde 18/12/2026 (pedido do dono; antes só
+  paga, aguardando peças e em separação, e a folha recusava as outras; `vaiNaFolha` = venda com id, e a conferência guarda a
+  regra antiga em `podeConferir` com `STATUS_DA_FOLHA`; imprimir venda enviada ou cancelada não muda o status dela) e só para quem tem `acao.pedidos.marcarSeparacao`; "Imprimir folha de separação (N)" é um
   **link de verdade** para `/api/pedidos/folha?ids=` (rota que SÓ LÊ, abre em outra aba sem o navegador bloquear) e, no
   mesmo clique, `imprimirFolhaAcao` marca as pagas em separação (`marcarParaAFolha`: a condição do status vai no próprio
   UPDATE, dois cliques não marcam duas vezes). Aviso "N vendas em separação" com **Desfazer** (`desmarcarDaFolha`, só as

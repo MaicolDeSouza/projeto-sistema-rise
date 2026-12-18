@@ -35,10 +35,15 @@ const dataValida = (valor) => {
 };
 const soDigitos = (valor) => String(valor ?? "").replace(/\D/g, "");
 
-/** So a venda que ainda esta nas maos do operador sai no papel; a que ja foi enviada ou cancelada fica de fora. */
+/**
+ * As vendas que ainda estao nas maos do operador (paga, aguardando pecas, em separacao). Ate 18/12/2026 so elas tinham o
+ * quadradinho e saiam na folha; o dono pediu o quadradinho em TODAS as vendas, para poder separar qualquer uma. A lista
+ * continua valendo para a conferencia (`podeConferir`) e para o que o "Imprimir" muda para Em separacao (so paga e
+ * aguardando pecas, `marcarParaAFolha`): imprimir uma venda enviada ou cancelada nao mexe no status dela.
+ */
 export const STATUS_DA_FOLHA = ["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"];
-/** A venda pode ser marcada para a folha? (a mesma regra na tela, que desenha o quadradinho, e no banco, que le) */
-export const vaiNaFolha = (venda) => STATUS_DA_FOLHA.includes(venda?.status);
+/** A venda pode ser marcada para a folha? Qualquer venda gravada (a mesma regra na tela, que desenha o quadradinho, e no banco, que le). */
+export const vaiNaFolha = (venda) => Boolean(venda?.id);
 
 /** O que vai no codigo de barras e no rodape do bloco: "PV311". */
 export function codigoDaVenda(numero) {

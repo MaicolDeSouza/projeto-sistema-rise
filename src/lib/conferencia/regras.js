@@ -4,7 +4,7 @@
  * tela e no servidor.
  */
 
-import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
+import { STATUS_DA_FOLHA } from "@/lib/pedidos/folha/dados";
 
 /**
  * O que caiu no campo de bipe com uma venda aberta. `PV311` (o leitor) e `311` (digitado, ate 9 digitos) sao venda; o resto
@@ -49,7 +49,7 @@ const MOTIVO_DO_STATUS = {
 
 /** Confere so a venda que ainda esta nas maos do operador (a mesma regra da folha); as outras abrem so para leitura. */
 export function podeConferir(status) {
-  if (vaiNaFolha({ status })) return { pode: true, motivo: null };
+  if (STATUS_DA_FOLHA.includes(status)) return { pode: true, motivo: null };
   return { pode: false, motivo: MOTIVO_DO_STATUS[status] ?? "Esta venda não pode ser conferida." };
 }
 

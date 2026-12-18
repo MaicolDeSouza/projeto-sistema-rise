@@ -2108,7 +2108,7 @@ try {
     const separando = await gravar("ZZ-PED-G2", "EM_SEPARACAO", c1.id, 1);
     const enviada = await gravar("ZZ-PED-G3", "ENVIADO", c1.id, 1);
     const lidas = await lerVendasDaFolha([paga.id, paga.id, separando.id, enviada.id, "nao-existe"]);
-    conferir("só as que ainda não saíram, uma vez cada", lidas.pedidos.map((x) => x.id).sort(), [paga.id, separando.id].sort());
+    conferir("qualquer venda, uma vez cada (18/12/2026: o quadradinho vale para todas)", lidas.pedidos.map((x) => x.id).sort(), [paga.id, separando.id, enviada.id].sort());
     conferir("nenhum id válido: lista vazia", (await lerVendasDaFolha(["nao-existe"])).pedidos.length, 0);
     conferir("lista que não é lista: vazia, sem erro", [(await lerVendasDaFolha(null)).pedidos.length, (await lerVendasDaFolha([null, 7, ""])).pedidos.length], [0, 0]);
     const folhaDoBanco = montarFolha(lidas.pedidos, lidas.produtosPorId, { agora, enviosDoRise: lidas.enviosDoRise });

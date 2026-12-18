@@ -65,7 +65,7 @@ export async function enviosDoRiseDasVendas(pedidos) {
 }
 
 /**
- * As vendas pedidas que ainda podem ser separadas, com os itens, os produtos (e as pecas dos kits de composicao), a
+ * As vendas pedidas (qualquer status: o dono pode separar qualquer venda), com os itens, os produtos (e as pecas dos kits de composicao), a
  * etiqueta do Rise dos pedidos do Bling e a foto de cada produto que sai na folha.
  * @returns {Promise<{ pedidos: object[], produtosPorId: Map<string, object>, enviosDoRise: Map<string, { servico: string|null, transportadora: string|null }>, fotos: Map<string, Buffer|null> }>}
  */
@@ -74,7 +74,7 @@ export async function lerVendasDaFolha(ids) {
   const vazio = { pedidos: [], produtosPorId: new Map(), enviosDoRise: new Map(), fotos: new Map() };
   if (!unicos.length) return vazio;
   const pedidos = await prisma.pedidoDeVenda.findMany({
-    where: { id: { in: unicos }, status: { in: STATUS_DA_FOLHA } },
+    where: { id: { in: unicos } },
     include: { itens: { orderBy: { ordem: "asc" } } },
   });
   if (!pedidos.length) return vazio;
