@@ -343,6 +343,22 @@ function protecaoAntiBot(resposta, corpo) {
   return null;
 }
 
+/**
+ * Nomeia a pagina de VERIFICACAO servida com status 200 no lugar da loja, ou devolve null. Pura.
+ *
+ * Existe porque a Mamute (19/12/2026) devolve "Verificando seu acesso..." com 200 para a VPS: a coleta abria a "home",
+ * nao achava link nem produto e culpava o site ("nao publica JSON-LD"), quando o problema era o acesso barrado. Serve
+ * para EXPLICAR a recusa, nunca para driblar. So olha o TITULO de pagina pequena: a loja de verdade pode ter "verificando
+ * seu acesso" no texto, mas nao no titulo, e a pagina de desafio nunca passa de alguns KB.
+ */
+export function paginaDeVerificacao(corpo) {
+  if (typeof corpo !== "string" || corpo.length > 50 * 1024) return null;
+  const titulo = /<title[^>]*>([^<]*)<\/title>/i.exec(corpo)?.[1]?.trim() ?? "";
+  if (/just a moment|attention required|checking your browser/i.test(titulo)) return "Cloudflare";
+  if (/verificando (o |seu )?acesso|verifica[cç][aã]o de seguran[cç]a|checking your access/i.test(titulo)) return "página de verificação de acesso";
+  return null;
+}
+
 /// Teto para o corpo de uma resposta de erro. A pagina de desafio cabe folgada
 /// nisso, e o limite evita baixar um dump inteiro so para classificar a falha.
 const MAXIMO_BYTES_ERRO = 64 * 1024;
@@ -520,10 +536,24 @@ async function requisitarPagina(alvo, { etag, vistoEm, sinal, sinalDaBusca, inic
       };
     }
 
+    const corpo = textoDoCorpo(resposta);
+    // Desafio com status 200 (ver `paginaDeVerificacao`): vira falha de acesso, com o mesmo texto do desafio em 403.
+    const verificacao = paginaDeVerificacao(corpo);
+    if (verificacao) {
+      return {
+        ...vazio,
+        status: resposta.status,
+        erro: `Proteção anti-bot (${verificacao}) — o site exige execução de JavaScript e não pode ser coletado`,
+        protecaoAntiBot: verificacao,
+        duracaoMs,
+        urlFinal: resposta.urlFinal,
+      };
+    }
+
     return {
       ok: true,
       status: resposta.status,
-      corpo: textoDoCorpo(resposta),
+      corpo,
       etag: resposta.cabecalhos.etag ?? null,
       naoModificado: false,
       erro: null,

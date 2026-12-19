@@ -4215,5 +4215,18 @@ console.log("\n— Shopify: produto pelo ProductJson da pagina (Teknimas, 08/11/
   conferir("Shopify na pagina: categoria = type do produto, como ultimo recurso", [tp72.category, tp72.origens.category], ["Industrializados", "tipo do produto na pagina (Shopify)"]);
 }
 
+// PAGINA DE VERIFICACAO COM STATUS 200 (19/12/2026, a Mamute): para a VPS o site devolve "Verificando seu acesso..."
+// com 200, e a coleta lia isso como pagina sem produto ("o site nao publica JSON-LD"). A loja de verdade nao e marcada.
+{
+  const { paginaDeVerificacao } = await import("../src/lib/coleta/buscar.js");
+  const mamute =
+    '<!doctype html><html lang="pt-br"><head><meta charset="utf-8"><meta name="robots" content="noindex"> <title>Verificando seu acesso...</title><style>body{margin:0}</style></head><body><div class="b">Aguarde</div><script>setTimeout(()=>location.reload(),1500)</script></body></html>';
+  conferir("verificacao: 'Verificando seu acesso' com 200 e pagina de verificacao", paginaDeVerificacao(mamute), "página de verificação de acesso");
+  conferir("verificacao: 'Just a moment' da Cloudflare com 200 e Cloudflare", paginaDeVerificacao("<html><head><title>Just a moment...</title></head><body></body></html>"), "Cloudflare");
+  conferir("verificacao: a loja de verdade nao e marcada", paginaDeVerificacao('<html><head><title>Componentes Eletrônicos | Mamute Eletrônica</title><script type="application/ld+json">{}</script></head><body>verificando seu acesso ao frete</body></html>'), null);
+  conferir("verificacao: pagina grande com o titulo da loja nao e marcada", paginaDeVerificacao(`<html><head><title>Loja</title></head><body>${"x".repeat(300000)} just a moment</body></html>`), null);
+  conferir("verificacao: sem corpo nao e marcada", paginaDeVerificacao(null), null);
+}
+
 console.log(falhas === 0 ? "\nTODOS OS TESTES PASSARAM" : `\n${falhas} FALHA(S)`);
 process.exit(falhas === 0 ? 0 : 1);
