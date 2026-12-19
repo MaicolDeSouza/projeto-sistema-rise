@@ -446,6 +446,26 @@ try {
     await agendarLI();
     await volta(ml, li, sp("2026-12-23"));
     conferir("modo ferias do ML: nenhum PUT no ML e a loja bloqueada", [ml.escritas.length, bloqueios(li)], [0, [true, true]]);
+    // De hora em hora o Rise confere se sobrou anuncio ATIVO no ML (pedido do dono em 19/12/2026), lendo cada um: a busca
+    // da conta demora a refletir a pausa.
+    f = await B.lerFerias("ml");
+    conferir("modo ferias: anota os ativos lidos", [f.ativosNoML?.total, f.ativosNoML?.itens.map((item) => [item.id, item.sku, item.titulo])], [2, [["ZZ-FER-01", "SKU-1", "Anuncio 1"], ["ZZ-FER-02", "SKU-2", "Anuncio 2"]]]);
+    ml.estado.meusItens["SKU-1"][0].status = "paused";
+    const leiturasDoModo = ml.chamadas.length;
+    await volta(ml, li, sp("2026-12-23", "12:30"));
+    conferir("modo ferias: 30 minutos depois nao le o ML", ml.chamadas.length - leiturasDoModo, 0);
+    await volta(ml, li, sp("2026-12-23", "13:05"));
+    f = await B.lerFerias("ml");
+    conferir("modo ferias: 1 hora depois so o que segue ativo", [f.ativosNoML.total, f.ativosNoML.itens.map((item) => item.id), f.ativosNoML.em, ml.escritas.length], [1, ["ZZ-FER-02"], new Date(sp("2026-12-23", "13:05")).toISOString(), 0]);
+    // A busca ainda lista o pausado como ativo (o ML demora a reindexar): quem decide e o status lido do anuncio.
+    const buscaDeVerdade = ml.get;
+    ml.get = async (caminho, params, ...resto) =>
+      /\/items\/search$/.test(caminho) ? { ok: true, status: 200, dados: params?.scroll_id ? { results: [] } : { results: ["ZZ-FER-01", "ZZ-FER-02"], scroll_id: "s" } } : buscaDeVerdade(caminho, params, ...resto);
+    ml.estado.meusItens["SKU-2"][0].status = "paused";
+    await volta(ml, li, sp("2026-12-23", "14:10"));
+    f = await B.lerFerias("ml");
+    conferir("modo ferias: busca atrasada nao conta o pausado", [f.ativosNoML.total, f.ativosNoML.itens], [0, []]);
+    ml.get = buscaDeVerdade;
 
     // So o ML agendado: a loja nao e tocada.
     await recomecar();
@@ -583,6 +603,19 @@ try {
     conferir("texto do lembrete de ligar", linhas(ligar[0].dados), ["Férias da loja: ligue o modo férias no Mercado Livre", "Sem postagem de 23/12 a 04/01. O Rise não mexe no prazo dos anúncios."]);
     await B.gravarFerias("ml", { ligadoEm: new Date(sp("2026-12-22", "00:05")).toISOString() });
     conferir("modo ferias: nenhuma rodada do ML", await chaves(sp("2026-12-23", "09:00")), ["ferias-ligar-modo:2026-12-22"]);
+    // Anuncio ativo achado na conferencia de hora em hora: um aviso por conferencia que acha (repete a cada hora ate pausar).
+    const conferidoAs = new Date(sp("2026-12-23", "10:05")).toISOString();
+    const ativos = [1, 2, 3, 4].map((n) => ({ id: `MLB${n}`, sku: `10030${n}`, titulo: `Display ${n}` }));
+    await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 4, itens: ativos } });
+    const doAtivo = comecando(await avisosDasFerias({ agora: sp("2026-12-23", "10:10") }), "ferias-ativos-ml");
+    conferir("anuncio ativo nas ferias: chave pela conferencia", doAtivo.map((aviso) => aviso.chave), [`ferias-ativos-ml:${conferidoAs}`]);
+    conferir("texto do anuncio ativo", linhas(doAtivo[0].dados), ["Férias: 4 anúncios ativos no Mercado Livre", "Display 1 (100301), Display 2 (100302), Display 3 (100303)", "e mais 1"]);
+    await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 1, itens: ativos.slice(0, 1) } });
+    conferir("um so: singular", linhas((await avisosDasFerias({ agora: sp("2026-12-23", "10:10") })).find((aviso) => aviso.chave.startsWith("ferias-ativos-ml")).dados), ["Férias: 1 anúncio ativo no Mercado Livre", "Display 1 (100301)"]);
+    await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 0, itens: [] } });
+    conferir("nenhum ativo: sem aviso", comecando(await avisosDasFerias({ agora: sp("2026-12-23", "10:10") }), "ferias-ativos-ml").length, 0);
+    await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 2, itens: ativos.slice(0, 2) } });
+    conferir("agendada (antes de ligar): sem aviso de ativo", comecando(await avisosDasFerias({ agora: sp("2026-12-21", "10:10") }), "ferias-ativos-ml").length, 0);
     conferir("lembrete de desligar: antes das 08h nao", (await chaves(sp("2027-01-05", "07:59"))).includes("ferias-desligar-modo:2027-01-05"), false);
     const desligar = (await avisosDasFerias({ agora: sp("2027-01-05", "08:00") })).find((aviso) => aviso.chave === "ferias-desligar-modo:2027-01-05");
     conferir("lembrete de desligar: as 08h da volta", linhas(desligar?.dados ?? {}), ["Férias da loja: desligue o modo férias no Mercado Livre", "A loja voltou hoje."]);

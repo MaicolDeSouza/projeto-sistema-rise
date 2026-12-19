@@ -142,6 +142,15 @@ const FERIAS = {
     ];
   },
   ligarModo: ({ de, ate }) => ["Férias da loja: ligue o modo férias no Mercado Livre", `Sem postagem de ${diaEMes(de)} a ${diaEMes(ate)}. O Rise não mexe no prazo dos anúncios.`],
+  // Anuncio ativo no ML durante o modo ferias (19/12/2026): ate 3 titulos com o codigo, e "e mais N".
+  ativosML: ({ total, itens = [] }) => {
+    const resto = (Number(total) || 0) - Math.min(itens.length, 3);
+    return [
+      `Férias: ${tantos(total, "anúncio ativo", "anúncios ativos")} no Mercado Livre`,
+      trechoSeguro(itens.slice(0, 3).map(({ titulo, sku }) => (sku ? `${titulo} (${sku})` : titulo)).join(", "), 200),
+      resto > 0 ? `e mais ${resto}` : "",
+    ];
+  },
   desligarModo: ({ hoje }) => ["Férias da loja: desligue o modo férias no Mercado Livre", hoje ? "A loja voltou hoje." : "As férias foram desligadas no Rise."],
 };
 

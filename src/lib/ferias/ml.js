@@ -89,6 +89,29 @@ function escritaLiberada(ml, sku) {
 }
 
 /**
+ * Os anuncios que estao ATIVOS no ML agora, para o modo ferias do proprio ML (pedido do dono em 19/12/2026: "No periodo
+ * de ferias verificar se tem anuncio ativo de hora em hora. Caso tenha me avise no telegram"). So le, nunca escreve.
+ * A busca da conta demora a refletir a pausa (medido em 19/12/2026: pausados ha minutos ainda vinham no `status=active`),
+ * entao cada um e lido no `/items/bulk` e so conta o que o proprio anuncio diz estar ativo.
+ * @returns {Promise<{ ok: true, itens: Array<{ id: string, titulo: string, sku: string | null }> } | { ok: false, parou: "429" | "erro" }>}
+ */
+export async function anunciosAtivosNoML(ml) {
+  const lista = await idsAtivos(ml);
+  if (!lista.ok) return { ok: false, parou: lista.resposta?.status === 429 ? "429" : "erro" };
+  const itens = [];
+  for (let inicio = 0; inicio < lista.ids.length; inicio += POR_LOTE) {
+    const lote = lista.ids.slice(inicio, inicio + POR_LOTE);
+    const leitura = await ml.get("/items/bulk", { ids: lote.join(","), attributes: CAMPOS_DO_LOTE });
+    if (!leitura?.ok) return { ok: false, parou: leitura?.status === 429 ? "429" : "erro" };
+    for (const linha of Array.isArray(leitura.dados) ? leitura.dados : []) {
+      const item = linha?.body;
+      if (item?.id && item.status === "active") itens.push({ id: String(item.id), titulo: String(item.title ?? item.id).slice(0, 120), sku: skuDoItem(item) });
+    }
+  }
+  return { ok: true, itens };
+}
+
+/**
  * A rodada do dia: todo anuncio ativo fica com `max(prazo de antes, dias)`. A linha de cada um nasce na 1a vez com o
  * prazo que ele tinha (`prazoOriginal`), que nunca mais muda durante as ferias. Full fica de fora (o ML posta).
  *

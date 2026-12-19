@@ -81,12 +81,22 @@ function lembretesDoModoFerias(ferias, agora) {
   return avisos;
 }
 
+/**
+ * Anuncio que segue ATIVO no ML durante o modo ferias (pedido do dono em 19/12/2026). Um aviso por conferencia que acha
+ * algum (a chave e a hora dela): enquanto houver ativo, o dono e lembrado de hora em hora.
+ */
+function anunciosAtivosNasFerias(ferias, agora) {
+  const conferencia = ferias.ativosNoML;
+  if (ferias.modo !== "modoFerias" || estadoDasFerias(ferias, agora) !== "ligada" || !(Number(conferencia?.total) > 0)) return [];
+  return [{ chave: `ferias-ativos-ml:${conferencia.em}`, dados: { fato: "ativosML", total: Number(conferencia.total), itens: conferencia.itens ?? [] } }];
+}
+
 /** Os avisos devidos agora, dos dois canais. Canal sem ferias gravadas nao avisa nada. */
 export async function avisosDasFerias({ agora = Date.now() } = {}) {
   const doML = await lerFerias("ml");
   const daLI = await lerFerias("li");
   return [
-    ...(doML ? [...(await rodadaDoML(doML, agora)), ...(await avisoDaPrimeiraVenda(doML, agora)), ...avisoDaSaida("ml", doML), ...lembretesDoModoFerias(doML, agora)] : []),
+    ...(doML ? [...(await rodadaDoML(doML, agora)), ...(await avisoDaPrimeiraVenda(doML, agora)), ...avisoDaSaida("ml", doML), ...lembretesDoModoFerias(doML, agora), ...anunciosAtivosNasFerias(doML, agora)] : []),
     ...(daLI ? [...rodadaDaLI(daLI, agora), ...avisoDaSaida("li", daLI)] : []),
   ];
 }
