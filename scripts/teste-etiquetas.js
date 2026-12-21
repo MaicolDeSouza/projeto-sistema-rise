@@ -311,6 +311,29 @@ function pretos(bits) {
   const doCarrinho = await linhasDoPdf(await folhaDoML(1, { carrinho: true }));
   conferir("10x15: venda de carrinho, etiqueta separada da linha de recorte", [doCarrinho.ok, doCarrinho.linhas?.length], [true, 1]);
   conferir("10x15: tres etiquetas numa A4, tres linhas", (await linhasDoPdf(await folhaDoML(3))).linhas?.length, 3);
+
+  // "Venda N" na lateral (21/12/2026): na margem esquerda que o recorte de 90 mm deixa, sem tocar na etiqueta.
+  const comVenda = await linhasDoPdf(await folhaDoML(1), { lateral: "Venda 375" });
+  if (comVenda.ok && daFolha.ok) {
+    const pontos = (linha, x0, x1) => {
+      let n = 0;
+      for (let y = 0; y < linha.altura; y++) for (let x = x0; x < x1; x++) if (linha.bits[y * (linha.largura / 8) + (x >> 3)] & (0x80 >> (x & 7))) n++;
+      return n;
+    };
+    const [antes, depois] = [daFolha.linhas[0], comVenda.linhas[0]];
+    conferir("10x15: lateral escrita na margem esquerda", [pontos(antes, 0, 36), pontos(depois, 0, 36) > 300], [0, true]);
+    conferir("10x15: lateral nao mexe na etiqueta nem na margem direita", [pontos(depois, 40, 800), pontos(depois, 760, 800)], [pontos(antes, 40, 800), pontos(antes, 760, 800)]);
+    if (process.env.ETIQUETA_PREVIA) {
+      const { default: sharpPrevia } = await import("sharp");
+      const cinza = Buffer.alloc(depois.largura * depois.altura, 255);
+      for (let i = 0; i < cinza.length; i++) if (depois.bits[i >> 3] & (0x80 >> (i & 7))) cinza[i] = 0;
+      await sharpPrevia(cinza, { raw: { width: depois.largura, height: depois.altura, channels: 1 } }).png().toFile(process.env.ETIQUETA_PREVIA);
+    }
+  } else conferir("10x15: lateral escrita na margem esquerda", comVenda.ok, true);
+  const { comTextoNaLateral } = await import("../src/lib/etiquetas/etiqueta10x15.js");
+  const cheia = Buffer.alloc(800 * 1200, 0);
+  conferir("10x15: sem margem livre, sai sem o numero", (await comTextoNaLateral(cheia, 800, 1200, "Venda 1")).lado, null);
+  conferir("10x15: pagina em branco segue em branco com lateral", (await linhasDoPdf(await pdfDe([DEZ_POR_QUINZE], { emBranco: true }), { lateral: "Venda 1" })).motivo, "EM_BRANCO");
   conferir("10x15: lixo recusado", await linhasDoPdf(Buffer.from("nao e pdf")), { ok: false, motivo: "ILEGIVEL" });
   conferir("10x15: vazio recusado", await linhasDoPdf(Buffer.alloc(0)), { ok: false, motivo: "ILEGIVEL" });
 

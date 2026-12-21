@@ -67,7 +67,9 @@ export async function imprimirEtiquetaDoMLDireto(conferenciaId, { login = null, 
   const baixada = await baixarEtiquetaDoML(id, { ...(buscar ? { buscar } : {}), ...(obterToken ? { obterToken } : {}), ...(passos ? { passos } : {}) });
   if (!baixada.ok) return { ok: false, erro: baixada.erro };
 
-  const lido = await linhasDoPdf(baixada.bytes);
+  // O numero da venda do Rise na lateral da etiqueta (pedido do dono em 21/12/2026), o mesmo da folha de separacao.
+  const numero = baixada.conferencia?.pedido?.numeroDaVenda;
+  const lido = await linhasDoPdf(baixada.bytes, { lateral: numero ? `Venda ${numero}` : null });
   if (!lido.ok) {
     // So as medidas e o motivo: o PDF tem nome e endereco do comprador.
     console.error(`[conferencia] etiqueta do ML direto: ${id} recusada (${lido.motivo})`);

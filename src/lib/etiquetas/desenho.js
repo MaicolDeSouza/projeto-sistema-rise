@@ -80,6 +80,17 @@ function contorno(fonte, texto, x, y, tamanho) {
   return dados;
 }
 
+/**
+ * O texto em negrito como contorno SVG, com a linha de base na origem: quem desenha gira e posiciona (o "Venda N" na lateral
+ * da etiqueta 10x15 de envio). `altura` e a das maiusculas e numeros, para centrar.
+ * @returns {Promise<{ d: string, largura: number, altura: number }>}
+ */
+export async function contornoEmNegrito(texto, tamanho) {
+  const { negrito } = await carregarFontes();
+  const altura = ((negrito.tables?.os2?.sCapHeight || negrito.unitsPerEm * 0.727) / negrito.unitsPerEm) * tamanho;
+  return { d: contorno(negrito, texto, 0, 0, tamanho), largura: medir(negrito, texto, tamanho), altura };
+}
+
 /** O maior tamanho (de `tamanho` para baixo, ate `piso`) em que o texto cabe na largura. */
 function tamanhoQueCabe(fonte, texto, tamanho, largura, piso = 8) {
   let atual = tamanho;

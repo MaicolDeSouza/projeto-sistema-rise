@@ -1,6 +1,7 @@
 import PDFDocument from "pdfkit";
 import sharp from "sharp";
 
+import { contornoEmNegrito } from "@/lib/etiquetas/desenho";
 import { bytesDaLinguagem } from "@/lib/etiquetas/linguagem";
 
 /**
@@ -197,11 +198,70 @@ async function cinzaDoRecorte(png, caixa) {
   return cinza;
 }
 
+// "Venda N" na lateral (pedido do dono em 21/12/2026: o numero da venda do Rise num lado da etiqueta de envio). Letra de ate
+// 5 mm; abaixo de 2 mm nao vale a pena (o leitor humano nao le), e a etiqueta sai sem o numero em vez de cobrir o desenho.
+const LATERAL_MAXIMA = 40;
+const LATERAL_MINIMA = 16;
+// Folga entre o texto e a borda do papel, e entre o texto e o desenho da etiqueta.
+const FOLGA_DA_LATERAL = 4;
+
+/** Colunas em branco de cada lado do desenho (a margem que a etiqueta deixa no papel). */
+function margensLivres(cinza, largura, altura, corte = CORTE_DE_PRETO) {
+  let primeira = largura;
+  let ultima = -1;
+  for (let y = 0; y < altura; y++) {
+    const base = y * largura;
+    for (let x = 0; x < primeira; x++) if (cinza[base + x] < corte) { primeira = x; break; }
+    for (let x = largura - 1; x > ultima; x--) if (cinza[base + x] < corte) { ultima = x; break; }
+  }
+  // Pagina sem desenho: nada a numerar (o texto sozinho esconderia a recusa da pagina em branco).
+  if (ultima < 0) return null;
+  return { esquerda: primeira, direita: largura - 1 - ultima };
+}
+
+/**
+ * O texto girado (lido de baixo para cima) na margem livre do lado ESQUERDO, ou no direito quando so ele tem espaco, centrado
+ * na altura. Devolve o mesmo cinza quando nenhum lado tem 2 mm de letra: cobrir o endereco ou as barras estragaria a etiqueta.
+ * Exportada para o teste.
+ * @returns {Promise<{ cinza: Buffer, lado: "esquerda" | "direita" | null }>}
+ */
+export async function comTextoNaLateral(cinza, largura, altura, texto) {
+  const limpo = String(texto ?? "").trim();
+  if (!limpo) return { cinza, lado: null };
+  const margens = margensLivres(cinza, largura, altura);
+  if (!margens) return { cinza, lado: null };
+  const { esquerda, direita } = margens;
+  const lado = esquerda - FOLGA_DA_LATERAL * 2 >= LATERAL_MINIMA * 0.73 ? "esquerda" : direita - FOLGA_DA_LATERAL * 2 >= LATERAL_MINIMA * 0.73 ? "direita" : null;
+  if (!lado) return { cinza, lado: null };
+  const margem = lado === "esquerda" ? esquerda : direita;
+
+  // A altura da letra (maiuscula/numero) cabe na margem; o comprimento, na altura da etiqueta.
+  let tamanho = Math.min(LATERAL_MAXIMA, Math.floor((margem - FOLGA_DA_LATERAL * 2) / 0.73));
+  let letra = await contornoEmNegrito(limpo, tamanho);
+  while (tamanho > LATERAL_MINIMA && (letra.altura > margem - FOLGA_DA_LATERAL * 2 || letra.largura > altura - 80)) {
+    tamanho -= 1;
+    letra = await contornoEmNegrito(limpo, tamanho);
+  }
+  if (letra.altura > margem - FOLGA_DA_LATERAL * 2) return { cinza, lado: null };
+
+  const centroX = lado === "esquerda" ? margem / 2 : largura - margem / 2;
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${largura}" height="${altura}" viewBox="0 0 ${largura} ${altura}">` +
+    `<rect width="100%" height="100%" fill="#fff"/>` +
+    `<g transform="translate(${centroX.toFixed(2)} ${(altura / 2).toFixed(2)}) rotate(-90)">` +
+    `<path fill="#000" transform="translate(${(-letra.largura / 2).toFixed(2)} ${(letra.altura / 2).toFixed(2)})" d="${letra.d}"/></g></svg>`;
+  const desenho = await sharp(Buffer.from(svg), { density: 72 }).resize(largura, altura, { fit: "fill" }).extractChannel(0).raw().toBuffer();
+  const junto = Buffer.from(cinza);
+  for (let i = 0; i < junto.length; i++) if (desenho[i] < junto[i]) junto[i] = desenho[i];
+  return { cinza: junto, lado };
+}
+
 /**
  * O PDF da etiqueta em linhas da impressora, uma por pagina. Recusa em vez de imprimir errado: cada recusa custaria uma
  * etiqueta do rolo e, pior, uma venda postada com etiqueta ilegivel.
  *
  * @param {Buffer | Uint8Array} pdf
+ * @param {{ lateral?: string | null }} [opcoes] `lateral`: texto girado na margem livre de cada etiqueta ("Venda 375")
  * @returns {Promise<
  *   | { ok: true, linhas: Array<{ largura: number, altura: number, bits: Buffer }> }
  *   | { ok: false, motivo: "ILEGIVEL" }
@@ -210,7 +270,7 @@ async function cinzaDoRecorte(png, caixa) {
  *   | { ok: false, motivo: "EM_BRANCO" }
  * >}
  */
-export async function linhasDoPdf(pdf) {
+export async function linhasDoPdf(pdf, { lateral = null } = {}) {
   const ilegivel = { ok: false, motivo: "ILEGIVEL" };
   if (!pdf?.length || Buffer.from(pdf.subarray(0, 4)).toString("latin1") !== "%PDF") return ilegivel;
 
@@ -229,12 +289,15 @@ export async function linhasDoPdf(pdf) {
     const desenhadas = foto?.pages ?? [];
     if (desenhadas.length !== paginas) return ilegivel;
 
+    // O "Venda N" entra depois do recorte, na margem que sobrou no papel (a etiqueta continua a 100%).
+    const naLateral = async (cinza) =>
+      lateral ? (await comTextoNaLateral(cinza, PONTOS_10X15.largura, PONTOS_10X15.altura, lateral)).cinza : cinza;
     const linhas = [];
     let primeiraFora = null;
     for (const pagina of desenhadas) {
       const proporcao = pagina.height / pagina.width;
       if (Number.isFinite(proporcao) && Math.abs(proporcao / PROPORCAO - 1) <= FOLGA_DA_PROPORCAO) {
-        const linha = linhaDaImagem(await cinzaDaPagina(pagina.data), PONTOS_10X15.largura, PONTOS_10X15.altura);
+        const linha = linhaDaImagem(await naLateral(await cinzaDaPagina(pagina.data)), PONTOS_10X15.largura, PONTOS_10X15.altura);
         // Pagina sem nenhum ponto preto: o leitor nao conseguiu desenhar (fonte ou imagem que ele nao entende).
         if (!temPonto(linha.bits)) return { ok: false, motivo: "EM_BRANCO" };
         linhas.push(linha);
@@ -253,7 +316,7 @@ export async function linhasDoPdf(pdf) {
         continue;
       }
       for (const caixa of caixas) {
-        const linha = linhaDaImagem(await cinzaDoRecorte(pagina.data, caixa), PONTOS_10X15.largura, PONTOS_10X15.altura);
+        const linha = linhaDaImagem(await naLateral(await cinzaDoRecorte(pagina.data, caixa)), PONTOS_10X15.largura, PONTOS_10X15.altura);
         if (temPonto(linha.bits)) linhas.push(linha);
       }
     }
