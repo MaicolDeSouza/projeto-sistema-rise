@@ -112,6 +112,33 @@ export async function anunciosAtivosNoML(ml) {
 }
 
 /**
+ * Pausa no ML os anuncios achados ativos no modo ferias (pedido do dono em 21/12/2026: "verificar de tempo em tempo tem
+ * anuncio ativo, caso tenha, pausar o mesmo"; alguem de fora, provavelmente o Bling ao mandar estoque, reativava os
+ * pausados). Cada um passa pela trava de escrita do proprio codigo; recusa ou trava fechada contam como falha e os
+ * outros seguem. No 429 para: a conferencia seguinte continua.
+ * @returns {Promise<{ pausados: string[], falhas: number }>}
+ */
+export async function pausarNoML(ml, itens, { pausaMs = 350 } = {}) {
+  const pausados = [];
+  let falhas = 0;
+  for (const [posicao, item] of itens.entries()) {
+    if (!escritaLiberada(ml, item.sku)) {
+      falhas += 1;
+      continue;
+    }
+    const resposta = await ml.put(`/items/${encodeURIComponent(item.id)}`, { status: "paused" });
+    if (resposta?.status === 429) return { pausados, falhas: falhas + (itens.length - posicao) };
+    if (resposta?.ok) pausados.push(item.id);
+    else {
+      falhas += 1;
+      console.error("[ferias] pausar", item.id, textoDoErro(resposta, "a pausa"));
+    }
+    await esperar(pausaMs);
+  }
+  return { pausados, falhas };
+}
+
+/**
  * A rodada do dia: todo anuncio ativo fica com `max(prazo de antes, dias)`. A linha de cada um nasce na 1a vez com o
  * prazo que ele tinha (`prazoOriginal`), que nunca mais muda durante as ferias. Full fica de fora (o ML posta).
  *

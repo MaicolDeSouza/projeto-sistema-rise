@@ -445,26 +445,51 @@ try {
     await agendarML({ modo: "modoFerias" });
     await agendarLI();
     await volta(ml, li, sp("2026-12-23"));
-    conferir("modo ferias do ML: nenhum PUT no ML e a loja bloqueada", [ml.escritas.length, bloqueios(li)], [0, [true, true]]);
     // De hora em hora o Rise confere se sobrou anuncio ATIVO no ML (pedido do dono em 19/12/2026), lendo cada um: a busca
-    // da conta demora a refletir a pausa.
+    // da conta demora a refletir a pausa. Desde 21/12/2026 ("caso tenha, pausar o mesmo") o que acha ativo ele PAUSA.
+    const statusNoML = (ml) => Object.values(ml.estado.meusItens).map(([item]) => item.status);
+    const pausas = (ml) => ml.escritas.filter((escrita) => escrita.metodo === "PUT" && escrita.corpo?.status === "paused").map((escrita) => escrita.caminho);
+    conferir("modo ferias do ML: so a pausa no ML, nenhum prazo, e a loja bloqueada", [pausas(ml), ml.escritas.length, prazos(ml), bloqueios(li)], [["/items/ZZ-FER-01", "/items/ZZ-FER-02"], 2, [null, null], [true, true]]);
+    conferir("modo ferias: os ativos ficaram pausados", statusNoML(ml), ["paused", "paused"]);
     f = await B.lerFerias("ml");
-    conferir("modo ferias: anota os ativos lidos", [f.ativosNoML?.total, f.ativosNoML?.itens.map((item) => [item.id, item.sku, item.titulo])], [2, [["ZZ-FER-01", "SKU-1", "Anuncio 1"], ["ZZ-FER-02", "SKU-2", "Anuncio 2"]]]);
-    ml.estado.meusItens["SKU-1"][0].status = "paused";
+    conferir("modo ferias: anota os ativos lidos e pausados", [f.ativosNoML?.total, f.ativosNoML?.pausados, f.ativosNoML?.falhas, f.ativosNoML?.itens.map((item) => [item.id, item.sku, item.titulo])], [2, 2, 0, [["ZZ-FER-01", "SKU-1", "Anuncio 1"], ["ZZ-FER-02", "SKU-2", "Anuncio 2"]]]);
+    conferir("modo ferias: guarda quem o Rise pausou", f.pausadosNasFerias, ["ZZ-FER-01", "ZZ-FER-02"]);
+    // Alguem de fora (o Bling, o painel) reativa um deles.
+    ml.estado.meusItens["SKU-2"][0].status = "active";
     const leiturasDoModo = ml.chamadas.length;
     await volta(ml, li, sp("2026-12-23", "12:30"));
     conferir("modo ferias: 30 minutos depois nao le o ML", ml.chamadas.length - leiturasDoModo, 0);
     await volta(ml, li, sp("2026-12-23", "13:05"));
     f = await B.lerFerias("ml");
-    conferir("modo ferias: 1 hora depois so o que segue ativo", [f.ativosNoML.total, f.ativosNoML.itens.map((item) => item.id), f.ativosNoML.em, ml.escritas.length], [1, ["ZZ-FER-02"], new Date(sp("2026-12-23", "13:05")).toISOString(), 0]);
+    conferir("modo ferias: 1 hora depois pausa so o reativado", [f.ativosNoML.total, f.ativosNoML.pausados, f.ativosNoML.itens.map((item) => item.id), f.ativosNoML.em, pausas(ml).length, statusNoML(ml)], [1, 1, ["ZZ-FER-02"], new Date(sp("2026-12-23", "13:05")).toISOString(), 3, ["paused", "paused"]]);
+    conferir("modo ferias: a lista dos pausados nao repete", f.pausadosNasFerias, ["ZZ-FER-01", "ZZ-FER-02"]);
+    // A trava de escrita fechada: le, avisa, e nao pausa.
+    ml.estado.meusItens["SKU-1"][0].status = "active";
+    const exigirDeVerdade = ml.exigirEscrita;
+    ml.exigirEscrita = () => {
+      throw new Error("ML_PUBLICACAO fechada");
+    };
+    await volta(ml, li, sp("2026-12-23", "14:10"));
+    f = await B.lerFerias("ml");
+    conferir("modo ferias: trava fechada nao pausa e conta a falha", [f.ativosNoML.total, f.ativosNoML.pausados, f.ativosNoML.falhas, pausas(ml).length], [1, 0, 1, 3]);
+    ml.exigirEscrita = exigirDeVerdade;
+    // O ML que recusa a pausa de um: os outros seguem.
+    ml.estado.meusItens["SKU-2"][0].status = "active";
+    const putDeVerdade = ml.put;
+    ml.put = async (caminho, corpo) => (caminho === "/items/ZZ-FER-01" ? { ok: false, status: 400, dados: { message: "recusado" } } : putDeVerdade(caminho, corpo));
+    await volta(ml, li, sp("2026-12-23", "15:15"));
+    f = await B.lerFerias("ml");
+    conferir("modo ferias: um recusado, o outro pausado", [f.ativosNoML.total, f.ativosNoML.pausados, f.ativosNoML.falhas, statusNoML(ml)], [2, 1, 1, ["active", "paused"]]);
+    ml.put = putDeVerdade;
+    ml.estado.meusItens["SKU-1"][0].status = "paused";
     // A busca ainda lista o pausado como ativo (o ML demora a reindexar): quem decide e o status lido do anuncio.
     const buscaDeVerdade = ml.get;
     ml.get = async (caminho, params, ...resto) =>
       /\/items\/search$/.test(caminho) ? { ok: true, status: 200, dados: params?.scroll_id ? { results: [] } : { results: ["ZZ-FER-01", "ZZ-FER-02"], scroll_id: "s" } } : buscaDeVerdade(caminho, params, ...resto);
-    ml.estado.meusItens["SKU-2"][0].status = "paused";
-    await volta(ml, li, sp("2026-12-23", "14:10"));
+    const pausasAntes = pausas(ml).length;
+    await volta(ml, li, sp("2026-12-23", "16:20"));
     f = await B.lerFerias("ml");
-    conferir("modo ferias: busca atrasada nao conta o pausado", [f.ativosNoML.total, f.ativosNoML.itens], [0, []]);
+    conferir("modo ferias: busca atrasada nao conta nem pausa de novo o pausado", [f.ativosNoML.total, f.ativosNoML.itens, pausas(ml).length - pausasAntes], [0, [], 0]);
     ml.get = buscaDeVerdade;
 
     // So o ML agendado: a loja nao e tocada.
@@ -612,6 +637,10 @@ try {
     conferir("texto do anuncio ativo", linhas(doAtivo[0].dados), ["Férias: 4 anúncios ativos no Mercado Livre", "Display 1 (100301), Display 2 (100302), Display 3 (100303)", "e mais 1"]);
     await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 1, itens: ativos.slice(0, 1) } });
     conferir("um so: singular", linhas((await avisosDasFerias({ agora: sp("2026-12-23", "10:10") })).find((aviso) => aviso.chave.startsWith("ferias-ativos-ml")).dados), ["Férias: 1 anúncio ativo no Mercado Livre", "Display 1 (100301)"]);
+    await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 4, pausados: 4, falhas: 0, itens: ativos } });
+    conferir("texto: todos pausados pelo Rise", linhas(comecando(await avisosDasFerias({ agora: sp("2026-12-23", "10:10") }), "ferias-ativos-ml")[0].dados), ["Férias: 4 anúncios ativos no Mercado Livre", "Display 1 (100301), Display 2 (100302), Display 3 (100303)", "e mais 1", "Pausados pelo Rise."]);
+    await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 2, pausados: 1, falhas: 1, itens: ativos.slice(0, 2) } });
+    conferir("texto: um nao pausou", linhas(comecando(await avisosDasFerias({ agora: sp("2026-12-23", "10:10") }), "ferias-ativos-ml")[0].dados), ["Férias: 2 anúncios ativos no Mercado Livre", "Display 1 (100301), Display 2 (100302)", "Pausados pelo Rise: 1. Não pausou: 1 (pause no ML)."]);
     await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 0, itens: [] } });
     conferir("nenhum ativo: sem aviso", comecando(await avisosDasFerias({ agora: sp("2026-12-23", "10:10") }), "ferias-ativos-ml").length, 0);
     await B.gravarFerias("ml", { ativosNoML: { em: conferidoAs, total: 2, itens: ativos.slice(0, 2) } });

@@ -88,7 +88,7 @@ function lembretesDoModoFerias(ferias, agora) {
 function anunciosAtivosNasFerias(ferias, agora) {
   const conferencia = ferias.ativosNoML;
   if (ferias.modo !== "modoFerias" || estadoDasFerias(ferias, agora) !== "ligada" || !(Number(conferencia?.total) > 0)) return [];
-  return [{ chave: `ferias-ativos-ml:${conferencia.em}`, dados: { fato: "ativosML", total: Number(conferencia.total), itens: conferencia.itens ?? [] } }];
+  return [{ chave: `ferias-ativos-ml:${conferencia.em}`, dados: { fato: "ativosML", total: Number(conferencia.total), itens: conferencia.itens ?? [], pausados: conferencia.pausados, falhas: conferencia.falhas } }];
 }
 
 /** Os avisos devidos agora, dos dois canais. Canal sem ferias gravadas nao avisa nada. */

@@ -143,12 +143,17 @@ const FERIAS = {
   },
   ligarModo: ({ de, ate }) => ["Férias da loja: ligue o modo férias no Mercado Livre", `Sem postagem de ${diaEMes(de)} a ${diaEMes(ate)}. O Rise não mexe no prazo dos anúncios.`],
   // Anuncio ativo no ML durante o modo ferias (19/12/2026): ate 3 titulos com o codigo, e "e mais N".
-  ativosML: ({ total, itens = [] }) => {
+  // Desde 21/12/2026 a rotina pausa o que acha: a ultima linha diz se pausou todos (a conferencia de antes nao tinha os
+  // numeros e fica sem ela).
+  ativosML: ({ total, itens = [], pausados, falhas }) => {
     const resto = (Number(total) || 0) - Math.min(itens.length, 3);
+    const pausa =
+      pausados === undefined || pausados === null ? "" : Number(falhas) > 0 ? `Pausados pelo Rise: ${Number(pausados)}. Não pausou: ${Number(falhas)} (pause no ML).` : "Pausados pelo Rise.";
     return [
       `Férias: ${tantos(total, "anúncio ativo", "anúncios ativos")} no Mercado Livre`,
       trechoSeguro(itens.slice(0, 3).map(({ titulo, sku }) => (sku ? `${titulo} (${sku})` : titulo)).join(", "), 200),
       resto > 0 ? `e mais ${resto}` : "",
+      pausa,
     ];
   },
   desligarModo: ({ hoje }) => ["Férias da loja: desligue o modo férias no Mercado Livre", hoje ? "A loja voltou hoje." : "As férias foram desligadas no Rise."],

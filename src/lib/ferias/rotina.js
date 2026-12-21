@@ -3,7 +3,7 @@ import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { gravarFerias, lerFerias } from "@/lib/ferias/banco";
 import { bloquearNaLI, liberarNaLI } from "@/lib/ferias/li";
-import { anunciosAtivosNoML, aplicarPrazoNoML, retirarPrazoDoML } from "@/lib/ferias/ml";
+import { anunciosAtivosNoML, aplicarPrazoNoML, pausarNoML, retirarPrazoDoML } from "@/lib/ferias/ml";
 import { diaEmSP, estadoDasFerias, prazoDeFerias } from "@/lib/ferias/regras";
 
 /**
@@ -12,8 +12,8 @@ import { diaEmSP, estadoDasFerias, prazoDeFerias } from "@/lib/ferias/regras";
  * Nunca lanca, e o worker a chama SEM `await` (a rodada do 1o dia leva minutos).
  *
  * - ML ligada (modo "prazo"): a rodada do prazo quando o dia virou, e de hora em hora uma conferencia (anuncio que
- *   voltou a ativo sem prazo, PUT que tinha falhado). No "modoFerias" o Rise nao mexe nos anuncios: so confere, de hora
- *   em hora, se sobrou algum ativo (19/12/2026), para o aviso no Telegram.
+ *   voltou a ativo sem prazo, PUT que tinha falhado). No "modoFerias" o Rise nao mexe no prazo: de hora em hora confere
+ *   se sobrou algum ativo (19/12/2026), PAUSA o que achar (21/12/2026) e avisa no Telegram.
  * - LI ligada: o bloqueio, conferido de hora em hora (o Bling pode regravar o preco e desfazer).
  * - saindo (Desligar agora, ou chegou o dia da volta): devolve o prazo / libera a loja; com nada pendente, encerra.
  */
@@ -44,17 +44,25 @@ const ATIVOS_GUARDADOS = 10;
  * em 19/12/2026) e anota em `ativosNoML`, de onde sai o aviso do Telegram. Falha de leitura nao anota: tenta na volta
  * seguinte.
  */
-async function conferirAtivos(ferias, { ml, agora }) {
+async function conferirAtivos(ferias, { ml, agora, pausa }) {
   if (!passou(ferias.ativosNoML?.em, agora, HORA)) return null;
   const lidos = await anunciosAtivosNoML(ml);
   if (!lidos.ok) return { parou: lidos.parou };
-  await gravarFerias("ml", { ativosNoML: { em: new Date(agora).toISOString(), total: lidos.itens.length, itens: lidos.itens.slice(0, ATIVOS_GUARDADOS) } });
-  return { ativos: lidos.itens.length };
+  // Desde 21/12/2026 o que segue ativo e pausado na hora (pedido do dono): algo de fora reativava os pausados. Os ids
+  // pausados pelo Rise ficam em `pausadosNasFerias`, para saber na volta quais foram eles (o modo ferias do ML nao os
+  // reativa: pausa pela API e outra pausa).
+  const { pausados, falhas } = lidos.itens.length ? await pausarNoML(ml, lidos.itens, pausa) : { pausados: [], falhas: 0 };
+  const jaPausados = Array.isArray(ferias.pausadosNasFerias) ? ferias.pausadosNasFerias : [];
+  await gravarFerias("ml", {
+    ativosNoML: { em: new Date(agora).toISOString(), total: lidos.itens.length, pausados: pausados.length, falhas, itens: lidos.itens.slice(0, ATIVOS_GUARDADOS) },
+    ...(pausados.length ? { pausadosNasFerias: [...new Set([...jaPausados, ...pausados])] } : {}),
+  });
+  return { ativos: lidos.itens.length, pausados: pausados.length, falhas };
 }
 
 async function mlLigada(ferias, { ml, agora, pausa }) {
   if (!ferias.ligadoEm) await gravarFerias("ml", { ligadoEm: new Date(agora).toISOString() });
-  if (ferias.modo !== "prazo") return conferirAtivos(ferias, { ml, agora });
+  if (ferias.modo !== "prazo") return conferirAtivos(ferias, { ml, agora, pausa });
   const dias = prazoDeFerias(ferias, agora);
   if (ferias.prazoDaUltimaRodada === dias && !passou(ferias.mlConferidoEm, agora, HORA)) return null;
   // O "Desligar agora" no meio de uma rodada: cada lote pergunta, e a rodada para antes de por mais prazo.
