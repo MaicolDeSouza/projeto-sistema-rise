@@ -81,7 +81,7 @@ function contorno(fonte, texto, x, y, tamanho) {
 }
 
 /**
- * O texto em negrito como contorno SVG, com a linha de base na origem: quem desenha gira e posiciona (o "Venda N" na lateral
+ * O texto em negrito como contorno SVG, com a linha de base na origem: quem desenha gira e posiciona (o "Pedido N" na lateral
  * da etiqueta 10x15 de envio). `altura` e a das maiusculas e numeros, para centrar.
  * @returns {Promise<{ d: string, largura: number, altura: number }>}
  */

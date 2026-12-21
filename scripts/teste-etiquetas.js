@@ -312,8 +312,8 @@ function pretos(bits) {
   conferir("10x15: venda de carrinho, etiqueta separada da linha de recorte", [doCarrinho.ok, doCarrinho.linhas?.length], [true, 1]);
   conferir("10x15: tres etiquetas numa A4, tres linhas", (await linhasDoPdf(await folhaDoML(3))).linhas?.length, 3);
 
-  // "Venda N" na lateral (21/12/2026): na margem esquerda que o recorte de 90 mm deixa, sem tocar na etiqueta.
-  const comVenda = await linhasDoPdf(await folhaDoML(1), { lateral: "Venda 375" });
+  // "Pedido N" na lateral (21/12/2026): na margem esquerda que o recorte de 90 mm deixa, sem tocar na etiqueta.
+  const comVenda = await linhasDoPdf(await folhaDoML(1), { lateral: "Pedido 375" });
   if (comVenda.ok && daFolha.ok) {
     const pontos = (linha, x0, x1) => {
       let n = 0;
