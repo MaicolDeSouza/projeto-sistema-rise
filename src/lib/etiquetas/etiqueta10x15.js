@@ -198,7 +198,7 @@ async function cinzaDoRecorte(png, caixa) {
   return cinza;
 }
 
-// "Pedido N" na lateral (pedido do dono em 21/12/2026: o numero da venda do Rise num lado da etiqueta de envio). Letra de ate
+// "#N" na lateral (pedido do dono em 21/12/2026: o numero da venda do Rise num lado da etiqueta de envio). Letra de ate
 // 5 mm; abaixo de 2 mm nao vale a pena (o leitor humano nao le), e a etiqueta sai sem o numero em vez de cobrir o desenho.
 const LATERAL_MAXIMA = 40;
 const LATERAL_MINIMA = 16;
@@ -261,7 +261,7 @@ export async function comTextoNaLateral(cinza, largura, altura, texto) {
  * etiqueta do rolo e, pior, uma venda postada com etiqueta ilegivel.
  *
  * @param {Buffer | Uint8Array} pdf
- * @param {{ lateral?: string | null }} [opcoes] `lateral`: texto girado na margem livre de cada etiqueta ("Pedido 375")
+ * @param {{ lateral?: string | null }} [opcoes] `lateral`: texto girado na margem livre de cada etiqueta ("#375")
  * @returns {Promise<
  *   | { ok: true, linhas: Array<{ largura: number, altura: number, bits: Buffer }> }
  *   | { ok: false, motivo: "ILEGIVEL" }
@@ -289,7 +289,7 @@ export async function linhasDoPdf(pdf, { lateral = null } = {}) {
     const desenhadas = foto?.pages ?? [];
     if (desenhadas.length !== paginas) return ilegivel;
 
-    // O "Pedido N" entra depois do recorte, na margem que sobrou no papel (a etiqueta continua a 100%).
+    // O "#N" entra depois do recorte, na margem que sobrou no papel (a etiqueta continua a 100%).
     const naLateral = async (cinza) =>
       lateral ? (await comTextoNaLateral(cinza, PONTOS_10X15.largura, PONTOS_10X15.altura, lateral)).cinza : cinza;
     const linhas = [];
