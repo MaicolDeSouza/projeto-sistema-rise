@@ -7,6 +7,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
 import { prisma } from "@/lib/db";
+import { listarCaixas } from "@/lib/frete/caixas";
 import { lerRascunho } from "@/lib/pedidos/rascunho/banco";
 import { FORMAS_DE_PAGAMENTO } from "@/lib/propostas/regras";
 
@@ -30,6 +31,11 @@ export default async function RascunhoDeVendaPage({ params }) {
   const verEstoque = acesso.pode("dado.estoqueExato", "ver");
   const verPessoal = acesso.pode("dado.pessoalDoCliente", "ver");
   const condicoes = ordenarCondicoes(await prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } }));
+  // Para o cartao Frete: as transportadoras do cadastro e as caixas de envio do "Simular frete".
+  const [transportadoras, caixas] = await Promise.all([
+    prisma.transportadora.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, nomeFantasia: true } }),
+    listarCaixas({ soAtivas: true }),
+  ]);
   // So o que a tela mostra vai ao navegador, ja sem o que este login nao ve.
   const paraATela = JSON.parse(
     JSON.stringify({
@@ -78,7 +84,7 @@ export default async function RascunhoDeVendaPage({ params }) {
           </span>
         }
       />
-      <EditorDoRascunho rascunho={paraATela} formas={FORMAS_DE_PAGAMENTO} condicoes={condicoes.map((c) => c.nome)} />
+      <EditorDoRascunho rascunho={paraATela} formas={FORMAS_DE_PAGAMENTO} condicoes={condicoes.map((c) => c.nome)} transportadoras={transportadoras} caixas={JSON.parse(JSON.stringify(caixas))} />
     </>
   );
 }

@@ -31,7 +31,7 @@ const ORDENS = {
  * preco e o prazo de cada servico; a acao principal e "Cotar frete" e, depois, escolher um servico (quando quem usa
  * passa `aoEscolher`). Nada aqui grava: quem escolhe decide o que fazer com o servico.
  *
- * `inicial`: { cepDestino, caixaId, pesoKg, valorDeclarado, incompletos, motivo, cidadeDestino }, tudo opcional.
+ * `inicial`: { cepDestino, caixaId, pesoKg, valorDeclarado, incompletos, motivo, cidadeDestino, aviso }, tudo opcional.
  */
 export default function CotadorDeFrete({ caixas, inicial = {}, aoEscolher, rotuloDaEscolha = "Usar" }) {
   // Medida digitada a mao (sem caixa) volta como "Outra medida" com os numeros: antes caia na primeira caixa da lista
@@ -149,6 +149,13 @@ export default function CotadorDeFrete({ caixas, inicial = {}, aoEscolher, rotul
         </button>
       </form>
 
+      {/* O que quem abriu nao conseguiu preencher (a venda sem endereco do cliente, 23/12/2026): diz o que informar. */}
+      {inicial.aviso && (
+        <p className="flex items-center gap-1.5 text-sm text-amber-700">
+          <AlertTriangle size={15} />
+          {inicial.aviso}
+        </p>
+      )}
       {inicial.incompletos > 0 && (
         <p className="flex items-center gap-1.5 text-sm text-amber-700">
           <AlertTriangle size={15} />

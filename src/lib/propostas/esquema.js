@@ -57,17 +57,23 @@ const CAMPOS_DA_COTACAO = {
  * A cotacao que gerou o frete. Some (null) quando a proposta sai do CIF ou quando o frete digitado deixa de ser o valor
  * cobrado da cotacao: a linha "Cotado em ..." nao pode descrever um frete que o operador trocou a mao.
  */
-function conferirCotacaoDoFrete(erros, valor, dados) {
-  if (valor === null || valor === undefined || valor === "") return null;
-  const valido =
+/** A cotacao tem so os campos conhecidos, com o tipo certo (tambem usada pelo rascunho de venda). */
+export function cotacaoDoFreteValida(valor) {
+  return (
     typeof valor === "object" &&
+    valor !== null &&
     !Array.isArray(valor) &&
     Object.keys(valor).every((chave) => chave in CAMPOS_DA_COTACAO) &&
     Object.entries(valor).every(([chave, item]) =>
       item === null || (CAMPOS_DA_COTACAO[chave] === "numero" ? Number.isFinite(item) : typeof item === "string" && item.length <= 200),
     ) &&
-    Number.isFinite(valor.valorCobrado);
-  if (!valido) {
+    Number.isFinite(valor.valorCobrado)
+  );
+}
+
+function conferirCotacaoDoFrete(erros, valor, dados) {
+  if (valor === null || valor === undefined || valor === "") return null;
+  if (!cotacaoDoFreteValida(valor)) {
     erros.cotacaoDoFrete = "Cotação de frete inválida.";
     return null;
   }

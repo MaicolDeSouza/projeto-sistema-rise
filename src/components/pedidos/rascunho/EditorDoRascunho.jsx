@@ -4,9 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, CircleCheck, ExternalLink, Trash2, Undo2 } from "lucide-react";
 
+import { pacoteSugeridoAcao } from "@/app/frete/acoes";
 import { liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
+import JanelaDeCotacao from "@/components/frete/JanelaDeCotacao";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
+import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
 import CartaoPagamento from "@/components/propostas/CartaoPagamento";
 import { doTexto, soDecimal } from "@/components/propostas/formato";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
@@ -14,7 +17,6 @@ import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { pagamentoFoiEscolhido } from "@/lib/pedidos/rascunho/edicao";
 import { totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
-import { ROTULO_DO_FRETE } from "@/lib/propostas/regras";
 
 import ItensDoRascunho, { itemDaTela, itensParaSalvar, precoEmTexto } from "./ItensDoRascunho";
 import BuscaDoCliente from "./BuscaDoCliente";
@@ -36,6 +38,9 @@ function formularioDo(rascunho) {
     descontoGeral: precoEmTexto(rascunho.descontoGeral),
     frete: precoEmTexto(rascunho.frete),
     fretePorConta: rascunho.fretePorConta ?? "A_COMBINAR",
+    transportadoraId: "",
+    transportadoraNome: rascunho.transportadoraNome ?? "",
+    cotacaoDoFrete: rascunho.cotacaoDoFrete ?? null,
     formaPagamento: rascunho.formaPagamento ?? "",
     condicaoNome: rascunho.condicaoNome ?? "",
     parcelas: String(rascunho.parcelas ?? 1),
@@ -67,7 +72,7 @@ function entradaDo(formulario) {
  * operador ve primeiro o cliente e os itens; a acao principal e "Confirmar venda". Nao ha botao Salvar: cada mudanca e
  * gravada sozinha 0,8 s depois da ultima tecla, e o estado ("Salvo") fica ao lado do rodape.
  */
-export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
+export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [] }) {
   const router = useRouter();
   const bloqueado = !rascunho.aberto;
   // Edicao de uma venda do Bling (entrega 2, 23/12/2026): a mesma tela, com "Salvar no Bling" no lugar do Confirmar.
@@ -137,6 +142,61 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
       aoSair();
     };
   }, [salvarAgora]);
+
+  /**
+   * Simular frete (pedido do dono em 23/12/2026): a janela abre com o que o Rise sabe (CEP de entrega do cliente, caixa
+   * e peso sugeridos pelos itens com cadastro, valor dos produtos), tudo editavel; o que falta fica em branco, com o
+   * aviso do cotador. "ver simulação" reabre com os numeros da simulacao guardada. Escolher um servico preenche o frete
+   * e a transportadora e guarda a simulacao no rascunho.
+   */
+  const [simulacao, setSimulacao] = useState(null);
+  async function abrirSimulacao(guardada) {
+    const salva = guardada ? atual.current.cotacaoDoFrete : null;
+    if (salva) return setSimulacao({ ...salva, incompletos: 0 });
+    const endereco = rascunho.cliente?.enderecos?.find((e) => e.tipo === "ENTREGA") ?? rascunho.cliente?.enderecos?.find((e) => e.tipo === "GERAL") ?? null;
+    const linhas = itensParaSalvar(atual.current.itens);
+    const itens = linhas.filter((item) => item.produtoId).map((item) => ({ produtoId: item.produtoId, quantidade: item.quantidade, valorUnitario: item.precoUnitario * (1 - (item.descontoPercentual || 0) / 100) }));
+    const semCadastro = linhas.length - itens.length;
+    const sugerido = itens.length ? await pacoteSugeridoAcao(itens).catch(() => null) : null;
+    const completo = sugerido?.ok && sugerido.incompletos === 0 && semCadastro === 0;
+    setSimulacao({
+      cepDestino: endereco?.cep ?? "",
+      cidadeDestino: endereco?.cidade ? `${endereco.cidade}${endereco.uf ? ` (${endereco.uf})` : ""}` : null,
+      // Faltando peso ou medida de algum item, a caixa e o peso NAO sao preenchidos: o operador informa.
+      caixaId: completo ? (sugerido.caixaId ?? undefined) : undefined,
+      pesoKg: completo ? sugerido.pesoKg : null,
+      valorDeclarado: sugerido?.ok && sugerido.valorDeclarado && semCadastro === 0 ? sugerido.valorDeclarado : totaisDoRascunho(entradaDo(atual.current)).produtos,
+      incompletos: sugerido?.ok ? sugerido.incompletos + semCadastro : linhas.length,
+      motivo: sugerido?.ok ? sugerido.motivo : null,
+      aviso: endereco?.cep ? null : rascunho.cliente ? "O cliente não tem CEP no cadastro: informe o CEP de destino." : "Venda sem cliente: informe o CEP de destino.",
+    });
+  }
+  function usarFrete(servico, pacote, cotadoEm) {
+    mudar({
+      frete: precoEmTexto(servico.valorACobrar),
+      transportadoraId: "",
+      transportadoraNome: `${servico.transportadora} ${servico.servicoNome}`,
+      cotacaoDoFrete: {
+        cotadoEm,
+        provedor: "MELHOR_ENVIO",
+        servicoId: servico.servicoId,
+        servicoNome: servico.servicoNome,
+        transportadora: servico.transportadora,
+        prazoDias: servico.prazoDias,
+        preco: servico.preco,
+        valorCobrado: servico.valorACobrar,
+        cepDestino: pacote.cepDestino,
+        caixaId: pacote.caixaId,
+        caixaNome: pacote.caixaNome,
+        pesoKg: pacote.pesoKg,
+        comprimentoCm: pacote.comprimentoCm,
+        larguraCm: pacote.larguraCm,
+        alturaCm: pacote.alturaCm,
+        valorDeclarado: pacote.valorDeclarado,
+      },
+    });
+    setSimulacao(null);
+  }
 
   async function escolherCliente(cliente) {
     setTrocandoCliente(false);
@@ -279,31 +339,25 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
             </label>
           </CartaoPagamento>
 
-          <section aria-label="Frete" className="rounded-lg border border-borda">
-            <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Frete</h3>
-            <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-2">
-              <label>
-                <span className={ROTULO}>Frete por conta</span>
-                <select {...campo("fretePorConta")} className={CAMPO}>
-                  {Object.entries(ROTULO_DO_FRETE).map(([valor, rotulo]) => (
-                    <option key={valor} value={valor}>
-                      {rotulo}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className={ROTULO}>Frete cobrado (R$)</span>
-                <input
-                  inputMode="decimal"
-                  {...campo("frete")}
-                  onChange={(evento) => mudar({ frete: soDecimal(evento.target.value) })}
-                  title={formulario.fretePorConta === "CIF" ? undefined : "Só entra no total quando o frete é CIF"}
-                  className={`${CAMPO} text-right tabular-nums`}
-                />
-              </label>
-            </div>
-          </section>
+          <CartaoFrete
+            formulario={formulario}
+            transportadoras={transportadoras}
+            editar={!bloqueado}
+            erros={{}}
+            aoMudar={(campoDoFrete, valor) => mudar({ [campoDoFrete]: valor })}
+            aoCotar={abrirSimulacao}
+            rotuloDoCotar="Simular frete"
+            cotarNoFob
+            simulacaoSalva
+            comDiluir={false}
+            semTransportadora={Boolean(edicao)}
+            ajuda={
+              edicao
+                ? "O valor do frete soma no total só no CIF. A transportadora da venda no Bling é mantida."
+                : "O valor do frete soma no total só no CIF. Simular frete abre com o CEP, a caixa e o peso que o Rise conhece; a simulação escolhida fica guardada."
+            }
+            tituloDoLivre="Nome digitado: fica só nesta venda, sem entrar no cadastro de transportadoras."
+          />
 
           <label>
             <span className={ROTULO}>Observações da nota fiscal</span>
@@ -375,6 +429,15 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
         </div>
       )}
 
+      <JanelaDeCotacao
+        aberta={Boolean(simulacao)}
+        aoFechar={() => setSimulacao(null)}
+        titulo={edicao ? "Simular frete" : `Simular frete · Rascunho ${rascunho.numero}`}
+        caixas={caixas}
+        inicial={simulacao ?? {}}
+        aoEscolher={usarFrete}
+        rotuloDaEscolha="Usar este frete"
+      />
       {janela === "confirmar" && (
         <JanelaConfirmarVenda
           numero={rascunho.numero}

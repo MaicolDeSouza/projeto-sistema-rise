@@ -129,7 +129,7 @@ export async function lerCorpoAntes(numeroDoRascunho) {
 export async function salvarRascunho(numeroDoRascunho, entrada) {
   const conferido = validarRascunho(entrada);
   if (!conferido.ok) return { ok: false, erro: conferido.erros[0].texto, erros: conferido.erros };
-  const { clienteId, parcelasManuais, ...dados } = conferido.dados;
+  const { clienteId, parcelasManuais, cotacaoDoFrete, ...dados } = conferido.dados;
   if (clienteId && !(await prisma.cliente.findUnique({ where: { id: clienteId }, select: { id: true } }))) return { ok: false, erro: "Cliente não encontrado." };
   // A foto do item sem cadastro so fica se o arquivo existe na pasta DESTE rascunho (nome de outro rascunho nao serve).
   if (dados.itens.some((item) => item.fotoDoItem)) {
@@ -137,7 +137,7 @@ export async function salvarRascunho(numeroDoRascunho, entrada) {
     const existentes = await fotosDoRascunho(dono?.id);
     dados.itens = dados.itens.map(({ fotoDoItem, ...item }) => (fotoDoItem && existentes.has(fotoDoItem) ? { ...item, fotoDoItem } : item));
   }
-  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId, parcelasManuais: parcelasManuais ?? Prisma.DbNull } });
+  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId, parcelasManuais: parcelasManuais ?? Prisma.DbNull, cotacaoDoFrete: cotacaoDoFrete ?? Prisma.DbNull } });
   if (gravado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
   return { ok: true };
 }

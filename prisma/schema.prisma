@@ -3146,6 +3146,9 @@ model RascunhoDeVenda {
   /// Pagamento "Personalizado": [{ entrada, vencimento, valor }] digitadas a mao. Nulo = pela condicao.
   parcelasManuais   Json?
 
+  // Frete no molde da proposta (23/12/2026): a transportadora e a simulacao escolhida (nulo = nenhuma).
+  transportadoraNome  String?
+  cotacaoDoFrete      Json?
   ocCliente           String?
   observacoesNf       String?
   observacoesInternas String?

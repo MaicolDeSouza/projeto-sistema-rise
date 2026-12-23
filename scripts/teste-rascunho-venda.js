@@ -81,6 +81,16 @@ try {
     conferir("impedimentos: tudo", regras.impedimentosDeConfirmar({ clienteId: null, itens: [] }), ["Escolha o cliente.", "O rascunho não tem itens."]);
     conferir("impedimentos: fora do Bling impede, item sem cadastro no Rise não", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["Sem cadastro no Bling: B."]);
     conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling), []);
+    // Frete no molde da proposta (23/12/2026): transportadora e simulacao guardada.
+    const simulada = { cotadoEm: "2026-12-23T12:00:00.000Z", provedor: "MELHOR_ENVIO", servicoNome: "SEDEX", transportadora: "Correios", prazoDias: 2, preco: 20, valorCobrado: 28.4, cepDestino: "95020-000", caixaNome: "CX 16x11x13", pesoKg: 0.35 };
+    const itemDoFrete = { produtoId: "p", titulo: "Item", quantidade: 1, precoUnitario: 100 };
+    const comFrete = regras.validarRascunho({ itens: [itemDoFrete], fretePorConta: "CIF", frete: 30, transportadoraNome: " Correios SEDEX ", cotacaoDoFrete: simulada });
+    conferir("frete: transportadora e simulação gravadas, mesmo com o valor trocado à mão", [comFrete.ok, comFrete.dados?.transportadoraNome, comFrete.dados?.cotacaoDoFrete?.valorCobrado, comFrete.dados?.frete], [true, "Correios SEDEX", 28.4, 30]);
+    conferir("frete: no FOB a simulação também fica", regras.validarRascunho({ itens: [itemDoFrete], fretePorConta: "FOB", cotacaoDoFrete: simulada }).dados?.cotacaoDoFrete?.servicoNome, "SEDEX");
+    const semTransporte = regras.validarRascunho({ itens: [itemDoFrete], fretePorConta: "RETIRA", transportadoraNome: "Correios", cotacaoDoFrete: simulada });
+    conferir("frete: sem transporte, transportadora e simulação saem", [semTransporte.dados?.transportadoraNome, semTransporte.dados?.cotacaoDoFrete], [null, null]);
+    conferir("frete: simulação com campo estranho recusa", regras.validarRascunho({ itens: [itemDoFrete], fretePorConta: "CIF", cotacaoDoFrete: { ...simulada, outro: "x" } }).ok, false);
+    conferir("frete: a transportadora vai ao pedido do Bling", montarCorpoDoPedido(regras.comoPropostaParaOBling({ numero: 1, itens: comFrete.dados.itens, ...comFrete.dados }), { blingContatoId: "55", produtosNoBling: new Map([["p", "1"]]), hoje: "2026-12-23" }).transporte, { fretePorConta: 0, frete: 30, contato: { nome: "Correios SEDEX" } });
     // Foto do item sem cadastro (23/12/2026): so o nome gerado, e so sem produto.
     const nomeDaFoto = `${"ab".repeat(16)}.jpg`;
     const comFoto = regras.validarRascunho({ itens: [{ produtoId: null, titulo: "Solto", quantidade: 1, precoUnitario: 1, fotoDoItem: nomeDaFoto }, { produtoId: "p", titulo: "Com produto", quantidade: 1, precoUnitario: 1, fotoDoItem: nomeDaFoto }, { produtoId: null, titulo: "Nome ruim", quantidade: 1, precoUnitario: 1, fotoDoItem: "../x.jpg" }] });

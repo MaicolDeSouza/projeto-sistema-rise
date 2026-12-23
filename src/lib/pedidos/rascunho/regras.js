@@ -8,6 +8,7 @@
  * sempre em UNIDADES DO PRODUTO DO RISE (o kit do anuncio vira quantidade x pecas), porque e isso que o Bling baixa.
  */
 
+import { cotacaoDoFreteValida } from "@/lib/propostas/esquema";
 import { conferirParcelasManuais, diferencaDasParcelasManuais } from "@/lib/propostas/regras";
 
 export const FRETES_DO_RASCUNHO = ["A_COMBINAR", "CIF", "FOB", "RETIRA"];
@@ -84,6 +85,8 @@ export function validarRascunho(entrada = {}) {
   const entradaValor = entradaTipo === "VALOR" ? Number(entrada.entradaValor ?? 0) : 0;
   if (!Number.isFinite(entradaPercentual) || entradaPercentual < 0 || entradaPercentual > 100) erros.push({ linha: null, texto: "Entrada de 0 a 100%." });
   if (!Number.isFinite(entradaValor) || entradaValor < 0) erros.push({ linha: null, texto: "Entrada inválida." });
+  const comTransporte = fretePorConta === "CIF" || fretePorConta === "FOB";
+  if (entrada.cotacaoDoFrete && !cotacaoDoFreteValida(entrada.cotacaoDoFrete)) erros.push({ linha: null, texto: "Simulação de frete inválida." });
   const manuais = conferirParcelasManuais(entrada.parcelasManuais);
   if (manuais.erro) erros.push({ linha: null, texto: manuais.erro });
   if (!erros.length && centavos(descontoGeral) > centavos(totaisDoRascunho({ itens }).produtos)) erros.push({ linha: null, texto: "O desconto geral é maior que o total dos produtos." });
@@ -96,6 +99,10 @@ export function validarRascunho(entrada = {}) {
       descontoGeral: reais(centavos(descontoGeral)),
       frete: reais(centavos(frete)),
       fretePorConta,
+      // Transportadora e simulacao so fazem sentido com transporte (CIF ou FOB). A simulacao fica guardada mesmo com
+      // o frete trocado a mao: na venda ela e um registro do que foi simulado (a tela mostra o valor dela).
+      transportadoraNome: comTransporte ? texto(entrada.transportadoraNome, 120) : null,
+      cotacaoDoFrete: comTransporte && entrada.cotacaoDoFrete ? entrada.cotacaoDoFrete : null,
       formaPagamento: texto(entrada.formaPagamento, 60),
       condicaoNome: manuais.parcelas ? null : texto(entrada.condicaoNome, 120),
       parcelas: manuais.parcelas ? Math.max(1, manuais.parcelas.filter((parcela) => !parcela.entrada).length) : parcelas,
@@ -177,6 +184,7 @@ export function comoPropostaParaOBling(rascunho) {
     })),
     totais: { subtotal: totais.produtos, desconto: totais.desconto, frete: totais.frete, total: totais.total },
     fretePorConta: rascunho.fretePorConta ?? "A_COMBINAR",
+    transportadoraNome: rascunho.transportadoraNome ?? null,
     freteDiluido: false,
     formaPagamento: rascunho.formaPagamento ?? null,
     condicaoNome: rascunho.condicaoNome ?? null,
