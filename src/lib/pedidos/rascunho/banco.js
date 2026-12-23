@@ -116,7 +116,7 @@ export async function lerRascunho(numeroDoRascunho) {
   const edicao = rascunho.editaBlingId
     ? { pedidoId: rascunho.editaPedidoId, venda: rascunho.editaDaVenda, blingId: rascunho.editaBlingId, totalAntes: numero(corpoAntes?.total), salva: Boolean(rascunho.blingPedidoId), desfeitoEm: rascunho.desfeitoEm }
     : null;
-  return { ...dados, edicao, totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
+  return { ...dados, edicao, propostaDeOrigem: await propostaDeOrigem(rascunho), totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
 }
 
 /** O pedido como o Bling devolveu ao abrir a edicao (base do Salvar no Bling e do Desfazer). So para o servidor. */
@@ -151,6 +151,21 @@ export async function excluirRascunho(numeroDoRascunho) {
   if (apagado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
   await apagarFotosDoRascunho(alvo?.id);
   return { ok: true };
+}
+
+/**
+ * A proposta que gerou a venda de onde o rascunho veio (pedido do dono em 23/12/2026: "deve ser informado se a venda veio
+ * de uma proposta"): a venda do Bling em edicao, ou a venda clonada. Nulo quando a venda nao nasceu de proposta.
+ */
+async function propostaDeOrigem(rascunho) {
+  let blingId = rascunho.editaBlingId ?? null;
+  if (!blingId && rascunho.clonadoDoPedidoId) {
+    const venda = await prisma.pedidoDeVenda.findUnique({ where: { id: rascunho.clonadoDoPedidoId }, select: { canal: true, idExterno: true } });
+    if (venda?.canal === "BLING") blingId = venda.idExterno;
+  }
+  if (!blingId) return null;
+  const proposta = await prisma.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(blingId) }, select: { numero: true } });
+  return proposta?.numero ?? null;
 }
 
 /**

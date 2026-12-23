@@ -2,11 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleCheck, ExternalLink, Trash2, Undo2 } from "lucide-react";
+import { Check, CircleCheck, ExternalLink, Plus, Trash2, Undo2 } from "lucide-react";
 
 import { pacoteSugeridoAcao } from "@/app/frete/acoes";
 import { liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
 import JanelaDeCotacao from "@/components/frete/JanelaDeCotacao";
+import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
 import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
@@ -17,6 +18,7 @@ import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { pagamentoFoiEscolhido } from "@/lib/pedidos/rascunho/edicao";
 import { totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
+import { lerDesconto } from "@/lib/propostas/regras";
 
 import ItensDoRascunho, { itemDaTela, itensParaSalvar, precoEmTexto } from "./ItensDoRascunho";
 import BuscaDoCliente from "./BuscaDoCliente";
@@ -56,10 +58,14 @@ function formularioDo(rascunho) {
 
 /** O formulario no formato que o Salvar confere. */
 function entradaDo(formulario) {
+  const itens = itensParaSalvar(formulario.itens);
+  // O desconto aceita "5%" enquanto e digitado (como na proposta): aqui ele ja vale em reais, sobre os produtos.
+  const lido = lerDesconto(formulario.descontoGeral);
+  const descontoGeral = "erro" in lido ? 0 : lido.tipo === "PERCENTUAL" ? Math.round(totaisDoRascunho({ itens }).produtos * lido.valor) / 100 : lido.valor;
   return {
     ...formulario,
-    itens: itensParaSalvar(formulario.itens),
-    descontoGeral: doTexto(formulario.descontoGeral) ?? 0,
+    itens,
+    descontoGeral,
     frete: doTexto(formulario.frete) ?? 0,
     parcelas: Number(formulario.parcelas) || 1,
     entradaPercentual: doTexto(formulario.entradaPercentual) ?? 0,
@@ -198,6 +204,24 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
     setSimulacao(null);
   }
 
+  // Escreve uma linha nas observacoes da nota (OC ou proposta). Apagado quando a linha ja esta la, com o motivo.
+  function botaoDeIncluir(linha, vazio = "") {
+    const ja = Boolean(linha) && formulario.observacoesNf.split("\n").some((escrita) => escrita.trim() === linha);
+    const cabe = Boolean(linha) && formulario.observacoesNf.length + linha.length + 1 <= 2000;
+    const motivo = bloqueado ? "Só para leitura" : !linha ? vazio : ja ? "Já está nas observações da nota" : !cabe ? "As observações da nota estão cheias" : "Escreve esta linha nas observações da nota fiscal";
+    return (
+      <button
+        type="button"
+        disabled={bloqueado || !linha || ja || !cabe}
+        title={motivo}
+        onClick={() => mudar({ observacoesNf: `${formulario.observacoesNf.trimEnd()}${formulario.observacoesNf.trim() ? "\n" : ""}${linha}` })}
+        className="inline-flex shrink-0 items-center gap-1 rounded-md border border-acento px-2.5 text-sm font-medium whitespace-nowrap text-acento hover:bg-acento hover:text-white disabled:cursor-not-allowed disabled:border-borda disabled:text-suave disabled:hover:bg-transparent disabled:hover:text-suave"
+      >
+        <Plus size={14} /> Incluir nas observações
+      </button>
+    );
+  }
+
   async function escolherCliente(cliente) {
     setTrocandoCliente(false);
     mudar({ clienteId: cliente.id });
@@ -312,6 +336,48 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             />
           )}
           <ItensDoRascunho numero={rascunho.numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
+          {/* Totais no molde da proposta (pedido do dono em 23/12/2026): o desconto geral a esquerda, com as linhas do
+              subtotal, e o total em destaque a direita. O desconto aceita "5%": vira o valor em reais ao sair do campo. */}
+          <SecaoDoAnuncio titulo="Totais" ajuda="Desconto geral: digite o valor em reais (50) ou em percentual (5%), que vira o valor em reais ao sair do campo. O frete soma no total só no CIF.">
+            <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className="space-y-2 text-sm">
+                <label className="block max-w-40">
+                  <span className={ROTULO}>Desconto geral</span>
+                  <input
+                    id="desconto-geral-da-venda"
+                    inputMode="decimal"
+                    placeholder="0 ou 5%"
+                    {...campo("descontoGeral")}
+                    onChange={(evento) => mudar({ descontoGeral: evento.target.value.replace(/[^\d.,%]/g, "").slice(0, 14) })}
+                    onBlur={(evento) => {
+                      if (lerDesconto(evento.target.value).tipo === "PERCENTUAL") mudar({ descontoGeral: precoEmTexto(totais.desconto) });
+                    }}
+                    className={`${CAMPO} text-right tabular-nums`}
+                  />
+                </label>
+                <dl className="grid max-w-72 grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 tabular-nums">
+                  <dt className="text-suave">Subtotal</dt>
+                  <dd className="text-right">{moeda.format(totais.produtos)}</dd>
+                  {totais.desconto > 0 && (
+                    <>
+                      <dt className="text-suave">Desconto</dt>
+                      <dd className="text-right">− {moeda.format(totais.desconto)}</dd>
+                    </>
+                  )}
+                  {totais.frete > 0 && (
+                    <>
+                      <dt className="text-suave">Frete</dt>
+                      <dd className="text-right">{moeda.format(totais.frete)}</dd>
+                    </>
+                  )}
+                </dl>
+              </div>
+              <div className="flex min-w-48 flex-col justify-center self-stretch rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4 sm:text-right">
+                <p className="text-xs font-medium text-emerald-700">Total da venda</p>
+                <p className="text-2xl font-semibold tabular-nums text-emerald-800">{moeda.format(totais.total)}</p>
+              </div>
+            </div>
+          </SecaoDoAnuncio>
         </div>
 
         <div hidden={aba !== "geral"} className="grid gap-4 px-4 pb-4 lg:grid-cols-2">
@@ -332,12 +398,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 ? "Sem forma, sem condição, sem entrada e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo algum deles, elas são refeitas como a lista abaixo."
                 : "As parcelas abaixo são as que vão para o pedido no Bling. A entrada vence hoje; as demais contam de hoje. Em Personalizado você digita cada parcela."
             }
-          >
-            <label className="sm:col-span-2">
-              <span className={ROTULO}>OC do cliente</span>
-              <input {...campo("ocCliente")} maxLength={60} className={CAMPO} />
-            </label>
-          </CartaoPagamento>
+          />
 
           <CartaoFrete
             formulario={formulario}
@@ -359,47 +420,52 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             tituloDoLivre="Nome digitado: fica só nesta venda, sem entrar no cadastro de transportadoras."
           />
 
-          <label>
-            <span className={ROTULO}>Observações da nota fiscal</span>
-            <textarea rows={3} maxLength={2000} {...campo("observacoesNf")} className={CAMPO} />
-          </label>
+          {/* Dados para a NF (pedido do dono em 23/12/2026): a OC saiu do Pagamento e mora aqui, junto da proposta de
+              origem; cada uma tem o botao que escreve a sua linha nas observacoes da nota. */}
+          <section aria-label="Dados para a NF" className="rounded-lg border border-borda">
+            <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
+              Dados para a NF
+              <BolhaDeAjuda variante="inline" texto="As observações saem na nota fiscal. Os botões escrevem nelas a OC do cliente e a proposta que gerou a venda." />
+            </h3>
+            <div className="grid gap-3 px-4 py-3.5">
+              <div>
+                <label htmlFor="oc-do-cliente" className={ROTULO}>
+                  OC do cliente
+                </label>
+                <div className="flex gap-1.5">
+                  <input id="oc-do-cliente" {...campo("ocCliente")} maxLength={60} className={CAMPO} />
+                  {botaoDeIncluir(formulario.ocCliente.trim() ? `Pedido de compra (OC): ${formulario.ocCliente.trim()}` : null, "Digite a OC do cliente")}
+                </div>
+              </div>
+              {rascunho.propostaDeOrigem && (
+                <div>
+                  <span className={ROTULO}>Proposta de origem</span>
+                  <div className="flex gap-1.5">
+                    <span className={`${CAMPO} bg-fundo tabular-nums`}>
+                      {rascunho.verPropostas ? (
+                        <a href={`/propostas/${rascunho.propostaDeOrigem}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
+                          Proposta {rascunho.propostaDeOrigem} <ExternalLink size={13} />
+                        </a>
+                      ) : (
+                        `Proposta ${rascunho.propostaDeOrigem}`
+                      )}
+                    </span>
+                    {botaoDeIncluir(`Venda a partir da proposta: ${rascunho.propostaDeOrigem}`)}
+                  </div>
+                </div>
+              )}
+              <label>
+                <span className={ROTULO}>Observações da nota fiscal</span>
+                <textarea rows={3} maxLength={2000} {...campo("observacoesNf")} className={CAMPO} />
+              </label>
+            </div>
+          </section>
           <label>
             <span className={ROTULO}>Observações internas</span>
             <textarea rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
           </label>
         </div>
 
-        <dl className="flex flex-wrap items-center justify-end gap-x-8 gap-y-1 border-t border-borda px-4 py-3 text-sm tabular-nums">
-          <div className="flex gap-2">
-            <dt className="text-suave">Produtos</dt>
-            <dd>{moeda.format(totais.produtos)}</dd>
-          </div>
-          {/* O desconto geral mora junto dos totais (pedido do dono em 23/12/2026: fora do cartao de frete). */}
-          <div className="flex items-center gap-2">
-            <dt className="text-suave">
-              <label htmlFor="desconto-geral-da-venda">Desconto geral (R$)</label>
-            </dt>
-            <dd>
-              <input
-                id="desconto-geral-da-venda"
-                inputMode="decimal"
-                {...campo("descontoGeral")}
-                onChange={(evento) => mudar({ descontoGeral: soDecimal(evento.target.value) })}
-                className={`${CAMPO} w-28 text-right tabular-nums`}
-              />
-            </dd>
-          </div>
-          {totais.frete > 0 && (
-            <div className="flex gap-2">
-              <dt className="text-suave">Frete</dt>
-              <dd>{moeda.format(totais.frete)}</dd>
-            </div>
-          )}
-          <div className="flex gap-2 text-base font-semibold">
-            <dt>Total</dt>
-            <dd>{moeda.format(totais.total)}</dd>
-          </div>
-        </dl>
       </Card>
 
       {!bloqueado && (

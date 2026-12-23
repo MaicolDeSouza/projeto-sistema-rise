@@ -41,6 +41,8 @@ export default async function RascunhoDeVendaPage({ params }) {
     JSON.stringify({
       ...rascunho,
       itens: rascunho.itens.map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
+      // O numero da proposta de origem aparece para todos; o link, so para quem ve Propostas.
+      verPropostas: acesso.pode("tela.propostas", "ver"),
       cliente: rascunho.cliente && !verPessoal ? { id: rascunho.cliente.id, nome: rascunho.cliente.nome, nivel: rascunho.cliente.nivel, enderecos: [] } : rascunho.cliente,
     }),
   );
