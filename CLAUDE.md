@@ -4766,6 +4766,11 @@ até hoje). Os números vêm da ação `metricasDeFaturamentoAcao` (`src/app/ped
 página calculava o resumo a cada carga; agora só quando o painel abre). Datas em `src/lib/pedidos/periodoDasMetricas.js`
 (`periodoDoMes`, `diasDoPeriodo` com o futuro cortado em hoje, `conferirPeriodo` com teto de 1 ano), testadas no `teste:pedidos`.
 Visto no PC: abre em 01/11 a 25/11 e o Mês anterior mostra 01/10 a 31/10 (vazio: o PC só tem pedidos desde 01/11).
+**% do lucro = lucro ÷ VENDAS (23/12/2026, pedido do dono, Opção 1: "100 mil de faturamento e 10 mil de lucro deve mostrar 10%"):**
+o número entre parênteses ao lado do Lucro de cada caixinha é `sobreAVenda` (`resumoDosCanais`): o lucro dividido pelo faturamento
+inteiro, com as vendas sem custo no divisor (ficam um pouco abaixo do real); na Geral, o faturamento sem os serviços. Até ali era o
+markup (lucro ÷ custo), que mostrou 66% em dezembro com 34% sobre a venda. O `markup` segue no retorno, sem uso na tela; o cadastro
+do produto e o ML continuam no markup.
 
 **Cartão MercadoLíder (03/12/2026, pedido do dono, SEM deploy; migration `20261203_meta_mercado_lider`):** abre no botão **"Reputação"**, ao lado de "Métricas de faturamento" (era um cartão na
 grade delas na 1ª versão do mesmo dia), com a janela da META (3 meses) e não o período das métricas. Faturamento (sem frete e sem

@@ -69,12 +69,12 @@ function Caixa({ resumo, dias, geral = false, servicos = null }) {
               rotulo={geral ? "Lucro produtos" : "Lucro"}
               title={
                 resumo.semLucro > 0
-                  ? `${resumo.semLucro} venda(s) sem lucro calculado (item sem custo) ficaram de fora do lucro e do markup`
-                  : "Markup = lucro ÷ custo total (produto, comissão, tarifa, frete e imposto). Devolvidos entram com o prejuízo do frete de retorno."
+                  ? `% = lucro ÷ vendas. ${resumo.semLucro} venda(s) sem lucro calculado (item sem custo) ficaram de fora do lucro, mas contam nas vendas`
+                  : "% = lucro ÷ vendas. O lucro já desconta o custo do produto, comissão, tarifa, frete e imposto. Devolvidos entram com o prejuízo do frete de retorno."
               }
             >
               <span className={resumo.lucro < 0 ? "text-red-600" : "text-emerald-700"}>{moedaComSinal(resumo.lucro)}</span>
-              {resumo.markup !== null && <span className="font-normal text-suave"> ({porcento.format(resumo.markup)})</span>}
+              {resumo.sobreAVenda !== null && <span className="font-normal text-suave"> ({porcento.format(resumo.sobreAVenda)})</span>}
               {resumo.semLucro > 0 && <span className="ml-1 text-amber-600">*</span>}
               {dias && <PorDia>{moedaComSinal(cortar(resumo.lucro / dias, 2))}</PorDia>}
             </Linha>

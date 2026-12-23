@@ -769,7 +769,16 @@ export async function resumoDosCanais(filtro = {}, { comLucro = false } = {}) {
     // Lucro medio por venda (pedido do dono em 21/11/2026): o lucro dividido pelas vendas COM lucro calculado; a venda sem
     // custo nao entra no lucro, entao contar ela no divisor puxaria a media para baixo sem motivo.
     ...(comLucro
-      ? { lucro: centavos(c.lucro), markup: c.custo > 0 ? c.lucro / c.custo : null, semLucro: c.semLucro, lucroMedio: media(c.lucro, c.pedidos - c.semLucro - (c.soServico ?? 0)) }
+      ? {
+          lucro: centavos(c.lucro),
+          markup: c.custo > 0 ? c.lucro / c.custo : null,
+          // % do lucro sobre a VENDA (pedido do dono em 23/12/2026, opcao 1: "100 mil de faturamento e 10 mil de lucro deve
+          // mostrar 10%"): o lucro dividido pelo faturamento inteiro, com as vendas sem custo no divisor. O markup acima (lucro
+          // ÷ custo) mostrava 66% num mes de 34%. Na Geral o divisor e o faturamento sem os servicos, porque o lucro e so de produtos.
+          sobreAVenda: (c.faturamentoDoLucro ?? c.faturamento) > 0 ? c.lucro / (c.faturamentoDoLucro ?? c.faturamento) : null,
+          semLucro: c.semLucro,
+          lucroMedio: media(c.lucro, c.pedidos - c.semLucro - (c.soServico ?? 0)),
+        }
       : {}),
   });
   // Na Geral, o lucro, o markup e o lucro medio sao SO de produtos: tira-se a parte dos servicos (o pedido so de servico
@@ -778,6 +787,7 @@ export async function resumoDosCanais(filtro = {}, { comLucro = false } = {}) {
     ...geral,
     lucro: geral.lucro - servicos.noLucro,
     custo: geral.custo - servicos.noCusto,
+    faturamentoDoLucro: geral.faturamento - servicos.faturamento,
     soServico: servicos.soServico,
   };
   return {

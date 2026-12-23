@@ -570,6 +570,12 @@ try {
       const comLucro = await resumoDosCanais(dia, { comLucro: true });
       // O servico sem custo: lucro = o valor da linha (1).
       conferir("metricas: lucro do servico = valor - custo", Math.round((comLucro.servicos.lucro - (antes.lucro ?? 0)) * 100) / 100 >= 1, true);
+      // % de lucro = lucro ÷ vendas (23/12/2026): R$100 de venda com R$10 de lucro mostra 10%, nao o markup.
+      for (const caixa of [...comLucro.canais, comLucro.geral]) {
+        if (caixa.lucro === undefined || caixa.sobreAVenda === null) continue;
+        const divisor = caixa === comLucro.geral ? comLucro.geral.faturamento - comLucro.servicos.faturamento : caixa.faturamento;
+        conferir(`metricas: % sobre a venda (${caixa.canal ?? "geral"})`, Math.abs(caixa.sobreAVenda - caixa.lucro / divisor) < 0.0001, true);
+      }
       await prisma.pedidoDeVenda.delete({ where: { id: pedidoServico.id } });
       // O filtro do banco (08/12/2026, PV310): item sem custo (`custoOrigem` NULL) NAO e servico. O `every` com OR deixava
       // passar o NULL e a venda do ML a enviar aparecia "Concluido".
