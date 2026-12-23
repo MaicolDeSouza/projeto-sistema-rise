@@ -8,6 +8,8 @@
  * sempre em UNIDADES DO PRODUTO DO RISE (o kit do anuncio vira quantidade x pecas), porque e isso que o Bling baixa.
  */
 
+import { conferirParcelasManuais, diferencaDasParcelasManuais } from "@/lib/propostas/regras";
+
 export const FRETES_DO_RASCUNHO = ["A_COMBINAR", "CIF", "FOB", "RETIRA"];
 export const MAXIMO_DE_PARCELAS = 12;
 export const MAXIMO_DE_ITENS = 200;
@@ -74,6 +76,14 @@ export function validarRascunho(entrada = {}) {
   if (!Number.isFinite(descontoGeral) || descontoGeral < 0) erros.push({ linha: null, texto: "O desconto geral não pode ser negativo." });
   if (!Number.isFinite(frete) || frete < 0) erros.push({ linha: null, texto: "O frete não pode ser negativo." });
   if (!Number.isInteger(parcelas) || parcelas < 1 || parcelas > MAXIMO_DE_PARCELAS) erros.push({ linha: null, texto: `As parcelas vão de 1 a ${MAXIMO_DE_PARCELAS}.` });
+  // A entrada e o Personalizado, como na proposta (23/12/2026).
+  const entradaTipo = entrada.entradaTipo === "VALOR" ? "VALOR" : "PERCENTUAL";
+  const entradaPercentual = entradaTipo === "PERCENTUAL" ? Number(entrada.entradaPercentual ?? 0) : 0;
+  const entradaValor = entradaTipo === "VALOR" ? Number(entrada.entradaValor ?? 0) : 0;
+  if (!Number.isFinite(entradaPercentual) || entradaPercentual < 0 || entradaPercentual > 100) erros.push({ linha: null, texto: "Entrada de 0 a 100%." });
+  if (!Number.isFinite(entradaValor) || entradaValor < 0) erros.push({ linha: null, texto: "Entrada inválida." });
+  const manuais = conferirParcelasManuais(entrada.parcelasManuais);
+  if (manuais.erro) erros.push({ linha: null, texto: manuais.erro });
   if (!erros.length && centavos(descontoGeral) > centavos(totaisDoRascunho({ itens }).produtos)) erros.push({ linha: null, texto: "O desconto geral é maior que o total dos produtos." });
   if (erros.length) return { ok: false, erros };
   return {
@@ -85,8 +95,12 @@ export function validarRascunho(entrada = {}) {
       frete: reais(centavos(frete)),
       fretePorConta,
       formaPagamento: texto(entrada.formaPagamento, 60),
-      condicaoNome: texto(entrada.condicaoNome, 120),
-      parcelas,
+      condicaoNome: manuais.parcelas ? null : texto(entrada.condicaoNome, 120),
+      parcelas: manuais.parcelas ? Math.max(1, manuais.parcelas.filter((parcela) => !parcela.entrada).length) : parcelas,
+      entradaTipo: manuais.parcelas ? "PERCENTUAL" : entradaTipo,
+      entradaPercentual: manuais.parcelas ? 0 : Math.round(entradaPercentual * 100) / 100,
+      entradaValor: manuais.parcelas ? 0 : reais(centavos(entradaValor)),
+      parcelasManuais: manuais.parcelas,
       ocCliente: texto(entrada.ocCliente, 60),
       observacoesNf: texto(entrada.observacoesNf, 2000),
       observacoesInternas: texto(entrada.observacoesInternas, 2000),
@@ -127,6 +141,10 @@ export function impedimentosDeConfirmar(rascunho, produtosNoBling = new Map()) {
   const itens = rascunho?.itens ?? [];
   if (!rascunho?.clienteId) motivos.push("Escolha o cliente.");
   if (!itens.length) motivos.push("O rascunho não tem itens.");
+  // Pagamento personalizado (23/12/2026): o Bling recusa parcelas que nao somam o total.
+  if (Array.isArray(rascunho?.parcelasManuais) && (rascunho.parcelasManuais.length === 0 || diferencaDasParcelasManuais(rascunho.parcelasManuais, totaisDoRascunho(rascunho).total) !== 0)) {
+    motivos.push("As parcelas do pagamento personalizado não fecham com o total.");
+  }
   // Item sem cadastro no Rise (pedido do dono em 23/12/2026) NAO impede: vai ao Bling como linha solta, sem produto.
   const foraDoBling = [...new Set(itens.filter((item) => item.produtoId && !produtosNoBling.get(item.produtoId)).map((item) => item.sku ?? item.titulo))];
   if (foraDoBling.length) motivos.push(`Sem cadastro no Bling: ${foraDoBling.join(", ")}.`);
@@ -161,9 +179,10 @@ export function comoPropostaParaOBling(rascunho) {
     formaPagamento: rascunho.formaPagamento ?? null,
     condicaoNome: rascunho.condicaoNome ?? null,
     parcelas: rascunho.parcelas ?? 1,
-    entradaPercentual: 0,
-    entradaTipo: "PERCENTUAL",
-    entradaValor: 0,
+    entradaPercentual: Number(rascunho.entradaPercentual) || 0,
+    entradaTipo: rascunho.entradaTipo ?? "PERCENTUAL",
+    entradaValor: Number(rascunho.entradaValor) || 0,
+    parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null,
     ocCliente: rascunho.ocCliente ?? null,
     observacoesNf: rascunho.observacoesNf ?? null,
     observacoesInternas: rascunho.observacoesInternas ?? null,

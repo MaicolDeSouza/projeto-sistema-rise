@@ -7,11 +7,13 @@ import { Check, CircleCheck, ExternalLink, Trash2, Undo2 } from "lucide-react";
 import { liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
-import { doTexto, soDecimal, soDigitos } from "@/components/propostas/formato";
+import CartaoPagamento from "@/components/propostas/CartaoPagamento";
+import { doTexto, soDecimal } from "@/components/propostas/formato";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
-import { MAXIMO_DE_PARCELAS, totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
+import { pagamentoFoiEscolhido } from "@/lib/pedidos/rascunho/edicao";
+import { totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
 import { ROTULO_DO_FRETE } from "@/lib/propostas/regras";
 
 import ItensDoRascunho, { itemDaTela, itensParaSalvar, precoEmTexto } from "./ItensDoRascunho";
@@ -37,6 +39,10 @@ function formularioDo(rascunho) {
     formaPagamento: rascunho.formaPagamento ?? "",
     condicaoNome: rascunho.condicaoNome ?? "",
     parcelas: String(rascunho.parcelas ?? 1),
+    entradaTipo: rascunho.entradaTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
+    entradaPercentual: Number(rascunho.entradaPercentual) > 0 ? String(rascunho.entradaPercentual).replace(".", ",") : "",
+    entradaValor: precoEmTexto(rascunho.entradaValor) === "0,00" ? "" : precoEmTexto(rascunho.entradaValor),
+    parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais.map((parcela) => ({ entrada: Boolean(parcela.entrada), vencimento: parcela.vencimento ?? "", valor: precoEmTexto(parcela.valor) })) : null,
     ocCliente: rascunho.ocCliente ?? "",
     observacoesNf: rascunho.observacoesNf ?? "",
     observacoesInternas: rascunho.observacoesInternas ?? "",
@@ -51,6 +57,8 @@ function entradaDo(formulario) {
     descontoGeral: doTexto(formulario.descontoGeral) ?? 0,
     frete: doTexto(formulario.frete) ?? 0,
     parcelas: Number(formulario.parcelas) || 1,
+    entradaPercentual: doTexto(formulario.entradaPercentual) ?? 0,
+    entradaValor: doTexto(formulario.entradaValor) ?? 0,
   };
 }
 
@@ -247,41 +255,29 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
         </div>
 
         <div hidden={aba !== "geral"} className="grid gap-4 px-4 pb-4 lg:grid-cols-2">
-          <section aria-label="Pagamento" className="rounded-lg border border-borda">
-            <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
-              Pagamento
-              {edicao && <BolhaDeAjuda variante="inline" texto="Sem forma, sem condição e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo forma, condição ou mais parcelas, elas são refeitas." />}
-            </h3>
-            <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-2">
-              <label>
-                <span className={ROTULO}>Forma</span>
-                <select {...campo("formaPagamento")} className={CAMPO}>
-                  <option value="">{edicao ? "Manter a do Bling" : "Não informada"}</option>
-                  {formas.map((forma) => (
-                    <option key={forma}>{forma}</option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                <span className={ROTULO}>Parcelas</span>
-                <input inputMode="numeric" {...campo("parcelas")} onChange={(evento) => mudar({ parcelas: soDigitos(evento.target.value, 2) })} title={`De 1 a ${MAXIMO_DE_PARCELAS}`} className={`${CAMPO} tabular-nums`} />
-              </label>
-              <label className="sm:col-span-2">
-                <span className={ROTULO}>Condição</span>
-                <select {...campo("condicaoNome")} className={CAMPO}>
-                  <option value="">{edicao ? "Manter a do Bling" : "À vista"}</option>
-                  {/* A condicao gravada que saiu do cadastro continua aparecendo, para nao trocar sozinha. */}
-                  {[...new Set([...condicoes, formulario.condicaoNome].filter(Boolean))].map((nome) => (
-                    <option key={nome}>{nome}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="sm:col-span-2">
-                <span className={ROTULO}>OC do cliente</span>
-                <input {...campo("ocCliente")} maxLength={60} className={CAMPO} />
-              </label>
-            </div>
-          </section>
+          <CartaoPagamento
+            formulario={{ ...formulario, condicaoPagamentoId: formulario.condicaoNome }}
+            condicoes={[...new Set([...condicoes, formulario.condicaoNome].filter(Boolean))].map((nome) => ({ id: nome, nome }))}
+            formas={formas}
+            total={totais.total}
+            editar={!bloqueado}
+            aoMudar={(campoDoPagamento, valor) => mudar({ [campoDoPagamento === "condicaoPagamentoId" ? "condicaoNome" : campoDoPagamento]: valor })}
+            comTextoLivre={false}
+            comResumo={false}
+            semLista={Boolean(edicao) && !pagamentoFoiEscolhido(entradaDo(formulario))}
+            semCondicao={edicao ? "Manter a do Bling" : "Sem condição da lista"}
+            semForma={edicao ? "Manter a do Bling" : "Não informada"}
+            ajuda={
+              edicao
+                ? "Sem forma, sem condição, sem entrada e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo algum deles, elas são refeitas como a lista abaixo."
+                : "As parcelas abaixo são as que vão para o pedido no Bling. A entrada vence hoje; as demais contam de hoje. Em Personalizado você digita cada parcela."
+            }
+          >
+            <label className="sm:col-span-2">
+              <span className={ROTULO}>OC do cliente</span>
+              <input {...campo("ocCliente")} maxLength={60} className={CAMPO} />
+            </label>
+          </CartaoPagamento>
 
           <section aria-label="Frete e desconto" className="rounded-lg border border-borda">
             <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Frete e desconto</h3>

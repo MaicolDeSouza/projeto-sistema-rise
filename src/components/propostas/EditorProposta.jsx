@@ -14,7 +14,7 @@ import { CartaoCondicoesDaProposta, CartaoFrete, CartaoNotasEAnexos, CartaoPagam
 import CartaoCliente, { campo, Rotulo } from "./CartaoCliente";
 import { pacoteSugeridoAcao } from "@/app/frete/acoes";
 import JanelaDeCotacao from "@/components/frete/JanelaDeCotacao";
-import { doTexto, entradaDoFormulario, formularioDaProposta, moeda, totaisDoFormulario } from "./formato";
+import { doTexto, entradaDoFormulario, formularioDaProposta, itensEmNumero, moeda, totaisDoFormulario } from "./formato";
 import ItensDaProposta from "./ItensDaProposta";
 import { AlertaDeContato, SeloDaSituacao } from "./TabelaPropostas";
 import { AnexosDaProposta, JanelaContato, JanelaPedidoDeVenda, JanelaRecusar } from "./JanelasDaProposta";
@@ -45,7 +45,8 @@ export default function EditorProposta({ propostaInicial, transportadoras, condi
   const totais = useMemo(() => totaisDoFormulario(formulario), [formulario]);
   // Marca / Modelo no PDF e uma caixa da proposta (24/11/2026), vinda do cadastro do cliente; antes vinha do padrao.
   const exigeMarcaModelo = Boolean(formulario.mostrarMarcaModelo);
-  const pendencias = pendenciasDoPdf({ clienteNome: formulario.clienteNome || cliente?.nome, itens: formulario.itens, mostrarMarcaModelo: exigeMarcaModelo });
+  const parcelasManuais = Array.isArray(formulario.parcelasManuais) ? formulario.parcelasManuais.map((parcela) => ({ ...parcela, valor: doTexto(parcela.valor) ?? 0 })) : null;
+  const pendencias = pendenciasDoPdf({ clienteNome: formulario.clienteNome || cliente?.nome, itens: formulario.itens, mostrarMarcaModelo: exigeMarcaModelo, parcelasManuais, totais });
   // O cliente ligado deu as condicoes desta proposta: o selo "Condicoes do cadastro" e as exigencias dele.
   const clienteLigado = formulario.clienteId ? cliente : null;
   const doCadastro = Boolean(formulario.condicoesDoClienteId) && formulario.condicoesDoClienteId === formulario.clienteId;
@@ -407,7 +408,7 @@ export default function EditorProposta({ propostaInicial, transportadoras, condi
             certificado={certificado}
             className="h-full"
           />
-          <CartaoPagamento className="h-full" formulario={formulario} condicoes={condicoes} total={totais.total} editar={editar} erros={erros} aoMudar={mudar} />
+          <CartaoPagamento className="h-full" formulario={formulario} condicoes={condicoes} total={totais.total} itens={itensEmNumero(formulario.itens)} editar={editar} erros={erros} aoMudar={mudar} />
           <CartaoFrete className="h-full" formulario={formulario} transportadoras={transportadoras} editar={editar} erros={erros} aoMudar={mudar} aoCotar={abrirCotacao} />
           <CartaoNotasEAnexos
             className="h-full"

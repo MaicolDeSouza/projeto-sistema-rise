@@ -190,7 +190,7 @@ export function parcelasNoNovoTotal(pedidoDoBling, total) {
 
 /** O operador escolheu um pagamento novo na tela? Sem forma, sem condicao e com 1 parcela, valem as parcelas do Bling. */
 export function pagamentoFoiEscolhido(rascunho) {
-  return Boolean(rascunho?.formaPagamento || rascunho?.condicaoNome || Number(rascunho?.parcelas) > 1);
+  return Boolean(rascunho?.formaPagamento || rascunho?.condicaoNome || Number(rascunho?.parcelas) > 1 || Array.isArray(rascunho?.parcelasManuais) || Number(rascunho?.entradaPercentual) > 0 || Number(rascunho?.entradaValor) > 0);
 }
 
 /** Frete que vai no PUT: o original enquanto o operador nao mexeu no campo; mexido, a regra do Rise (so o CIF cobra). */

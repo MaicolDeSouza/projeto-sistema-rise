@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
 import { formaDoBlingPara, parcelasDoPedido } from "@/lib/propostas/pedidoDeVenda";
+import { diferencaDasParcelasManuais } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { criarRascunhoCom, lerCorpoAntes, lerRascunho } from "./banco";
@@ -204,6 +205,10 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
   if (!contato.contatoId) return recusar("Escolha o cliente.");
 
   const total = totalDaEdicao(original, rascunho);
+  // Pagamento personalizado (23/12/2026): o Bling recusa o PUT quando as parcelas nao somam o total.
+  if (Array.isArray(rascunho.parcelasManuais) && (rascunho.parcelasManuais.length === 0 || diferencaDasParcelasManuais(rascunho.parcelasManuais, total) !== 0)) {
+    return recusar("As parcelas do pagamento personalizado não fecham com o total.");
+  }
   let parcelas;
   if (pagamentoFoiEscolhido(rascunho)) {
     const comoProposta = comoPropostaParaOBling(rascunho);

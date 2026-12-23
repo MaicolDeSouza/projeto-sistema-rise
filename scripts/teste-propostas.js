@@ -677,6 +677,27 @@ try {
   const aposReceber = { condicaoNome: "28 dias após o recebimento", formaPagamento: "Transferência", parcelas: 1, entradaPercentual: 0, itens: [{ prazoDiasUteis: 10 }, { prontaEntrega: true }] };
   conferir("recebimento: início = 10 + 5 dias úteis", pedido.inicioDosPrazos(aposReceber, "2026-11-30"), "2026-12-21");
   conferir("recebimento: vence 28 dias depois", pedido.parcelasDoPedido(aposReceber, { total: 405, hoje: "2026-11-30" }).map((p) => [p.dataVencimento, p.observacoes]), [["2027-01-18", "28 dias após o recebimento · Transferência"]]);
+  // Pagamento com as parcelas na tela, "Entrada + parcelas" e Personalizado (pedido do dono em 23/12/2026).
+  conferir("uma parcela só: à vista, 28 dias; não: 30/60, entrada, a combinar", ["À vista", "28 dias", "30/60/90 dias", "50% de entrada + 30 dias", "Entrada + parcelas", "A combinar", null].map((n) => regras.condicaoDeUmaParcela(n)), [true, true, false, false, false, false, false]);
+  conferir("entrada + parcelas não mexe no digitado", regras.planoDaCondicao("Entrada + parcelas"), null);
+  conferir("entrada + parcelas: mensais, mesmo com uma", [regras.diasDasParcelas("Entrada + parcelas", 1), regras.diasDasParcelas("Entrada + parcelas", 2)], [[30], [30, 60]]);
+  conferir(
+    "parcelas da tela: entrada hoje + 2 mensais, centavos na última",
+    regras.parcelasDoPagamento({ condicaoNome: "Entrada + parcelas", parcelas: 2, entradaTipo: "VALOR", entradaValor: 50, total: 150.01, hoje: "2026-12-23" }).map((p) => [p.rotulo, p.vencimento, p.valor]),
+    [["Entrada", "2026-12-23", 50], ["Parcela 1", "2027-01-22", 50.01], ["Parcela 2", "2027-02-21", 50]],
+  );
+  const manuais = regras.conferirParcelasManuais([{ vencimento: "2027-01-15", valor: "60,00" }, { entrada: true, vencimento: "2026-12-23", valor: 40 }, { vencimento: "2027-02-10", valor: "1.050,00" }]);
+  conferir("personalizado: texto com vírgula vira número e a entrada vai na frente", manuais.parcelas?.map((p) => [p.entrada, p.vencimento, p.valor]), [[true, "2026-12-23", 40], [false, "2027-01-15", 60], [false, "2027-02-10", 1050]]);
+  conferir("personalizado: não é lista = não é personalizado", regras.conferirParcelasManuais(null), { parcelas: null, erro: null });
+  conferir("personalizado: sem valor, sem data ou duas entradas recusa", [[{ vencimento: "2027-01-15", valor: "" }], [{ vencimento: "", valor: 10 }], [{ entrada: true, vencimento: "2027-01-15", valor: 1 }, { entrada: true, vencimento: "2027-01-16", valor: 1 }]].map((l) => Boolean(regras.conferirParcelasManuais(l).erro)), [true, true, true]);
+  conferir("personalizado: diferença para o total", [regras.diferencaDasParcelasManuais(manuais.parcelas, 1150), regras.diferencaDasParcelasManuais(manuais.parcelas, 1200), regras.diferencaDasParcelasManuais(null, 10)], [0, -50, 0]);
+  conferir(
+    "personalizado: parcelas do Bling são as digitadas",
+    pedido.parcelasDoPedido({ parcelasManuais: manuais.parcelas, formaPagamento: "PIX" }, { total: 1150, hoje: "2026-12-23", formaId: 7 }).map((p) => [p.dataVencimento, p.valor, p.observacoes, p.formaPagamento.id]),
+    [["2026-12-23", 40, "Entrada", 7], ["2027-01-15", 60, "", 7], ["2027-02-10", 1050, "", 7]],
+  );
+  conferir("personalizado: resumo do PDF lista as parcelas", regras.textoDoPagamento({ parcelasManuais: manuais.parcelas.slice(0, 2), formaPagamento: "PIX" }).replace(/\u00a0/g, " "), "PIX · entrada de R$40,00 em 23/12/2026 · R$60,00 em 15/01/2027");
+  conferir("personalizado que não fecha trava o PDF", regras.pendenciasDoPdf({ clienteNome: "X", itens: [{ nomeInterno: "a", descricaoCliente: "a" }], parcelasManuais: manuais.parcelas, totais: { total: 1000 } }).some((t) => /personalizado/.test(t)), true);
   conferir("sem recebimento conta de hoje", pedido.inicioDosPrazos({ condicaoNome: "28 dias", itens: [{ prazoDiasUteis: 10 }] }, "2026-11-30"), "2026-11-30");
   const formasDoBling = [{ id: 97046, descricao: "Boleto - Moip" }, { id: 800048, descricao: "Cartão Debito/Credito" }, { id: 294946, descricao: "Deposito Bancario/Transferencia" }, { id: 1216567, descricao: "Devolução de mercadorias" }, { id: 92116, descricao: "Dinheiro" }];
   conferir(

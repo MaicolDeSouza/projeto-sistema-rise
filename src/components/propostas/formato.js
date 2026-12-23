@@ -79,6 +79,10 @@ export function formularioDaProposta(proposta) {
     entradaTipo: proposta.entradaTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
     entradaValor: proposta.entradaValor ? paraTexto(proposta.entradaValor) : "",
     pagamentoTexto: proposta.pagamentoTexto ?? "",
+    // Personalizado (23/12/2026): as parcelas digitadas, com o valor em texto; null = pela condicao.
+    parcelasManuais: Array.isArray(proposta.parcelasManuais)
+      ? proposta.parcelasManuais.map((parcela) => ({ entrada: Boolean(parcela.entrada), vencimento: parcela.vencimento ?? "", valor: Number(parcela.valor || 0).toFixed(2).replace(".", ",") }))
+      : null,
     fretePorConta: proposta.fretePorConta ?? "A_COMBINAR",
     transportadoraId: proposta.transportadoraId ?? "",
     frete: proposta.frete ? paraTexto(proposta.frete) : "",

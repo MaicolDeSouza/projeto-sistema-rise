@@ -81,6 +81,15 @@ try {
     conferir("impedimentos: tudo", regras.impedimentosDeConfirmar({ clienteId: null, itens: [] }), ["Escolha o cliente.", "O rascunho não tem itens."]);
     conferir("impedimentos: fora do Bling impede, item sem cadastro no Rise não", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["Sem cadastro no Bling: B."]);
     conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling), []);
+    // Pagamento no molde da proposta (23/12/2026): entrada e Personalizado.
+    const item1 = { produtoId: "p", sku: "S", titulo: "Item", quantidade: 1, precoUnitario: 100, descontoPercentual: 0 };
+    const pago = regras.validarRascunho({ itens: [item1], condicaoNome: "28 dias", parcelas: 3, entradaTipo: "VALOR", entradaValor: 30, parcelasManuais: [{ vencimento: "2027-01-10", valor: "60,00" }, { entrada: true, vencimento: "2026-12-23", valor: "40,00" }] });
+    conferir("personalizado: grava as parcelas, zera condição e entrada", [pago.ok, pago.dados?.condicaoNome, pago.dados?.parcelas, pago.dados?.entradaValor, pago.dados?.parcelasManuais?.map((x) => [x.entrada, x.valor])], [true, null, 1, 0, [[true, 40], [false, 60]]]);
+    conferir("entrada em R$ gravada", regras.validarRascunho({ itens: [item1], parcelas: 2, entradaTipo: "VALOR", entradaValor: 30 }).dados?.entradaValor, 30);
+    conferir("entrada acima de 100% recusa", regras.validarRascunho({ itens: [item1], entradaTipo: "PERCENTUAL", entradaPercentual: 120 }).ok, false);
+    conferir("personalizado que não fecha impede o Confirmar", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [item1], parcelasManuais: [{ vencimento: "2027-01-10", valor: 60 }] }, new Map([["p", true]])), ["As parcelas do pagamento personalizado não fecham com o total."]);
+    conferir("personalizado que fecha não impede", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [item1], parcelasManuais: pago.dados.parcelasManuais }, new Map([["p", true]])), []);
+    conferir("personalizado vai ao corpo do Bling", regras.comoPropostaParaOBling({ numero: 1, itens: [item1], parcelasManuais: pago.dados.parcelasManuais }).parcelasManuais?.length, 2);
 
     const rascunho = { numero: 7, itens, descontoGeral: 5, frete: 12.5, fretePorConta: "CIF", formaPagamento: "Boleto", condicaoNome: "30/60 dias", parcelas: 2, ocCliente: "OC-9", observacoesNf: "Nota", observacoesInternas: "Interna" };
     const corpo = montarCorpoDoPedido(regras.comoPropostaParaOBling(rascunho), { blingContatoId: "55", produtosNoBling: new Map([["a", "1"], ["b", "2"]]), hoje: "2026-12-23", formaId: 9 });

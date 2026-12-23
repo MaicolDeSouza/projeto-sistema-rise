@@ -1,3 +1,4 @@
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { urlDe } from "@/lib/arquivos";
 import { precoEmVigor } from "@/lib/promocoes/regras";
@@ -110,7 +111,7 @@ export async function lerRascunho(numeroDoRascunho) {
   });
   // O pedido lido do Bling (`corpoAntes`) tem dado pessoal do contato e nunca sai daqui: quem salva le por `lerCorpoAntes`.
   const { corpoAntes, ...semCorpo } = rascunho;
-  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), frete: numero(rascunho.frete) };
+  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), frete: numero(rascunho.frete), entradaPercentual: numero(rascunho.entradaPercentual), entradaValor: numero(rascunho.entradaValor), parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null };
   const edicao = rascunho.editaBlingId
     ? { pedidoId: rascunho.editaPedidoId, venda: rascunho.editaDaVenda, blingId: rascunho.editaBlingId, totalAntes: numero(corpoAntes?.total), salva: Boolean(rascunho.blingPedidoId), desfeitoEm: rascunho.desfeitoEm }
     : null;
@@ -127,9 +128,9 @@ export async function lerCorpoAntes(numeroDoRascunho) {
 export async function salvarRascunho(numeroDoRascunho, entrada) {
   const conferido = validarRascunho(entrada);
   if (!conferido.ok) return { ok: false, erro: conferido.erros[0].texto, erros: conferido.erros };
-  const { clienteId, ...dados } = conferido.dados;
+  const { clienteId, parcelasManuais, ...dados } = conferido.dados;
   if (clienteId && !(await prisma.cliente.findUnique({ where: { id: clienteId }, select: { id: true } }))) return { ok: false, erro: "Cliente não encontrado." };
-  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId } });
+  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId, parcelasManuais: parcelasManuais ?? Prisma.DbNull } });
   if (gravado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
   return { ok: true };
 }

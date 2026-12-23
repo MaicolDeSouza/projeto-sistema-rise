@@ -3139,6 +3139,12 @@ model RascunhoDeVenda {
   formaPagamento String?
   condicaoNome   String?
   parcelas       Int     @default(1)
+  /// A entrada, como na proposta (23/12/2026): em % ou em R$, vale a do tipo.
+  entradaTipo       String  @default("PERCENTUAL")
+  entradaPercentual Decimal @default(0) @db.Decimal(5, 2)
+  entradaValor      Decimal @default(0) @db.Decimal(12, 2)
+  /// Pagamento "Personalizado": [{ entrada, vencimento, valor }] digitadas a mao. Nulo = pela condicao.
+  parcelasManuais   Json?
 
   ocCliente           String?
   observacoesNf       String?
@@ -3497,6 +3503,8 @@ model PropostaParaCliente {
   /// A entrada em % (entradaPercentual) ou em R$ (entradaValor); vale a do tipo (pedido do dono em 17/11/2026).
   entradaTipo         String             @default("PERCENTUAL")
   entradaValor        Decimal            @default(0) @db.Decimal(12, 2)
+  /// Pagamento "Personalizado" (23/12/2026): [{ entrada, vencimento, valor }] digitadas a mao. Nulo = pela condicao.
+  parcelasManuais     Json?
 
   fretePorConta            FreteDaProposta @default(A_COMBINAR)
   transportadoraId         String?

@@ -1,4 +1,4 @@
-import { lerDesconto, SITUACOES, UNIDADES_DA_PROPOSTA, TEXTO_DO_FRETE, MOTIVOS_DE_RECUSA } from "@/lib/propostas/regras";
+import { conferirParcelasManuais, lerDesconto, SITUACOES, UNIDADES_DA_PROPOSTA, TEXTO_DO_FRETE, MOTIVOS_DE_RECUSA } from "@/lib/propostas/regras";
 
 /**
  * Confere e converte o que a tela da proposta manda ao Salvar. Os campos chegam como texto (o operador digita "10,50"):
@@ -98,6 +98,17 @@ export function conferirProposta(entrada = {}) {
   dados.entradaPercentual =
     dados.entradaTipo === "PERCENTUAL" ? (conferirNumero(erros, "entradaPercentual", entrada.entradaPercentual, { maximo: 100, mensagem: "Entrada de 0 a 100%." }) ?? 0) : 0;
   dados.entradaValor = dados.entradaTipo === "VALOR" ? (conferirNumero(erros, "entradaPercentual", entrada.entradaValor, { mensagem: "Entrada inválida." }) ?? 0) : 0;
+  // Personalizado (23/12/2026): as parcelas digitadas valem no lugar da condicao da lista, das parcelas e da entrada.
+  const manuais = conferirParcelasManuais(entrada.parcelasManuais);
+  if (manuais.erro) erros.parcelasManuais = manuais.erro;
+  dados.parcelasManuais = manuais.parcelas;
+  if (manuais.parcelas) {
+    dados.condicaoPagamentoId = null;
+    dados.parcelas = Math.max(1, manuais.parcelas.filter((parcela) => !parcela.entrada).length);
+    dados.entradaTipo = "PERCENTUAL";
+    dados.entradaPercentual = 0;
+    dados.entradaValor = 0;
+  }
   dados.pagamentoTexto = texto(entrada.pagamentoTexto, 2000);
 
   dados.fretePorConta = TEXTO_DO_FRETE[entrada.fretePorConta] ? entrada.fretePorConta : "A_COMBINAR";

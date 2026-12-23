@@ -369,7 +369,7 @@ export default function ItensDoRascunho({ itens, aoMudar, bloqueado, erros = {} 
                         onChange={(evento) => mudarItem(item.chave, { quantidade: soDigitos(evento.target.value, 5) })}
                         aria-label={`Quantidade de ${nome}`}
                         title={poucoEstoque ? `Só ${item.estoque} em estoque` : item.estoque === null || item.estoque === undefined ? undefined : `${item.estoque} em estoque`}
-                        className={`${CELULA} tabular-nums ${poucoEstoque ? "border-amber-400 bg-amber-50" : ""}`}
+                        className={`${CELULA} tabular-nums ${poucoEstoque ? "border-rose-500 bg-rose-50 font-semibold text-rose-700" : ""}`}
                       />
                     </td>
                     <td className={td}>

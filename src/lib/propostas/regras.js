@@ -323,7 +323,8 @@ const semAcentoMinusculo = (texto) =>
  */
 export function planoDaCondicao(nome) {
   const texto = semAcentoMinusculo(nome).trim();
-  if (!texto || /combinar/.test(texto)) return null;
+  // "Entrada + parcelas" (23/12/2026) nao diz quantas nem quanto: fica o que o operador digitou.
+  if (!texto || /combinar/.test(texto) || /entrada\s*\+\s*parcelas/.test(texto)) return null;
   const entrada = texto.match(/(\d+(?:[.,]\d+)?)\s*%\s*de\s+entrada/);
   const vezes = texto.match(/(\d+)\s*x\b/);
   const prazos = texto.match(/\d+(?:\s*\/\s*\d+)+/);
@@ -347,6 +348,112 @@ export function valoresDoPagamento({ total, parcelas, entradaPercentual, entrada
   return { entrada: entrada / 100, restante: restante / 100, parcela: Math.round(restante / vezes) / 100, parcelas: vezes };
 }
 
+/**
+ * "Entrada + parcelas" (condicao criada a pedido do dono em 23/12/2026): o operador diz a entrada e quantas parcelas; o
+ * nome nao traz prazo nenhum, entao as parcelas sao mensais a partir de 30 dias (mesmo com uma so).
+ */
+export const ehEntradaMaisParcelas = (nome) => /entrada\s*\+\s*parcelas/.test(semAcentoMinusculo(nome));
+
+/**
+ * Condicao de UMA parcela so ("A vista", "28 dias", "Antecipado"): a tela trava o campo Parcelas em 1 e esconde a Entrada
+ * (pedido do dono em 23/12/2026). Com entrada no nome ("50% de entrada + 30 dias"), "A combinar" ou sem condicao, nao trava.
+ */
+export function condicaoDeUmaParcela(nome) {
+  if (ehEntradaMaisParcelas(nome)) return false;
+  const plano = planoDaCondicao(nome);
+  return Boolean(plano) && plano.parcelas === 1 && plano.entradaPercentual === 0;
+}
+
+/**
+ * Os dias de cada parcela, contados de hoje (a condicao conta da emissao da NF, que sai junto do pedido): "28 dias" = [28],
+ * "30/60/90 dias" = [30, 60, 90], "3x" = [30, 60, 90] (mensal), "A vista"/"Antecipado"/sem condicao = [0]. Com N parcelas na
+ * proposta e a condicao sem prazos, N mensais. Mora aqui (e nao em pedidoDeVenda.js, que le o banco) porque a tela tambem
+ * mostra as parcelas (23/12/2026).
+ */
+export function diasDasParcelas(condicaoNome, parcelas = 1) {
+  const texto = semAcentoMinusculo(condicaoNome);
+  // So o numero colado em "dias": "50% de entrada + 30 dias" e [30], nao [50].
+  const prazos = texto.match(/(\d+(?:\s*\/\s*\d+)*)\s*dias?\b/);
+  if (prazos) return prazos[1].split("/").map((dia) => Number(dia.trim()));
+  const vezes = Number(texto.match(/(\d+)\s*x\b/)?.[1] ?? parcelas) || 1;
+  if (vezes <= 1 && !ehEntradaMaisParcelas(condicaoNome)) return [0];
+  return Array.from({ length: Math.min(Math.max(vezes, 1), 48) }, (_, indice) => 30 * (indice + 1));
+}
+
+/** Soma dias uteis (segunda a sexta; feriado nao conta) a uma data AAAA-MM-DD. */
+export function somarDiasUteis(data, dias) {
+  let atual = data;
+  let faltam = Math.max(0, Math.floor(Number(dias) || 0));
+  while (faltam > 0) {
+    atual = somarDias(atual, 1);
+    const semana = new Date(`${atual}T12:00:00Z`).getUTCDay();
+    if (semana !== 0 && semana !== 6) faltam -= 1;
+  }
+  return atual;
+}
+
+/** Dias uteis que o cliente leva para dar o aceite depois de receber (OC da FIESC/SENAI, item 10: ate 5). */
+const DIAS_UTEIS_DO_ACEITE = 5;
+
+/**
+ * De onde os prazos contam. "28 dias apos o recebimento" (pedido do dono em 30/11/2026, a OC 2822 do SENAI conta do
+ * recebimento e aceite da mercadoria): da entrega estimada = hoje + o maior prazo dos itens + 5 dias uteis de aceite. As
+ * outras condicoes contam da emissao da NF, que sai junto do pedido (hoje).
+ */
+export function inicioDosPrazos(proposta, hoje = hojeEmSaoPaulo()) {
+  if (!/receb|entrega|aceite/.test(semAcentoMinusculo(proposta.condicaoNome))) return hoje;
+  const prazo = Math.max(0, ...(proposta.itens ?? []).map((item) => (item.prontaEntrega ? 0 : Number(item.prazoDiasUteis) || 0)));
+  return somarDiasUteis(hoje, prazo + DIAS_UTEIS_DO_ACEITE);
+}
+
+export const MAXIMO_DE_PARCELAS_MANUAIS = 48;
+
+/**
+ * As parcelas digitadas a mao do pagamento "Personalizado" (pedido do dono em 23/12/2026), conferidas: no maximo uma
+ * entrada, que vai na frente; cada linha com data AAAA-MM-DD e valor maior que zero. `null` na entrada = nao e personalizado.
+ */
+export function conferirParcelasManuais(lista) {
+  if (!Array.isArray(lista)) return { parcelas: null, erro: null };
+  if (lista.length > MAXIMO_DE_PARCELAS_MANUAIS) return { parcelas: null, erro: `No máximo ${MAXIMO_DE_PARCELAS_MANUAIS} parcelas.` };
+  // O valor vem da tela como texto ("40,00") ou ja como numero (MCP, banco).
+  const emNumero = (valor) => (typeof valor === "string" && valor.includes(",") ? Number(valor.replace(/\./g, "").replace(",", ".")) : Number(valor));
+  const parcelas = lista.map((linha) => ({ entrada: Boolean(linha?.entrada), vencimento: String(linha?.vencimento ?? "").slice(0, 10), valor: centavos(emNumero(linha?.valor)) / 100 }));
+  if (parcelas.filter((parcela) => parcela.entrada).length > 1) return { parcelas: null, erro: "Só uma entrada." };
+  const invalida = parcelas.find((parcela) => !/^\d{4}-\d{2}-\d{2}$/.test(parcela.vencimento) || Number.isNaN(Date.parse(`${parcela.vencimento}T12:00:00Z`)) || !(parcela.valor > 0));
+  if (invalida) return { parcelas: null, erro: "Toda parcela precisa de vencimento e de valor maior que zero." };
+  return { parcelas: [...parcelas.filter((parcela) => parcela.entrada), ...parcelas.filter((parcela) => !parcela.entrada)], erro: null };
+}
+
+/** Quanto a soma das parcelas manuais passa (positivo) ou falta (negativo) do total, em reais; 0 quando nao e personalizado. */
+export function diferencaDasParcelasManuais(parcelasManuais, total) {
+  if (!Array.isArray(parcelasManuais)) return 0;
+  return (parcelasManuais.reduce((soma, parcela) => soma + centavos(parcela?.valor), 0) - centavos(total)) / 100;
+}
+
+/**
+ * As parcelas do pagamento, uma por linha, como a tela mostra e o pedido do Bling recebe: [{ entrada, rotulo, vencimento,
+ * valor }]. Personalizado: as digitadas, como estao. Pela condicao: a entrada (quando ha) vence hoje e o resto se divide
+ * pelos prazos, em centavos, com a diferenca na ultima (a soma tem de bater com o total). `inicio` = de onde os prazos contam.
+ */
+export function parcelasDoPagamento({ condicaoNome, parcelas, entradaTipo = "PERCENTUAL", entradaPercentual = 0, entradaValor = 0, parcelasManuais = null, total, hoje = hojeEmSaoPaulo(), inicio = hoje }) {
+  const rotular = (lista) => {
+    let numero = 0;
+    return lista.map((parcela) => ({ ...parcela, rotulo: parcela.entrada ? "Entrada" : `Parcela ${(numero += 1)}` }));
+  };
+  if (Array.isArray(parcelasManuais)) return rotular(parcelasManuais.map((parcela) => ({ entrada: Boolean(parcela.entrada), vencimento: parcela.vencimento, valor: centavos(parcela.valor) / 100 })));
+  const dias = diasDasParcelas(condicaoNome, parcelas);
+  const valores = valoresDoPagamento({ total, parcelas: dias.length, entradaPercentual, entradaTipo, entradaValor });
+  const lista = [];
+  if (valores.entrada > 0) lista.push({ entrada: true, vencimento: hoje, valor: valores.entrada });
+  let restante = centavos(valores.restante);
+  dias.forEach((dia, indice) => {
+    const valor = indice === dias.length - 1 ? restante : centavos(valores.parcela);
+    restante -= valor;
+    lista.push({ entrada: false, vencimento: somarDias(inicio, dia), valor: valor / 100 });
+  });
+  return rotular(lista.filter((parcela) => parcela.valor > 0));
+}
+
 const emReais = formatoDeMoeda();
 
 /**
@@ -354,7 +461,14 @@ const emReais = formatoDeMoeda();
  * total (`total` ou `totais.total` da proposta lida), os valores em reais entram (17/11/2026); sem ele, so "3x".
  */
 // `formaNaLinhaDeBaixo` (faixa do PDF, pedido do dono em 17/11/2026): a forma sai numa linha propria, "Método: Transferência".
-export function textoDoPagamento({ condicaoNome, formaPagamento, parcelas, entradaPercentual, entradaTipo = "PERCENTUAL", entradaValor = 0, pagamentoTexto, total, totais, formaNaLinhaDeBaixo = false }) {
+export function textoDoPagamento({ condicaoNome, formaPagamento, parcelas, entradaPercentual, entradaTipo = "PERCENTUAL", entradaValor = 0, parcelasManuais = null, pagamentoTexto, total, totais, formaNaLinhaDeBaixo = false }) {
+  // Personalizado (23/12/2026): o resumo e a lista das parcelas digitadas, "entrada de R$40,00 em 23/12/2026 · R$60,00 em 15/01/2027".
+  if (Array.isArray(parcelasManuais)) {
+    const dia = (data) => String(data ?? "").split("-").reverse().join("/");
+    const linhas = parcelasManuais.map((parcela) => `${parcela.entrada ? "entrada de " : ""}${emReais.format(Number(parcela.valor) || 0)} em ${dia(parcela.vencimento)}`);
+    const resumoManual = [formaPagamento && !formaNaLinhaDeBaixo ? formaPagamento : "", ...linhas].filter(Boolean).join(" · ");
+    return [resumoManual, formaPagamento && formaNaLinhaDeBaixo ? `Método: ${formaPagamento}` : "", String(pagamentoTexto ?? "").trim()].filter(Boolean).join("\n");
+  }
   const partes = [];
   const valorTotal = Number(total ?? totais?.total);
   const valores = Number.isFinite(valorTotal) && valorTotal > 0 ? valoresDoPagamento({ total: valorTotal, parcelas, entradaPercentual, entradaTipo, entradaValor }) : null;
@@ -378,10 +492,12 @@ export function textoDoPagamento({ condicaoNome, formaPagamento, parcelas, entra
 }
 
 /** O que falta para gerar o PDF: item sem nome (nem do Rise nem do cliente) e proposta sem item (o motivo do botao). */
-export function pendenciasDoPdf({ clienteNome, itens = [], mostrarMarcaModelo = false }) {
+export function pendenciasDoPdf({ clienteNome, itens = [], mostrarMarcaModelo = false, parcelasManuais = null, totais = null }) {
   const pendencias = [];
   if (!String(clienteNome ?? "").trim()) pendencias.push("Informe o cliente.");
   if (itens.length === 0) pendencias.push("Inclua ao menos um item.");
+  // Pagamento personalizado (23/12/2026): parcelas que nao fecham com o total sairiam erradas no PDF.
+  if (Array.isArray(parcelasManuais) && totais && (parcelasManuais.length === 0 || diferencaDasParcelasManuais(parcelasManuais, totais.total) !== 0)) pendencias.push("As parcelas do pagamento personalizado não fecham com o total.");
   const semNome = itens.filter((item) => !nomeDoItemParaOCliente(item)).length;
   if (semNome) pendencias.push(`${semNome} item(ns) sem o produto.`);
   // A proposta mostra Marca / Modelo (SENAI, 13/11/2026; desde 24/11/2026 a caixa e da proposta, vinda do cadastro do
