@@ -980,6 +980,18 @@ o Docker Desktop travava ao abrir e o sistema ficava sem banco.
 - `GET /canais-venda` (**`/lojas` dá 404**), `GET /produtos/lojas` (o campo `codigo` guarda
   o `MLB...`), `GET /produtos?codigo=<sku>`, `GET /depositos`.
   **`GET /integracoes` dá 403** com os escopos atuais.
+- **Alterar um pedido de venda (`PUT /pedidos/vendas/{id}`), MEDIDO em 23/12/2026** com o ok do dono, num pedido de teste só
+  com o ZZ-TESTE-BLING (18566, criado, alterado, cancelado e apagado; nada ficou). O `PUT` **substitui o pedido inteiro**: o
+  que não vai no corpo volta ao vazio (OC, observações, desconto e frete sumiram quando não foram mandados). Corpo só com um
+  campo é recusado (400, "Insira ao menos um item na vendas."). Item **com o `id`** que o GET devolveu é mantido (mesmo id);
+  item **sem `id`** é apagado e recriado com id novo (a resposta traz `novosItens`). As parcelas são sempre recriadas (ids
+  novos) e têm de somar o total, senão 400 ("O somatório do valor das parcelas difere do total da venda"); sem `parcelas` o
+  Bling cria uma à vista no dia. O `valor` do item volta já com o desconto (mandado 1,50 com 10%, lido 1,35). Trocar o
+  `contato` é aceito. Número, situação e data não mudam. **Pedido Cancelado também aceita o PUT** (o Bling não barra; se o
+  Rise quiser barrar, a regra é dele). Situação: `PATCH /pedidos/vendas/{id}/situacoes/{idSituacao}` → 204 (6 Em aberto, 9
+  Atendido, 12 Cancelado, 15 Em andamento, 21 Em digitação, 24 Verificado). `DELETE /pedidos/vendas/{id}` → 204 e o GET
+  passa a 404; o saldo do produto ficou igual (6). **Não medido:** o PUT num pedido Atendido ou com nota fiscal emitida, e
+  num pedido que veio de loja (ML/LI).
 - **Desde 10/10/2026 o canal do ML do Rise é o `206326819` ("Rise_ML")**, uma integração do ML que o dono
   criou no Bling só para o Rise (`LOJA_ML_NO_BLING` em `canaisDeVenda/ml/bling.js` e `BLING_CANAL_ML_ID` no
   `.env`). O antigo **`203593931` ("ML_4h")** continua ativo com os anúncios de antes: medido no mesmo dia, 833
