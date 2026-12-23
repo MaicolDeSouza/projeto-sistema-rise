@@ -200,10 +200,13 @@ async function cinzaDoRecorte(png, caixa) {
 
 // "#N" na lateral (pedido do dono em 21/12/2026: o numero da venda do Rise num lado da etiqueta de envio). Letra de ate
 // 5 mm; abaixo de 2 mm nao vale a pena (o leitor humano nao le), e a etiqueta sai sem o numero em vez de cobrir o desenho.
-const LATERAL_MAXIMA = 40;
+// 23/12/2026: com 40 e o texto centrado na margem, a termica cortou o alto dos numeros (o lado virado para a borda do
+// papel). Agora a letra e menor e encosta no desenho, deixando 1,5 mm livres na borda, onde a impressora nao garante o ponto.
+const LATERAL_MAXIMA = 32;
 const LATERAL_MINIMA = 16;
-// Folga entre o texto e a borda do papel, e entre o texto e o desenho da etiqueta.
-const FOLGA_DA_LATERAL = 4;
+// Folga entre o texto e a borda do papel (12 = 1,5 mm) e entre o texto e o desenho da etiqueta.
+const FOLGA_DA_BORDA = 12;
+const FOLGA_DO_DESENHO = 3;
 
 /** Colunas em branco de cada lado do desenho (a margem que a etiqueta deixa no papel). */
 function margensLivres(cinza, largura, altura, corte = CORTE_DE_PRETO) {
@@ -231,20 +234,23 @@ export async function comTextoNaLateral(cinza, largura, altura, texto) {
   const margens = margensLivres(cinza, largura, altura);
   if (!margens) return { cinza, lado: null };
   const { esquerda, direita } = margens;
-  const lado = esquerda - FOLGA_DA_LATERAL * 2 >= LATERAL_MINIMA * 0.73 ? "esquerda" : direita - FOLGA_DA_LATERAL * 2 >= LATERAL_MINIMA * 0.73 ? "direita" : null;
+  const livre = (m) => m - FOLGA_DA_BORDA - FOLGA_DO_DESENHO;
+  const lado = livre(esquerda) >= LATERAL_MINIMA * 0.73 ? "esquerda" : livre(direita) >= LATERAL_MINIMA * 0.73 ? "direita" : null;
   if (!lado) return { cinza, lado: null };
   const margem = lado === "esquerda" ? esquerda : direita;
+  const espaco = livre(margem);
 
   // A altura da letra (maiuscula/numero) cabe na margem; o comprimento, na altura da etiqueta.
-  let tamanho = Math.min(LATERAL_MAXIMA, Math.floor((margem - FOLGA_DA_LATERAL * 2) / 0.73));
+  let tamanho = Math.min(LATERAL_MAXIMA, Math.floor(espaco / 0.73));
   let letra = await contornoEmNegrito(limpo, tamanho);
-  while (tamanho > LATERAL_MINIMA && (letra.altura > margem - FOLGA_DA_LATERAL * 2 || letra.largura > altura - 80)) {
+  while (tamanho > LATERAL_MINIMA && (letra.altura > espaco || letra.largura > altura - 80)) {
     tamanho -= 1;
     letra = await contornoEmNegrito(limpo, tamanho);
   }
-  if (letra.altura > margem - FOLGA_DA_LATERAL * 2) return { cinza, lado: null };
+  if (letra.altura > espaco) return { cinza, lado: null };
 
-  const centroX = lado === "esquerda" ? margem / 2 : largura - margem / 2;
+  // Encostado no desenho (para dentro), nao no meio da margem: a borda do papel fica livre.
+  const centroX = lado === "esquerda" ? margem - FOLGA_DO_DESENHO - letra.altura / 2 : largura - margem + FOLGA_DO_DESENHO + letra.altura / 2;
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${largura}" height="${altura}" viewBox="0 0 ${largura} ${altura}">` +
     `<rect width="100%" height="100%" fill="#fff"/>` +
