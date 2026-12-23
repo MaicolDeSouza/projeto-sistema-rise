@@ -3144,6 +3144,16 @@ model RascunhoDeVenda {
   observacoesNf       String?
   observacoesInternas String?
 
+  /// Edicao de uma venda do Bling (entrega 2, 23/12/2026): a venda do Rise e o pedido do Bling que este rascunho altera.
+  /// Com `blingPedidoId` preenchido a alteracao ja foi salva no Bling; `desfeitoEm` = o Desfazer devolveu o pedido de antes.
+  editaPedidoId String?
+  editaDaVenda  Int?
+  editaBlingId  String?
+  /// O pedido como o GET do Bling devolveu ao abrir a edicao: base do PUT (que substitui o pedido inteiro) e do Desfazer.
+  /// Tem dado pessoal do contato: nunca vai a tela.
+  corpoAntes    Json?
+  desfeitoEm    DateTime?
+
   /// Marca do "Confirmar venda" em curso (clique duplo nao cria dois pedidos); com `blingPedidoId`, ja virou venda.
   confirmandoEm DateTime?
   blingPedidoId String?
@@ -3155,6 +3165,7 @@ model RascunhoDeVenda {
   atualizadoEm DateTime @updatedAt
 
   @@index([blingPedidoId])
+  @@index([editaPedidoId])
 }
 
 model ItemDoPedidoDeVenda {

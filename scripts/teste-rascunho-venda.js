@@ -32,6 +32,7 @@ async function limpar() {
   // A venda que o Confirmar criou nao tem marca ZZ: sai pelo id guardado no rascunho, ANTES de o rascunho sair.
   const criadas = (await prisma.rascunhoDeVenda.findMany({ where: { criadoPor: "zz-rv", pedidoId: { not: null } }, select: { pedidoId: true } })).map((r) => r.pedidoId);
   await prisma.rascunhoDeVenda.deleteMany({ where: { criadoPor: "zz-rv" } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { origem: "BLING", idExterno: "20000007001" } });
   await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ numero: { startsWith: "ZZ-RV-" } }, { id: { in: criadas } }] } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-RV-" } } });
   await prisma.cliente.deleteMany({ where: { nome: "ZZ RV Cliente" } });
@@ -207,6 +208,120 @@ try {
     conferir("sem leitura na hora: o rascunho fica sem a venda e nada se desfaz", [confirmado.pedidoId, confirmado.blingPedidoId], [null, certo.blingPedidoId]);
   }
   console.log(`      (leitura logo depois do envio: ${certo.pedidoId ? "trouxe a venda" : "não trouxe; o worker traria"})`);
+
+  // -------------------------------------------------------------------------
+  console.log("\nEditar a venda do Bling");
+  const edicao = await import("../src/lib/pedidos/rascunho/edicao.js");
+  const { abrirEdicao, conferirEdicao, salvarEdicaoNoBling, desfazerEdicao, ultimaEdicaoDaVenda } = await import("../src/lib/pedidos/rascunho/editar.js");
+  const { aplicarPedidoLido } = await import("../src/lib/pedidos/banco.js");
+  const { lerPedidoDaOrigem } = await import("../src/lib/pedidos/leitura.js");
+  const ID = 20000007001;
+  // O pedido como o GET do Bling devolve (formato medido em 23/12/2026): valor do item ja com o desconto, ids e vazios.
+  const pedidoNoBling = () => ({
+    id: ID, numero: 7001, numeroLoja: "", data: "2026-12-20", dataSaida: "0000-00-00", dataPrevista: "2026-12-28", totalProdutos: 67, total: 80,
+    contato: { id: 17000000901, nome: "ZZ RV Cliente", tipoPessoa: "F", numeroDocumento: "" }, situacao: { id: 6, valor: 0 }, loja: { id: 0 }, numeroPedidoCompra: "OC-1",
+    outrasDespesas: 0, observacoes: "Obs da nota", observacoesInternas: "Interna", desconto: { valor: 2, unidade: "REAL" }, categoria: { id: 0 }, notaFiscal: { id: 0 },
+    itens: [
+      { id: 501, codigo: "ZZ-RV-A", unidade: "PC", quantidade: 4, desconto: 0, valor: 10, aliquotaIPI: 0, descricao: "Produto A", descricaoDetalhada: "", produto: { id: 15000009101 }, comissao: { base: 0, aliquota: 0, valor: 0 } },
+      { id: 502, codigo: "ZZ-RV-B", unidade: "UN", quantidade: 1, desconto: 10, valor: 27, aliquotaIPI: 0, descricao: "Produto B", descricaoDetalhada: "", produto: { id: 15000009102 }, comissao: { base: 0, aliquota: 0, valor: 0 } },
+    ],
+    parcelas: [
+      { id: 901, dataVencimento: "2027-01-20", valor: 40, observacoes: "", formaPagamento: { id: 77 } },
+      { id: 902, dataVencimento: "2027-02-20", valor: 40, observacoes: "", formaPagamento: { id: 77 } },
+    ],
+    transporte: { fretePorConta: 0, frete: 15, quantidadeVolumes: 1, pesoBruto: 0, prazoEntrega: 0, contato: { id: 0, nome: "" }, etiqueta: { nome: "", endereco: "" }, volumes: [] },
+    vendedor: { id: 0 }, intermediador: { cnpj: "", nomeUsuario: "" }, taxas: { taxaComissao: 0, custoFrete: 0, valorBase: 0 },
+  });
+
+  const lidoDoBling = edicao.rascunhoDoPedidoDoBling(pedidoNoBling(), [{ id: A.id, sku: "ZZ-RV-A", tituloBase: "PRODUTO ZZ-RV-A", blingId: "15000009101" }]);
+  conferir("pedido do Bling vira rascunho: preço cheio, desconto %, linha do Bling e produto do Rise", lidoDoBling.itens.map((i) => [i.idNoBling, i.produtoId === A.id, i.sku, i.quantidade, i.precoUnitario, i.descontoPercentual]), [["501", true, "ZZ-RV-A", 4, 10, 0], ["502", false, "ZZ-RV-B", 1, 30, 10]]);
+  conferir("pedido do Bling vira rascunho: desconto, frete e textos", [lidoDoBling.descontoGeral, lidoDoBling.fretePorConta, lidoDoBling.frete, lidoDoBling.ocCliente, lidoDoBling.observacoesNf, lidoDoBling.observacoesInternas], [2, "CIF", 15, "OC-1", "Obs da nota", "Interna"]);
+  conferir("frete do Bling: FOB, retira e sem valor", [edicao.freteDoBling({ transporte: { fretePorConta: 1, frete: 9 } }), edicao.freteDoBling({ transporte: { fretePorConta: 9 } }), edicao.freteDoBling({ transporte: { fretePorConta: 0, frete: 0 } })], [{ fretePorConta: "FOB", frete: 9 }, { fretePorConta: "RETIRA", frete: 0 }, { fretePorConta: "A_COMBINAR", frete: 0 }]);
+  conferir("parcelas no novo total: proporção e centavos na última", edicao.parcelasNoNovoTotal(pedidoNoBling(), 100.01).map((p) => [p.dataVencimento, p.valor, p.formaPagamento?.id]), [["2027-01-20", 50.01, 77], ["2027-02-20", 50, 77]].map(([d, v, f], i) => [d, i === 0 ? 50.01 : 50, f]));
+  const semMudar = edicao.corpoDaEdicao(pedidoNoBling(), { ...lidoDoBling, parcelas: 1 }, { contatoId: 17000000901, parcelas: edicao.parcelasNoNovoTotal(pedidoNoBling(), 80) });
+  conferir("corpo sem mudança: mantém id, unidade e preço cheio; vazios do GET ficam de fora", [semMudar.itens.map((i) => [i.id, i.unidade, i.quantidade, i.valor, i.desconto]), semMudar.dataPrevista, semMudar.data, "dataSaida" in semMudar, "loja" in semMudar, "vendedor" in semMudar, semMudar.transporte, semMudar.desconto, semMudar.numeroPedidoCompra], [[[501, "PC", 4, 10, 0], [502, "UN", 1, 30, 10]], "2026-12-28", "2026-12-20", false, false, false, { fretePorConta: 0, frete: 15, quantidadeVolumes: 1, pesoBruto: 0, prazoEntrega: 0, volumes: [] }, { valor: 2, unidade: "REAL" }, "OC-1"]);
+  conferir("impede editar: venda de loja, cancelada, com nota, enviada", [
+    edicao.impedimentosDeEditar({ canal: "MERCADO_LIVRE", origem: "MERCADO_LIVRE", status: "PAGO" }).length,
+    edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "CANCELADO" }),
+    edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "PAGO", nf: { numero: "12" } }),
+    edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "ENVIADO", statusDoEnvio: "POSTADO" }),
+    edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "PAGO", statusDoEnvio: "SEM_ENVIO", nf: null }),
+  ], [1, ["A venda está cancelada."], ["A venda já tem nota fiscal."], ["A venda já foi enviada."], []]);
+
+  const falsoDaEdicao = (opcoes = {}) => {
+    const falso = novoFalso({ pedidosDeVenda: [pedidoNoBling()], ...opcoes });
+    return falso;
+  };
+  const puts = (falso) => falso.chamadas.filter((c) => c.metodo === "PUT" && c.caminho === `/pedidos/vendas/${ID}`).length;
+  const falsoE = falsoDaEdicao();
+  const vendaDoBling = await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoE }));
+  conferir("a venda do Bling entrou no Rise", Boolean(vendaDoBling?.id), true);
+  conferir("venda de loja não abre edição", /Clonar venda/.test((await abrirEdicao(venda.id, { quem: "zz-rv", bling: falsoE })).erro ?? ""), true);
+
+  const aberta = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE });
+  const naTela = await banco.lerRascunho(aberta.numero);
+  conferir("Editar venda abre o rascunho com o pedido do Bling", [aberta.ok, naTela.edicao?.pedidoId, naTela.edicao?.blingId, naTela.edicao?.totalAntes, naTela.edicao?.salva, naTela.cliente?.nome, naTela.itens.map((i) => [i.sku, i.quantidade, i.precoUnitario, i.descontoPercentual, Boolean(i.idNoBling)]), naTela.totais.total, "corpoAntes" in naTela], [true, vendaDoBling.id, String(ID), 80, false, "ZZ RV Cliente", [["ZZ-RV-A", 4, 10, 0, true], ["ZZ-RV-B", 1, 30, 10, true]], 80, false]);
+  conferir("Editar venda de novo volta à mesma edição", [(await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE })).numero, aberta.numero], [aberta.numero, aberta.numero]);
+  conferir("a edição aberta aparece nos Rascunhos como edição da venda", meus(await banco.listarRascunhos()).find((r) => r.numero === aberta.numero)?.editaPedidoId, vendaDoBling.id);
+
+  // Muda a quantidade do A, tira o B e poe o SB? Nao: o SB nao tem Bling. Muda o A e mantem o B.
+  const paraSalvar = (r, mudancas = {}) => ({ clienteId: r.clienteId, itens: r.itens.map(({ idNoBling, produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem }) => ({ idNoBling, produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem })), descontoGeral: r.descontoGeral, frete: r.frete, fretePorConta: r.fretePorConta, parcelas: 1, ocCliente: r.ocCliente, observacoesNf: r.observacoesNf, observacoesInternas: r.observacoesInternas, ...mudancas });
+  const mudado = paraSalvar(naTela);
+  mudado.itens[0].quantidade = 6;
+  mudado.observacoesNf = "Obs nova";
+  conferir("salvar o rascunho da edição guarda a linha do Bling", [(await banco.salvarRascunho(aberta.numero, mudado)).ok, (await banco.lerRascunho(aberta.numero)).itens.map((i) => i.idNoBling)], [true, ["501", "502"]]);
+  const janela = await conferirEdicao(aberta.numero);
+  conferir("janela: total de antes e o novo, pagamento mantido, sem impedimento", [janela.impedimentos, janela.resumo.totalAntes, janela.resumo.total, janela.resumo.pagamento, janela.resumo.venda], [[], 80, 100, "mantido", (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { numeroDaVenda: true } })).numeroDaVenda]);
+
+  const falsoTravadoE = falsoDaEdicao({ codigosLiberados: ["OUTRO"] });
+  conferir("trava do Bling fechada: recusa sem PUT e a edição continua aberta", [(await salvarEdicaoNoBling(aberta.numero, { bling: falsoTravadoE })).ok, puts(falsoTravadoE), (await banco.lerRascunho(aberta.numero)).aberto], [false, 0, true]);
+
+  const falsoMudou = falsoDaEdicao();
+  falsoMudou.estado.pedidosDeVenda.get(ID).observacoes = "Alguém mexeu no Bling";
+  const recusaMudou = await salvarEdicaoNoBling(aberta.numero, { bling: falsoMudou });
+  conferir("venda que mudou no Bling no meio da edição: recusa sem PUT", [recusaMudou.ok, /mudou no Bling/.test(recusaMudou.erro ?? ""), puts(falsoMudou), (await banco.lerRascunho(aberta.numero)).aberto], [false, true, 0, true]);
+  const falsoComNota = falsoDaEdicao();
+  falsoComNota.estado.pedidosDeVenda.get(ID).notaFiscal = { id: 555 };
+  conferir("nota emitida no meio da edição: recusa sem PUT", [/nota fiscal no Bling/.test((await salvarEdicaoNoBling(aberta.numero, { bling: falsoComNota })).erro ?? ""), puts(falsoComNota)], [true, 0]);
+
+  const falso400E = falsoDaEdicao({ falhas: [{ metodo: "PUT", caminho: `/pedidos/vendas/${ID}`, status: 400, mensagem: "Dados inválidos" }] });
+  const recusa400 = await salvarEdicaoNoBling(aberta.numero, { bling: falso400E });
+  conferir("Bling recusa (400): erro com o detalhe e a edição solta", [recusa400.ok, /HTTP 400/.test(recusa400.erro ?? ""), (await banco.lerRascunho(aberta.numero)).aberto], [false, true, true]);
+
+  const [s1, s2] = await Promise.all([salvarEdicaoNoBling(aberta.numero, { bling: falsoE }), salvarEdicaoNoBling(aberta.numero, { bling: falsoE })]);
+  conferir("dois Salvar ao mesmo tempo: um PUT só", [puts(falsoE), [s1.ok, s2.ok].sort()], [1, [false, true]]);
+  const depois = falsoE.estado.pedidosDeVenda.get(ID);
+  conferir("no Bling depois do Salvar: itens mantidos pelo id, total, parcelas no novo total e textos", [depois.itens.map((i) => [i.id, i.codigo, i.quantidade, i.valor, i.desconto]), depois.total, depois.parcelas.map((p) => [p.dataVencimento, p.valor, p.formaPagamento?.id]), depois.observacoes, depois.observacoesInternas, depois.numeroPedidoCompra, depois.contato.id, depois.transporte.frete, depois.dataPrevista, depois.numero], [[[501, "ZZ-RV-A", 6, 10, 0], [502, "ZZ-RV-B", 1, 27, 10]], 100, [["2027-01-20", 50, 77], ["2027-02-20", 50, 77]], "Obs nova", "Interna", "OC-1", 17000000901, 15, "2026-12-28", 7001]);
+  const fechada = await banco.lerRascunho(aberta.numero);
+  conferir("a edição salva fecha, sai dos Rascunhos e aponta a venda", [fechada.aberto, fechada.edicao.salva, fechada.pedidoId, meus(await banco.listarRascunhos()).some((r) => r.numero === aberta.numero), (await ultimaEdicaoDaVenda(vendaDoBling.id))?.numero], [false, true, vendaDoBling.id, false, aberta.numero]);
+  conferir("a venda do Rise foi relida com o total novo", Number((await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { total: true } })).total), 100);
+  conferir("Salvar de novo não manda outro PUT", [(await salvarEdicaoNoBling(aberta.numero, { bling: falsoE })).jaExistia, puts(falsoE)], [true, 1]);
+
+  // Segunda edicao: item novo, item tirado, cliente e pagamento escolhidos.
+  const segunda = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE });
+  const r2 = await banco.lerRascunho(segunda.numero);
+  conferir("depois de salva, Editar venda abre uma edição nova com o pedido de agora", [segunda.numero !== aberta.numero, r2.itens[0].quantidade, r2.edicao.totalAntes], [true, 6, 100]);
+  const e2 = paraSalvar(r2, { formaPagamento: "Boleto", parcelas: 1 });
+  e2.itens = [e2.itens[0], { produtoId: B.id, sku: "ZZ-RV-B", titulo: "PRODUTO ZZ-RV-B", quantidade: 2, precoUnitario: 30, descontoPercentual: 0, precoDeOrigem: null }];
+  await banco.salvarRascunho(segunda.numero, e2);
+  conferir("janela da segunda: pagamento novo", (await conferirEdicao(segunda.numero)).resumo.pagamento, "novo");
+  const s3 = await salvarEdicaoNoBling(segunda.numero, { bling: falsoE });
+  const d2 = falsoE.estado.pedidosDeVenda.get(ID);
+  conferir("segunda edição: linha antiga fica, a tirada some, a nova entra pelo produto, uma parcela no total", [s3.ok, d2.itens.map((i) => [i.id === 501, i.codigo, i.quantidade, i.produto?.id]), d2.total, d2.parcelas.length, d2.parcelas[0].valor], [true, [[true, "ZZ-RV-A", 6, 15000009101], [false, "ZZ-RV-B", 2, 15000009102]], 133, 1, 133]);
+
+  const semBling = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE });
+  const r3 = await banco.lerRascunho(semBling.numero);
+  const SB = await prisma.produto.findUnique({ where: { sku: "ZZ-RV-SB" }, select: { id: true } });
+  await banco.salvarRascunho(semBling.numero, paraSalvar(r3, { itens: [...paraSalvar(r3).itens, { produtoId: SB.id, sku: "ZZ-RV-SB", titulo: "PRODUTO ZZ-RV-SB", quantidade: 1, precoUnitario: 5 }, { produtoId: null, sku: null, titulo: "Solto", quantidade: 1, precoUnitario: 1 }] }));
+  conferir("janela: item novo sem produto e produto fora do Bling impedem", (await conferirEdicao(semBling.numero)).impedimentos, ["1 item(ns) novo(s) sem produto do Rise: troque o item.", "Sem cadastro no Bling: ZZ-RV-SB."]);
+  conferir("descartar a edição não mexe no Bling", [(await banco.excluirRascunho(semBling.numero)).ok, puts(falsoE)], [true, 2]);
+
+  // Desfazer: a segunda edicao volta ao pedido de quando ela abriu (o da primeira edicao salva).
+  conferir("desfazer a edição não salva recusa", (await desfazerEdicao(999999, { bling: falsoE })).ok, false);
+  const [u1, u2] = await Promise.all([desfazerEdicao(segunda.numero, { bling: falsoE }), desfazerEdicao(segunda.numero, { bling: falsoE })]);
+  const d3 = falsoE.estado.pedidosDeVenda.get(ID);
+  conferir("dois Desfazer ao mesmo tempo: um PUT só, e o pedido volta ao de antes", [puts(falsoE), [u1.ok, u2.ok].sort(), d3.itens.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), d3.total, d3.parcelas.map((p) => [p.dataVencimento, p.valor]), d3.observacoes], [3, [false, true], [["ZZ-RV-A", 6, 10, 0], ["ZZ-RV-B", 1, 27, 10]], 100, [["2027-01-20", 50], ["2027-02-20", 50]], "Obs nova"]);
+  conferir("desfeita: marcada, e desfazer de novo recusa", [Boolean((await banco.lerRascunho(segunda.numero)).edicao.desfeitoEm), (await desfazerEdicao(segunda.numero, { bling: falsoE })).erro], [true, "Esta alteração já foi desfeita."]);
 } catch (erro) {
   falhas++;
   console.error("\nERRO NO TESTE:", erro);

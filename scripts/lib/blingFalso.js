@@ -245,7 +245,7 @@ export function criarBlingFalso(opcoes = {}) {
   const lancamentos = [];
 
   // Ids com o tamanho dos reais (10 a 11 digitos): pegaria um erro de coluna de 32 bits.
-  const contadores = { produto: 15000000001, contato: 16000000001, vinculo: 17000000001, lancamento: 18000000001, anuncio: 19000000001, pedidoDeVenda: 20000000001, nota: 21000000001 };
+  const contadores = { produto: 15000000001, contato: 16000000001, vinculo: 17000000001, lancamento: 18000000001, anuncio: 19000000001, pedidoDeVenda: 20000000001, nota: 21000000001, itemDoPedido: 22000000001, parcela: 23000000001 };
   function novoId(tipo, existe) {
     let id = contadores[tipo]++;
     while (existe(id)) id = contadores[tipo]++;
@@ -547,6 +547,49 @@ export function criarBlingFalso(opcoes = {}) {
         // O pedido criado nasce "Em aberto" (situacao 6), como a conta real devolve no GET: sem ela a leitura logo depois do POST nao grava.
         pedidosDeVenda.set(id, { situacao: { id: 6, valor: 0 }, ...copia(corpo), id, numero: id - 20000000000 });
         return resposta(201, { data: { id } });
+      },
+    ],
+    // PUT do pedido como MEDIDO em 23/12/2026: substitui o pedido inteiro (o que nao vem some), mantem id, numero e
+    // situacao, o item com `id` conhecido fica e o sem `id` ganha um novo, o `valor` e guardado ja com o desconto %, e as
+    // parcelas tem de somar o total.
+    [
+      "PUT",
+      /^\/pedidos\/vendas\/(\d+)$/,
+      ([, id], { corpo }) => {
+        const atual = pedidosDeVenda.get(Number(id));
+        if (!atual) return naoEncontrado();
+        const itens = Array.isArray(corpo?.itens) ? corpo.itens : [];
+        if (!itens.length) return validacao("Insira ao menos um item na vendas.", ["itens"]);
+        if (!contatos.has(Number(corpo?.contato?.id))) return validacao("O contato informado nao existe.", ["contato.id"]);
+        const idsDeAntes = new Set((atual.itens ?? []).map((item) => Number(item.id)));
+        const novosItens = [];
+        const gravados = itens.map((item) => {
+          const mantido = item.id && idsDeAntes.has(Number(item.id));
+          const idDoItem = mantido ? Number(item.id) : novoId("itemDoPedido", () => false);
+          if (!mantido) novosItens.push({ id: idDoItem, idProduto: Number(item.produto?.id) });
+          const percentual = Number(item.desconto) || 0;
+          return { ...copia(item), id: idDoItem, valor: Math.round(Number(item.valor) * (1 - percentual / 100) * 10000) / 10000, desconto: percentual };
+        });
+        const totalProdutos = Math.round(gravados.reduce((soma, item) => soma + item.valor * Number(item.quantidade), 0) * 100) / 100;
+        const desconto = String(corpo.desconto?.unidade ?? "REAL") === "PERCENTUAL" ? (totalProdutos * (Number(corpo.desconto?.valor) || 0)) / 100 : Number(corpo.desconto?.valor) || 0;
+        const total = Math.round((totalProdutos - desconto + (Number(corpo.transporte?.frete) || 0)) * 100) / 100;
+        const parcelas = Array.isArray(corpo.parcelas) && corpo.parcelas.length ? copia(corpo.parcelas) : [{ dataVencimento: corpo.data ?? atual.data, valor: total }];
+        if (Math.round(parcelas.reduce((soma, p) => soma + Number(p.valor), 0) * 100) !== Math.round(total * 100)) {
+          return validacao("O somatório do valor das parcelas difere do total da venda", ["parcelas"]);
+        }
+        pedidosDeVenda.set(Number(id), {
+          ...copia(corpo),
+          id: atual.id,
+          numero: atual.numero,
+          situacao: atual.situacao,
+          notaFiscal: atual.notaFiscal,
+          itens: gravados,
+          totalProdutos,
+          total,
+          desconto: { valor: Number(corpo.desconto?.valor) || 0, unidade: corpo.desconto?.unidade ?? "REAL" },
+          parcelas: parcelas.map((p) => ({ formaPagamento: { id: 0 }, ...p, id: novoId("parcela", () => false) })),
+        });
+        return resposta(200, { data: { id: atual.id, novosItens, warnings: [] } });
       },
     ],
     ["GET", /^\/formas-pagamentos$/, () => resposta(200, { data: copia(formasDePagamento) })],

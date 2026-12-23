@@ -23,6 +23,7 @@ export function itemDaTela(item) {
 /** A linha da tela de volta aos numeros que o Salvar confere. */
 export function itemParaSalvar(item) {
   return {
+    ...(item.idNoBling ? { idNoBling: item.idNoBling } : {}),
     produtoId: item.produtoId ?? null,
     sku: item.sku ?? null,
     titulo: item.titulo,

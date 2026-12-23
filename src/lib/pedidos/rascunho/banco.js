@@ -54,13 +54,14 @@ async function proximoNumero(tx) {
   return (maior._max.numero ?? 0) + 1;
 }
 
-async function criar(dados) {
+/** Cria o rascunho com o proximo numero (a edicao de venda do Bling, em `editar.js`, tambem nasce por aqui). */
+export async function criarRascunhoCom(dados) {
   return prisma.$transaction(async (tx) => tx.rascunhoDeVenda.create({ data: { ...dados, numero: await proximoNumero(tx) }, select: { numero: true } }));
 }
 
 /** "Nova venda": um rascunho em branco. */
 export async function criarRascunho({ quem }) {
-  const criado = await criar({ criadoPor: String(quem ?? "") });
+  const criado = await criarRascunhoCom({ criadoPor: String(quem ?? "") });
   return { ok: true, numero: criado.numero };
 }
 
@@ -72,7 +73,7 @@ export async function clonarVenda(pedidoId, { quem }) {
   const pedido = await lerPedidoDeVenda(String(pedidoId ?? ""));
   if (!pedido) return { ok: false, erro: "Venda não encontrada." };
   const frete = Number(pedido.freteCobrado) || 0;
-  const criado = await criar({
+  const criado = await criarRascunhoCom({
     criadoPor: String(quem ?? ""),
     clienteId: pedido.clienteId ?? null,
     clonadoDoPedidoId: pedido.id,
@@ -107,8 +108,19 @@ export async function lerRascunho(numeroDoRascunho) {
         : semProduto),
     };
   });
-  const dados = { ...rascunho, itens, descontoGeral: numero(rascunho.descontoGeral), frete: numero(rascunho.frete) };
-  return { ...dados, totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
+  // O pedido lido do Bling (`corpoAntes`) tem dado pessoal do contato e nunca sai daqui: quem salva le por `lerCorpoAntes`.
+  const { corpoAntes, ...semCorpo } = rascunho;
+  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), frete: numero(rascunho.frete) };
+  const edicao = rascunho.editaBlingId
+    ? { pedidoId: rascunho.editaPedidoId, venda: rascunho.editaDaVenda, blingId: rascunho.editaBlingId, totalAntes: numero(corpoAntes?.total), salva: Boolean(rascunho.blingPedidoId), desfeitoEm: rascunho.desfeitoEm }
+    : null;
+  return { ...dados, edicao, totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
+}
+
+/** O pedido como o Bling devolveu ao abrir a edicao (base do Salvar no Bling e do Desfazer). So para o servidor. */
+export async function lerCorpoAntes(numeroDoRascunho) {
+  const rascunho = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, select: { corpoAntes: true } });
+  return rascunho?.corpoAntes ?? null;
 }
 
 /** Salvar (a tela salva sozinha): troca tudo pelo que veio, depois de conferido. Rascunho que ja virou venda recusa. */
@@ -156,7 +168,7 @@ export async function listarRascunhos() {
       return { titulo: item.titulo, quantidade: item.quantidade, unidades: item.quantidade, unidadesPorKit: 1, sku: item.sku ?? null, localizacao: produto?.localizacao ?? null, produtoId: item.produtoId ?? null, foto: fotoDe(produto) };
     });
     const dados = { itens: Array.isArray(r.itens) ? r.itens : [], descontoGeral: numero(r.descontoGeral), frete: numero(r.frete), fretePorConta: r.fretePorConta };
-    return { numero: r.numero, cliente: r.cliente, itens, total: totaisDoRascunho(dados).total, criadoPor: r.criadoPor, criadoEm: r.criadoEm, clonadoDoPedidoId: r.clonadoDoPedidoId, clonadoDaVenda: r.clonadoDaVenda };
+    return { numero: r.numero, cliente: r.cliente, itens, total: totaisDoRascunho(dados).total, criadoPor: r.criadoPor, criadoEm: r.criadoEm, clonadoDoPedidoId: r.clonadoDoPedidoId, clonadoDaVenda: r.clonadoDaVenda, editaPedidoId: r.editaPedidoId, editaDaVenda: r.editaDaVenda };
   });
 }
 

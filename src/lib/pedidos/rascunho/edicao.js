@@ -1,0 +1,273 @@
+/**
+ * Regras puras de EDITAR A VENDA DO BLING pelo Rise (entrega 2 da venda editavel; regra do dono em 23/12/2026: "Venda do
+ * bling, qualquer dado mudado no rise deve ser atualizado no bling"). A edicao usa o mesmo rascunho da Nova venda: abre com
+ * o pedido lido do Bling, o operador muda na tela e o "Salvar no Bling" manda um PUT.
+ *
+ * O que o PUT do Bling faz foi MEDIDO em 23/12/2026 (CLAUDE.md, secao Bling): ele SUBSTITUI o pedido inteiro, entao o corpo
+ * parte do pedido lido (`original`) e so troca o que a tela edita; o `valor` do item volta ja com o desconto, entao o que
+ * vai e sempre o preco cheio; item com o `id` e mantido; as parcelas tem de somar o total.
+ */
+
+import { totaisDoRascunho } from "./regras";
+
+const centavos = (valor) => Math.round((Number(valor) || 0) * 100);
+const reais = (emCentavos) => emCentavos / 100;
+const quatroCasas = (valor) => Math.round((Number(valor) || 0) * 10_000) / 10_000;
+const texto = (valor) => {
+  const aparado = String(valor ?? "").trim();
+  return aparado || null;
+};
+
+/** Situacoes do modulo Vendas do Bling (medidas em 23/12/2026). */
+const CANCELADO_NO_BLING = 12;
+const FRETE_NO_BLING = { CIF: 0, FOB: 1, RETIRA: 9 };
+const QUE_JA_SAIRAM = new Set(["ENVIADO", "ENTREGUE", "FINALIZADO", "DEVOLVIDO"]);
+const ENVIO_PARADO = new Set(["SEM_ENVIO", "A_POSTAR", "CANCELADO"]);
+
+/**
+ * O que impede editar a venda (vazio = pode). Opcao 1 do dono (23/12/2026): so a venda do Bling, e so enquanto nao tem
+ * nota fiscal, nao foi enviada e nao esta cancelada; depois disso o caminho e o Clonar venda. O Bling nao barra nada disso
+ * (aceitou o PUT ate no pedido cancelado): a regra e do Rise. `pedido` = a venda do Rise (`lerPedidoDeVenda`).
+ */
+export function impedimentosDeEditar(pedido) {
+  if (!pedido) return ["Venda não encontrada."];
+  if (pedido.canal !== "BLING" || pedido.origem !== "BLING") return ["Venda de loja (Mercado Livre, Loja Integrada, Shopee) não é editada: use o Clonar venda."];
+  const motivos = [];
+  if (pedido.status === "CANCELADO") motivos.push("A venda está cancelada.");
+  if (pedido.nf && (pedido.nf.numero || pedido.nf.idExterno || pedido.nf.chave)) motivos.push("A venda já tem nota fiscal.");
+  if (QUE_JA_SAIRAM.has(pedido.status) || (pedido.statusDoEnvio && !ENVIO_PARADO.has(pedido.statusDoEnvio))) motivos.push("A venda já foi enviada.");
+  return motivos;
+}
+
+/** O mesmo, no pedido lido AGORA do Bling (o Salvar confere antes de escrever: a nota pode ter saido no meio da edicao). */
+export function impedimentosNoBling(pedidoDoBling) {
+  const motivos = [];
+  if (Number(pedidoDoBling?.situacao?.id) === CANCELADO_NO_BLING) motivos.push("A venda está cancelada no Bling.");
+  if (Number(pedidoDoBling?.notaFiscal?.id) > 0) motivos.push("A venda já tem nota fiscal no Bling.");
+  return motivos;
+}
+
+/** O preco cheio do item: o GET devolve o `valor` ja com o desconto % (26/11/2026), e o PUT espera o de antes dele. */
+function precoCheio(item) {
+  const percentual = Number(item?.desconto) || 0;
+  const liquido = Number(item?.valor) || 0;
+  return percentual > 0 && percentual < 100 ? quatroCasas(liquido / (1 - percentual / 100)) : quatroCasas(liquido);
+}
+
+/** Desconto geral do pedido em R$ (o Bling guarda em R$ ou em % dos produtos). */
+function descontoEmReais(pedidoDoBling) {
+  const desconto = pedidoDoBling?.desconto ?? {};
+  const valor = Number(desconto.valor) || 0;
+  if (String(desconto.unidade ?? "REAL").toUpperCase() !== "PERCENTUAL") return reais(centavos(valor));
+  return reais(Math.round((Number(pedidoDoBling.totalProdutos) || 0) * valor));
+}
+
+/**
+ * Como o frete do Bling aparece no rascunho. O GET nao distingue "a combinar" de "por nossa conta, gratis" (os dois vem
+ * `fretePorConta: 0, frete: 0`): sem valor fica "a combinar". Codigo que o Rise nao usa (terceiros, proprio) tambem; o
+ * Salvar mantem o codigo original enquanto o operador nao mexer no campo.
+ */
+export function freteDoBling(pedidoDoBling) {
+  const transporte = pedidoDoBling?.transporte ?? {};
+  const frete = reais(centavos(transporte.frete));
+  const codigo = Number(transporte.fretePorConta ?? 0);
+  if (codigo === 1) return { fretePorConta: "FOB", frete };
+  if (codigo === 9) return { fretePorConta: "RETIRA", frete };
+  return { fretePorConta: frete > 0 ? "CIF" : "A_COMBINAR", frete };
+}
+
+/**
+ * O pedido do Bling como os campos do rascunho. `produtos` = os produtos do Rise candidatos ([{ id, sku, tituloBase,
+ * blingId }]): casa pelo id do Bling e, na falta, pelo codigo. Item sem produto do Rise fica com `produtoId` nulo e continua
+ * valendo (ele ja existe no pedido do Bling); `idNoBling` e o que deixa o Bling manter a linha.
+ */
+export function rascunhoDoPedidoDoBling(pedidoDoBling, produtos = []) {
+  const porBling = new Map(produtos.filter((p) => p.blingId).map((p) => [String(p.blingId), p]));
+  const porSku = new Map(produtos.map((p) => [String(p.sku).toLowerCase(), p]));
+  const itens = (pedidoDoBling?.itens ?? []).map((item) => {
+    const produto = porBling.get(String(item.produto?.id ?? "")) ?? porSku.get(String(item.codigo ?? "").toLowerCase()) ?? null;
+    const precoUnitario = precoCheio(item);
+    return {
+      idNoBling: item.id ? String(item.id) : null,
+      produtoId: produto?.id ?? null,
+      sku: produto?.sku ?? texto(item.codigo),
+      titulo: texto(item.descricao) ?? produto?.tituloBase ?? "Item sem descrição",
+      quantidade: Number(item.quantidade) || 0,
+      precoUnitario,
+      descontoPercentual: Math.round((Number(item.desconto) || 0) * 100) / 100,
+      precoDeOrigem: precoUnitario,
+    };
+  });
+  return {
+    itens,
+    descontoGeral: descontoEmReais(pedidoDoBling),
+    ...freteDoBling(pedidoDoBling),
+    ocCliente: texto(pedidoDoBling?.numeroPedidoCompra),
+    observacoesNf: texto(pedidoDoBling?.observacoes),
+    observacoesInternas: texto(pedidoDoBling?.observacoesInternas),
+  };
+}
+
+/** O pedido do Bling resumido ao que a edicao pode mudar: dois iguais = ninguem mexeu no Bling no meio da edicao. */
+export function assinaturaDoPedido(pedidoDoBling) {
+  const p = pedidoDoBling ?? {};
+  return JSON.stringify({
+    contato: String(p.contato?.id ?? ""),
+    situacao: Number(p.situacao?.id ?? 0),
+    nota: Number(p.notaFiscal?.id ?? 0),
+    total: centavos(p.total),
+    itens: (p.itens ?? []).map((i) => [String(i.id ?? ""), String(i.codigo ?? ""), Number(i.quantidade) || 0, quatroCasas(i.valor), Number(i.desconto) || 0, String(i.descricao ?? "")]),
+    desconto: [Number(p.desconto?.valor) || 0, String(p.desconto?.unidade ?? "REAL")],
+    frete: [Number(p.transporte?.fretePorConta ?? 0), centavos(p.transporte?.frete)],
+    parcelas: (p.parcelas ?? []).map((x) => [String(x.dataVencimento ?? ""), centavos(x.valor), Number(x.formaPagamento?.id ?? 0)]),
+    textos: [String(p.numeroPedidoCompra ?? ""), String(p.observacoes ?? ""), String(p.observacoesInternas ?? "")],
+  });
+}
+
+/** Tira do que volta ao Bling o que o GET devolve vazio (id 0, data zerada, texto vazio): mandado de volta, vira recusa. */
+function semVazios(valor) {
+  if (Array.isArray(valor)) return valor.map(semVazios).filter((v) => v !== undefined);
+  if (valor && typeof valor === "object") {
+    const saida = {};
+    for (const [chave, bruto] of Object.entries(valor)) {
+      const limpo = semVazios(bruto);
+      if (limpo !== undefined) saida[chave] = limpo;
+    }
+    const chaves = Object.keys(saida);
+    if (!chaves.length) return undefined;
+    // { id: 0 } e a forma de o Bling dizer "nenhum" (vendedor, categoria, loja, forma de pagamento).
+    if ("id" in saida && !Number(saida.id) && chaves.every((c) => c === "id" || typeof saida[c] === "object")) return undefined;
+    return saida;
+  }
+  if (valor === null || valor === undefined || valor === "") return undefined;
+  if (typeof valor === "string" && valor.startsWith("0000-00-00")) return undefined;
+  return valor;
+}
+
+/** O que do pedido lido volta igual no PUT (o que nao for mandado o Bling apaga). */
+const MANTIDOS = ["numero", "numeroLoja", "data", "dataSaida", "dataPrevista", "loja", "outrasDespesas", "categoria", "vendedor", "intermediador"];
+const DO_ITEM = ["codigo", "unidade", "descricao", "descricaoDetalhada", "aliquotaIPI", "produto", "comissao", "naturezaOperacao"];
+
+function itemOriginalParaOBling(item, { comId }) {
+  const base = {};
+  for (const chave of DO_ITEM) if (item[chave] !== undefined) base[chave] = item[chave];
+  const limpo = semVazios(base) ?? {};
+  return { ...(comId && item.id ? { id: item.id } : {}), ...limpo, quantidade: Number(item.quantidade) || 0, valor: precoCheio(item), desconto: Number(item.desconto) || 0 };
+}
+
+const parcelaParaOBling = (parcela) => ({
+  dataVencimento: parcela.dataVencimento,
+  valor: reais(centavos(parcela.valor)),
+  ...(texto(parcela.observacoes) ? { observacoes: parcela.observacoes } : {}),
+  ...(Number(parcela.formaPagamento?.id) > 0 ? { formaPagamento: { id: Number(parcela.formaPagamento.id) } } : {}),
+});
+
+/**
+ * As parcelas do pedido para um total novo: as mesmas datas e formas, cada valor na proporcao, e os centavos que sobram
+ * na ultima (o Bling recusa quando a soma difere do total). Sem parcelas no original, o Bling cria uma a vista.
+ */
+export function parcelasNoNovoTotal(pedidoDoBling, total) {
+  const originais = pedidoDoBling?.parcelas ?? [];
+  if (!originais.length) return [];
+  const alvo = centavos(total);
+  const antes = originais.reduce((soma, p) => soma + centavos(p.valor), 0);
+  let resto = alvo;
+  return originais.map((parcela, indice) => {
+    const ultima = indice === originais.length - 1;
+    const valor = ultima ? resto : antes > 0 ? Math.round((centavos(parcela.valor) * alvo) / antes) : Math.floor(alvo / originais.length);
+    resto -= valor;
+    return parcelaParaOBling({ ...parcela, valor: reais(valor) });
+  });
+}
+
+/** O operador escolheu um pagamento novo na tela? Sem forma, sem condicao e com 1 parcela, valem as parcelas do Bling. */
+export function pagamentoFoiEscolhido(rascunho) {
+  return Boolean(rascunho?.formaPagamento || rascunho?.condicaoNome || Number(rascunho?.parcelas) > 1);
+}
+
+/** Frete que vai no PUT: o original enquanto o operador nao mexeu no campo; mexido, a regra do Rise (so o CIF cobra). */
+function transporteDaEdicao(original, rascunho) {
+  const antes = freteDoBling(original);
+  const mexeu = antes.fretePorConta !== rascunho.fretePorConta || centavos(antes.frete) !== centavos(rascunho.frete);
+  const base = semVazios(original?.transporte ?? {}) ?? {};
+  if (!mexeu) return { transporte: base, frete: reais(centavos(original?.transporte?.frete)) };
+  const frete = totaisDoRascunho(rascunho).frete;
+  return { transporte: { ...base, fretePorConta: FRETE_NO_BLING[rascunho.fretePorConta] ?? 0, frete }, frete };
+}
+
+/**
+ * O total que o Bling vai calcular para a edicao (produtos - desconto + o frete que vai): e o que as parcelas tem de somar.
+ */
+export function totalDaEdicao(original, rascunho) {
+  const totais = totaisDoRascunho(rascunho);
+  const { frete } = transporteDaEdicao(original, rascunho);
+  return reais(Math.max(0, centavos(totais.produtos) - centavos(totais.desconto) + centavos(frete)));
+}
+
+/** O que impede o "Salvar no Bling" (vazio = pode). `produtosNoBling`: Map do produtoId para o id no Bling (ou null). */
+export function impedimentosDeSalvarEdicao(rascunho, original, produtosNoBling = new Map()) {
+  const motivos = [];
+  const itens = rascunho?.itens ?? [];
+  if (!itens.length) motivos.push("A venda precisa de ao menos um item.");
+  const doPedido = new Set((original?.itens ?? []).map((i) => String(i.id)));
+  const novos = itens.filter((item) => !(item.idNoBling && doPedido.has(String(item.idNoBling))));
+  const semProduto = novos.filter((item) => !item.produtoId).length;
+  if (semProduto) motivos.push(`${semProduto} item(ns) novo(s) sem produto do Rise: troque o item.`);
+  const foraDoBling = [...new Set(novos.filter((item) => item.produtoId && !produtosNoBling.get(item.produtoId)).map((item) => item.sku ?? item.titulo))];
+  if (foraDoBling.length) motivos.push(`Sem cadastro no Bling: ${foraDoBling.join(", ")}.`);
+  if (!rascunho?.clienteId && !Number(original?.contato?.id)) motivos.push("Escolha o cliente.");
+  return motivos;
+}
+
+/**
+ * O corpo do PUT. Parte do pedido lido e troca: contato, itens, desconto geral, frete, OC, observacoes e parcelas.
+ * O item que ja era do pedido (mesmo `idNoBling` e mesmo codigo) vai com o `id` e os campos que o Rise nao edita (unidade,
+ * IPI, comissao); o novo vai pelo produto do Rise. `parcelas` ja vem prontas de quem chama (as do Bling no novo total, ou
+ * as da condicao escolhida).
+ */
+export function corpoDaEdicao(original, rascunho, { contatoId, produtosNoBling = new Map(), parcelas = [] }) {
+  const porId = new Map((original?.itens ?? []).map((item) => [String(item.id), item]));
+  const totais = totaisDoRascunho(rascunho);
+  const { transporte } = transporteDaEdicao(original, rascunho);
+  const corpo = {};
+  for (const chave of MANTIDOS) {
+    const limpo = semVazios(original?.[chave]);
+    if (limpo !== undefined) corpo[chave] = limpo;
+  }
+  corpo.contato = { id: Number(contatoId) };
+  corpo.itens = (rascunho.itens ?? []).map((item) => {
+    const antes = item.idNoBling ? porId.get(String(item.idNoBling)) : null;
+    const mesmo = antes && String(antes.codigo ?? "").toLowerCase() === String(item.sku ?? "").toLowerCase();
+    const edicao = { descricao: item.titulo, quantidade: Number(item.quantidade), valor: quatroCasas(item.precoUnitario), desconto: Number(item.descontoPercentual) || 0 };
+    if (mesmo) return { ...itemOriginalParaOBling(antes, { comId: true }), ...edicao };
+    return { produto: { id: Number(produtosNoBling.get(item.produtoId)) }, codigo: item.sku, unidade: "UN", ...edicao };
+  });
+  corpo.desconto = { valor: totais.desconto, unidade: "REAL" };
+  if (Object.keys(transporte).length) corpo.transporte = transporte;
+  if (rascunho.ocCliente) corpo.numeroPedidoCompra = rascunho.ocCliente;
+  if (rascunho.observacoesNf) corpo.observacoes = rascunho.observacoesNf;
+  if (rascunho.observacoesInternas) corpo.observacoesInternas = rascunho.observacoesInternas;
+  if (parcelas.length) corpo.parcelas = parcelas;
+  return corpo;
+}
+
+/**
+ * O corpo do Desfazer: o pedido como era quando a edicao abriu. Os itens vao SEM o `id`: a edicao pode ter apagado a linha
+ * antiga, e um id que nao existe mais seria recusa; o Bling recria as linhas.
+ */
+export function corpoParaDesfazer(original) {
+  const corpo = {};
+  for (const chave of MANTIDOS) {
+    const limpo = semVazios(original?.[chave]);
+    if (limpo !== undefined) corpo[chave] = limpo;
+  }
+  corpo.contato = { id: Number(original?.contato?.id) };
+  corpo.itens = (original?.itens ?? []).map((item) => itemOriginalParaOBling(item, { comId: false }));
+  corpo.desconto = { valor: Number(original?.desconto?.valor) || 0, unidade: String(original?.desconto?.unidade ?? "REAL") };
+  const transporte = semVazios(original?.transporte ?? {});
+  if (transporte) corpo.transporte = transporte;
+  for (const chave of ["numeroPedidoCompra", "observacoes", "observacoesInternas"]) if (texto(original?.[chave])) corpo[chave] = original[chave];
+  const parcelas = (original?.parcelas ?? []).map(parcelaParaOBling);
+  if (parcelas.length) corpo.parcelas = parcelas;
+  return corpo;
+}

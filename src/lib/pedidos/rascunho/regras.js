@@ -3,7 +3,8 @@
  * botao para clonar venda, onde a venda sera clonada, ai sim e possivel editar os dados"). O rascunho vive so no Rise ate o
  * "Confirmar venda", que cria o pedido no Bling pelo mesmo corpo da proposta (`montarCorpoDoPedido`).
  *
- * Item do rascunho: { produtoId|null, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem|null },
+ * Item do rascunho: { produtoId|null, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem|null,
+ * idNoBling? },
  * sempre em UNIDADES DO PRODUTO DO RISE (o kit do anuncio vira quantidade x pecas), porque e isso que o Bling baixa.
  */
 
@@ -55,6 +56,8 @@ export function validarRascunho(entrada = {}) {
     if (!titulo) erros.push({ linha, texto: "O item está sem descrição." });
     const origem = item?.precoDeOrigem;
     return {
+      // So na edicao de uma venda do Bling: a linha do pedido de la, que o Salvar manda de volta para o Bling mante-la.
+      ...(item?.idNoBling ? { idNoBling: String(item.idNoBling).slice(0, 30) } : {}),
       produtoId: item?.produtoId ? String(item.produtoId) : null,
       sku: texto(item?.sku, 80),
       titulo,
