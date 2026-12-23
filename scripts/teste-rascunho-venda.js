@@ -81,6 +81,11 @@ try {
     conferir("impedimentos: tudo", regras.impedimentosDeConfirmar({ clienteId: null, itens: [] }), ["Escolha o cliente.", "O rascunho não tem itens."]);
     conferir("impedimentos: fora do Bling impede, item sem cadastro no Rise não", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["Sem cadastro no Bling: B."]);
     conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling), []);
+    // Foto do item sem cadastro (23/12/2026): so o nome gerado, e so sem produto.
+    const nomeDaFoto = `${"ab".repeat(16)}.jpg`;
+    const comFoto = regras.validarRascunho({ itens: [{ produtoId: null, titulo: "Solto", quantidade: 1, precoUnitario: 1, fotoDoItem: nomeDaFoto }, { produtoId: "p", titulo: "Com produto", quantidade: 1, precoUnitario: 1, fotoDoItem: nomeDaFoto }, { produtoId: null, titulo: "Nome ruim", quantidade: 1, precoUnitario: 1, fotoDoItem: "../x.jpg" }] });
+    conferir("foto do item: fica só no item sem cadastro e com nome gerado", comFoto.dados?.itens.map((x) => x.fotoDoItem ?? null), [nomeDaFoto, null, null]);
+    conferir("foto do item não vai ao Bling", JSON.stringify(montarCorpoDoPedido(regras.comoPropostaParaOBling({ numero: 1, itens: comFoto.dados.itens.slice(0, 1) }), { contatoId: 1, hoje: "2026-12-23" }) ?? {}).includes(nomeDaFoto), false);
     // Pagamento no molde da proposta (23/12/2026): entrada e Personalizado.
     const item1 = { produtoId: "p", sku: "S", titulo: "Item", quantidade: 1, precoUnitario: 100, descontoPercentual: 0 };
     const pago = regras.validarRascunho({ itens: [item1], condicaoNome: "28 dias", parcelas: 3, entradaTipo: "VALOR", entradaValor: 30, parcelasManuais: [{ vencimento: "2027-01-10", valor: "60,00" }, { entrada: true, vencimento: "2026-12-23", valor: "40,00" }] });

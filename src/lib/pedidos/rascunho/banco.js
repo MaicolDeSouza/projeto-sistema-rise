@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { urlDe } from "@/lib/arquivos";
 import { precoEmVigor } from "@/lib/promocoes/regras";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
+import { apagarFotosDoRascunho, fotosDoRascunho, urlDaFoto } from "./fotos";
 import { itensDoClone, totaisDoRascunho, totalDoItem, validarRascunho } from "./regras";
 
 /**
@@ -106,7 +107,7 @@ export async function lerRascunho(numeroDoRascunho) {
       existe: Boolean(produto),
       ...(produto
         ? { foto: fotoDe(produto), localizacao: produto.localizacao ?? null, estoque: produto.estoque ?? null, precoDeHoje: numero(precoEmVigor(produto, produto.promocoes[0])), noBling: Boolean(produto.blingId) }
-        : semProduto),
+        : { ...semProduto, foto: item.fotoDoItem ? urlDaFoto(rascunho.numero, item.fotoDoItem) : null }),
     };
   });
   // O pedido lido do Bling (`corpoAntes`) tem dado pessoal do contato e nunca sai daqui: quem salva le por `lerCorpoAntes`.
@@ -130,6 +131,12 @@ export async function salvarRascunho(numeroDoRascunho, entrada) {
   if (!conferido.ok) return { ok: false, erro: conferido.erros[0].texto, erros: conferido.erros };
   const { clienteId, parcelasManuais, ...dados } = conferido.dados;
   if (clienteId && !(await prisma.cliente.findUnique({ where: { id: clienteId }, select: { id: true } }))) return { ok: false, erro: "Cliente não encontrado." };
+  // A foto do item sem cadastro so fica se o arquivo existe na pasta DESTE rascunho (nome de outro rascunho nao serve).
+  if (dados.itens.some((item) => item.fotoDoItem)) {
+    const dono = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, select: { id: true } });
+    const existentes = await fotosDoRascunho(dono?.id);
+    dados.itens = dados.itens.map(({ fotoDoItem, ...item }) => (fotoDoItem && existentes.has(fotoDoItem) ? { ...item, fotoDoItem } : item));
+  }
   const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId, parcelasManuais: parcelasManuais ?? Prisma.DbNull } });
   if (gravado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
   return { ok: true };
@@ -139,8 +146,10 @@ const existe = async (numeroDoRascunho) => Boolean(await prisma.rascunhoDeVenda.
 
 /** Excluir de vez (a tela pergunta antes, com o conteudo). O que ja virou venda fica, como registro. */
 export async function excluirRascunho(numeroDoRascunho) {
+  const alvo = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, select: { id: true } });
   const apagado = await prisma.rascunhoDeVenda.deleteMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO } });
   if (apagado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
+  await apagarFotosDoRascunho(alvo?.id);
   return { ok: true };
 }
 

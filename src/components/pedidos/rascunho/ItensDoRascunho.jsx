@@ -2,9 +2,9 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, PackagePlus, Plus, Search, Trash2 } from "lucide-react";
+import { ImagePlus, Loader2, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
 
-import { buscarProdutosDoRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
+import { buscarProdutosDoRascunhoAcao, enviarFotoDoItemAcao } from "@/app/pedidos/rascunhos/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { moeda } from "@/components/pedidos/formato";
 import { doTexto, paraTexto, soDecimal, soDigitos } from "@/components/propostas/formato";
@@ -33,6 +33,7 @@ export function itemParaSalvar(item) {
     precoUnitario: doTexto(item.precoUnitario) ?? 0,
     descontoPercentual: doTexto(item.descontoPercentual) ?? 0,
     precoDeOrigem: item.precoDeOrigem ?? null,
+    ...(!item.produtoId && item.fotoDoItem ? { fotoDoItem: item.fotoDoItem } : {}),
   };
 }
 
@@ -59,7 +60,7 @@ const doProduto = (produto) => ({
   noBling: produto.noBling,
 });
 
-const linhaNova = () => ({ chave: chaveNova(), produtoId: null, sku: null, titulo: "", quantidade: "1", precoUnitario: "0,00", descontoPercentual: "0", precoDeOrigem: null, foto: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
+const linhaNova = () => ({ chave: chaveNova(), produtoId: null, sku: null, titulo: "", quantidade: "1", precoUnitario: "0,00", descontoPercentual: "0", precoDeOrigem: null, foto: null, fotoDoItem: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
 
 // As mesmas caixas dos itens da proposta: o campo ocupa a celula inteira.
 const CELULA =
@@ -249,7 +250,68 @@ function CampoDoProduto({ item, bloqueado, focar, aoEscolher, aoNomeLivre }) {
  * O que nao tem cadastro entra pelo nome digitado e vai ao Bling como linha solta. Sempre em unidades do produto do Rise
  * (e o que o Bling baixa do estoque). `erros`: indice da linha que foi ao Salvar → frase.
  */
-export default function ItensDoRascunho({ itens, aoMudar, bloqueado, erros = {} }) {
+/**
+ * Foto do item SEM cadastro (pedido do dono em 23/12/2026), no molde da proposta: clicar escolhe a imagem, que vai na
+ * hora para a pasta do rascunho; o item guarda o nome no Salvar. Com foto, o "x" tira.
+ */
+function FotoDoItemLivre({ numero, item, bloqueado, aoMudar }) {
+  const [enviando, setEnviando] = useState(false);
+  const [erro, setErro] = useState(null);
+  async function enviar(arquivo) {
+    if (!arquivo) return;
+    setEnviando(true);
+    setErro(null);
+    const dados = new FormData();
+    dados.set("numero", String(numero));
+    dados.set("foto", arquivo);
+    const resposta = await enviarFotoDoItemAcao(dados).catch(() => null);
+    setEnviando(false);
+    if (!resposta?.ok) return setErro(resposta?.erro ?? "Não foi possível enviar a foto.");
+    aoMudar({ fotoDoItem: resposta.fotoDoItem, foto: resposta.foto });
+  }
+  if (bloqueado) return item.foto ? <FotoComLupa src={item.foto} alt={item.titulo} className="h-10 w-10" /> : <span className="block h-10 w-10 rounded border border-borda bg-fundo" />;
+  return (
+    <div className="relative h-10 w-10">
+      <label
+        className={`flex h-10 w-10 cursor-pointer items-center justify-center overflow-hidden rounded border border-dashed bg-fundo hover:border-acento hover:text-acento ${erro ? "border-rose-500 text-rose-600" : "border-borda text-suave"}`}
+        title={erro ?? (item.foto ? "Trocar a foto" : "Enviar foto do item")}
+      >
+        {enviando ? (
+          <Loader2 size={16} className="animate-spin" />
+        ) : item.foto ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={item.foto} alt="" className="h-full w-full object-contain" />
+        ) : (
+          <ImagePlus size={16} />
+        )}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          className="sr-only"
+          aria-label={`Foto de ${item.titulo || "item novo"}`}
+          disabled={enviando}
+          onChange={(e) => {
+            enviar(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {item.foto && !enviando && (
+        <button
+          type="button"
+          onClick={() => aoMudar({ fotoDoItem: null, foto: null })}
+          title="Tirar a foto"
+          aria-label="Tirar a foto"
+          className="absolute -top-1.5 -right-1.5 rounded-full border border-borda bg-superficie p-0.5 text-suave hover:text-rose-600"
+        >
+          <X size={10} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, erros = {} }) {
   const [focar, setFocar] = useState(null);
 
   const mudarItem = (chave, campos) => aoMudar(itens.map((item) => (item.chave === chave ? { ...item, ...campos } : item)));
@@ -271,7 +333,9 @@ export default function ItensDoRascunho({ itens, aoMudar, bloqueado, erros = {} 
     );
   };
   // O nome digitado vira o item: sem produto, sem codigo, sem foto e sem estoque (o preco e a quantidade ficam).
-  const nomeLivre = (chave, texto) => mudarItem(chave, { produtoId: null, sku: null, titulo: texto, foto: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
+  // A foto enviada para o item sem cadastro fica; a que vinha do produto trocado sai.
+  const fotoLivre = (chave) => (itens.find((item) => item.chave === chave)?.fotoDoItem ? {} : { foto: null });
+  const nomeLivre = (chave, texto) => mudarItem(chave, { produtoId: null, sku: null, titulo: texto, ...fotoLivre(chave), localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
 
   const th = "border-l border-borda px-2 py-2 text-left font-medium first:border-l-0";
   const td = "border-l border-borda px-2 py-2.5 first:border-l-0";
@@ -334,7 +398,15 @@ export default function ItensDoRascunho({ itens, aoMudar, bloqueado, erros = {} 
                 const nome = item.titulo || "item novo";
                 return (
                   <tr key={item.chave} className={`border-b border-borda align-top last:border-b-0 ${erro ? "bg-red-50" : ""}`}>
-                    <td className={td}>{item.foto ? <FotoComLupa src={item.foto} alt={item.titulo} className="h-10 w-10" /> : <span className="block h-10 w-10 rounded border border-borda bg-fundo" />}</td>
+                    <td className={td}>
+                      {!item.produtoId && !emBranco(item) ? (
+                        <FotoDoItemLivre numero={numero} item={item} bloqueado={bloqueado} aoMudar={(campos) => mudarItem(item.chave, campos)} />
+                      ) : item.foto ? (
+                        <FotoComLupa src={item.foto} alt={item.titulo} className="h-10 w-10" />
+                      ) : (
+                        <span className="block h-10 w-10 rounded border border-borda bg-fundo" />
+                      )}
+                    </td>
                     <td className={td}>
                       <CampoDoProduto
                         item={item}

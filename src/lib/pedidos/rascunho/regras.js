@@ -67,6 +67,8 @@ export function validarRascunho(entrada = {}) {
       precoUnitario: quatroCasas(precoUnitario),
       descontoPercentual: Math.round(descontoPercentual * 100) / 100,
       precoDeOrigem: origem === null || origem === undefined || origem === "" || !Number.isFinite(Number(origem)) ? null : quatroCasas(origem),
+      // Foto do item SEM cadastro (23/12/2026): so o nome gerado pelo Rise; com produto, a foto e a do cadastro.
+      ...(!item?.produtoId && /^[0-9a-f]{32}\.jpg$/.test(item?.fotoDoItem ?? "") ? { fotoDoItem: item.fotoDoItem } : {}),
     };
   });
   const descontoGeral = Number(entrada.descontoGeral ?? 0);

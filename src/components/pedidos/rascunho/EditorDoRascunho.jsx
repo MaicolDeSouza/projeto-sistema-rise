@@ -251,7 +251,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
               semCliente="Venda sem cliente."
             />
           )}
-          <ItensDoRascunho itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
+          <ItensDoRascunho numero={rascunho.numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
         </div>
 
         <div hidden={aba !== "geral"} className="grid gap-4 px-4 pb-4 lg:grid-cols-2">

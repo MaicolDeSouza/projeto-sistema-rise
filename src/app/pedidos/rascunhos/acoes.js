@@ -31,6 +31,16 @@ async function protegendo(trabalho) {
 
 const quemEsta = async () => (await sessaoDeAcessos()).login ?? "pc";
 
+/** Foto do item sem cadastro: grava na pasta do rascunho e devolve o nome; o item so a guarda no proximo Salvar. */
+export async function enviarFotoDoItemAcao(formData) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  return protegendo(async () => {
+    const { gravarFotoDoItem } = await import("@/lib/pedidos/rascunho/fotos");
+    return gravarFotoDoItem(String(formData.get("numero") ?? ""), formData.get("foto"));
+  });
+}
+
 /** "Nova venda": cria o rascunho em branco e devolve o numero para a tela abrir. */
 export async function criarRascunhoAcao() {
   const negado = await negarSemAcesso(...ACESSO);
