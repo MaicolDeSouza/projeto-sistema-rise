@@ -201,7 +201,7 @@ export function PopupPreco({ produto, aoFechar }) {
   const preco = Number(valor);
   const custo = produto.custo;
   const lucro = lucroLiquido(preco, custo);
-  // % sobre o custo (markup), como no cadastro (pedido do dono em 24/10/2026); o R$ e liquido.
+  // Margem sobre o preco, como no cadastro (pedido do dono em 23/12/2026; era o markup); o R$ e liquido.
   const margem = calcularMarkup(preco, custo);
 
   return (
@@ -236,7 +236,7 @@ export function PopupPreco({ produto, aoFechar }) {
         {lucro !== null &&
           (preco < custo
             ? `Abaixo do custo: ${moeda.format(lucro)} (${margem.toFixed(1)}%)`
-            : `Lucro líquido ${moeda.format(lucro)} (${margem.toFixed(1)}% sobre o custo)`)}
+            : `Lucro líquido ${moeda.format(lucro)} (margem ${margem.toFixed(1)}%)`)}
       </p>
       <p className="text-xs text-suave">
         {custo > 0

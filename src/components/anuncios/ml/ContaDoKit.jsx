@@ -19,9 +19,9 @@ const ESPERA_DO_SERVIDOR_MS = 600;
  * "Custo total × % = Preço de venda no ML" ao montar o kit (pedido do dono em 27/10/2026: "preciso saber o custo estimado e
  * preço de venda ao montar o kit... calcular em tempo real conforme vou adicionando mais itens, e contemplar mais de um tipo
  * de item"). O custo do kit e a soma de quantidade × custo de cada item (`custoDoAnuncio`, a mesma conta da aba Preço e
- * custos); o % e o markup sobre o CUSTO TOTAL (fornecedor + comissão + tarifa + frete + imposto), a mesma regra da
+ * custos); o % e a MARGEM sobre o preco (lucro / preco, desde 23/12/2026; era o markup sobre o custo total), a mesma regra da
  * calculadora do preço. Digitar o % grava o preço do anúncio, e mexer nos itens com o % digitado refaz o preço.
- * Abrir o kit nao muda nada: sem o % digitado, a linha so mostra o custo e o markup do preço de hoje.
+ * Abrir o kit nao muda nada: sem o % digitado, a linha so mostra o custo e a margem do preço de hoje.
  */
 export default function ContaDoKit({ rascunho, contexto, alterar, setContexto }) {
   const itens = Array.isArray(rascunho.composicao?.itens) ? rascunho.composicao.itens : [];
@@ -31,7 +31,7 @@ export default function ContaDoKit({ rascunho, contexto, alterar, setContexto })
   const conta = taxas && preco > 0 && custo.valor > 0 ? custosDoAnuncio({ preco, custo: custo.valor, ...taxas }) : null;
   const custoTotal = conta ? custo.valor + conta.comissao + conta.tarifaFixa + conta.frete + conta.imposto : null;
 
-  // O texto do campo SO enquanto o dono digita; fora disso o campo mostra o alvo (ou o markup do preco atual).
+  // O texto do campo SO enquanto o dono digita; fora disso o campo mostra o alvo (ou a margem do preco atual).
   const [digitado, setDigitado] = useState(null);
   const [erro, setErro] = useState(null);
   const [calculando, setCalculando] = useState(false);
@@ -91,9 +91,9 @@ export default function ContaDoKit({ rascunho, contexto, alterar, setContexto })
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
         <span className="text-suave">Custo total</span>
         <span className="font-semibold tabular-nums">{custoTotal === null ? (custo.valor > 0 ? MOEDA.format(custo.valor) : "—") : MOEDA.format(custoTotal)}</span>
-        <span className="text-suave">×</span>
+        <span className="text-suave">com margem de</span>
         <label className="relative">
-          <span className="sr-only">% de lucro sobre o custo total</span>
+          <span className="sr-only">Margem (% do preço de venda)</span>
           <input
             inputMode="decimal"
             autoComplete="off"

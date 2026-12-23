@@ -217,7 +217,7 @@ function DetalheDaSecao({ secao, conteudo, urls }) {
         <p className="mb-2 text-suave">Custo {reais(conteudo.custo)}{conteudo.custoOrigem ? ` (${conteudo.custoOrigem})` : ""}</p>
         <table className="w-full tabular-nums">
           <thead className="text-left text-xs text-suave">
-            {/* Markup (sobre o custo) desde 24/10/2026; a proposta gravada antes traz a margem (sobre o preco). */}
+            {/* Margem (sobre o preco) desde 23/12/2026; de 24/10 a 23/12/2026 a proposta gravou o markup (sobre o custo). */}
             <tr><th className="pb-1">{linhas.some((opcao) => opcao.markup != null) ? "Markup" : "Margem"}</th><th className="pb-1">Preço</th><th className="pb-1">Posição</th><th /></tr>
           </thead>
           <tbody className="divide-y divide-borda">

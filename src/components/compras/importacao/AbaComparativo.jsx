@@ -7,7 +7,7 @@ import { tirarItensDoPedidoAcao } from "@/app/compras/importacao/acoes";
 import Pergunta from "@/components/compras/Pergunta";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { concorrentesMaisBaratos, contraOEstudo } from "@/lib/importacao/fornecedoresDoItem";
-import { calcularMarkup } from "@/lib/margem";
+import { margemSemImposto } from "@/lib/margem";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro, formatoDeMoeda } from "@/lib/dinheiro";
 import { despesasPorNatureza, volumesDosItens } from "@/lib/importacao/automaticos";
@@ -110,7 +110,7 @@ function SeFecharAImportacao({ cenario, regimeRotulo, antes, depois }) {
               <>
                 <span className="block">Faturamento: quantidade × fator × o preço de venda de hoje no Rise.</span>
                 <span className="block">Custo: a soma do “Pesa no total” (com frete, impostos e despesas).</span>
-                <span className="block">% de lucro sobre o custo, a regra do Rise.</span>
+                <span className="block">Margem: o lucro dividido pelo faturamento.</span>
                 <span className="block">Não desconta comissão, frete até o cliente nem imposto da venda.</span>
               </>
             }
@@ -189,12 +189,12 @@ const TEXTO_DO_ESTOQUE = {
 // Fundo escuro da bolha: os tons claros.
 const COR_DO_ESTOQUE = { "em-estoque": "text-emerald-300", "sem-estoque": "text-red-300", "a-chegar": "text-amber-300", "fora-da-coleta": "text-red-300", "nao-informado": "text-slate-400" };
 
-/** O lucro (markup, a regra do Rise) de vender a `venda` pagando `custo`, com a cor da bolha: verde a partir de 60%. */
+/** A margem (lucro / venda, sem o imposto da venda) de vender a `venda` pagando `custo`, com a cor da bolha: verde a partir de 60%. */
 function LucroNaBolha({ venda, custo, className = "" }) {
-  const markup = calcularMarkup(venda, custo);
+  const markup = margemSemImposto(venda, custo);
   if (markup === null) return <span className={className} />;
   const cor = markup >= 60 ? "text-emerald-300" : markup >= 30 ? "text-amber-300" : "text-red-300";
-  return <span className={`text-right ${cor} ${className}`}>lucro {porcento(markup / 100)}</span>;
+  return <span className={`text-right ${cor} ${className}`}>margem {porcento(markup / 100)}</span>;
 }
 
 /**

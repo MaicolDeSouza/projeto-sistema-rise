@@ -84,10 +84,10 @@ function Resumo({ contas }) {
             <Linha rotulo="Lucro por unidade" destaque>
               <span className={lucro.lucro !== null && lucro.lucro < 0 ? "text-rose-600" : ""}>{moeda(lucro.lucro)}</span>
             </Linha>
-            <Linha rotulo="Markup" ajuda="Lucro sobre o custo total (fornecedor + taxas + frete + imposto), a conta do editor do ML.">
+            <Linha rotulo="Margem" ajuda="Lucro dividido pelo preço de venda (já sem fornecedor, taxas, frete e imposto), a conta do editor do ML.">
               {porcento(lucro.markup)}
             </Linha>
-            <Linha rotulo={`Preço mínimo para ${LIMITES.markupBom}%`}>{moeda(lucro.precoMinimo)}</Linha>
+            <Linha rotulo={`Preço mínimo para ${LIMITES.markupBom}% de margem`}>{moeda(lucro.precoMinimo)}</Linha>
           </>
         ) : (
           <p className="text-sm text-suave">Sem preço do mercado para calcular.</p>

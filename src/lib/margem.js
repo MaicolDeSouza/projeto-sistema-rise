@@ -22,16 +22,35 @@ export function calcularMargem(preco, custo) {
 }
 
 /**
- * % de lucro do cadastro de Produto e da edicao rapida: MARKUP sobre o custo, sem o imposto
- * (pedido do dono em 24/10/2026: custo R$ 50 com 100% = R$ 100). Espelha `calcularMarkup` de
- * FormularioProduto.jsx. O ML e a proposta seguem com `calcularMargem` (sobre o preco).
+ * % de lucro do cadastro de Produto e da edicao rapida: MARGEM sobre o preco de venda, com o imposto descontado do
+ * lucro (pedido do dono em 23/12/2026: "Quero que mude tudo para margem. Nao usar mais markup"). De 24/10 a 23/12/2026
+ * era o markup sobre o custo. O nome ficou (muitos usos); a conta e a mesma de `calcularMargem`. Espelha `calcularMarkup`
+ * de FormularioProduto.jsx.
  */
 export function calcularMarkup(preco, custo) {
-  if (!(custo > 0) || !(preco > 0)) return null;
-  return ((preco - custo) / custo) * 100;
+  return calcularMargem(preco, custo);
 }
 
-/** A regra de cor de `corDaMargem`, sobre o markup: vermelho abaixo do custo, verde a partir de 60%. */
+/**
+ * Margem SEM o imposto: (preco - custo) / preco, em %. Para as contas que nao descontam o imposto da venda (o "Se fechar
+ * esta importacao" e o "Vale importar?" do Estudo de importacao). Nulo sem custo ou sem preco.
+ */
+export function margemSemImposto(preco, custo) {
+  if (!(custo > 0) || !(preco > 0)) return null;
+  return ((preco - custo) / preco) * 100;
+}
+
+/**
+ * Preco que da a margem pedida (em %, sobre o preco, com o imposto): `preco = custo / (1 - imposto - margem/100)`.
+ * Nulo sem custo ou quando a margem nao cabe (imposto + margem de 100% ou mais).
+ */
+export function precoDaMargem(custo, margem) {
+  if (!(custo > 0) || !Number.isFinite(Number(margem))) return null;
+  const divisor = 1 - IMPOSTO_PADRAO - Number(margem) / 100;
+  return divisor > 0 ? custo / divisor : null;
+}
+
+/** A regra de cor de `corDaMargem` (o nome ficou): vermelho abaixo do custo, verde a partir de 60% de margem. */
 export function corDoMarkup(preco, custo) {
   const markup = calcularMarkup(preco, custo);
   if (markup === null) return "text-suave";

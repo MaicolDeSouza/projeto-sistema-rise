@@ -58,19 +58,19 @@ function somaDosPrecosAvulsos(itens, produtos) {
 
 function mensagemSemCusto(faltam) {
   return faltam.length > 0
-    ? `Sem custo de ${faltam.join(", ")}: o markup fica indisponível.`
-    : "Sem custo informado: o markup fica indisponível.";
+    ? `Sem custo de ${faltam.join(", ")}: a margem fica indisponível.`
+    : "Sem custo informado: a margem fica indisponível.";
 }
 
-/// Mesma regra de cor do Produto (`corDoMarkup`), mas sobre o markup JA com as taxas do ML:
+/// Mesma regra de cor do Produto (`corDoMarkup`), mas sobre a margem JA com as taxas do ML:
 /// vermelho com prejuizo, amarelo abaixo de 60%, verde a partir de 60%.
 function corDoLucro(lucro, markup) {
   if (lucro < 0) return "text-red-600";
   return markup >= 60 ? "text-emerald-600" : "text-yellow-600";
 }
 
-// O markup em % (lucro sobre o custo, pedido do dono em 24/10/2026; era a margem sobre o preco) e o lucro em R$, bem
-// visiveis embaixo do preco. Com as taxas do ML lidas, e o lucro de verdade; sem elas, o markup do cadastro (sem taxas),
+// A margem em % (lucro sobre o preco, pedido do dono em 23/12/2026; de 24/10 a 23/12 era o markup) e o lucro em R$, bem
+// visiveis embaixo do preco. Com as taxas do ML lidas, e o lucro de verdade; sem elas, a margem do cadastro (sem taxas),
 // e o rotulo diz isso.
 function MargemDoPreco({ preco, custo, conta, mensagemSemCusto }) {
   if (!(preco > 0)) return null;
@@ -84,7 +84,7 @@ function MargemDoPreco({ preco, custo, conta, mensagemSemCusto }) {
       <p className={`text-xl leading-tight font-semibold tabular-nums ${cor}`}>
         {PERCENTUAL.format(markup)}%<span className="ml-2 text-base">{MOEDA.format(lucro)}</span>
       </p>
-      <p className="text-[11px] text-suave">{comTaxas ? "markup (lucro sobre o total dos custos)" : "markup sem as taxas do ML: leia os custos"}</p>
+      <p className="text-[11px] text-suave">{comTaxas ? "margem (lucro sobre o preço de venda)" : "margem sem as taxas do ML: leia os custos"}</p>
     </div>
   );
 }
@@ -346,7 +346,7 @@ export default function AbaPrecoEstoque({ rascunho, contexto, alterar, setContex
   );
 }
 
-// O % de lucro na loja (pedido do dono em 11/11/2026): o markup do cadastro do produto, (preco - custo) / custo, sem o imposto.
+// O % de lucro na loja (pedido do dono em 11/11/2026): a margem do cadastro do produto (lucro liquido / preco, desde 23/12/2026).
 function PercentualDoLucro({ preco, custo }) {
   const markup = calcularMarkup(Number(preco), Number(custo));
   return markup === null ? null : <> · {markup.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%</>;

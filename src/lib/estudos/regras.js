@@ -11,7 +11,11 @@ export const ROTULO_DO_VEREDITO = { VALE: "Vale", VALE_COM_RESSALVA: "Vale com r
 export const ROTULO_DA_CONFIANCA = { ALTA: "Alta", MEDIA: "Média", BAIXA: "Baixa" };
 export const ROTULO_DA_SITUACAO = { NA_FILA: "Na fila", CONCLUIDO: "Concluído" };
 
-/** Os limites da spec (aprovada pelo dono em 12/11/2026), num lugar so para a tela e o roteiro citarem os mesmos. */
+/**
+ * Os limites da spec (aprovada pelo dono em 12/11/2026), num lugar so para a tela e o roteiro citarem os mesmos. Desde
+ * 23/12/2026 `markupBom` e `markupMinimo` sao MARGEM sobre o preco (pedido do dono: "Quero que mude tudo para margem",
+ * mantendo os numeros); os nomes ficaram.
+ */
 export const LIMITES = {
   markupBom: 30,
   markupMinimo: 15,
@@ -165,11 +169,11 @@ export function vereditoPelasRegras(contas) {
   if (markup === null || lucro === null) motivos.push("Sem preço do mercado para calcular o lucro.");
   if (motivos.length) return { veredito: "NAO_VALE", motivos };
 
-  if (markup < LIMITES.markupMinimo) motivos.push(`Markup de ${markup}% (abaixo de ${LIMITES.markupMinimo}%).`);
+  if (markup < LIMITES.markupMinimo) motivos.push(`Margem de ${markup}% (abaixo de ${LIMITES.markupMinimo}%).`);
   if (lucro < LIMITES.lucroMinimo) motivos.push(`Lucro de R$${lucro.toFixed(2).replace(".", ",")} por unidade (abaixo de R$${LIMITES.lucroMinimo}).`);
   if (motivos.length) return { veredito: "NAO_VALE", motivos };
 
-  if (markup < LIMITES.markupBom) motivos.push(`Markup de ${markup}% (abaixo de ${LIMITES.markupBom}%).`);
+  if (markup < LIMITES.markupBom) motivos.push(`Margem de ${markup}% (abaixo de ${LIMITES.markupBom}%).`);
   if (demanda === "FRACA" || demanda === null) motivos.push(demanda === null ? "Vendidos não lidos." : "Demanda fraca.");
   if (fornecedores.length === 1) motivos.push("Um fornecedor só.");
   if (!fornecedores.some((fornecedor) => fornecedor.temEstoque)) motivos.push("Nenhum fornecedor com estoque de pronta entrega.");

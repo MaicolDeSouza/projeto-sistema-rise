@@ -69,12 +69,12 @@ function Caixa({ resumo, dias, geral = false, servicos = null }) {
               rotulo={geral ? "Lucro produtos" : "Lucro"}
               title={
                 resumo.semLucro > 0
-                  ? `${resumo.semLucro} venda(s) sem lucro calculado (item sem custo) ficaram de fora do lucro e do markup`
-                  : "Markup = lucro ÷ custo total (produto, comissão, tarifa, frete e imposto). Devolvidos entram com o prejuízo do frete de retorno."
+                  ? `Margem = lucro ÷ vendas. ${resumo.semLucro} venda(s) sem lucro calculado (item sem custo) ficaram de fora do lucro, mas contam nas vendas`
+                  : "Margem = lucro ÷ vendas. O lucro já desconta o custo do produto, comissão, tarifa, frete e imposto. Devolvidos entram com o prejuízo do frete de retorno."
               }
             >
               <span className={resumo.lucro < 0 ? "text-red-600" : "text-emerald-700"}>{moedaComSinal(resumo.lucro)}</span>
-              {resumo.markup !== null && <span className="font-normal text-suave"> ({porcento.format(resumo.markup)})</span>}
+              {resumo.sobreAVenda !== null && <span className="font-normal text-suave"> (margem {porcento.format(resumo.sobreAVenda)})</span>}
               {resumo.semLucro > 0 && <span className="ml-1 text-amber-600">*</span>}
               {dias && <PorDia>{moedaComSinal(cortar(resumo.lucro / dias, 2))}</PorDia>}
             </Linha>
@@ -114,7 +114,7 @@ const nomeDoMes = (dia) => {
 
 /**
  * As Metricas de faturamento de Vendas (pedido do dono em 25/11/2026; eram as caixinhas de 12/11/2026 atras do "Mostrar
- * resumo", que seguiam os filtros da lista): uma caixinha por canal (vendas, lucro com markup e ticket medio) e a Geral.
+ * resumo", que seguiam os filtros da lista): uma caixinha por canal (vendas, lucro com a margem e ticket medio) e a Geral.
  * O botao fica a esquerda e o painel nasce fechado; ao abrir, mostra o MES ATUAL, com "Mes anterior", "Mes atual" e um
  * intervalo de datas proprio (os outros filtros da lista nao entram). Os numeros vem da acao `metricasDeFaturamentoAcao`.
  * Cancelados, devolvidos e vendas em mediacao nao entram nas vendas nem no ticket.

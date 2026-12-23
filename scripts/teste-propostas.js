@@ -54,7 +54,8 @@ const itens = [
 conferir(
   "totais com CIF e desconto %",
   regras.totaisDaProposta({ itens, descontoTipo: "PERCENTUAL", descontoValor: 10, fretePorConta: "CIF", frete: 30 }),
-  { subtotal: 245, desconto: 24.5, frete: 30, total: 250.5, numeroDeItens: 2, custo: 120, lucro: 100.5, markup: 83.75 },
+  // A margem (23/12/2026; era o markup): lucro / venda sem o frete = 100,5 / 220,5.
+  { subtotal: 245, desconto: 24.5, frete: 30, total: 250.5, numeroDeItens: 2, custo: 120, lucro: 100.5, markup: (100.5 / 220.5) * 100 },
 );
 conferir(
   "FOB nao soma o frete",
@@ -67,8 +68,8 @@ conferir(
   null,
 );
 conferir("desconto maior que o subtotal", regras.totaisDaProposta({ itens, descontoTipo: "VALOR", descontoValor: 999 }).total, 0);
-conferir("markup do item", regras.markupDoItem({ quantidade: 2, precoUnitario: 100, custoUnitario: 50 }), 100);
-conferir("markup sem custo", regras.markupDoItem({ quantidade: 2, precoUnitario: 100 }), null);
+conferir("margem do item", regras.markupDoItem({ quantidade: 2, precoUnitario: 100, custoUnitario: 50 }), 50);
+conferir("margem sem custo", regras.markupDoItem({ quantidade: 2, precoUnitario: 100 }), null);
 
 conferir("prazo pronta entrega", regras.textoDoPrazo({ prontaEntrega: true, prazoDiasUteis: 5 }), "Pronta entrega");
 conferir("prazo 1 dia", regras.textoDoPrazo({ prontaEntrega: false, prazoDiasUteis: 1 }), "1 dia útil");

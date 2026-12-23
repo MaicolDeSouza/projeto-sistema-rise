@@ -313,7 +313,7 @@ const fatorDe = (item) => {
  * Os itens da proposta (redesenho do dono em 17/11/2026). O campo principal e o NOME DO PRODUTO DO RISE, com a busca;
  * embaixo o codigo do Rise, os botoes "+ Descricao do cliente" e "+Obs." e a marca e o modelo (vem do Rise e se corrigem
  * aqui). No PDF sai a descricao do cliente quando preenchida, senao o nome do Rise, e sempre o codigo do Rise. Custo e
- * lucro (markup) numa coluna so, para quem ve custo; no fim, o "i" de estoque. Cabecalhos todos a esquerda e uma linha
+ * lucro (com a margem) numa coluna so, para quem ve custo; no fim, o "i" de estoque. Cabecalhos todos a esquerda e uma linha
  * entre as colunas (o dono: "nao estao alinhados ... hoje esta confuso").
  *
  * FATOR (pedido do dono em 17/11/2026: "kit espacador 10 unidades" = fator 10): so no item com produto do Rise, ao lado
@@ -850,7 +850,7 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                         )}
                         <p className={`font-medium ${lucro === null ? "text-suave" : lucro < 0 ? "text-rose-600" : "text-texto"}`}>{lucro === null ? "—" : moeda.format(lucro)}</p>
                         {markup !== null && (
-                          <p className={`text-xs ${markup < 0 ? "text-rose-600" : markup < 60 ? "text-amber-700" : "text-emerald-700"}`}>{Math.round(markup)}%</p>
+                          <p className={`text-xs ${markup < 0 ? "text-rose-600" : markup < 60 ? "text-amber-700" : "text-emerald-700"}`}>margem {Math.round(markup)}%</p>
                         )}
                       </td>
                     )}

@@ -197,7 +197,7 @@ try {
     "calcularEstudoDeViabilidade",
     "gravarEstudoDeViabilidade",
   ]);
-  conferir("roteiro com versao e passos", [(await ferramenta("roteiroDoEstudoDeViabilidade").executar({}, soVer)).versao, /lista\.mercadolivre/.test((await ferramenta("roteiroDoEstudoDeViabilidade").executar({}, soVer)).roteiro)], ["1", true]);
+  conferir("roteiro com versao e passos", [(await ferramenta("roteiroDoEstudoDeViabilidade").executar({}, soVer)).versao, /lista\.mercadolivre/.test((await ferramenta("roteiroDoEstudoDeViabilidade").executar({}, soVer)).roteiro)], ["2", true]);
   conferir("sem custo recusa", /custo/.test(await recusa(ferramenta("listarEstudosDeViabilidade").executar({}, semCusto))), true);
   conferir("so ver nao calcula", /não pode fazer/.test(await recusa(ferramenta("calcularEstudoDeViabilidade").executar({ id: novo.id, anuncios: [] }, soVer))), true);
   conferir("listar traz o novo da fila", (await ferramenta("listarEstudosDeViabilidade").executar({}, tudo)).estudos.some((item) => item.id === novo.id), true);

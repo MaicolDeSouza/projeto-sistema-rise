@@ -694,15 +694,14 @@ export const CANAIS_DO_RESUMO = ["MERCADO_LIVRE", "BLING", "LOJA_INTEGRADA"];
 const centavos = (valor) => Math.round(valor * 100) / 100;
 
 /**
- * As caixinhas por canal de Vendas (pedido do dono em 12/11/2026): vendas em R$ (com a quantidade), lucro em R$ (com o
- * markup) e ticket medio de cada canal, mais o ticket medio geral. Seguem os filtros da lista MENOS o de canal: as
+ * As caixinhas por canal de Vendas (pedido do dono em 12/11/2026): vendas em R$ (com a quantidade), lucro em R$ (com a
+ * margem, `sobreAVenda`) e ticket medio de cada canal, mais o ticket medio geral. Seguem os filtros da lista MENOS o de canal: as
  * caixinhas existem para comparar os canais, e filtrar um zeraria as outras.
  * - Vendas e ticket: o `total` pago pelo cliente (com o frete cobrado); cancelado e devolvido nao entram (o dinheiro
  *   nao ficou, e um cancelado de R$ 0 puxaria a media para baixo).
  * - Lucro: a regra da coluna Lucro e do "Lucro no período" (`lucroQueConta`; devolvido entra com o prejuizo do frete).
- * - Markup: lucro / custo total, a regra do ML no Rise (o custo inclui produto, comissao, tarifa, frete e imposto), com o
- *   custo = o que o cliente pagou menos o lucro, so nas vendas com lucro calculado (venda sem custo nao entra na conta).
- * `comLucro` falso (login sem `dado.custo`) nao devolve lucro nem markup.
+ * - Margem (`sobreAVenda`): lucro / faturamento. O `custo` somado (o que o cliente pagou menos o lucro) ficou para a Geral.
+ * `comLucro` falso (login sem `dado.custo`) nao devolve lucro nem margem.
  */
 export async function resumoDosCanais(filtro = {}, { comLucro = false } = {}) {
   const pedidos = await prisma.pedidoDeVenda.findMany({
@@ -760,8 +759,8 @@ export async function resumoDosCanais(filtro = {}, { comLucro = false } = {}) {
     if (!devolvido) soma.custo += total - lucro;
   }
   const media = (valor, n) => (n > 0 ? centavos(valor / n) : null);
-  // A caixinha Geral (pedido do dono em 12/11/2026) e a soma dos tres canais com as mesmas contas; o markup geral sai da
-  // soma dos lucros sobre a soma dos custos, e nao da media dos markups.
+  // A caixinha Geral (pedido do dono em 12/11/2026) e a soma dos tres canais com as mesmas contas; a margem geral sai da
+  // soma dos lucros sobre a soma das vendas, e nao da media das margens.
   const geral = [...porCanal.values()].reduce(
     (g, c) => ({ pedidos: g.pedidos + c.pedidos, faturamento: g.faturamento + c.faturamento, lucro: g.lucro + c.lucro, custo: g.custo + c.custo, semLucro: g.semLucro + c.semLucro }),
     { pedidos: 0, faturamento: 0, lucro: 0, custo: 0, semLucro: 0 },
@@ -773,15 +772,24 @@ export async function resumoDosCanais(filtro = {}, { comLucro = false } = {}) {
     // Lucro medio por venda (pedido do dono em 21/11/2026): o lucro dividido pelas vendas COM lucro calculado; a venda sem
     // custo nao entra no lucro, entao contar ela no divisor puxaria a media para baixo sem motivo.
     ...(comLucro
-      ? { lucro: centavos(c.lucro), markup: c.custo > 0 ? c.lucro / c.custo : null, semLucro: c.semLucro, lucroMedio: media(c.lucro, c.pedidos - c.semLucro - (c.soServico ?? 0)) }
+      ? {
+          lucro: centavos(c.lucro),
+          // MARGEM, o % do lucro sobre a VENDA (pedido do dono em 23/12/2026, opcao 1: "100 mil de faturamento e 10 mil de
+          // lucro deve mostrar 10%"; e "nao usar mais markup"): o lucro dividido pelo faturamento inteiro, com as vendas sem
+          // custo no divisor. O markup (lucro ÷ custo) que ficava aqui mostrava 66% num mes de 34% e saiu. Na Geral o divisor e o faturamento sem os servicos, porque o lucro e so de produtos.
+          sobreAVenda: (c.faturamentoDoLucro ?? c.faturamento) > 0 ? c.lucro / (c.faturamentoDoLucro ?? c.faturamento) : null,
+          semLucro: c.semLucro,
+          lucroMedio: media(c.lucro, c.pedidos - c.semLucro - (c.soServico ?? 0)),
+        }
       : {}),
   });
-  // Na Geral, o lucro, o markup e o lucro medio sao SO de produtos: tira-se a parte dos servicos (o pedido so de servico
+  // Na Geral, o lucro, a margem e o lucro medio sao SO de produtos: tira-se a parte dos servicos (o pedido so de servico
   // sai tambem do divisor do lucro medio). Os canais continuam com o lucro inteiro.
   const geralDeProdutos = {
     ...geral,
     lucro: geral.lucro - servicos.noLucro,
     custo: geral.custo - servicos.noCusto,
+    faturamentoDoLucro: geral.faturamento - servicos.faturamento,
     soServico: servicos.soServico,
   };
   return {

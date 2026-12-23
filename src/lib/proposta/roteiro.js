@@ -19,9 +19,11 @@
 // "18" em 09/11/2026: o ESTILO dos paragrafos e o bloco unico de `estiloDosParagrafos.js` (pedido do dono: "nao fica fluido
 // no mesmo raciocinio ... tenho que ler 2 a 3 vezes"), e vale mesmo quando o prompt escolhido nao o traz; o prompt decide
 // so o tamanho e o conteudo de cada paragrafo.
+// "19" em 23/12/2026: o preco e por MARGEM (lucro sobre o preco de venda), nao mais por markup (pedido do dono: "Quero que
+// mude tudo para margem. Nao usar mais markup", mantendo os numeros: opcoes 60, 70 e 80%, piso de 30%, aviso abaixo de 60%).
 import { ESTILO_DOS_PARAGRAFOS } from "../ia/estiloDosParagrafos";
 
-export const VERSAO_DO_ROTEIRO = "18";
+export const VERSAO_DO_ROTEIRO = "19";
 
 export const ROTEIRO = `ROTEIRO DA PROPOSTA DE PRODUTO (Rise / 4hobby), versão ${VERSAO_DO_ROTEIRO}
 
@@ -140,14 +142,14 @@ conteudo: { "<campo>": { "valor", "origem" } }
 
 5. PREÇO: QUEM CALCULA É O RISE
 - Grave a seção preco com { "observacao": "..." } (ou vazia): o Rise calcula sozinho o custo (fornecedor padrão), os
-  concorrentes que entram (preço normal, com estoque, sem a própria 4hobby), as opções de 60%, 80% e 100% de MARKUP
-  (lucro sobre o custo: custo R$50 com 100% = R$100) com a posição e a recomendada. Números que você mandar são
-  ignorados. Diga sempre "markup", nunca "margem".
+  concorrentes que entram (preço normal, com estoque, sem a própria 4hobby), as opções de 60%, 70% e 80% de MARGEM
+  (lucro sobre o preço de venda, já sem o imposto de 6%: custo R$50 com 30% = R$78,15) com a posição e a recomendada.
+  Números que você mandar são ignorados. Diga sempre "margem", nunca "markup".
 - A recomendada (regra do dono em 25/10/2026) fica ABAIXO DA USINAINFO e entre os 5 primeiros: é o MENOR de dois tetos,
   R$0,10 abaixo do preço da Usinainfo (só se ela vende e tem preço) e R$0,10 abaixo do 5º concorrente mais barato
-  (cada loja uma vez; com menos de 5, abaixo do mais caro). Há um PISO de 30% de markup: se os tetos derem menos, a
+  (cada loja uma vez; com menos de 5, abaixo do mais caro). Há um PISO de 30% de margem: se os tetos derem menos, a
   recomendada sobe ao preço de 30% e vem com "aviso" (fica acima da Usinainfo e/ou fora dos 5 primeiros, com a posição).
-  Entre 30% e 60% o preço fica e o aviso diz "markup abaixo de 60%"; o 60% nunca puxa o preço. O relatório diz tudo isso
+  Entre 30% e 60% o preço fica e o aviso diz "margem abaixo de 60%"; o 60% nunca puxa o preço. O relatório diz tudo isso
   no tópico Preço. A recomendada traz "referencia" (a loja e o preço que decidiram: Usinainfo, 5º concorrente ou o piso).
 - O preço da 4hobby anda de 5 em 5 centavos (R$35,40, R$35,45; nunca R$35,41): o Rise já calcula assim.
 - Leia o resultado com lerProposta e use no resumo e no relatório.
@@ -186,7 +188,7 @@ conteudo: { "itens": [{ "id", "titulo", "url", "loja" }] }
 prompt, sites pesquisados), "Decisões tomadas" (cada divergência: campo, opções, a escolhida e o porquê), "Para você
 conferir" (atencao: true; os campos que ficaram de fora por falta de fonte, os campos preenchidos que a proposta troca,
 o peso e as medidas que vieram de cálculo, com a conta, e o que depende do dono), "Fiscal" (NCM, origem, tipo do item, EAN e o que os concorrentes publicam diferente), "Preço" (o
-que o Rise calculou, o concorrente de referência, o aviso de markup abaixo de 60%, quem entrou e quem ficou de fora), "Fotos" e
+que o Rise calculou, o concorrente de referência, o aviso de margem abaixo de 60%, quem entrou e quem ficou de fora), "Fotos" e
 "Documentos" (o que não abre). Tópico sem nada a dizer fica de fora. Cada item é uma frase curta e completa.
 conteudo: { "topicos": [{ "titulo", "itens": [frases curtas], "atencao": true só em "Para você conferir" }] }
 `;
