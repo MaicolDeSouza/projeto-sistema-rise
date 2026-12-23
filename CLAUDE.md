@@ -9264,6 +9264,17 @@ frente de tudo. Spec: `docs/superpowers/specs/2026-10-07-migracao-vps-hostinger-
   36 GB de imagens velhas e o deploy parou com "no space left on device"). Se parar no meio, o `trap` diz o passo e os comandos
   de volta. **Volta atrás:** `docker image tag rise:anterior rise:latest && docker compose up -d app worker` (a anterior
   é a do último deploy que passou em tudo). Migration não tem volta: só pelo dump tirado antes dela.
+- **Deploy pela NUVEM, pelo GitHub Actions** (23/12/2026, pedido do dono: "toda vez que eu quiser fazer deploy pela nuvem").
+  A sessão na nuvem não tem a chave da VPS nem SSH: o deploy dela é o botão `.github/workflows/deploy.yml` ("Deploy na
+  VPS"). Quando o dono disser **"sobe"** numa sessão da nuvem: (1) enviar o commit para a `main` do GitHub; (2) disparar
+  `gh workflow run deploy.yml --repo MaicolDeSouza/projeto-sistema-rise -f confirmacao=sobe` (`-f commit=<hash>` para um
+  commit específico; vazio = `origin/main`); (3) acompanhar com `gh run watch` e contar ao dono como terminou (a saída do
+  script aparece no log da execução). O workflow faz **o mesmo deploy de cima**: UMA conexão SSH, `git fetch`, checkout
+  detach e `./deploy/deploy-vps.sh` (backup e migrations só com pendência, conferências, `rise:anterior`, `deploy.log`),
+  com a chave própria `github-actions-deploy` (segredos `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS` e `VPS_HOST`, cadastrados pelo dono).
+  **Nunca sem o "sobe" do dono**; dois deploys nunca correm juntos (o segundo espera). Se o `gh` da nuvem não puder
+  disparar, o dono aperta Actions › Deploy na VPS › Run workflow e digita `sobe`. Tirar o acesso do GitHub: apagar a
+  linha `github-actions-deploy` do `~/.ssh/authorized_keys` do `rise` na VPS. Volta atrás: a mesma de cima, pelo PC.
 - **Cartão "Servidor VPS" em Integrações** (pedido do dono em 09/10/2026): os dois caminhos acima por botão, **só no Rise
   do PC aberto em localhost** (`ehOPcDeDesenvolvimento`: nunca na VPS, que tem `RISE_PRODUCAO`, nem pela rede local; a
   página só mostra o cartão nesse caso, e as ações em `src/app/integracoes/acoes-vps.js` conferem de novo). Regras puras em
