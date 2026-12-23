@@ -100,7 +100,9 @@ export function validarRascunho(entrada = {}) {
 export function itensDoClone(pedido) {
   return (pedido?.itens ?? []).map((item) => {
     const porKit = Math.max(1, Number(item.quantidadeDoKit) || 1);
-    const kits = Math.max(1, Number(item.quantidade) || 1);
+    // Na venda gravada a `quantidade` ja vem em PECAS (kits x pecas do kit, `casarItens`); o preco e o do kit.
+    const pecas = Math.max(1, Number(item.quantidade) || 1);
+    const kits = pecas / porKit;
     const cheio = (Number(item.precoUnitario) || 0) * kits;
     const precoUnitario = quatroCasas((Number(item.precoUnitario) || 0) / porKit);
     const desconto = Number(item.desconto) || 0;
@@ -108,7 +110,7 @@ export function itensDoClone(pedido) {
       produtoId: item.produtoId ?? null,
       sku: item.produto?.sku ?? item.codigoNaOrigem ?? null,
       titulo: item.produto?.tituloBase ?? item.titulo,
-      quantidade: kits * porKit,
+      quantidade: pecas,
       precoUnitario,
       descontoPercentual: cheio > 0 && desconto > 0 ? Math.min(100, Math.round((desconto / cheio) * 10_000) / 100) : 0,
       precoDeOrigem: precoUnitario,

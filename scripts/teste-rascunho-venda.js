@@ -68,7 +68,7 @@ try {
 
     const venda = {
       itens: [
-        { produtoId: "a", produto: { sku: "A", tituloBase: "PEÇA A" }, titulo: "Kit 5x Peça A", quantidade: 2, quantidadeDoKit: 5, precoUnitario: 50, desconto: 10 },
+        { produtoId: "a", produto: { sku: "A", tituloBase: "PEÇA A" }, titulo: "Kit 5x Peça A", quantidade: 10, quantidadeDoKit: 5, precoUnitario: 50, desconto: 10 },
         { produtoId: null, produto: null, codigoNaOrigem: "FORA", titulo: "Item fora", quantidade: 1, quantidadeDoKit: 1, precoUnitario: 7.5, desconto: 0 },
       ],
     };
@@ -102,7 +102,7 @@ try {
       canal: "MERCADO_LIVRE", origem: "MERCADO_LIVRE", idExterno: "ZZ-RV-1", numero: "ZZ-RV-1", dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), enderecoDeEntrega: {}, status: "ENTREGUE",
       statusDaOrigem: "zz", pagamento: [{ forma: "Pix", valor: 100 }], envio: {}, totalProdutos: 107.5, desconto: 0, freteCobrado: 18, total: 125.5, historico: [], nomeDoComprador: "ZZ RV Cliente", clienteId: cliente.id, observacoes: "Cuidado com a caixa",
       itens: { create: [
-        { ordem: 0, produtoId: A.id, titulo: "Kit 5x A", quantidade: 2, quantidadeDoKit: 5, precoUnitario: 50, desconto: 0, total: 100 },
+        { ordem: 0, produtoId: A.id, titulo: "Kit 5x A", quantidade: 10, quantidadeDoKit: 5, precoUnitario: 50, desconto: 0, total: 100 },
         { ordem: 1, produtoId: null, codigoNaOrigem: "FORA", titulo: "Item fora do Rise", quantidade: 1, precoUnitario: 7.5, desconto: 0, total: 7.5 },
       ] },
     },
@@ -188,6 +188,7 @@ try {
   conferir("preso: segundo Confirmar manda conferir no Bling, sem POST", [/Confira no Bling/.test((await confirmarVenda(outro.numero, { bling: falso500 })).erro ?? ""), posts(falso500)], [true, 1]);
   conferir("preso: não salva nem exclui", [(await banco.salvarRascunho(outro.numero, entrada)).erro, (await banco.excluirRascunho(outro.numero)).erro], ["Este rascunho já virou venda.", "Este rascunho já virou venda."]);
 
+  conferir("preso: liberar devolve a edição; o aberto e o que não existe recusam", [await banco.liberarRascunho(outro.numero), (await banco.lerRascunho(outro.numero)).aberto, (await banco.liberarRascunho(outro.numero)).ok, (await banco.liberarRascunho(0)).ok], [{ ok: true }, true, false, false]);
   const falso = novoFalso();
   const [c1, c2] = await Promise.all([confirmarVenda(clone.numero, { bling: falso }), confirmarVenda(clone.numero, { bling: falso })]);
   conferir("dois Confirmar ao mesmo tempo: um pedido só no Bling", [posts(falso), [c1.ok, c2.ok].sort()], [1, [false, true]]);

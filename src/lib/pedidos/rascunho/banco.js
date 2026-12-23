@@ -131,6 +131,15 @@ export async function excluirRascunho(numeroDoRascunho) {
   return { ok: true };
 }
 
+/**
+ * Solta o rascunho que ficou "sem resposta do Bling" (erro de rede ou 5xx no Confirmar), depois de o operador conferir no
+ * Bling que o pedido NAO foi criado: volta a ser editavel e pode ser confirmado de novo. O que ja virou venda nunca solta.
+ */
+export async function liberarRascunho(numeroDoRascunho) {
+  const solto = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, blingPedidoId: null, confirmandoEm: { not: null } }, data: { confirmandoEm: null } });
+  return solto.count === 0 ? { ok: false, erro: "Este rascunho não está esperando o Bling." } : { ok: true };
+}
+
 export async function contarRascunhos() {
   return prisma.rascunhoDeVenda.count({ where: ABERTO });
 }

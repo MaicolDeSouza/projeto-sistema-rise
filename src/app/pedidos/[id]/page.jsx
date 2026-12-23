@@ -54,6 +54,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     reclamarNaLoja: acesso.pode("acao.posVenda.reclamacaoLoja", "executar"),
     // O "Reenviar e-mail da nota" do rodape usa a acao da conferencia.
     conferir: acesso.pode("acao.pedidos.conferir", "executar"),
+    // "Clonar venda" (23/12/2026): quem edita vendas abre um rascunho com o cliente e os itens desta.
+    editarVenda: acesso.pode("acao.pedidos.editar", "executar"),
   };
   // A reclamacao da Loja 4hobby (a mais recente) vira o selo "Reclamacao N" no lugar do botao (so pedido do Bling e da LI).
   const reclamacaoLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA" ? await reclamacaoDoPedido(pedido.id) : null;

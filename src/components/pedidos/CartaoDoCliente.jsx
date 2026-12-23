@@ -45,7 +45,7 @@ function oQueMudou(antes, agora) {
  * para a venda, ela se rele; se o cadastro mudou, um popup diz o que mudou, com OK. Sem cliente no cadastro, o botao e o
  * "Vincular cliente" de sempre.
  */
-export default function CartaoDoCliente({ pedido, podeVincular, aoVincular }) {
+export default function CartaoDoCliente({ pedido, podeVincular, aoVincular, aoTrocar = null, rotuloDeVincular = "Vincular cliente", semCliente = "Pedido sem cliente no cadastro." }) {
   const router = useRouter();
   const cliente = pedido.cliente;
   // O retrato do cadastro na hora do clique em "Editar cliente"; enquanto existe, cada volta a esta aba rele a venda.
@@ -81,16 +81,24 @@ export default function CartaoDoCliente({ pedido, podeVincular, aoVincular }) {
       <div className="flex items-center justify-between gap-3 border-b border-borda px-4 py-2.5">
         <h3 className="text-sm font-semibold">Cliente</h3>
         {cliente ? (
-          <a
-            href={`/cadastros/clientes/${cliente.id}`}
-            target="_blank"
-            rel="noreferrer"
-            onClick={() => setAntes(retratoDoCliente(cliente))}
-            title="Abre o cadastro do cliente em outra aba; ao voltar, a venda mostra o que mudou"
-            className={`${botao} border-borda bg-superficie hover:border-acento hover:text-acento`}
-          >
-            <SquarePen size={14} aria-hidden="true" /> Editar cliente
-          </a>
+          <span className="flex items-center gap-2">
+            {/* O rascunho de venda (23/12/2026) troca o cliente; a venda lida do canal nao. */}
+            {aoTrocar && (
+              <button type="button" onClick={aoTrocar} className={`${botao} border-borda bg-superficie hover:border-acento hover:text-acento`}>
+                Trocar cliente
+              </button>
+            )}
+            <a
+              href={`/cadastros/clientes/${cliente.id}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={() => setAntes(retratoDoCliente(cliente))}
+              title="Abre o cadastro do cliente em outra aba; ao voltar, a venda mostra o que mudou"
+              className={`${botao} border-borda bg-superficie hover:border-acento hover:text-acento`}
+            >
+              <SquarePen size={14} aria-hidden="true" /> Editar cliente
+            </a>
+          </span>
         ) : (
           <button
             type="button"
@@ -99,11 +107,11 @@ export default function CartaoDoCliente({ pedido, podeVincular, aoVincular }) {
             title={podeVincular ? undefined : "Sem permissão para vincular cliente"}
             className={`${botao} border-amber-300 bg-white text-amber-900 hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50`}
           >
-            Vincular cliente
+            {rotuloDeVincular}
           </button>
         )}
       </div>
-      {!cliente && <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">Pedido sem cliente no cadastro.</p>}
+      {!cliente && <p className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">{semCliente}</p>}
       <div className={`grid gap-x-8 gap-y-4 px-4 py-3.5 ${linhasDaEntrega.length > 0 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
         <div className="min-w-0 space-y-0.5 text-sm">
           <p className="flex min-w-0 items-center gap-2 text-base font-semibold">

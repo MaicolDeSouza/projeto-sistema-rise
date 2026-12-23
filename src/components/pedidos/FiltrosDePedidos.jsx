@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { CirclePause, PackageCheck, Truck } from "lucide-react";
+import { CirclePause, FilePen, PackageCheck, Truck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import CampoBusca from "@/components/ui/CampoBusca";
@@ -31,7 +31,7 @@ function diasAntes(dia, n) {
  * !" (`aviso=1`). Cada mudanca volta a pagina 1. `navegacao` e a paginacao do topo, posta no canto direito da 1a linha;
  * `acaoPrincipal` (o botao de imprimir a folha de separacao, quando ha venda marcada) vem logo antes dela.
  */
-export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, paradas = null, acaoPrincipal = null, navegacao = null }) {
+export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, paradas = null, rascunhos = null, acaoPrincipal = null, navegacao = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -197,6 +197,22 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
             <CirclePause size={14} aria-hidden="true" />
             Conferidas paradas
             {paradas.total > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{paradas.total}</span>}
+          </button>
+        )}
+
+        {/* "Rascunhos" (23/12/2026): as vendas ainda so no Rise (Nova venda e Clonar venda). E outra lista, entao o botao
+            troca a tela inteira e sai dela limpando o endereco; some quando nao ha nenhum. */}
+        {rascunhos && (rascunhos.total > 0 || rascunhos.ativo) && (
+          <button
+            type="button"
+            onClick={() => router.push(rascunhos.ativo ? pathname : `${pathname}?rascunhos=1`)}
+            aria-pressed={rascunhos.ativo}
+            title="Vendas em rascunho: só existem no Rise até o Confirmar venda"
+            className={`inline-flex items-center gap-1.5 ${chip(rascunhos.ativo)}`}
+          >
+            <FilePen size={14} aria-hidden="true" />
+            Rascunhos
+            {rascunhos.total > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{rascunhos.total}</span>}
           </button>
         )}
 

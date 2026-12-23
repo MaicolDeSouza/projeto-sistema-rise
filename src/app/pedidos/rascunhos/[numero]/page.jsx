@@ -1,0 +1,67 @@
+import { notFound } from "next/navigation";
+
+import EditorDoRascunho from "@/components/pedidos/rascunho/EditorDoRascunho";
+import { dataCompleta } from "@/components/pedidos/formato";
+import { SetaParaLista } from "@/components/ui/ListaLembrada";
+import PageHeader from "@/components/ui/PageHeader";
+import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
+import { prisma } from "@/lib/db";
+import { lerRascunho } from "@/lib/pedidos/rascunho/banco";
+import { FORMAS_DE_PAGAMENTO } from "@/lib/propostas/regras";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }) {
+  const { numero } = await params;
+  return { title: `Rascunho de venda ${Number(numero) || ""} | Sistema Rise` };
+}
+
+/**
+ * O rascunho de venda (pedido do dono em 23/12/2026). Nesta tela o operador ve primeiro o cliente e os itens, e a acao
+ * principal e "Confirmar venda", que cria o pedido no Bling. So abre para quem edita vendas (`acao.pedidos.editar`).
+ */
+export default async function RascunhoDeVendaPage({ params }) {
+  const acesso = await exigirAcessoNaPagina("acao.pedidos.editar", "executar");
+  const { numero } = await params;
+  const rascunho = await lerRascunho(numero);
+  if (!rascunho) notFound();
+  const verLocal = acesso.pode("dado.localizacao", "ver");
+  const verEstoque = acesso.pode("dado.estoqueExato", "ver");
+  const verPessoal = acesso.pode("dado.pessoalDoCliente", "ver");
+  const condicoes = ordenarCondicoes(await prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } }));
+  // So o que a tela mostra vai ao navegador, ja sem o que este login nao ve.
+  const paraATela = JSON.parse(
+    JSON.stringify({
+      ...rascunho,
+      itens: rascunho.itens.map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
+      cliente: rascunho.cliente && !verPessoal ? { id: rascunho.cliente.id, nome: rascunho.cliente.nome, nivel: rascunho.cliente.nivel, enderecos: [] } : rascunho.cliente,
+    }),
+  );
+
+  return (
+    <>
+      <PageHeader
+        voltar={<SetaParaLista caminho="/pedidos" rotulo="Voltar às vendas" />}
+        titulo={<span className="tabular-nums">Rascunho de venda {rascunho.numero}</span>}
+        descricao={
+          <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="inline-flex items-center gap-1.5 font-medium text-texto">
+              <span aria-hidden="true" className={`h-2 w-2 rounded-full ${rascunho.blingPedidoId ? "bg-emerald-600" : "bg-amber-500"}`} />
+              {rascunho.blingPedidoId ? "Já virou venda" : rascunho.confirmandoEm ? "Sem resposta do Bling" : "Só no Rise"}
+            </span>
+            {rascunho.clonadoDoPedidoId && (
+              <a href={`/pedidos/${rascunho.clonadoDoPedidoId}?aba=geral`} className="text-acento hover:underline">
+                Clonado da Venda {rascunho.clonadoDaVenda ?? ""}
+              </a>
+            )}
+            <span>
+              Criado por {rascunho.criadoPor || "—"} em {dataCompleta(rascunho.criadoEm)}
+            </span>
+          </span>
+        }
+      />
+      <EditorDoRascunho rascunho={paraATela} formas={FORMAS_DE_PAGAMENTO} condicoes={condicoes.map((c) => c.nome)} />
+    </>
+  );
+}

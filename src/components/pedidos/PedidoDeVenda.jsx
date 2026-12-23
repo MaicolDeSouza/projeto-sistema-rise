@@ -122,7 +122,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
         )}
       </Card>
 
-      <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} />
+      <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} />
 
       {vinculando && <JanelaVincularCliente pedido={pedido} aoFechar={() => setVinculando(false)} />}
     </>

@@ -9,6 +9,7 @@ import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamac
 import { avisoDoEmail, podeReenviarEmail } from "@/lib/conferencia/telaDosPassos";
 
 import { abrirNoCanal, linkNoBling, linkNoCanal } from "./formato";
+import { BotaoClonarVenda } from "./rascunho/BotoesDoRascunho";
 
 const QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
 
@@ -19,7 +20,7 @@ const QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
  * "Abrir reclamação" (Pos-venda, 04/12/2026) so existe na venda do Bling e da Loja Integrada, com peso de link: a do ML
  * nasce no ML. Com uma reclamacao ja aberta no pedido, o lugar do botao e o selo que leva a ela.
  */
-export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = false, reclamacaoLoja = null, podeReclamar = false }) {
+export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = false, reclamacaoLoja = null, podeReclamar = false, podeClonar = false }) {
   const [erro, setErro] = useState(null);
   const [emailEnviado, setEmailEnviado] = useState(false);
   const [enviandoEmail, iniciarEmail] = useTransition();
@@ -87,6 +88,8 @@ export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = fal
               <MessageSquareWarning size={14} aria-hidden="true" /> Abrir reclamação
             </button>
           ))}
+        {/* "Clonar venda" (23/12/2026): a venda de qualquer canal vira um rascunho editavel; esta nao muda. */}
+        {podeClonar && <BotaoClonarVenda pedidoId={pedido.id} className={link} />}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {erro && (
