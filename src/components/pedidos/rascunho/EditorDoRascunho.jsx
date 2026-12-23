@@ -279,8 +279,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
             </label>
           </CartaoPagamento>
 
-          <section aria-label="Frete e desconto" className="rounded-lg border border-borda">
-            <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Frete e desconto</h3>
+          <section aria-label="Frete" className="rounded-lg border border-borda">
+            <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Frete</h3>
             <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-2">
               <label>
                 <span className={ROTULO}>Frete por conta</span>
@@ -302,10 +302,6 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
                   className={`${CAMPO} text-right tabular-nums`}
                 />
               </label>
-              <label>
-                <span className={ROTULO}>Desconto geral (R$)</span>
-                <input inputMode="decimal" {...campo("descontoGeral")} onChange={(evento) => mudar({ descontoGeral: soDecimal(evento.target.value) })} className={`${CAMPO} text-right tabular-nums`} />
-              </label>
             </div>
           </section>
 
@@ -319,17 +315,26 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
           </label>
         </div>
 
-        <dl className="flex flex-wrap items-baseline justify-end gap-x-8 gap-y-1 border-t border-borda px-4 py-3 text-sm tabular-nums">
+        <dl className="flex flex-wrap items-center justify-end gap-x-8 gap-y-1 border-t border-borda px-4 py-3 text-sm tabular-nums">
           <div className="flex gap-2">
             <dt className="text-suave">Produtos</dt>
             <dd>{moeda.format(totais.produtos)}</dd>
           </div>
-          {totais.desconto > 0 && (
-            <div className="flex gap-2">
-              <dt className="text-suave">Desconto</dt>
-              <dd>−{moeda.format(totais.desconto)}</dd>
-            </div>
-          )}
+          {/* O desconto geral mora junto dos totais (pedido do dono em 23/12/2026: fora do cartao de frete). */}
+          <div className="flex items-center gap-2">
+            <dt className="text-suave">
+              <label htmlFor="desconto-geral-da-venda">Desconto geral (R$)</label>
+            </dt>
+            <dd>
+              <input
+                id="desconto-geral-da-venda"
+                inputMode="decimal"
+                {...campo("descontoGeral")}
+                onChange={(evento) => mudar({ descontoGeral: soDecimal(evento.target.value) })}
+                className={`${CAMPO} w-28 text-right tabular-nums`}
+              />
+            </dd>
+          </div>
           {totais.frete > 0 && (
             <div className="flex gap-2">
               <dt className="text-suave">Frete</dt>
