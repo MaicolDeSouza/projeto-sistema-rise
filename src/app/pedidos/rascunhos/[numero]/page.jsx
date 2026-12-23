@@ -43,20 +43,37 @@ export default async function RascunhoDeVendaPage({ params }) {
     <>
       <PageHeader
         voltar={<SetaParaLista caminho="/pedidos" rotulo="Voltar às vendas" />}
-        titulo={<span className="tabular-nums">Rascunho de venda {rascunho.numero}</span>}
+        titulo={<span className="tabular-nums">{rascunho.edicao ? `Edição da Venda ${rascunho.edicao.venda ?? ""}` : `Rascunho de venda ${rascunho.numero}`}</span>}
         descricao={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="inline-flex items-center gap-1.5 font-medium text-texto">
               <span aria-hidden="true" className={`h-2 w-2 rounded-full ${rascunho.blingPedidoId ? "bg-emerald-600" : "bg-amber-500"}`} />
-              {rascunho.blingPedidoId ? "Já virou venda" : rascunho.confirmandoEm ? "Sem resposta do Bling" : "Só no Rise"}
+              {rascunho.edicao
+                ? rascunho.edicao.desfeitoEm
+                  ? "Alteração desfeita"
+                  : rascunho.blingPedidoId
+                    ? "Salva no Bling"
+                    : rascunho.confirmandoEm
+                      ? "Sem resposta do Bling"
+                      : "Nada mudou no Bling ainda"
+                : rascunho.blingPedidoId
+                  ? "Já virou venda"
+                  : rascunho.confirmandoEm
+                    ? "Sem resposta do Bling"
+                    : "Só no Rise"}
             </span>
+            {rascunho.edicao?.pedidoId && (
+              <a href={`/pedidos/${rascunho.edicao.pedidoId}?aba=geral`} className="text-acento hover:underline">
+                Abrir a Venda {rascunho.edicao.venda ?? ""}
+              </a>
+            )}
             {rascunho.clonadoDoPedidoId && (
               <a href={`/pedidos/${rascunho.clonadoDoPedidoId}?aba=geral`} className="text-acento hover:underline">
                 Clonado da Venda {rascunho.clonadoDaVenda ?? ""}
               </a>
             )}
             <span>
-              Criado por {rascunho.criadoPor || "—"} em {dataCompleta(rascunho.criadoEm)}
+              {rascunho.edicao ? "Aberta" : "Criado"} por {rascunho.criadoPor || "—"} em {dataCompleta(rascunho.criadoEm)}
             </span>
           </span>
         }

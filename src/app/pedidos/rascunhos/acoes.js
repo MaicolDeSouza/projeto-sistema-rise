@@ -7,6 +7,7 @@ import { buscarClientesParaVincular } from "@/lib/pedidos/banco";
 import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
 import { buscarProdutosParaORascunho, clonarVenda, criarRascunho, excluirRascunho, liberarRascunho, salvarRascunho } from "@/lib/pedidos/rascunho/banco";
 import { conferirConfirmacao, confirmarVenda } from "@/lib/pedidos/rascunho/confirmar";
+import { abrirEdicao, conferirEdicao, desfazerEdicao, salvarEdicaoNoBling } from "@/lib/pedidos/rascunho/editar";
 
 /**
  * As acoes do rascunho de venda (spec 2026-12-23-venda-editavel-design.md). Todas pedem `acao.pedidos.editar`; a regra
@@ -115,6 +116,53 @@ export async function confirmarVendaAcao(numero) {
   if (!ehNumero(numero)) return INVALIDO;
   return protegendo(async () => {
     const resultado = await confirmarVenda(numero);
+    if (resultado.ok) revalidatePath("/pedidos");
+    return resultado;
+  });
+}
+
+/**
+ * "Editar venda" (entrega 2, 23/12/2026): so a venda do Bling, sem nota, nao enviada e nao cancelada. Le o pedido no Bling e
+ * abre o rascunho com ele; nada e escrito ate o "Salvar no Bling".
+ */
+export async function editarVendaAcao(pedidoId) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  if (typeof pedidoId !== "string" || !pedidoId) return { ok: false, erro: "Venda inválida." };
+  return protegendo(async () => {
+    const aberta = await abrirEdicao(pedidoId, { quem: await quemEsta() });
+    if (aberta.ok) revalidatePath("/pedidos");
+    return aberta;
+  });
+}
+
+/** O que a janela do "Salvar no Bling" mostra antes de enviar (so le). */
+export async function conferirEdicaoAcao(numero) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  if (!ehNumero(numero)) return INVALIDO;
+  return protegendo(() => conferirEdicao(numero));
+}
+
+/** "Salvar no Bling": altera o pedido de venda no Bling (as duas travas do Bling passam la dentro, antes do envio). */
+export async function salvarEdicaoNoBlingAcao(numero) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  if (!ehNumero(numero)) return INVALIDO;
+  return protegendo(async () => {
+    const resultado = await salvarEdicaoNoBling(numero);
+    if (resultado.ok) revalidatePath("/pedidos");
+    return resultado;
+  });
+}
+
+/** "Desfazer alteração": devolve ao Bling o pedido como era antes da edicao. */
+export async function desfazerEdicaoAcao(numero) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  if (!ehNumero(numero)) return INVALIDO;
+  return protegendo(async () => {
+    const resultado = await desfazerEdicao(numero);
     if (resultado.ok) revalidatePath("/pedidos");
     return resultado;
   });

@@ -44,7 +44,11 @@ export default function TabelaRascunhos({ rascunhos }) {
                   <span className="block truncate">{rascunho.cliente?.nome ?? <span className="text-suave">Sem cliente</span>}</span>
                 </td>
                 <td className="px-2 py-2 whitespace-nowrap text-suave">
-                  {rascunho.clonadoDoPedidoId ? (
+                  {rascunho.editaPedidoId ? (
+                    <Link href={`/pedidos/${rascunho.editaPedidoId}?aba=geral`} className="hover:text-acento hover:underline">
+                      Edição da Venda {rascunho.editaDaVenda ?? ""}
+                    </Link>
+                  ) : rascunho.clonadoDoPedidoId ? (
                     <Link href={`/pedidos/${rascunho.clonadoDoPedidoId}?aba=geral`} className="hover:text-acento hover:underline">
                       Clone da Venda {rascunho.clonadoDaVenda ?? ""}
                     </Link>

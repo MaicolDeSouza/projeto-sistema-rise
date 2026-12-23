@@ -16,6 +16,8 @@ import { cotacaoDaPropostaDoPedido, cotacaoParaATela, envioParaATela, lerEnvioDo
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { projetarPedido } from "@/lib/pedidos/projecao";
+import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
+import { ultimaEdicaoDaVenda } from "@/lib/pedidos/rascunho/editar";
 import { reclamacaoDoPedido } from "@/lib/posVenda/reclamacoesLoja";
 
 export const dynamic = "force-dynamic";
@@ -57,6 +59,13 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     // "Clonar venda" (23/12/2026): quem edita vendas abre um rascunho com o cliente e os itens desta.
     editarVenda: acesso.pode("acao.pedidos.editar", "executar"),
   };
+  // "Editar venda" (23/12/2026): so a venda do Bling e so para quem edita vendas; o motivo apaga o botao (nota, enviada,
+  // cancelada). A ultima alteracao salva leva a tela dela, onde mora o Desfazer.
+  let edicao = null;
+  if (pode.editarVenda && pedido.canal === "BLING" && pedido.origem === "BLING") {
+    const ultima = await ultimaEdicaoDaVenda(pedido.id);
+    edicao = { motivo: impedimentosDeEditar(pedido)[0] ?? null, ultima: ultima ? { numero: ultima.numero, desfeita: Boolean(ultima.desfeitoEm) } : null };
+  }
   // A reclamacao da Loja 4hobby (a mais recente) vira o selo "Reclamacao N" no lugar do botao (so pedido do Bling e da LI).
   const reclamacaoLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA" ? await reclamacaoDoPedido(pedido.id) : null;
   // O envio pelo Rise (modulo de frete, fase 1): so no pedido do Bling (o ML usa o Mercado Envios e a LI o Enviali).
@@ -146,6 +155,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         frete={frete}
         abaInicial={typeof abaInicial === "string" ? abaInicial : null}
         reclamacaoLoja={reclamacaoLoja}
+        edicao={edicao}
       />
     </>
   );

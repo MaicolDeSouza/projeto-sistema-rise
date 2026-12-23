@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleCheck, ExternalLink, Trash2 } from "lucide-react";
+import { Check, CircleCheck, ExternalLink, Trash2, Undo2 } from "lucide-react";
 
 import { liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
 import { doTexto, soDecimal, soDigitos } from "@/components/propostas/formato";
+import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { MAXIMO_DE_PARCELAS, totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
 import { ROTULO_DO_FRETE } from "@/lib/propostas/regras";
 
 import ItensDoRascunho, { itemDaTela, itemParaSalvar, precoEmTexto } from "./ItensDoRascunho";
-import { JanelaConfirmarVenda, JanelaEscolherCliente, JanelaExcluirRascunho } from "./JanelasDoRascunho";
+import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaEscolherCliente, JanelaExcluirRascunho } from "./JanelasDoRascunho";
 
 const ABAS = [
   { id: "itens", rotulo: "Cliente e itens" },
@@ -60,12 +61,16 @@ function entradaDo(formulario) {
 export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
   const router = useRouter();
   const bloqueado = !rascunho.aberto;
+  // Edicao de uma venda do Bling (entrega 2, 23/12/2026): a mesma tela, com "Salvar no Bling" no lugar do Confirmar.
+  const edicao = rascunho.edicao ?? null;
+  const noBling = `https://www.bling.com.br/vendas.php#edit/${encodeURIComponent(rascunho.blingPedidoId ?? edicao?.blingId ?? "")}`;
   const [formulario, setFormulario] = useState(() => formularioDo(rascunho));
   const [aba, setAba] = useState("itens");
   const [estado, setEstado] = useState("salvo"); // salvo | pendente | salvando | erro
   const [erro, setErro] = useState(null);
   const [errosDasLinhas, setErrosDasLinhas] = useState({});
-  const [janela, setJanela] = useState(null); // cliente | confirmar | excluir
+  const [janela, setJanela] = useState(null); // cliente | confirmar | excluir | desfazer
+  const [desfeita, setDesfeita] = useState(null);
   const [concluida, setConcluida] = useState(null);
   const [liberando, setLiberando] = useState(false);
 
@@ -144,7 +149,26 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
 
   return (
     <>
-      {rascunho.blingPedidoId && (
+      {edicao && rascunho.blingPedidoId && (
+        <div className={`mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border px-4 py-2.5 text-sm ${edicao.desfeitoEm ? "border-borda bg-fundo text-texto" : "border-emerald-200 bg-emerald-50 text-emerald-900"}`}>
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {edicao.desfeitoEm ? <Undo2 size={16} aria-hidden="true" /> : <CircleCheck size={16} aria-hidden="true" />}
+            {edicao.desfeitoEm ? "Esta alteração foi desfeita: a venda voltou ao que era antes dela." : "Esta alteração foi salva no Bling."}
+            <a href={`/pedidos/${edicao.pedidoId}?aba=geral`} className="font-semibold underline">
+              Abrir a venda
+            </a>
+            <a href={noBling} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-semibold underline">
+              <ExternalLink size={13} aria-hidden="true" /> Abrir no Bling
+            </a>
+          </span>
+          {!edicao.desfeitoEm && (
+            <button type="button" onClick={() => setJanela("desfazer")} className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-emerald-100">
+              <Undo2 size={13} aria-hidden="true" /> Desfazer alteração
+            </button>
+          )}
+        </div>
+      )}
+      {!edicao && rascunho.blingPedidoId && (
         <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
           <CircleCheck size={16} aria-hidden="true" /> Este rascunho já virou venda e não muda mais.
           {rascunho.pedidoId && (
@@ -159,21 +183,31 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
       )}
       {semResposta && (
         <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
-          <span>
-            O Confirmar ficou sem resposta do Bling. Confira em{" "}
-            <a href="https://www.bling.com.br/vendas.php" target="_blank" rel="noreferrer" className="font-semibold underline">
-              Vendas do Bling
-            </a>{" "}
-            se o pedido foi criado antes de tentar de novo.
-          </span>
+          {edicao ? (
+            <span>
+              O Salvar ficou sem resposta do Bling. Confira{" "}
+              <a href={noBling} target="_blank" rel="noreferrer" className="font-semibold underline">
+                a venda no Bling
+              </a>{" "}
+              para ver se a alteração entrou antes de tentar de novo.
+            </span>
+          ) : (
+            <span>
+              O Confirmar ficou sem resposta do Bling. Confira em{" "}
+              <a href="https://www.bling.com.br/vendas.php" target="_blank" rel="noreferrer" className="font-semibold underline">
+                Vendas do Bling
+              </a>{" "}
+              se o pedido foi criado antes de tentar de novo.
+            </span>
+          )}
           <button
             type="button"
             onClick={liberar}
             disabled={liberando}
-            title="Só depois de conferir no Bling que o pedido NÃO foi criado: o rascunho volta a ser editável"
+            title={edicao ? "Só depois de conferir no Bling que a alteração NÃO entrou: a edição volta a ser editável" : "Só depois de conferir no Bling que o pedido NÃO foi criado: o rascunho volta a ser editável"}
             className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-amber-100 disabled:opacity-50"
           >
-            {liberando ? "Liberando…" : "Não foi criado: liberar rascunho"}
+            {liberando ? "Liberando…" : edicao ? "Não entrou: liberar edição" : "Não foi criado: liberar rascunho"}
           </button>
         </div>
       )}
@@ -209,12 +243,15 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
 
         <div role="tabpanel" hidden={aba !== "pagamento"} className="grid gap-4 p-4 lg:grid-cols-2">
           <section aria-label="Pagamento" className="rounded-lg border border-borda">
-            <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Pagamento</h3>
+            <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
+              Pagamento
+              {edicao && <BolhaDeAjuda variante="inline" texto="Sem forma, sem condição e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo forma, condição ou mais parcelas, elas são refeitas." />}
+            </h3>
             <div className="grid gap-3 px-4 py-3.5 sm:grid-cols-2">
               <label>
                 <span className={ROTULO}>Forma</span>
                 <select {...campo("formaPagamento")} className={CAMPO}>
-                  <option value="">Não informada</option>
+                  <option value="">{edicao ? "Manter a do Bling" : "Não informada"}</option>
                   {formas.map((forma) => (
                     <option key={forma}>{forma}</option>
                   ))}
@@ -227,7 +264,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
               <label className="sm:col-span-2">
                 <span className={ROTULO}>Condição</span>
                 <select {...campo("condicaoNome")} className={CAMPO}>
-                  <option value="">À vista</option>
+                  <option value="">{edicao ? "Manter a do Bling" : "À vista"}</option>
                   {/* A condicao gravada que saiu do cadastro continua aparecendo, para nao trocar sozinha. */}
                   {[...new Set([...condicoes, formulario.condicaoNome].filter(Boolean))].map((nome) => (
                     <option key={nome}>{nome}</option>
@@ -308,7 +345,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
       {!bloqueado && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <button type="button" onClick={() => setJanela("excluir")} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-suave transition-colors hover:bg-red-50 hover:text-red-600">
-            <Trash2 size={14} aria-hidden="true" /> Excluir rascunho
+            <Trash2 size={14} aria-hidden="true" /> {edicao ? "Descartar edição" : "Excluir rascunho"}
           </button>
           <div className="flex flex-wrap items-center gap-3">
             {estado === "erro" ? (
@@ -326,7 +363,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
               onClick={() => setJanela("confirmar")}
               className="inline-flex items-center gap-1.5 rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97]"
             >
-              <CircleCheck size={16} aria-hidden="true" /> Confirmar venda
+              <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar no Bling" : "Confirmar venda"}
             </button>
           </div>
         </div>
@@ -336,6 +373,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
       {janela === "confirmar" && (
         <JanelaConfirmarVenda
           numero={rascunho.numero}
+          edicao={Boolean(edicao)}
           antesDeAbrir={salvarAgora}
           aoFechar={() => setJanela(null)}
           aoConfirmar={(resultado) => {
@@ -347,16 +385,38 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
       {janela === "excluir" && (
         <JanelaExcluirRascunho
           numero={rascunho.numero}
+          edicao={edicao}
           cliente={rascunho.cliente?.nome ?? null}
           itens={formulario.itens.map((item) => ({ quantidade: item.quantidade, sku: item.sku, titulo: item.titulo }))}
           aoFechar={() => setJanela(null)}
           aoExcluir={() => {
             pendente.current = false;
-            router.push("/pedidos?rascunhos=1");
+            router.push(edicao ? `/pedidos/${edicao.pedidoId}?aba=geral` : "/pedidos?rascunhos=1");
           }}
         />
       )}
-      {concluida && (
+      {janela === "desfazer" && edicao && (
+        <JanelaDesfazerEdicao
+          numero={rascunho.numero}
+          venda={edicao.venda}
+          totalAntes={edicao.totalAntes}
+          aoFechar={() => setJanela(null)}
+          aoDesfazer={(resultado) => {
+            setJanela(null);
+            setDesfeita(resultado);
+          }}
+        />
+      )}
+      {desfeita && <ConclusaoDoEnvio titulo="Alteração desfeita" mensagem="O pedido voltou no Bling ao que era antes desta alteração." aoFechar={() => router.push(`/pedidos/${desfeita.pedidoId}?aba=geral`)} />}
+      {concluida && edicao && (
+        <ConclusaoDoEnvio
+          titulo="Venda alterada"
+          mensagem="O pedido de venda foi alterado no Bling."
+          linhas={[`Total: ${moeda.format(concluida.total ?? totais.total)}`, `${formulario.itens.length} ${formulario.itens.length === 1 ? "item" : "itens"}`]}
+          aoFechar={() => router.push(`/pedidos/${concluida.pedidoId}?aba=geral`)}
+        />
+      )}
+      {concluida && !edicao && (
         <ConclusaoDoEnvio
           titulo="Venda criada"
           mensagem="O pedido de venda foi criado no Bling."

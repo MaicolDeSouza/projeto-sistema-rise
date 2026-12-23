@@ -24,7 +24,7 @@ const semErro = () => false;
  * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
  * Lucro so para quem ve custo.
  */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null }) {
+export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null }) {
   const [vinculando, setVinculando] = useState(false);
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
@@ -122,7 +122,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
         )}
       </Card>
 
-      <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} />
+      <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
 
       {vinculando && <JanelaVincularCliente pedido={pedido} aoFechar={() => setVinculando(false)} />}
     </>

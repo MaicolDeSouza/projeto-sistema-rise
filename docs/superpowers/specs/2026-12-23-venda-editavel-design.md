@@ -131,3 +131,12 @@ Fica a critério: o formato do JSON de itens do rascunho, o nome das ações de 
 compartilhado entre o rascunho e a venda do Bling (`montarCorpoDoPedido` da proposta deve virar uma função comum às
 duas origens), e os testes (`teste:pedidos` com o Bling falso: confirmar, clique duplo, Bling que recusa, editar,
 restaurar, travas e acesso).
+
+## Entrega 2: como ficou (23/12/2026)
+
+- Bloqueio (Opção 1 do dono): edita só a venda do Bling sem nota fiscal, não enviada e não cancelada; fora disso, Clonar venda.
+- A edição é um `RascunhoDeVenda` com `editaPedidoId`, `editaBlingId` e `corpoAntes` (o GET do Bling na abertura). Uma edição aberta por venda.
+- Salvar no Bling: relê o pedido, recusa se mudou, ganhou nota ou foi cancelado, e manda o PUT inteiro. Itens que continuam vão com o `id` do Bling.
+- Pagamento: sem forma, condição ou parcelas escolhidas, as parcelas do Bling são mantidas no novo total (decisão de implementação).
+- Desfazer: PUT com o `corpoAntes` (itens recriados), uma vez por edição.
+- PUT num pedido Atendido, com nota ou de loja continua não medido (e bloqueado pela regra).

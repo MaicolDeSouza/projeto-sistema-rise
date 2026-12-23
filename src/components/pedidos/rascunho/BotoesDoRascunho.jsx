@@ -2,9 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, Plus } from "lucide-react";
+import { Copy, Pencil, Plus } from "lucide-react";
 
-import { clonarVendaAcao, criarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
+import { clonarVendaAcao, criarRascunhoAcao, editarVendaAcao } from "@/app/pedidos/rascunhos/acoes";
 
 /** Cria o rascunho e abre a tela dele; a recusa vira o `title` e uma linha vermelha ao lado. */
 function useAbrirRascunho(criar) {
@@ -56,6 +56,28 @@ export function BotaoClonarVenda({ pedidoId, className }) {
     <>
       <button type="button" onClick={abrir} disabled={ocupado} title="Copia o cliente e os itens para um rascunho que pode ser editado; esta venda não muda" className={`${className} disabled:opacity-60`}>
         <Copy size={14} aria-hidden="true" /> {ocupado ? "Clonando…" : "Clonar venda"}
+      </button>
+      <Erro texto={erro} />
+    </>
+  );
+}
+
+/**
+ * "Editar venda" (entrega 2, 23/12/2026): so na venda do Bling. Abre a edicao com o pedido como esta no Bling; nada muda la
+ * ate o "Salvar no Bling". Com `motivo` (nota fiscal, enviada, cancelada) o botao fica apagado e diz por que.
+ */
+export function BotaoEditarVenda({ pedidoId, motivo = null, className }) {
+  const { abrir, erro, ocupado } = useAbrirRascunho(() => editarVendaAcao(pedidoId));
+  return (
+    <>
+      <button
+        type="button"
+        onClick={abrir}
+        disabled={ocupado || Boolean(motivo)}
+        title={motivo ? `${motivo} Para mudar, use o Clonar venda.` : "Abre a venda para editar; o Bling só muda no Salvar no Bling"}
+        className={`${className} disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent disabled:hover:text-suave`}
+      >
+        <Pencil size={14} aria-hidden="true" /> {ocupado ? "Abrindo…" : "Editar venda"}
       </button>
       <Erro texto={erro} />
     </>

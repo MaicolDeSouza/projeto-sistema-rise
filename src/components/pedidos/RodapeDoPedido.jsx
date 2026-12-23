@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, ExternalLink, Mail, MessageSquareWarning, PackageCheck } from "lucide-react";
+import { Check, ExternalLink, History, Mail, MessageSquareWarning, PackageCheck } from "lucide-react";
 
 import { marcarEmSeparacaoAcao } from "@/app/pedidos/acoes";
 import { reenviarEmailDaNotaAcao } from "@/app/pedidos/conferencia/acoes";
@@ -9,7 +9,7 @@ import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamac
 import { avisoDoEmail, podeReenviarEmail } from "@/lib/conferencia/telaDosPassos";
 
 import { abrirNoCanal, linkNoBling, linkNoCanal } from "./formato";
-import { BotaoClonarVenda } from "./rascunho/BotoesDoRascunho";
+import { BotaoClonarVenda, BotaoEditarVenda } from "./rascunho/BotoesDoRascunho";
 
 const QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
 
@@ -20,7 +20,7 @@ const QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
  * "Abrir reclamação" (Pos-venda, 04/12/2026) so existe na venda do Bling e da Loja Integrada, com peso de link: a do ML
  * nasce no ML. Com uma reclamacao ja aberta no pedido, o lugar do botao e o selo que leva a ela.
  */
-export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = false, reclamacaoLoja = null, podeReclamar = false, podeClonar = false }) {
+export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = false, reclamacaoLoja = null, podeReclamar = false, podeClonar = false, edicao = null }) {
   const [erro, setErro] = useState(null);
   const [emailEnviado, setEmailEnviado] = useState(false);
   const [enviandoEmail, iniciarEmail] = useTransition();
@@ -90,6 +90,13 @@ export default function RodapeDoPedido({ pedido, podeSeparar, podeConferir = fal
           ))}
         {/* "Clonar venda" (23/12/2026): a venda de qualquer canal vira um rascunho editavel; esta nao muda. */}
         {podeClonar && <BotaoClonarVenda pedidoId={pedido.id} className={link} />}
+        {/* "Editar venda" (23/12/2026): so a venda do Bling; a de loja nao se edita (regra do dono) e nem mostra o botao. */}
+        {edicao && <BotaoEditarVenda pedidoId={pedido.id} motivo={edicao.motivo} className={link} />}
+        {edicao?.ultima && (
+          <a href={`/pedidos/rascunhos/${edicao.ultima.numero}`} title="A última alteração salva no Bling por esta tela; lá fica o Desfazer" className={link}>
+            <History size={14} aria-hidden="true" /> {edicao.ultima.desfeita ? "Alteração desfeita" : "Última alteração"}
+          </a>
+        )}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {erro && (

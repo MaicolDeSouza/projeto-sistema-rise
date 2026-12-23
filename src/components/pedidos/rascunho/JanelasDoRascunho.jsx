@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 
-import { buscarClientesDoRascunhoAcao, conferirConfirmacaoAcao, confirmarVendaAcao, excluirRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
+import { buscarClientesDoRascunhoAcao, conferirConfirmacaoAcao, conferirEdicaoAcao, confirmarVendaAcao, desfazerEdicaoAcao, excluirRascunhoAcao, salvarEdicaoNoBlingAcao } from "@/app/pedidos/rascunhos/acoes";
 import { moeda } from "@/components/pedidos/formato";
 import SeloDoNivel from "@/components/pedidos/SeloDoNivel";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
@@ -124,7 +124,7 @@ function ListaDeItens({ itens }) {
  * "Confirmar venda": mostra o que vai ao Bling e o que impede (cliente, itens sem produto, produto fora do Bling). O
  * botao so acende sem impedimento; a falha fica em vermelho aqui dentro, e o sucesso vira o popup com OK na tela.
  */
-export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFechar }) {
+export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFechar, edicao = false }) {
   const [conferencia, setConferencia] = useState(null);
   const [erro, setErro] = useState(null);
   const [enviando, setEnviando] = useState(false);
@@ -140,7 +140,8 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
         setErro(salvo.erro);
         return;
       }
-      const resposta = await conferirConfirmacaoAcao(numero);
+      // Na edicao de uma venda do Bling a mesma janela confere e salva pelo PUT (entrega 2, 23/12/2026).
+      const resposta = await (edicao ? conferirEdicaoAcao : conferirConfirmacaoAcao)(numero);
       if (!vivo) return;
       if (resposta?.ok) setConferencia(resposta);
       else setErro(resposta?.erro ?? "Não foi possível conferir o rascunho.");
@@ -155,10 +156,10 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   async function confirmar() {
     setEnviando(true);
     setErro(null);
-    const resultado = await confirmarVendaAcao(numero);
+    const resultado = await (edicao ? salvarEdicaoNoBlingAcao : confirmarVendaAcao)(numero);
     setEnviando(false);
     if (resultado?.ok) aoConfirmar(resultado);
-    else setErro(resultado?.erro ?? "Não foi possível confirmar a venda.");
+    else setErro(resultado?.erro ?? (edicao ? "Não foi possível salvar no Bling." : "Não foi possível confirmar a venda."));
   }
 
   const impedimentos = conferencia?.impedimentos ?? [];
@@ -167,18 +168,28 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   return (
     <div className={FUNDO} {...propsDoFundo(enviando ? nada : aoFechar)}>
       <div role="dialog" aria-modal="true" aria-labelledby="titulo-confirmar-venda" className={`${JANELA} max-w-xl`}>
-        <Cabecalho id="titulo-confirmar-venda" titulo={`Confirmar a venda do rascunho ${numero}`} aoFechar={enviando ? nada : aoFechar} />
+        <Cabecalho id="titulo-confirmar-venda" titulo={edicao ? `Salvar a Venda ${conferencia?.resumo?.venda ?? ""} no Bling` : `Confirmar a venda do rascunho ${numero}`} aoFechar={enviando ? nada : aoFechar} />
         <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
           {!conferencia && !erro && <p className="text-suave">Conferindo…</p>}
           {conferencia && (
             <>
-              <p>
-                Cria o pedido de venda no <strong>Bling</strong> para <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>. Depois disso o rascunho fecha e a venda aparece em Vendas.
-              </p>
+              {edicao ? (
+                <p>
+                  Altera o pedido de venda no <strong>Bling</strong> de <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>: ele fica com os itens abaixo.{" "}
+                  {conferencia.resumo.pagamento === "novo" ? "As parcelas são refeitas pelo pagamento escolhido." : "As parcelas do Bling são mantidas, ajustadas ao total."} Dá para desfazer depois.
+                </p>
+              ) : (
+                <p>
+                  Cria o pedido de venda no <strong>Bling</strong> para <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>. Depois disso o rascunho fecha e a venda aparece em Vendas.
+                </p>
+              )}
               <ListaDeItens itens={conferencia.resumo.itens} />
               <p className="flex items-center justify-between font-semibold">
                 <span>Total</span>
-                <span className="tabular-nums">{moeda.format(conferencia.resumo.total)}</span>
+                <span className="tabular-nums">
+                  {edicao && conferencia.resumo.totalAntes !== conferencia.resumo.total && <span className="mr-2 font-normal text-suave line-through">{moeda.format(conferencia.resumo.totalAntes)}</span>}
+                  {moeda.format(conferencia.resumo.total)}
+                </span>
               </p>
               {impedimentos.length > 0 && (
                 <ul role="alert" className="space-y-1 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
@@ -206,7 +217,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
             title={impedimentos.length > 0 ? impedimentos.join(" ") : undefined}
             className="rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
           >
-            {enviando ? "Criando no Bling…" : "Confirmar venda"}
+            {edicao ? (enviando ? "Salvando no Bling…" : "Salvar no Bling") : enviando ? "Criando no Bling…" : "Confirmar venda"}
           </button>
         </div>
       </div>
@@ -215,7 +226,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
 }
 
 /** Excluir o rascunho: lista o que sai (cliente e itens) antes de apagar de vez. */
-export function JanelaExcluirRascunho({ numero, cliente, itens, aoExcluir, aoFechar }) {
+export function JanelaExcluirRascunho({ numero, cliente, itens, aoExcluir, aoFechar, edicao = null }) {
   const [erro, setErro] = useState(null);
   const [apagando, setApagando] = useState(false);
   useEsc(aoFechar);
@@ -231,10 +242,10 @@ export function JanelaExcluirRascunho({ numero, cliente, itens, aoExcluir, aoFec
   return (
     <div className={FUNDO} {...propsDoFundo(aoFechar)}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-excluir-rascunho" className={`${JANELA} max-w-lg`}>
-        <Cabecalho id="titulo-excluir-rascunho" titulo={`Excluir o rascunho ${numero}?`} aoFechar={aoFechar} />
+        <Cabecalho id="titulo-excluir-rascunho" titulo={edicao ? `Descartar a edição da Venda ${edicao.venda ?? ""}?` : `Excluir o rascunho ${numero}?`} aoFechar={aoFechar} />
         <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
           <p>
-            Cliente: <strong>{cliente ?? "(sem cliente)"}</strong>. O rascunho some de vez; nenhuma venda e nada no Bling muda.
+            Cliente: <strong>{cliente ?? "(sem cliente)"}</strong>. {edicao ? "O que foi mudado nesta tela some de vez; a venda e o Bling ficam como estão." : "O rascunho some de vez; nenhuma venda e nada no Bling muda."}
           </p>
           <ListaDeItens itens={itens} />
           {erro && (
@@ -248,7 +259,53 @@ export function JanelaExcluirRascunho({ numero, cliente, itens, aoExcluir, aoFec
             Cancelar
           </button>
           <button type="button" onClick={excluir} disabled={apagando} className="rounded-md bg-red-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50">
-            {apagando ? "Excluindo…" : "Excluir rascunho"}
+            {edicao ? (apagando ? "Descartando…" : "Descartar edição") : apagando ? "Excluindo…" : "Excluir rascunho"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * "Desfazer alteração" (toda acao nova nasce com desfazer, regra do dono de 02/12/2026): devolve ao Bling o pedido como era
+ * quando a edicao abriu. O que alguem tenha mudado no Bling depois desta alteracao tambem volta atras, e a janela avisa.
+ */
+export function JanelaDesfazerEdicao({ numero, venda, totalAntes, aoDesfazer, aoFechar }) {
+  const [erro, setErro] = useState(null);
+  const [enviando, setEnviando] = useState(false);
+  useEsc(enviando ? nada : aoFechar);
+
+  async function desfazer() {
+    setEnviando(true);
+    setErro(null);
+    const resultado = await desfazerEdicaoAcao(numero);
+    setEnviando(false);
+    if (resultado?.ok) aoDesfazer(resultado);
+    else setErro(resultado?.erro ?? "Não foi possível desfazer.");
+  }
+
+  return (
+    <div className={FUNDO} {...propsDoFundo(enviando ? nada : aoFechar)}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-desfazer-edicao" className={`${JANELA} max-w-lg`}>
+        <Cabecalho id="titulo-desfazer-edicao" titulo={`Desfazer a alteração da Venda ${venda ?? ""}?`} aoFechar={enviando ? nada : aoFechar} />
+        <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
+          <p>
+            O pedido volta no <strong>Bling</strong> ao que era antes desta alteração{totalAntes !== null && totalAntes !== undefined ? <> (total de <strong className="tabular-nums">{moeda.format(totalAntes)}</strong>)</> : null}: cliente, itens, frete, desconto, observações e parcelas.
+          </p>
+          <p className="text-suave">O que tenha sido mudado no Bling depois desta alteração também volta atrás.</p>
+          {erro && (
+            <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-red-800">
+              {erro}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-borda px-5 py-3">
+          <button type="button" autoFocus onClick={aoFechar} disabled={enviando} className={`${SECUNDARIO} disabled:opacity-50`}>
+            Cancelar
+          </button>
+          <button type="button" onClick={desfazer} disabled={enviando} className="rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50">
+            {enviando ? "Desfazendo…" : "Desfazer alteração"}
           </button>
         </div>
       </div>
