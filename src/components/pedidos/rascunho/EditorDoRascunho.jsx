@@ -14,7 +14,7 @@ import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { MAXIMO_DE_PARCELAS, totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
 import { ROTULO_DO_FRETE } from "@/lib/propostas/regras";
 
-import ItensDoRascunho, { itemDaTela, itemParaSalvar, precoEmTexto } from "./ItensDoRascunho";
+import ItensDoRascunho, { itemDaTela, itensParaSalvar, precoEmTexto } from "./ItensDoRascunho";
 import BuscaDoCliente from "./BuscaDoCliente";
 import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaExcluirRascunho } from "./JanelasDoRascunho";
 
@@ -47,7 +47,7 @@ function formularioDo(rascunho) {
 function entradaDo(formulario) {
   return {
     ...formulario,
-    itens: formulario.itens.map(itemParaSalvar),
+    itens: itensParaSalvar(formulario.itens),
     descontoGeral: doTexto(formulario.descontoGeral) ?? 0,
     frete: doTexto(formulario.frete) ?? 0,
     parcelas: Number(formulario.parcelas) || 1,

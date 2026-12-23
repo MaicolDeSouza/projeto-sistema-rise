@@ -127,8 +127,7 @@ export function impedimentosDeConfirmar(rascunho, produtosNoBling = new Map()) {
   const itens = rascunho?.itens ?? [];
   if (!rascunho?.clienteId) motivos.push("Escolha o cliente.");
   if (!itens.length) motivos.push("O rascunho não tem itens.");
-  const semProduto = itens.filter((item) => !item.produtoId).length;
-  if (semProduto) motivos.push(`${semProduto} item(ns) sem produto do Rise: troque o item.`);
+  // Item sem cadastro no Rise (pedido do dono em 23/12/2026) NAO impede: vai ao Bling como linha solta, sem produto.
   const foraDoBling = [...new Set(itens.filter((item) => item.produtoId && !produtosNoBling.get(item.produtoId)).map((item) => item.sku ?? item.titulo))];
   if (foraDoBling.length) motivos.push(`Sem cadastro no Bling: ${foraDoBling.join(", ")}.`);
   return motivos;

@@ -79,7 +79,7 @@ try {
 
     const noBling = new Map([["a", "1"], ["b", null]]);
     conferir("impedimentos: tudo", regras.impedimentosDeConfirmar({ clienteId: null, itens: [] }), ["Escolha o cliente.", "O rascunho não tem itens."]);
-    conferir("impedimentos: sem produto e fora do Bling", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["1 item(ns) sem produto do Rise: troque o item.", "Sem cadastro no Bling: B."]);
+    conferir("impedimentos: fora do Bling impede, item sem cadastro no Rise não", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["Sem cadastro no Bling: B."]);
     conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling), []);
 
     const rascunho = { numero: 7, itens, descontoGeral: 5, frete: 12.5, fretePorConta: "CIF", formaPagamento: "Boleto", condicaoNome: "30/60 dias", parcelas: 2, ocCliente: "OC-9", observacoesNf: "Nota", observacoesInternas: "Interna" };
@@ -198,6 +198,17 @@ try {
   conferir("pedido no Bling: contato, itens, desconto, frete, OC e parcelas", [noBling?.contato?.id, noBling?.itens?.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), noBling?.desconto?.valor, noBling?.transporte?.frete, noBling?.numeroPedidoCompra, Math.round((noBling?.parcelas ?? []).reduce((s, p) => s + p.valor * 100, 0))], [17000000901, [["ZZ-RV-A", 4, 12, 0], ["ZZ-RV-B", 1, 30, 10]], 3, 20, "OC-77", 9200]);
   conferir("a escrita foi pedida para cada código antes do POST", falso.chamadas.filter((c) => c.metodo === "exigirEscrita").map((c) => c.caminho), ["ZZ-RV-A", "ZZ-RV-B"]);
   const confirmado = await banco.lerRascunho(clone.numero);
+
+  // Item sem cadastro no Rise (pedido do dono em 23/12/2026): a venda vai ao Bling com a linha solta, sem produto.
+  const comAvulso = await banco.criarRascunho({ quem: "zz-rv" });
+  await banco.salvarRascunho(comAvulso.numero, { ...entrada, itens: [entrada.itens[0], { produtoId: null, sku: null, titulo: "Frete de retirada", quantidade: 1, precoUnitario: 20 }] });
+  const falsoAvulso = novoFalso();
+  const cAvulso = await confirmarVenda(comAvulso.numero, { bling: falsoAvulso });
+  const pAvulso = falsoAvulso.estado.pedidosDeVenda.get(Number(cAvulso.blingPedidoId));
+  conferir("Confirmar com item sem cadastro: linha solta no Bling, sem produto e sem código", [cAvulso.ok, pAvulso?.itens?.map((i) => [i.descricao, Boolean(i.produto), i.codigo ?? null, i.quantidade, i.valor]).at(-1)], [true, ["Frete de retirada", false, null, 1, 20]]);
+  conferir("item sem cadastro: a trava por código é conferida com o nome fixo", falsoAvulso.chamadas.filter((c) => c.metodo === "exigirEscrita").map((c) => c.caminho).at(-1), "item sem cadastro");
+  const lidoAvulso = cAvulso.pedidoId ? await prisma.pedidoDeVenda.findUnique({ where: { id: cAvulso.pedidoId }, select: { itens: { select: { titulo: true, produtoId: true } } } }) : null;
+  conferir("a venda lida do Bling traz o item sem produto", lidoAvulso?.itens?.some((i) => i.titulo === "Frete de retirada" && !i.produtoId), true);
   conferir("rascunho confirmado: guarda o pedido do Bling, fecha e sai da lista", [confirmado.blingPedidoId, confirmado.aberto, meus(await banco.listarRascunhos()).some((r) => r.numero === clone.numero)], [certo.blingPedidoId, false, false]);
   const deNovo = await confirmarVenda(clone.numero, { bling: falso });
   conferir("Confirmar de novo devolve a mesma venda, sem POST", [deNovo.ok, deNovo.jaExistia, deNovo.blingPedidoId, posts(falso)], [true, true, certo.blingPedidoId, 1]);
@@ -315,14 +326,22 @@ try {
   const r3 = await banco.lerRascunho(semBling.numero);
   const SB = await prisma.produto.findUnique({ where: { sku: "ZZ-RV-SB" }, select: { id: true } });
   await banco.salvarRascunho(semBling.numero, paraSalvar(r3, { itens: [...paraSalvar(r3).itens, { produtoId: SB.id, sku: "ZZ-RV-SB", titulo: "PRODUTO ZZ-RV-SB", quantidade: 1, precoUnitario: 5 }, { produtoId: null, sku: null, titulo: "Solto", quantidade: 1, precoUnitario: 1 }] }));
-  conferir("janela: item novo sem produto e produto fora do Bling impedem", (await conferirEdicao(semBling.numero)).impedimentos, ["1 item(ns) novo(s) sem produto do Rise: troque o item.", "Sem cadastro no Bling: ZZ-RV-SB."]);
-  conferir("descartar a edição não mexe no Bling", [(await banco.excluirRascunho(semBling.numero)).ok, puts(falsoE)], [true, 2]);
+  conferir("janela: produto fora do Bling impede; item novo sem cadastro no Rise não", (await conferirEdicao(semBling.numero)).impedimentos, ["Sem cadastro no Bling: ZZ-RV-SB."]);
+  // Item sem cadastro no Rise (23/12/2026): a edicao manda a linha solta, sem produto e sem codigo.
+  await banco.salvarRascunho(semBling.numero, paraSalvar(r3, { itens: [...paraSalvar(r3).itens, { produtoId: null, sku: null, titulo: "Serviço de corte", quantidade: 2, precoUnitario: 7.5 }] }));
+  const putsAntes = puts(falsoE);
+  const sAvulso = await salvarEdicaoNoBling(semBling.numero, { bling: falsoE, exigirEscrita: () => {} });
+  const solto = falsoE.estado.pedidosDeVenda.get(ID).itens.at(-1);
+  conferir("edição com item sem cadastro: vai ao Bling como linha solta", [sAvulso.ok, puts(falsoE) - putsAntes, solto.descricao, solto.quantidade, solto.valor, "produto" in solto, "codigo" in solto], [true, 1, "Serviço de corte", 2, 7.5, false, false]);
+  conferir("desfaz a edição do item sem cadastro", (await desfazerEdicao(semBling.numero, { bling: falsoE, exigirEscrita: () => {} })).ok, true);
+  const semBling2 = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE });
+  conferir("descartar a edição não mexe no Bling", [(await banco.excluirRascunho(semBling2.numero)).ok, puts(falsoE)], [true, putsAntes + 2]);
 
   // Desfazer: a segunda edicao volta ao pedido de quando ela abriu (o da primeira edicao salva).
   conferir("desfazer a edição não salva recusa", (await desfazerEdicao(999999, { bling: falsoE })).ok, false);
   const [u1, u2] = await Promise.all([desfazerEdicao(segunda.numero, { bling: falsoE }), desfazerEdicao(segunda.numero, { bling: falsoE })]);
   const d3 = falsoE.estado.pedidosDeVenda.get(ID);
-  conferir("dois Desfazer ao mesmo tempo: um PUT só, e o pedido volta ao de antes", [puts(falsoE), [u1.ok, u2.ok].sort(), d3.itens.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), d3.total, d3.parcelas.map((p) => [p.dataVencimento, p.valor]), d3.observacoes], [3, [false, true], [["ZZ-RV-A", 6, 10, 0], ["ZZ-RV-B", 1, 27, 10]], 100, [["2027-01-20", 50], ["2027-02-20", 50]], "Obs nova"]);
+  conferir("dois Desfazer ao mesmo tempo: um PUT só, e o pedido volta ao de antes", [puts(falsoE), [u1.ok, u2.ok].sort(), d3.itens.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), d3.total, d3.parcelas.map((p) => [p.dataVencimento, p.valor]), d3.observacoes], [5, [false, true], [["ZZ-RV-A", 6, 10, 0], ["ZZ-RV-B", 1, 27, 10]], 100, [["2027-01-20", 50], ["2027-02-20", 50]], "Obs nova"]);
   conferir("desfeita: marcada, e desfazer de novo recusa", [Boolean((await banco.lerRascunho(segunda.numero)).edicao.desfeitoEm), (await desfazerEdicao(segunda.numero, { bling: falsoE })).erro], [true, "Esta alteração já foi desfeita."]);
 
   // Nota cancelada libera a edicao; nota autorizada nao (pedido do dono em 23/12/2026).

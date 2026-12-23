@@ -219,8 +219,6 @@ export function impedimentosDeSalvarEdicao(rascunho, original, produtosNoBling =
   if (!itens.length) motivos.push("A venda precisa de ao menos um item.");
   const doPedido = new Set((original?.itens ?? []).map((i) => String(i.id)));
   const novos = itens.filter((item) => !(item.idNoBling && doPedido.has(String(item.idNoBling))));
-  const semProduto = novos.filter((item) => !item.produtoId).length;
-  if (semProduto) motivos.push(`${semProduto} item(ns) novo(s) sem produto do Rise: troque o item.`);
   const foraDoBling = [...new Set(novos.filter((item) => item.produtoId && !produtosNoBling.get(item.produtoId)).map((item) => item.sku ?? item.titulo))];
   if (foraDoBling.length) motivos.push(`Sem cadastro no Bling: ${foraDoBling.join(", ")}.`);
   if (!rascunho?.clienteId && !Number(original?.contato?.id)) motivos.push("Escolha o cliente.");
@@ -248,6 +246,8 @@ export function corpoDaEdicao(original, rascunho, { contatoId, produtosNoBling =
     const mesmo = antes && String(antes.codigo ?? "").toLowerCase() === String(item.sku ?? "").toLowerCase();
     const edicao = { descricao: item.titulo, quantidade: Number(item.quantidade), valor: quatroCasas(item.precoUnitario), desconto: Number(item.descontoPercentual) || 0 };
     if (mesmo) return { ...itemOriginalParaOBling(antes, { comId: true }), ...edicao };
+    // Item sem cadastro no Rise (23/12/2026): linha solta, sem produto (e sem codigo quando nao ha).
+    if (!item.produtoId) return { ...(item.sku ? { codigo: item.sku } : {}), unidade: "UN", ...edicao };
     return { produto: { id: Number(produtosNoBling.get(item.produtoId)) }, codigo: item.sku, unidade: "UN", ...edicao };
   });
   corpo.desconto = { valor: totais.desconto, unidade: "REAL" };

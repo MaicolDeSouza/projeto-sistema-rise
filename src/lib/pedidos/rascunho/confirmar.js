@@ -54,7 +54,7 @@ export async function confirmarVenda(numero, { bling = clienteBling(), db = pris
   const soltar = () => db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { confirmandoEm: null } });
 
   try {
-    for (const item of rascunho.itens) (exigirEscrita ?? ((codigo) => bling.exigirEscrita(codigo)))(item.sku);
+    for (const item of rascunho.itens) (exigirEscrita ?? ((codigo) => bling.exigirEscrita(codigo)))(item.sku ?? "item sem cadastro");
   } catch (erro) {
     await soltar();
     return { ok: false, erro: erro.message };

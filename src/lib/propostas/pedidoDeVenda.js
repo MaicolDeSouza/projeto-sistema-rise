@@ -144,8 +144,10 @@ export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling,
     contato: { id: Number(blingContatoId) },
     ...(proposta.ocCliente ? { numeroPedidoCompra: proposta.ocCliente } : {}),
     itens: itensDoPedido.map((item) => ({
-      produto: { id: Number(produtosNoBling.get(item.produtoId)) },
-      codigo: item.sku ?? item.codigoInterno,
+      // Sem produto (so o rascunho de venda manda, 23/12/2026; a proposta recusa o avulso antes): a linha vai solta, so
+      // com a descricao, e o Bling nao baixa estoque de nada.
+      ...(item.produtoId ? { produto: { id: Number(produtosNoBling.get(item.produtoId)) } } : {}),
+      ...((item.sku ?? item.codigoInterno) ? { codigo: item.sku ?? item.codigoInterno } : {}),
       descricao: item.nomeInterno ?? item.descricaoCliente,
       // Fator (17/11/2026): a proposta conta em kits do cliente; o Bling baixa o produto do Rise, entao a quantidade vai
       // em unidades do Rise (x fator) e o valor por unidade (/ fator, 4 casas). O total da linha fica o mesmo.
