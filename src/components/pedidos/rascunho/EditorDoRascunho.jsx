@@ -19,8 +19,8 @@ import BuscaDoCliente from "./BuscaDoCliente";
 import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaExcluirRascunho } from "./JanelasDoRascunho";
 
 const ABAS = [
-  { id: "itens", rotulo: "Cliente e itens" },
-  { id: "pagamento", rotulo: "Pagamento e frete" },
+  // Uma aba so (pedido do dono em 23/12/2026): pagamento e frete ficam na mesma tela do cliente e dos itens.
+  { id: "geral", rotulo: "Geral" },
 ];
 const ESPERA_MS = 800;
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2.5 py-2 text-sm outline-none transition-colors focus:border-acento disabled:bg-fundo disabled:text-suave";
@@ -66,7 +66,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
   const edicao = rascunho.edicao ?? null;
   const noBling = `https://www.bling.com.br/vendas.php#edit/${encodeURIComponent(rascunho.blingPedidoId ?? edicao?.blingId ?? "")}`;
   const [formulario, setFormulario] = useState(() => formularioDo(rascunho));
-  const [aba, setAba] = useState("itens");
+  const [aba, setAba] = useState("geral");
   const [estado, setEstado] = useState("salvo"); // salvo | pendente | salvando | erro
   const [erro, setErro] = useState(null);
   const [errosDasLinhas, setErrosDasLinhas] = useState({});
@@ -231,8 +231,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
           ))}
         </div>
 
-        {/* As duas abas ficam montadas: trocar de aba nao perde o foco do que esta sendo gravado. */}
-        <div role="tabpanel" hidden={aba !== "itens"} className="space-y-4 p-4">
+        <div role="tabpanel" hidden={aba !== "geral"} className="space-y-4 p-4">
           {!bloqueado && (!rascunho.cliente || trocandoCliente) ? (
             <BuscaDoCliente aoEscolher={escolherCliente} aoCancelar={rascunho.cliente ? () => setTrocandoCliente(false) : null} />
           ) : (
@@ -247,7 +246,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
           <ItensDoRascunho itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
         </div>
 
-        <div role="tabpanel" hidden={aba !== "pagamento"} className="grid gap-4 p-4 lg:grid-cols-2">
+        <div hidden={aba !== "geral"} className="grid gap-4 px-4 pb-4 lg:grid-cols-2">
           <section aria-label="Pagamento" className="rounded-lg border border-borda">
             <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
               Pagamento
