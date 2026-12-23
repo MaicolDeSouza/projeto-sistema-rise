@@ -10,6 +10,7 @@ import FotoComLupa from "@/components/ui/FotoComLupa";
 
 import { abreviarPagamento, abrirNoCanal, dataCompleta, diaMes, hora, linhasDoMercadoPago, linkNoBling, linkNoCanal, moedaComSinal, moeda } from "./formato";
 import CopiarCodigo from "./CopiarCodigo";
+import { DescricaoDiversos, FotosDaVenda } from "./DiversosDaVenda";
 import FiltroDaColuna from "./FiltroDaColuna";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
 import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, situacaoDoPedido } from "./textos";
@@ -86,21 +87,18 @@ function CelulaDoLucro({ linha }) {
 }
 
 /**
- * Um produto da venda na coluna Descricao: o nome (abre o pedido na aba Itens) e, embaixo, o codigo com o copiar e a
+ * Um produto da venda na coluna Descricao: o nome com o copiar (23/12/2026) e, embaixo, o codigo com o copiar e a
  * localizacao. `maisQuantos` e o "e mais N" da linha que mostra so o 1o item.
  */
-function ItemDaVenda({ item, href, maisQuantos = 0 }) {
+function ItemDaVenda({ item, maisQuantos = 0 }) {
   return (
     <>
-      {/* So o nome abre o pedido, na aba Itens (pedido do dono em 09/11/2026); clicar no codigo ou na linha nao
-          navega, para dar para selecionar e copiar. Codigo e localizacao embaixo do nome (duas colunas a menos). */}
-      <Link
-        href={`${href}?aba=itens`}
-        title="Abrir o pedido na aba Itens"
-        className="block truncate hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento"
-      >
-        {item?.titulo ?? "—"}
-      </Link>
+      {/* A linha inteira abre a venda (pedido do dono em 23/12/2026), entao o nome deixou de ser link; para copiar, o
+          botao ao lado dele, igual ao do codigo. Codigo e localizacao embaixo do nome (duas colunas a menos). */}
+      <span className="flex min-w-0 items-center">
+        <span className="min-w-0 truncate">{item?.titulo ?? "—"}</span>
+        {item?.titulo && <CopiarCodigo codigo={item.titulo} oQue="título" />}
+      </span>
       <span className="flex h-5 min-w-0 items-center gap-1 text-xs text-suave">
         {item?.sku ? (
           <>
@@ -136,7 +134,8 @@ const abreviarPedido = (numero) => {
  * quando ha; o status do canal, o servico e o rastreio ficam na dica. So o Status filtra por um menu de marcar (Codigo e Local
  * viraram uma linha embaixo do nome, sem filtro, em 09/11/2026; Cliente entrou depois da foto)
  * (`FiltroDaColuna`). Linha-guia: o operador ve primeiro os pedidos que pedem acao (fundo ambar); a linha abre o pedido no Rise. Um
- * pedido com varios itens mostra o 1o e "e mais N". Ordenam: data, total, lucro e pedido (no banco, antes de paginar).
+ * pedido com varios itens mostra "Diversos (N itens)" com o quadro dos itens ao passar o mouse (`DiversosDaVenda`,
+ * 23/12/2026), e a linha INTEIRA abre o pedido (links, botoes e o quadradinho nao abrem). Ordenam: data, total, lucro e pedido (no banco, antes de paginar).
  *
  * `ordenavel={false}` deixa os cabecalhos parados e sem filtro (a aba Pedidos do cadastro do cliente).
  *
@@ -281,10 +280,23 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
             // "Enviar hoje": todos os produtos da venda, um por linha, cada um com 2,5rem para a Qtd. ficar ao lado do seu.
             const itens = Array.isArray(linha.itens) && linha.itens.length > 1 ? linha.itens : null;
             const marcada = selecao?.marcadas.has(linha.id) ?? false;
+            // Venda de varios produtos (23/12/2026): "Diversos (N itens)" no lugar do 1o item; no "Enviar hoje" (`itens`)
+            // continua um produto por linha, que e a lista de quem separa.
+            const diversos = !itens && Array.isArray(linha.diversos) && linha.diversos.length > 1 ? linha.diversos : null;
+            // A linha inteira abre a venda na aba Dados do cliente (pedido do dono em 23/12/2026). Nao abre quando o
+            // clique foi num link, botao ou quadradinho (cada um faz so o seu) nem quando ele terminou uma selecao de
+            // texto. Ctrl/Cmd + clique abre em outra aba, como um link.
+            const abrir = (evento) => {
+              if (evento.target.closest("a, button, input, label")) return;
+              if (String(window.getSelection?.() ?? "").trim()) return;
+              if (evento.ctrlKey || evento.metaKey) window.open(`${href}?aba=geral`, "_blank", "noopener");
+              else router.push(`${href}?aba=geral`);
+            };
             return (
               <tr
                 key={linha.id}
-                className={`group divide-x divide-borda transition-colors ${marcada ? "bg-acento/10" : pedeAcao ? "bg-amber-50 hover:bg-amber-100/70" : "hover:bg-fundo/60"}`}
+                onClick={abrir}
+                className={`group cursor-pointer divide-x divide-borda transition-colors ${marcada ? "bg-acento/10 hover:bg-acento/20" : pedeAcao ? "bg-amber-50 hover:bg-amber-200/70" : "hover:bg-sky-100/80"}`}
               >
                 {selecao && (
                   <td className="px-1 py-2 text-center">
@@ -303,7 +315,9 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   </td>
                 )}
                 <td className={`px-2 py-2 ${itens ? "align-top" : ""}`}>
-                  {linha.item?.foto ? (
+                  {diversos ? (
+                    <FotosDaVenda itens={diversos} />
+                  ) : linha.item?.foto ? (
                     <FotoComLupa src={linha.item.foto} alt={linha.item.titulo} className="h-9 w-9" />
                   ) : (
                     <span className="flex h-9 w-9 items-center justify-center rounded border border-borda bg-fundo text-suave">
@@ -337,9 +351,19 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                     <td className="max-w-0 px-2 py-2 align-top">
                       {itens.map((item, indice) => (
                         <div key={indice} className="h-10">
-                          <ItemDaVenda item={item} href={href} />
+                          <ItemDaVenda item={item} />
                         </div>
                       ))}
+                    </td>
+                  </>
+                ) : diversos ? (
+                  <>
+                    {/* A quantidade de cada produto fica no quadro; a de um so aqui enganaria (decisao do dono). */}
+                    <td className="px-2 py-2 text-right text-suave" title="Vários produtos: a quantidade de cada um aparece ao passar o mouse na descrição">
+                      —
+                    </td>
+                    <td className="max-w-0 px-2 py-2">
+                      <DescricaoDiversos itens={diversos} />
                     </td>
                   </>
                 ) : (
@@ -352,7 +376,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                     </td>
                     <td className="max-w-0 px-2 py-2">
                       {/* Com `itens` (o "Enviar hoje") a venda de um produto so nao tem "e mais N" a mostrar. */}
-                      <ItemDaVenda item={linha.item} href={href} maisQuantos={Array.isArray(linha.itens) ? 0 : linha.quantidadeDeItens - 1} />
+                      <ItemDaVenda item={linha.item} maisQuantos={Array.isArray(linha.itens) ? 0 : linha.quantidadeDeItens - 1} />
                     </td>
                   </>
                 )}

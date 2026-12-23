@@ -7,7 +7,9 @@ import { Check, Copy } from "lucide-react";
  * Copia o codigo do produto da linha (pedido do dono em 09/11/2026: clicar no codigo nao abre mais o pedido, e ele quer
  * poder copiar). Aparece ao passar o mouse na linha (ou com o foco no teclado) e vira um "ok" por 1,5 s.
  */
-export default function CopiarCodigo({ codigo }) {
+export default function CopiarCodigo({ codigo, oQue = "código" }) {
+  // `oQue` (23/12/2026): o mesmo botao copia o titulo do produto na lista de Vendas ("Copiar título").
+  const nome = oQue.charAt(0).toUpperCase() + oQue.slice(1);
   const [copiado, setCopiado] = useState(false);
   const relogio = useRef(null);
   useEffect(() => () => clearTimeout(relogio.current), []);
@@ -27,8 +29,8 @@ export default function CopiarCodigo({ codigo }) {
     <button
       type="button"
       onClick={copiar}
-      title={copiado ? "Código copiado" : "Copiar código"}
-      aria-label={copiado ? "Código copiado" : `Copiar o código ${codigo}`}
+      title={copiado ? `${nome} copiado` : `Copiar ${oQue}`}
+      aria-label={copiado ? `${nome} copiado` : `Copiar o ${oQue} ${codigo}`}
       className={`ml-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded align-middle text-suave transition-opacity hover:bg-fundo hover:text-texto focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-acento ${
         copiado ? "text-emerald-700 opacity-100" : "opacity-0 group-hover:opacity-100"
       }`}

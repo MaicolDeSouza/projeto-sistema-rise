@@ -58,9 +58,10 @@ export function textoDosAvisos(avisos) {
 export const ABA_DO_AVISO = {
   clienteSemDocumento: "geral",
   documentoInvalido: "geral",
-  produtoForaDoRise: "itens",
-  produtoNaoConferido: "itens",
-  semCusto: "itens",
+  // Os itens moram na aba do cliente desde 23/12/2026 (a aba "Itens" saiu).
+  produtoForaDoRise: "geral",
+  produtoNaoConferido: "geral",
+  semCusto: "geral",
   lucroDivergente: "lucro",
   lucroDiferenteDoMercadoPago: "lucro",
   nfACancelar: "nf",

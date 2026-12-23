@@ -12,52 +12,110 @@ const SITUACAO = {
   charged_back: "Estornado",
 };
 
-/** Uma linha da aba: o rotulo a esquerda, o valor a direita, uma linha divisoria entre elas (o desenho de Dados do cliente). */
-function Linha({ rotulo, children }) {
+const situacaoDe = (pg) => (pg.status ? (SITUACAO[String(pg.status).toLowerCase()] ?? pg.status) : null);
+const valorDe = (pg) => Number(pg.valorPago ?? pg.valor ?? 0);
+const vencimentoDe = (pg) => (pg.vencimento ? pg.vencimento.split("-").reverse().join("/") : null);
+
+/** Um campo so de leitura do cartao (o rotulo pequeno em cima, como na proposta); sem valor nao desenha (regra 4). */
+function Campo({ rotulo, children }) {
   if (children === null || children === undefined || children === "") return null;
   return (
-    <div className="grid gap-1 py-3.5 sm:grid-cols-[10rem_1fr] sm:gap-6">
-      <dt className="text-sm text-suave">{rotulo}</dt>
-      <dd className="min-w-0 text-[15px] font-medium">{children}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs font-medium text-suave">{rotulo}</dt>
+      <dd className="mt-1 text-sm font-medium">{children}</dd>
     </div>
   );
 }
 
 /**
- * Aba Pagamento (pedido do dono em 04/11/2026, logo depois de Itens): os dados de cada pagamento que o canal informou:
- * a forma (e o meio, como a bandeira), as parcelas, o valor, a situacao e quando foi aprovado.
+ * Aba Pagamento, no visual do cartao Pagamento da proposta (pedido do dono em 23/12/2026; ate ali era uma lista de
+ * linhas que se repetia inteira a cada parcela): Condicao, Forma, Parcelas e Total lado a lado, a linha de resumo
+ * embaixo e, com mais de um pagamento (as parcelas do Bling, ou dois meios no ML), uma tabela com uma linha por parcela.
+ * So mostra o que o canal informou. Aqui e somente leitura: o pagamento vem do canal.
  */
 export default function AbaPagamento({ pedido }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
   if (pagamentos.length === 0) return <p className="p-5 text-sm text-suave">O canal não informou o pagamento.</p>;
+
+  const total = pagamentos.reduce((soma, pg) => soma + valorDe(pg), 0);
+  const formas = [...new Set(pagamentos.map((pg) => abreviarPagamento(pg) ?? "Pagamento"))];
+  const condicao = pagamentos.find((pg) => pg.observacao)?.observacao ?? null;
+  // Parcela do Bling (com vencimento): cada pagamento e UMA parcela com o proprio valor. No ML e na LI, um pagamento
+  // traz o numero de parcelas do cartao.
+  const emParcelasDoBling = pagamentos.some((pg) => pg.vencimento);
+  const unico = pagamentos.length === 1 ? pagamentos[0] : null;
+  const quantas = emParcelasDoBling ? pagamentos.length : unico ? Number(unico.parcelas) || 1 : null;
+  const cadaUma = quantas > 1 ? total / quantas : null;
+  const iguais = emParcelasDoBling ? pagamentos.every((pg) => Math.abs(valorDe(pg) - cadaUma) < 0.011) : true;
+  const textoDasParcelas =
+    quantas === null ? null : quantas > 1 ? (iguais ? `${quantas}x de ${moeda.format(cadaUma)}` : `${quantas}x`) : emParcelasDoBling ? "1 parcela" : "À vista";
+  const vencimentos = pagamentos.map(vencimentoDe).filter(Boolean);
+  const resumo = [condicao, formas.join(" + "), textoDasParcelas, vencimentos.length > 0 ? `vence ${vencimentos.join(", ")}` : null].filter(Boolean).join(" · ");
+
+  // A tabela so com mais de um pagamento; cada coluna so quando algum pagamento tem o dado.
+  const tem = (leitor) => pagamentos.some((pg) => leitor(pg));
+  const colunas = {
+    vencimento: tem(vencimentoDe),
+    parcelas: !emParcelasDoBling && tem((pg) => Number(pg.parcelas) > 1),
+    situacao: tem(situacaoDe),
+    aprovado: tem((pg) => pg.aprovadoEm),
+  };
+
   return (
-    <div className="max-w-3xl space-y-4 px-5 py-2">
-      {pagamentos.map((pg, indice) => {
-        const valor = pg.valorPago ?? pg.valor ?? 0;
-        const parcelas = Number(pg.parcelas) || 1;
-        const forma = abreviarPagamento(pg) ?? "Pagamento";
-        const situacao = pg.status ? (SITUACAO[String(pg.status).toLowerCase()] ?? pg.status) : null;
-        return (
-          <section key={indice} aria-label={`Pagamento ${indice + 1}`}>
-            {pagamentos.length > 1 && <h3 className="pt-3 text-sm font-semibold">Pagamento {indice + 1}</h3>}
-            <dl className="divide-y divide-borda">
-              <Linha rotulo="Forma">
-                {forma}
-                {pg.forma && pg.forma !== forma && <span className="ml-2 text-sm font-normal text-suave">{pg.forma}</span>}
-              </Linha>
-              {/* Parcela do Bling (com vencimento): cada uma e um pagamento com o proprio valor; "A vista" so sem vencimento. */}
-              <Linha rotulo="Parcelas">{pg.vencimento ? (parcelas > 1 ? `${pg.parcela ?? indice + 1}ª de ${parcelas}` : "1 parcela") : parcelas > 1 ? `${parcelas}× de ${moeda.format(valor / parcelas)}` : "À vista"}</Linha>
-              <Linha rotulo="Vencimento">{pg.vencimento ? <span className="tabular-nums">{pg.vencimento.split("-").reverse().join("/")}</span> : null}</Linha>
-              <Linha rotulo="Condição">{pg.observacao || null}</Linha>
-              <Linha rotulo="Valor">
-                <span className="tabular-nums">{moeda.format(valor)}</span>
-              </Linha>
-              <Linha rotulo="Situação">{situacao}</Linha>
-              <Linha rotulo="Aprovado em">{pg.aprovadoEm ? <span className="tabular-nums">{dataCompleta(pg.aprovadoEm)}</span> : null}</Linha>
-            </dl>
-          </section>
-        );
-      })}
+    <div className="p-4">
+      <section aria-label="Pagamento" className="max-w-4xl overflow-clip rounded-lg border border-borda">
+        <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Pagamento</h3>
+        <dl className="grid gap-x-8 gap-y-4 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-4">
+          <Campo rotulo="Condição">{condicao}</Campo>
+          <Campo rotulo="Forma">
+            {formas.join(" + ")}
+            {unico?.forma && unico.forma !== formas[0] && <span className="ml-2 font-normal text-suave">{unico.forma}</span>}
+          </Campo>
+          <Campo rotulo="Parcelas">{textoDasParcelas}</Campo>
+          <Campo rotulo="Total pago">
+            <span className="tabular-nums">{moeda.format(total)}</span>
+          </Campo>
+          {unico && (
+            <>
+              <Campo rotulo="Vencimento">{vencimentoDe(unico) ? <span className="tabular-nums">{vencimentoDe(unico)}</span> : null}</Campo>
+              <Campo rotulo="Situação">{situacaoDe(unico)}</Campo>
+              <Campo rotulo="Aprovado em">{unico.aprovadoEm ? <span className="tabular-nums">{dataCompleta(unico.aprovadoEm)}</span> : null}</Campo>
+            </>
+          )}
+        </dl>
+        {resumo && <p className="mx-4 mb-3.5 rounded-md bg-fundo px-3 py-2 text-sm text-suave">{resumo}</p>}
+        {!unico && (
+          <table className="w-full border-t border-borda text-sm">
+            <thead className="bg-fundo text-left text-xs tracking-wide text-suave uppercase">
+              <tr>
+                <th className="w-px px-4 py-2 font-medium whitespace-nowrap">{emParcelasDoBling ? "Parcela" : "Pagamento"}</th>
+                <th className="px-3 py-2 font-medium">Forma</th>
+                {colunas.parcelas && <th className="px-3 py-2 font-medium">Parcelas</th>}
+                {colunas.vencimento && <th className="px-3 py-2 font-medium">Vencimento</th>}
+                <th className="px-3 py-2 text-right font-medium">Valor</th>
+                {colunas.situacao && <th className="px-3 py-2 font-medium">Situação</th>}
+                {colunas.aprovado && <th className="px-4 py-2 font-medium">Aprovado em</th>}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-borda">
+              {pagamentos.map((pg, indice) => {
+                const parcelas = Number(pg.parcelas) || 1;
+                return (
+                  <tr key={indice}>
+                    <td className="px-4 py-2 whitespace-nowrap tabular-nums">{emParcelasDoBling ? `${pg.parcela ?? indice + 1}ª de ${pagamentos.length}` : indice + 1}</td>
+                    <td className="px-3 py-2">{abreviarPagamento(pg) ?? "Pagamento"}</td>
+                    {colunas.parcelas && <td className="px-3 py-2 tabular-nums">{parcelas > 1 ? `${parcelas}x de ${moeda.format(valorDe(pg) / parcelas)}` : "À vista"}</td>}
+                    {colunas.vencimento && <td className="px-3 py-2 tabular-nums">{vencimentoDe(pg) ?? "—"}</td>}
+                    <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{moeda.format(valorDe(pg))}</td>
+                    {colunas.situacao && <td className="px-3 py-2">{situacaoDe(pg) ?? "—"}</td>}
+                    {colunas.aprovado && <td className="px-4 py-2 whitespace-nowrap tabular-nums">{pg.aprovadoEm ? dataCompleta(pg.aprovadoEm) : "—"}</td>}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
     </div>
   );
 }

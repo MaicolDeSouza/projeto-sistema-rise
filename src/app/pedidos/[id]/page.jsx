@@ -31,7 +31,7 @@ export async function generateMetadata({ params }) {
  * principal e marcar em separacao. O que ele pode fazer vem de Acessos (`acao.pedidos.*`), e o lucro so com `dado.custo`.
  */
 export default async function PedidoDeVendaPage({ params, searchParams }) {
-  // A aba de abertura (09/11/2026): o nome do cliente na lista de Vendas abre "geral", o do produto abre "itens".
+  // A aba de abertura (09/11/2026): a linha da lista de Vendas abre "geral" (Cliente e itens; a aba "itens" saiu em 23/12/2026).
   const abaInicial = (await searchParams)?.aba;
   const acesso = await exigirAcessoNaPagina("tela.pedidos", "ver");
   const { id } = await params;

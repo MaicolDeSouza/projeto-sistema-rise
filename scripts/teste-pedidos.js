@@ -2174,6 +2174,9 @@ try {
     conferir("Enviar hoje traz todos os itens da venda", linhaDeDoisItens.itens.map((i) => i.sku), ["ZZ-PED-A", "ZZ-PED-B"]);
     conferir("o item da lista tem o formato do primeiro item", Object.keys(linhaDeDoisItens.itens[0]).sort(), Object.keys(linhaDeDoisItens.item).sort());
     conferir("fora do Enviar hoje a linha não leva a lista de itens", "itens" in linhaDaListaComum, false);
+    conferir("venda de vários produtos leva os itens do Diversos", linhaDaListaComum.diversos.map((i) => i.sku), ["ZZ-PED-A", "ZZ-PED-B"]);
+    conferir("no Enviar hoje a linha não leva o Diversos", "diversos" in linhaDeDoisItens, false);
+    conferir("venda de um produto só não leva o Diversos", comum.linhas.filter((l) => l.diversos).every((l) => l.diversos.length > 1), true);
     conferir("Em separação: total e atrasadas", await bancoF.contarEmSeparacao(agora), { total: separandoAntes + 1, atrasadas: atrasadasAntes });
     conferir("Em separação com prazo vencido conta como atrasada", (await bancoF.contarEmSeparacao(depoisDoPrazo)).atrasadas, atrasadasAntes + 2);
     const emSeparacao = await listarPedidosDeVenda({ despacho: "separacao", agora, porPagina: 500, desde: new Date("2020-01-01"), ate: new Date("2020-01-02") });

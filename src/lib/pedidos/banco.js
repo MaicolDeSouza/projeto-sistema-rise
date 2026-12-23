@@ -548,7 +548,9 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       include: {
         cliente: { select: { id: true, nome: true, nivel: true } },
         // No "Enviar hoje" a linha mostra TODOS os produtos da venda (05/12/2026): e a lista de quem vai separar.
-        itens: { orderBy: { ordem: "asc" }, ...(despacho === "hoje" ? {} : { take: 1 }), include: { produto: PRODUTO_DA_LINHA } },
+        // Fora dele a linha mostra o 1o produto, mas a venda de varios produtos ("Diversos", 23/12/2026) abre o quadro e a
+        // grade de fotos com todos ao passar o mouse: os itens vem sempre, e a linha recebe so o que mostra.
+        itens: { orderBy: { ordem: "asc" }, include: { produto: PRODUTO_DA_LINHA } },
         _count: { select: { itens: true } },
         // O selo "Conferida" embaixo do numero da venda (conferencia de vendas, entrega 1).
         conferencia: { select: { situacao: true } },
@@ -608,6 +610,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       etapaParada: etapas?.get(p.id) ?? null,
       item: primeiro ? itemDaLinha(primeiro) : null,
       ...(despacho === "hoje" ? { itens: p.itens.map(itemDaLinha) } : {}),
+      // Venda de varios produtos fora do "Enviar hoje": todos, para o quadro e a grade de fotos do "Diversos (N itens)".
+      ...(despacho !== "hoje" && p.itens.length > 1 ? { diversos: p.itens.map(itemDaLinha) } : {}),
     };
   });
   return { linhas, total };

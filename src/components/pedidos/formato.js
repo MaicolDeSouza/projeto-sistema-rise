@@ -108,3 +108,19 @@ const HORA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", h
 
 /** "07:07" no horario de Brasilia (a hora embaixo da data na lista de Vendas, 09/11/2026); "" sem data. */
 export const hora = (data) => (data ? HORA.format(new Date(data)) : "");
+
+/**
+ * Um endereco em linhas de tela (rua e numero · complemento, bairro, cidade - UF · CEP, referencia). Mora aqui, e nao
+ * mais na `AbaGeral` (que o reexporta), para o cartao do cliente usar sem importar a aba que o desenha.
+ */
+export function enderecoEmLinhas(endereco) {
+  if (!endereco) return [];
+  const rua = [endereco.endereco, endereco.numero].filter(Boolean).join(", ");
+  const cidade = [endereco.cidade, endereco.uf].filter(Boolean).join(" - ");
+  return [
+    [rua, endereco.complemento].filter(Boolean).join(" · "),
+    endereco.bairro,
+    [cidade, endereco.cep ? `CEP ${endereco.cep}` : null].filter(Boolean).join(" · "),
+    endereco.referencia ? `Referência: ${endereco.referencia}` : null,
+  ].filter(Boolean);
+}

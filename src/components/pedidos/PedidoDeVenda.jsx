@@ -9,7 +9,6 @@ import AbaAnexos from "./AbaAnexos";
 import AbaEnvio from "./AbaEnvio";
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
-import AbaItens from "./AbaItens";
 import AbaLucro from "./AbaLucro";
 import AbaNotaFiscal from "./AbaNotaFiscal";
 import AbaPagamento from "./AbaPagamento";
@@ -31,8 +30,9 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
   const abas = [
-    { id: "geral", rotulo: "Dados do cliente" },
-    { id: "itens", rotulo: `Itens (${pedido.itens.length})` },
+    // O cliente e os itens numa aba so, no molde da proposta (pedido do dono em 23/12/2026); a aba "Itens" saiu, e o
+    // link antigo `?aba=itens` cai aqui.
+    { id: "geral", rotulo: "Cliente e itens" },
     { id: "pagamento", rotulo: "Pagamento" },
     mostrarPecas && { id: "pecas", rotulo: "Peças" },
     // Servico nao tem envio (04/12/2026, pedido do dono): o pedido so de servico fica sem a aba.
@@ -63,7 +63,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
           }
         : item,
     );
-  // Abre na aba do link (`?aba=itens`), quando ela existe neste pedido; senao, Dados do cliente.
+  // Abre na aba do link (`?aba=envio`), quando ela existe neste pedido; senao, Cliente e itens.
   const [aba, setAba] = useState(() => (abas.some((item) => item.id === abaInicial) ? abaInicial : "geral"));
   const avisos = pedido.avisos ?? [];
 
@@ -92,9 +92,6 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
         <BarraDeAbas abas={abas} aba={aba} aoMudar={setAba} comErro={semErro} />
         <Painel id="geral" aba={aba}>
           <AbaGeral pedido={pedido} podeVincular={pode.vincularCliente} aoVincular={() => setVinculando(true)} podeEditar={Boolean(pode.editar)} />
-        </Painel>
-        <Painel id="itens" aba={aba}>
-          <AbaItens pedido={pedido} />
         </Painel>
         <Painel id="pagamento" aba={aba}>
           <AbaPagamento pedido={pedido} />

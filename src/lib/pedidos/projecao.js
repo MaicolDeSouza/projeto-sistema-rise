@@ -44,6 +44,8 @@ export function projetarLinhaDaLista(linha, pode) {
     if (copia.item) copia = { ...copia, item: { ...copia.item, localizacao: null } };
     // A lista de itens do "Enviar hoje" (05/12/2026) leva a localizacao de cada um: sai junto.
     if (Array.isArray(copia.itens)) copia = { ...copia, itens: copia.itens.map((item) => ({ ...item, localizacao: null })) };
+    // O quadro do "Diversos (N itens)" (23/12/2026) tem a coluna Localizacao: sai tambem.
+    if (Array.isArray(copia.diversos)) copia = { ...copia, diversos: copia.diversos.map((item) => ({ ...item, localizacao: null })) };
   }
   return copia;
 }
