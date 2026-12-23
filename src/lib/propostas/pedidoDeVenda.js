@@ -113,7 +113,7 @@ export function escolherFormaDoBling(formas = [], formaPagamento) {
   return null;
 }
 
-async function formaDoBlingPara(bling, formaPagamento) {
+export async function formaDoBlingPara(bling, formaPagamento) {
   if (!String(formaPagamento ?? "").trim()) return null;
   try {
     const resposta = await bling.get("/formas-pagamentos", { situacao: 1, limite: 100 });
@@ -130,7 +130,8 @@ export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling,
   const itensDoPedido = diluido ? itensComFreteDiluido(proposta.itens, totais.frete) : proposta.itens;
   const pagamento = textoDoPagamento(proposta);
   const internas = [
-    `Gerado pela Proposta ${proposta.numero} do Rise.`,
+    // O rascunho de venda (23/12/2026) usa este mesmo corpo e diz de onde veio (`origemDoTexto`).
+    proposta.origemDoTexto ?? `Gerado pela Proposta ${proposta.numero} do Rise.`,
     pagamento ? `Pagamento: ${pagamento.replace(/\n/g, " · ")}` : null,
     `Prazo: ${prazoGeral(proposta.itens)}`,
     `Frete: ${TEXTO_DO_FRETE[proposta.fretePorConta]}`,

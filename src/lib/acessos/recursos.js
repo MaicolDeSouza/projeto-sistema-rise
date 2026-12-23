@@ -121,6 +121,7 @@ const LISTA = [
   acao("acao.pedidos.conferir", "Conferir vendas (bipar a folha e as peças)", "tela.pedidos"),
   acao("acao.pedidos.editarCustoDoFrete", "Digitar o custo real do frete (Bling)", "tela.pedidos"),
   acao("acao.pedidos.vincularCliente", "Vincular cliente ao pedido", "tela.pedidos"),
+  acao("acao.pedidos.editar", "Editar venda e rascunhos de venda (Nova venda, Clonar, Confirmar)", "tela.pedidos", "Confirmar cria o pedido no Bling; depende também da trava BLING_ESCRITA."),
   // "Aceitar divergência" do lucro com o código do Conferido (09/11/2026).
   acao("acao.pedidos.aceitarDivergencia", "Aceitar a divergência do lucro de um pedido", "tela.pedidos"),
   acao("acao.pedidos.emitirNF", "Emitir NF pela conferência e pelo pedido", "tela.pedidos", "Desligada pela trava NFE_EMISSAO e, por canal, pela NFE_EMISSAO_CANAIS (lista vazia nega todos)."),

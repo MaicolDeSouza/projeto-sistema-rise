@@ -544,7 +544,8 @@ export function criarBlingFalso(opcoes = {}) {
         const semProduto = itens.find((item) => !produtos.has(Number(item?.produto?.id)));
         if (semProduto) return validacao("Produto do item nao existe.", ["itens.produto.id"]);
         const id = novoId("pedidoDeVenda", (candidato) => pedidosDeVenda.has(candidato));
-        pedidosDeVenda.set(id, { ...copia(corpo), id, numero: id - 20000000000 });
+        // O pedido criado nasce "Em aberto" (situacao 6), como a conta real devolve no GET: sem ela a leitura logo depois do POST nao grava.
+        pedidosDeVenda.set(id, { situacao: { id: 6, valor: 0 }, ...copia(corpo), id, numero: id - 20000000000 });
         return resposta(201, { data: { id } });
       },
     ],

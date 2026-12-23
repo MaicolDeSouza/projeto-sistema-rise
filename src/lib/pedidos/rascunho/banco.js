@@ -1,0 +1,165 @@
+import { prisma } from "@/lib/db";
+import { urlDe } from "@/lib/arquivos";
+import { precoEmVigor } from "@/lib/promocoes/regras";
+import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
+import { itensDoClone, totaisDoRascunho, totalDoItem, validarRascunho } from "./regras";
+
+/**
+ * O rascunho de venda no banco (spec 2026-12-23-venda-editavel-design.md). Nada aqui toca em PedidoDeVenda nem fala com
+ * o Bling: quem envia e o `confirmar.js`.
+ */
+
+const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
+
+const CLIENTE_DA_TELA = {
+  select: {
+    id: true,
+    nome: true,
+    nivel: true,
+    documento: true,
+    telefone: true,
+    email: true,
+    enderecos: { select: { tipo: true, cep: true, uf: true, cidade: true, bairro: true, logradouro: true, numero: true, complemento: true } },
+  },
+};
+
+const PROMOCAO_EM_VIGOR = { where: { grupo: "LOJA_BALCAO", situacao: "ATIVA" }, orderBy: { criadoEm: "desc" }, take: 1, select: { grupo: true, situacao: true, precoPromocional: true } };
+const PRODUTO_DO_ITEM = {
+  id: true,
+  sku: true,
+  tituloBase: true,
+  precoVenda: true,
+  promocoes: PROMOCAO_EM_VIGOR,
+  estoque: true,
+  localizacao: true,
+  ativo: true,
+  blingId: true,
+  arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } },
+};
+
+const fotoDe = (produto) => (produto?.arquivos?.[0] ? urlDe(produto.sku, "IMAGEM", produto.arquivos[0].arquivo) : null);
+const semProduto = { foto: null, localizacao: null, estoque: null, precoDeHoje: null, noBling: false };
+
+/** Ainda aberto para editar: nem confirmando, nem ja virou venda. */
+const ABERTO = { confirmandoEm: null, blingPedidoId: null };
+const JA_VIROU_VENDA = "Este rascunho já virou venda.";
+
+/**
+ * O proximo numero ("Rascunho 12"). Sob trava do Postgres, como a proposta: dois rascunhos criados no mesmo instante
+ * leriam o mesmo MAX. Roda DENTRO da transacao que cria.
+ */
+async function proximoNumero(tx) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('rascunhoDeVenda.numero'))`;
+  const maior = await tx.rascunhoDeVenda.aggregate({ _max: { numero: true } });
+  return (maior._max.numero ?? 0) + 1;
+}
+
+async function criar(dados) {
+  return prisma.$transaction(async (tx) => tx.rascunhoDeVenda.create({ data: { ...dados, numero: await proximoNumero(tx) }, select: { numero: true } }));
+}
+
+/** "Nova venda": um rascunho em branco. */
+export async function criarRascunho({ quem }) {
+  const criado = await criar({ criadoPor: String(quem ?? "") });
+  return { ok: true, numero: criado.numero };
+}
+
+/**
+ * "Clonar venda": cliente, itens (em pecas do produto, com o preco da venda), frete cobrado e observacoes. Pagamento e
+ * datas NAO vem: a venda nova tem o proprio pagamento. Vale para venda de qualquer canal.
+ */
+export async function clonarVenda(pedidoId, { quem }) {
+  const pedido = await lerPedidoDeVenda(String(pedidoId ?? ""));
+  if (!pedido) return { ok: false, erro: "Venda não encontrada." };
+  const frete = Number(pedido.freteCobrado) || 0;
+  const criado = await criar({
+    criadoPor: String(quem ?? ""),
+    clienteId: pedido.clienteId ?? null,
+    clonadoDoPedidoId: pedido.id,
+    clonadoDaVenda: pedido.numeroDaVenda ?? null,
+    itens: itensDoClone(pedido),
+    frete,
+    fretePorConta: frete > 0 ? "CIF" : "A_COMBINAR",
+    observacoesInternas: pedido.observacoes || null,
+  });
+  return { ok: true, numero: criado.numero };
+}
+
+/**
+ * O rascunho para a tela: o cliente como o cartao da venda le, cada item com a foto, a localizacao, o estoque e o preco
+ * de hoje do produto (`existe: false` quando o produto foi apagado depois: abre sem erro e o Confirmar recusa), e os totais.
+ */
+export async function lerRascunho(numeroDoRascunho) {
+  const rascunho = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, include: { cliente: CLIENTE_DA_TELA } });
+  if (!rascunho) return null;
+  const brutos = Array.isArray(rascunho.itens) ? rascunho.itens : [];
+  const ids = [...new Set(brutos.map((item) => item.produtoId).filter(Boolean))];
+  const produtos = ids.length ? await prisma.produto.findMany({ where: { id: { in: ids } }, select: PRODUTO_DO_ITEM }) : [];
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+  const itens = brutos.map((item) => {
+    const produto = item.produtoId ? porId.get(item.produtoId) : null;
+    return {
+      ...item,
+      total: totalDoItem(item),
+      existe: Boolean(produto),
+      ...(produto
+        ? { foto: fotoDe(produto), localizacao: produto.localizacao ?? null, estoque: produto.estoque ?? null, precoDeHoje: numero(precoEmVigor(produto, produto.promocoes[0])), noBling: Boolean(produto.blingId) }
+        : semProduto),
+    };
+  });
+  const dados = { ...rascunho, itens, descontoGeral: numero(rascunho.descontoGeral), frete: numero(rascunho.frete) };
+  return { ...dados, totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
+}
+
+/** Salvar (a tela salva sozinha): troca tudo pelo que veio, depois de conferido. Rascunho que ja virou venda recusa. */
+export async function salvarRascunho(numeroDoRascunho, entrada) {
+  const conferido = validarRascunho(entrada);
+  if (!conferido.ok) return { ok: false, erro: conferido.erros[0].texto, erros: conferido.erros };
+  const { clienteId, ...dados } = conferido.dados;
+  if (clienteId && !(await prisma.cliente.findUnique({ where: { id: clienteId }, select: { id: true } }))) return { ok: false, erro: "Cliente não encontrado." };
+  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId } });
+  if (gravado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
+  return { ok: true };
+}
+
+const existe = async (numeroDoRascunho) => Boolean(await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, select: { id: true } }));
+
+/** Excluir de vez (a tela pergunta antes, com o conteudo). O que ja virou venda fica, como registro. */
+export async function excluirRascunho(numeroDoRascunho) {
+  const apagado = await prisma.rascunhoDeVenda.deleteMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO } });
+  if (apagado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
+  return { ok: true };
+}
+
+export async function contarRascunhos() {
+  return prisma.rascunhoDeVenda.count({ where: ABERTO });
+}
+
+/** A lista do botao "Rascunhos (N)": so os abertos, do mais novo ao mais antigo, com os itens no formato do "Diversos". */
+export async function listarRascunhos() {
+  const rascunhos = await prisma.rascunhoDeVenda.findMany({ where: ABERTO, orderBy: { numero: "desc" }, take: 200, include: { cliente: { select: { id: true, nome: true } } } });
+  const ids = [...new Set(rascunhos.flatMap((r) => (Array.isArray(r.itens) ? r.itens : []).map((item) => item.produtoId)).filter(Boolean))];
+  const produtos = ids.length ? await prisma.produto.findMany({ where: { id: { in: ids } }, select: { id: true, sku: true, localizacao: true, arquivos: PRODUTO_DO_ITEM.arquivos } }) : [];
+  const porId = new Map(produtos.map((p) => [p.id, p]));
+  return rascunhos.map((r) => {
+    const itens = (Array.isArray(r.itens) ? r.itens : []).map((item) => {
+      const produto = item.produtoId ? porId.get(item.produtoId) : null;
+      return { titulo: item.titulo, quantidade: item.quantidade, unidades: item.quantidade, unidadesPorKit: 1, sku: item.sku ?? null, localizacao: produto?.localizacao ?? null, produtoId: item.produtoId ?? null, foto: fotoDe(produto) };
+    });
+    const dados = { itens: Array.isArray(r.itens) ? r.itens : [], descontoGeral: numero(r.descontoGeral), frete: numero(r.frete), fretePorConta: r.fretePorConta };
+    return { numero: r.numero, cliente: r.cliente, itens, total: totaisDoRascunho(dados).total, criadoPor: r.criadoPor, criadoEm: r.criadoEm, clonadoDoPedidoId: r.clonadoDoPedidoId, clonadoDaVenda: r.clonadoDaVenda };
+  });
+}
+
+/** A busca de produto do item: todas as palavras no codigo ou no nome (ate 12, ativos primeiro). Insumo nao se vende. */
+export async function buscarProdutosParaORascunho(texto) {
+  const palavras = String(texto ?? "").trim().split(/\s+/).filter(Boolean).slice(0, 6);
+  if (!palavras.length || palavras.join("").length < 2) return [];
+  const produtos = await prisma.produto.findMany({
+    where: { insumo: false, AND: palavras.map((p) => ({ OR: [{ sku: { contains: p, mode: "insensitive" } }, { tituloBase: { contains: p, mode: "insensitive" } }] })) },
+    orderBy: [{ ativo: "desc" }, { sku: "asc" }],
+    take: 12,
+    select: PRODUTO_DO_ITEM,
+  });
+  return produtos.map((p) => ({ id: p.id, sku: p.sku, titulo: p.tituloBase, preco: numero(precoEmVigor(p, p.promocoes[0])) ?? 0, foto: fotoDe(p), localizacao: p.localizacao ?? null, estoque: p.estoque ?? null, noBling: Boolean(p.blingId) }));
+}

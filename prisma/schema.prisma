@@ -1538,6 +1538,7 @@ model Cliente {
   nivel NivelDoCliente?
 
   pedidosDeVenda PedidoDeVenda[]
+  rascunhosDeVenda RascunhoDeVenda[]
 
   /// Pos-venda (04/12/2026): o `order.buyer.id` do Mercado Livre, gravado pela leitura de pedidos so quando vazio. O
   /// Bloquear comprador precisa dele para chamar `POST /users/{vendedor}/order_blacklist`. Unico: um comprador do ML e
@@ -3112,6 +3113,48 @@ model PedidoDeVenda {
   @@index([canal, status])
   @@index([packId])
   @@index([statusDoEnvio, despacharAte])
+}
+
+/// Rascunho de venda (spec 2026-12-23-venda-editavel-design.md, pedido do dono em 23/12/2026): nasce do "Nova venda" ou
+/// do "Clonar venda" e vive SO no Rise ate o "Confirmar venda", que cria o pedido no Bling. Fica fora de PedidoDeVenda
+/// de proposito: nada do que le Vendas (metricas, Telegram, Enviar hoje, conferencia) precisa saber que ele existe.
+model RascunhoDeVenda {
+  id     String @id @default(cuid())
+  numero Int    @unique
+
+  clienteId String?
+  cliente   Cliente? @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+
+  /// De que venda foi clonado (so para mostrar; sem chave estrangeira, a venda pode sair).
+  clonadoDoPedidoId String?
+  clonadoDaVenda    Int?
+
+  /// [{ produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem }], em unidades do produto.
+  itens         Json    @default("[]")
+  descontoGeral Decimal @default(0) @db.Decimal(12, 2)
+  frete         Decimal @default(0) @db.Decimal(12, 2)
+  /// A_COMBINAR | CIF | FOB | RETIRA (os mesmos textos da proposta).
+  fretePorConta String  @default("A_COMBINAR")
+
+  formaPagamento String?
+  condicaoNome   String?
+  parcelas       Int     @default(1)
+
+  ocCliente           String?
+  observacoesNf       String?
+  observacoesInternas String?
+
+  /// Marca do "Confirmar venda" em curso (clique duplo nao cria dois pedidos); com `blingPedidoId`, ja virou venda.
+  confirmandoEm DateTime?
+  blingPedidoId String?
+  /// A venda do Rise que nasceu dele (PedidoDeVenda.id), quando a leitura logo depois do envio deu certo.
+  pedidoId      String?
+
+  criadoPor    String
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([blingPedidoId])
 }
 
 model ItemDoPedidoDeVenda {

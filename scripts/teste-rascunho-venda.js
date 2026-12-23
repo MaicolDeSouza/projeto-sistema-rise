@@ -1,0 +1,222 @@
+import "dotenv/config";
+
+/**
+ * Testes do rascunho de venda (spec 2026-12-23-venda-editavel-design.md): regras puras, banco e o Confirmar venda contra o
+ * Bling falso. Postgres local, SEM rede.
+ *
+ *   npm run teste:rascunhos
+ *   npm run teste:rascunhos -- --manter (deixa um rascunho e uma venda ZZ-RV-* para conferir a tela)
+ *
+ * So escreve produtos ZZ-RV-*, o cliente "ZZ RV Cliente", vendas ZZ-RV-* e rascunhos criados por "zz-rv", apagados no
+ * comeco e no fim.
+ */
+
+const { register } = await import("node:module");
+const { pathToFileURL } = await import("node:url");
+register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
+
+const manter = process.argv.includes("--manter");
+
+const { prisma } = await import("../src/lib/db.js");
+const { criarBlingFalso } = await import("./lib/blingFalso.js");
+const { RECURSOS } = await import("../src/lib/acessos/recursos.js");
+
+let falhas = 0;
+function conferir(nome, obtido, esperado) {
+  const ok = JSON.stringify(obtido) === JSON.stringify(esperado);
+  if (!ok) falhas++;
+  console.log(`${ok ? "ok   " : "FALHA"} ${nome}${ok ? "" : ` -> obtido ${JSON.stringify(obtido)}, esperado ${JSON.stringify(esperado)}`}`);
+}
+
+async function limpar() {
+  // A venda que o Confirmar criou nao tem marca ZZ: sai pelo id guardado no rascunho, ANTES de o rascunho sair.
+  const criadas = (await prisma.rascunhoDeVenda.findMany({ where: { criadoPor: "zz-rv", pedidoId: { not: null } }, select: { pedidoId: true } })).map((r) => r.pedidoId);
+  await prisma.rascunhoDeVenda.deleteMany({ where: { criadoPor: "zz-rv" } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ numero: { startsWith: "ZZ-RV-" } }, { id: { in: criadas } }] } });
+  await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-RV-" } } });
+  await prisma.cliente.deleteMany({ where: { nome: "ZZ RV Cliente" } });
+}
+
+try {
+  await limpar();
+  const regras = await import("../src/lib/pedidos/rascunho/regras.js");
+  const { montarCorpoDoPedido } = await import("../src/lib/propostas/pedidoDeVenda.js");
+
+  // -------------------------------------------------------------------------
+  console.log("Regras puras");
+  {
+    const itens = [
+      { produtoId: "a", sku: "A", titulo: "Peça A", quantidade: 3, precoUnitario: 10, descontoPercentual: 10 },
+      { produtoId: "b", sku: "B", titulo: "Peça B", quantidade: 1, precoUnitario: 19.9, descontoPercentual: 0 },
+    ];
+    conferir("total da linha com desconto", regras.totalDoItem(itens[0]), 27);
+    conferir("totais com frete CIF", regras.totaisDoRascunho({ itens, descontoGeral: 5, frete: 12.5, fretePorConta: "CIF" }), { produtos: 46.9, desconto: 5, frete: 12.5, total: 54.4 });
+    conferir("frete FOB não entra no total", regras.totaisDoRascunho({ itens, descontoGeral: 0, frete: 12.5, fretePorConta: "FOB" }).total, 46.9);
+    conferir("desconto geral nunca passa dos produtos", regras.totaisDoRascunho({ itens, descontoGeral: 999 }).total, 0);
+
+    const base = { itens, parcelas: 1 };
+    const erroDe = (entrada) => regras.validarRascunho(entrada).erros?.map((e) => [e.linha, e.texto]) ?? null;
+    conferir("entrada boa passa", regras.validarRascunho(base).ok, true);
+    conferir("quantidade 0 recusada na linha", erroDe({ ...base, itens: [{ ...itens[0], quantidade: 0 }] }), [[0, "A quantidade precisa ser um número inteiro a partir de 1."]]);
+    conferir("quantidade quebrada recusada", erroDe({ ...base, itens: [itens[0], { ...itens[1], quantidade: 1.5 }] })?.[0]?.[0], 1);
+    conferir("preço negativo recusado", erroDe({ ...base, itens: [{ ...itens[0], precoUnitario: -1 }] }), [[0, "O valor unitário não pode ser negativo."]]);
+    conferir("desconto acima de 100% recusado", erroDe({ ...base, itens: [{ ...itens[0], descontoPercentual: 101 }] }), [[0, "O desconto vai de 0 a 100%."]]);
+    conferir("texto no lugar de número recusado", regras.validarRascunho({ ...base, itens: [{ ...itens[0], precoUnitario: "abc" }] }).ok, false);
+    conferir("desconto geral maior que os produtos", erroDe({ ...base, descontoGeral: 100 }), [[null, "O desconto geral é maior que o total dos produtos."]]);
+    conferir("parcelas fora da faixa", erroDe({ ...base, parcelas: 13 }), [[null, "As parcelas vão de 1 a 12."]]);
+    conferir("textos aparados e frete desconhecido vira A combinar", (({ ocCliente, fretePorConta, observacoesNf }) => [ocCliente, fretePorConta, observacoesNf])(regras.validarRascunho({ ...base, ocCliente: "  OC-1 ", fretePorConta: "XYZ", observacoesNf: "   " }).dados), ["OC-1", "A_COMBINAR", null]);
+
+    const venda = {
+      itens: [
+        { produtoId: "a", produto: { sku: "A", tituloBase: "PEÇA A" }, titulo: "Kit 5x Peça A", quantidade: 2, quantidadeDoKit: 5, precoUnitario: 50, desconto: 10 },
+        { produtoId: null, produto: null, codigoNaOrigem: "FORA", titulo: "Item fora", quantidade: 1, quantidadeDoKit: 1, precoUnitario: 7.5, desconto: 0 },
+      ],
+    };
+    conferir("clone: kit vira peças do produto, com o preço por peça e o desconto em %", regras.itensDoClone(venda)[0], { produtoId: "a", sku: "A", titulo: "PEÇA A", quantidade: 10, precoUnitario: 10, descontoPercentual: 10, precoDeOrigem: 10 });
+    conferir("clone: item sem produto do Rise vem marcado", (({ produtoId, sku, titulo }) => [produtoId, sku, titulo])(regras.itensDoClone(venda)[1]), [null, "FORA", "Item fora"]);
+    conferir("clone mantém o total da venda", regras.totaisDoRascunho({ itens: regras.itensDoClone(venda) }).produtos, 97.5);
+
+    const noBling = new Map([["a", "1"], ["b", null]]);
+    conferir("impedimentos: tudo", regras.impedimentosDeConfirmar({ clienteId: null, itens: [] }), ["Escolha o cliente.", "O rascunho não tem itens."]);
+    conferir("impedimentos: sem produto e fora do Bling", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["1 item(ns) sem produto do Rise: troque o item.", "Sem cadastro no Bling: B."]);
+    conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling), []);
+
+    const rascunho = { numero: 7, itens, descontoGeral: 5, frete: 12.5, fretePorConta: "CIF", formaPagamento: "Boleto", condicaoNome: "30/60 dias", parcelas: 2, ocCliente: "OC-9", observacoesNf: "Nota", observacoesInternas: "Interna" };
+    const corpo = montarCorpoDoPedido(regras.comoPropostaParaOBling(rascunho), { blingContatoId: "55", produtosNoBling: new Map([["a", "1"], ["b", "2"]]), hoje: "2026-12-23", formaId: 9 });
+    conferir("corpo do Bling: itens, desconto, frete e OC", [corpo.itens.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), corpo.desconto, corpo.transporte, corpo.numeroPedidoCompra], [[["A", 3, 10, 10], ["B", 1, 19.9, 0]], { valor: 5, unidade: "REAL" }, { fretePorConta: 0, frete: 12.5 }, "OC-9"]);
+    conferir("corpo do Bling: parcelas somam o total e vencem em 30 e 60 dias", [Math.round(corpo.parcelas.reduce((s, p) => s + p.valor * 100, 0)), corpo.parcelas.map((p) => p.dataVencimento)], [5440, ["2027-01-22", "2027-02-21"]]);
+    conferir("corpo do Bling: internas dizem que veio do rascunho", corpo.observacoesInternas.split("\n")[0], "Gerado pelo Rascunho 7 de venda do Rise.");
+    conferir("acesso novo existe", RECURSOS.some((r) => r.id === "acao.pedidos.editar"), true);
+  }
+
+  // -------------------------------------------------------------------------
+  console.log("\nBanco");
+  const banco = await import("../src/lib/pedidos/rascunho/banco.js");
+  const produto = (sku, dados = {}) => prisma.produto.create({ data: { sku, tituloBase: `PRODUTO ${sku}`, conferido: true, ativo: true, estoque: 7, precoVenda: 12, localizacao: "Z9", ...dados } });
+  const A = await produto("ZZ-RV-A", { blingId: "15000009101" });
+  const B = await produto("ZZ-RV-B", { blingId: "15000009102", precoVenda: 30 });
+  await produto("ZZ-RV-SB");
+  const cliente = await prisma.cliente.create({ data: { nome: "ZZ RV Cliente", tipoPessoa: "FISICA", telefone: "54988990008", blingContatoId: "17000000901" } });
+  const venda = await prisma.pedidoDeVenda.create({
+    data: {
+      canal: "MERCADO_LIVRE", origem: "MERCADO_LIVRE", idExterno: "ZZ-RV-1", numero: "ZZ-RV-1", dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), enderecoDeEntrega: {}, status: "ENTREGUE",
+      statusDaOrigem: "zz", pagamento: [{ forma: "Pix", valor: 100 }], envio: {}, totalProdutos: 107.5, desconto: 0, freteCobrado: 18, total: 125.5, historico: [], nomeDoComprador: "ZZ RV Cliente", clienteId: cliente.id, observacoes: "Cuidado com a caixa",
+      itens: { create: [
+        { ordem: 0, produtoId: A.id, titulo: "Kit 5x A", quantidade: 2, quantidadeDoKit: 5, precoUnitario: 50, desconto: 0, total: 100 },
+        { ordem: 1, produtoId: null, codigoNaOrigem: "FORA", titulo: "Item fora do Rise", quantidade: 1, precoUnitario: 7.5, desconto: 0, total: 7.5 },
+      ] },
+    },
+  });
+  const vendasAntes = await prisma.pedidoDeVenda.count();
+
+  const [n1, n2] = await Promise.all([banco.criarRascunho({ quem: "zz-rv" }), banco.criarRascunho({ quem: "zz-rv" })]);
+  conferir("dois rascunhos ao mesmo tempo: números seguidos", [n1.ok, n2.ok, Math.abs(n1.numero - n2.numero)], [true, true, 1]);
+  const vazio = await banco.lerRascunho(n1.numero);
+  conferir("rascunho em branco", [vazio.itens, vazio.clienteId, vazio.totais.total, vazio.aberto], [[], null, 0, true]);
+
+  const clone = await banco.clonarVenda(venda.id, { quem: "zz-rv" });
+  const lido = await banco.lerRascunho(clone.numero);
+  conferir("clone: cliente, origem, frete e observação", [lido.cliente?.nome, lido.clonadoDoPedidoId, lido.clonadoDaVenda, lido.frete, lido.fretePorConta, lido.observacoesInternas, lido.formaPagamento], ["ZZ RV Cliente", venda.id, venda.numeroDaVenda, 18, "CIF", "Cuidado com a caixa", null]);
+  conferir("clone: item do produto com local, estoque e preço de hoje", (({ sku, quantidade, precoUnitario, localizacao, estoque, precoDeHoje, existe, noBling }) => [sku, quantidade, precoUnitario, localizacao, estoque, precoDeHoje, existe, noBling])(lido.itens[0]), ["ZZ-RV-A", 10, 10, "Z9", 7, 12, true, true]);
+  conferir("clone: item sem produto abre marcado", [lido.itens[1].produtoId, lido.itens[1].existe, lido.itens[1].titulo], [null, false, "Item fora do Rise"]);
+  conferir("clone: total igual ao da venda", lido.totais, { produtos: 107.5, desconto: 0, frete: 18, total: 125.5 });
+  conferir("clonar venda que não existe", (await banco.clonarVenda("nao-existe", { quem: "zz-rv" })).erro, "Venda não encontrada.");
+
+  const entrada = {
+    clienteId: cliente.id,
+    itens: [
+      { produtoId: A.id, sku: "ZZ-RV-A", titulo: "PRODUTO ZZ-RV-A", quantidade: 4, precoUnitario: 12, descontoPercentual: 0, precoDeOrigem: 10 },
+      { produtoId: B.id, sku: "ZZ-RV-B", titulo: "PRODUTO ZZ-RV-B", quantidade: 1, precoUnitario: 30, descontoPercentual: 10, precoDeOrigem: null },
+    ],
+    descontoGeral: 3, frete: 20, fretePorConta: "CIF", formaPagamento: "Boleto", condicaoNome: "30/60 dias", parcelas: 2, ocCliente: "OC-77", observacoesNf: "Pedido OC-77", observacoesInternas: "Separar hoje",
+  };
+  conferir("salvar", await banco.salvarRascunho(clone.numero, entrada), { ok: true });
+  const salvo = await banco.lerRascunho(clone.numero);
+  conferir("reler igual ao salvo", [salvo.itens.map((i) => [i.sku, i.quantidade, i.precoUnitario, i.descontoPercentual, i.total]), salvo.totais, salvo.formaPagamento, salvo.condicaoNome, salvo.parcelas, salvo.ocCliente], [[["ZZ-RV-A", 4, 12, 0, 48], ["ZZ-RV-B", 1, 30, 10, 27]], { produtos: 75, desconto: 3, frete: 20, total: 92 }, "Boleto", "30/60 dias", 2, "OC-77"]);
+  conferir("salvar com erro aponta a linha e não grava", [(await banco.salvarRascunho(clone.numero, { ...entrada, itens: [entrada.itens[0], { ...entrada.itens[1], quantidade: 0 }] })).erros?.[0]?.linha, (await banco.lerRascunho(clone.numero)).itens[1].quantidade], [1, 1]);
+  conferir("salvar com cliente que não existe", (await banco.salvarRascunho(clone.numero, { ...entrada, clienteId: "nao-existe" })).erro, "Cliente não encontrado.");
+
+  const apagavel = await produto("ZZ-RV-X");
+  await banco.salvarRascunho(n2.numero, { itens: [{ produtoId: apagavel.id, sku: "ZZ-RV-X", titulo: "PRODUTO ZZ-RV-X", quantidade: 1, precoUnitario: 5 }], parcelas: 1 });
+  await prisma.produto.delete({ where: { id: apagavel.id } });
+  const comApagado = await banco.lerRascunho(n2.numero);
+  conferir("produto apagado depois: abre sem erro, marcado", [comApagado.itens[0].existe, comApagado.itens[0].titulo, comApagado.totais.total], [false, "PRODUTO ZZ-RV-X", 5]);
+
+  const busca = await banco.buscarProdutosParaORascunho("ZZ-RV-");
+  conferir("busca de produto pelo código", busca.map((p) => [p.sku, p.preco, p.estoque, p.localizacao, p.noBling]), [["ZZ-RV-A", 12, 7, "Z9", true], ["ZZ-RV-B", 30, 7, "Z9", true], ["ZZ-RV-SB", 12, 7, "Z9", false]]);
+  conferir("busca curta demais não lista", await banco.buscarProdutosParaORascunho("z"), []);
+
+  const meus = (lista) => lista.filter((r) => r.criadoPor === "zz-rv");
+  conferir("lista: os três abertos, do mais novo", meus(await banco.listarRascunhos()).map((r) => r.numero), [clone.numero, n2.numero, n1.numero].sort((a, b) => b - a));
+  conferir("lista: itens no formato do Diversos e o total", (({ itens, total, cliente: c, clonadoDaVenda }) => [itens.map((i) => [i.sku, i.quantidade, i.localizacao]), total, c?.nome, clonadoDaVenda])(meus(await banco.listarRascunhos()).find((r) => r.numero === clone.numero)), [[["ZZ-RV-A", 4, "Z9"], ["ZZ-RV-B", 1, "Z9"]], 92, "ZZ RV Cliente", venda.numeroDaVenda]);
+  const contagemAntes = await banco.contarRascunhos();
+  conferir("excluir", await banco.excluirRascunho(n1.numero), { ok: true });
+  conferir("excluído sai da contagem e não abre", [await banco.contarRascunhos(), await banco.lerRascunho(n1.numero)], [contagemAntes - 1, null]);
+  conferir("excluir o que não existe", (await banco.excluirRascunho(n1.numero)).erro, "Rascunho não encontrado.");
+  conferir("rascunho nenhum vira linha de Vendas", await prisma.pedidoDeVenda.count(), vendasAntes);
+
+  // -------------------------------------------------------------------------
+  console.log("\nConfirmar venda");
+  const { confirmarVenda, conferirConfirmacao } = await import("../src/lib/pedidos/rascunho/confirmar.js");
+  const novoFalso = (opcoes = {}) => {
+    const falso = criarBlingFalso({ contatos: [{ id: 17000000901, nome: "ZZ RV Cliente", numeroDocumento: "", tipo: "F", tiposContato: [{ descricao: "Cliente" }] }], ...opcoes });
+    falso.estado.produtos.set(15000009101, { id: 15000009101, codigo: "ZZ-RV-A", nome: "A", preco: 12, situacao: "A", formato: "S", tipo: "P" });
+    falso.estado.produtos.set(15000009102, { id: 15000009102, codigo: "ZZ-RV-B", nome: "B", preco: 30, situacao: "A", formato: "S", tipo: "P" });
+    return falso;
+  };
+  const posts = (falso) => falso.chamadas.filter((c) => c.metodo === "POST" && c.caminho === "/pedidos/vendas").length;
+
+  const conferencia = await conferirConfirmacao(n2.numero);
+  conferir("janela: impedimentos do rascunho sem cliente e com produto apagado", conferencia.impedimentos, ["Escolha o cliente.", "Sem cadastro no Bling: ZZ-RV-X."]);
+  const falsoImpedido = novoFalso();
+  conferir("impedido não chama o Bling", [(await confirmarVenda(n2.numero, { bling: falsoImpedido })).ok, posts(falsoImpedido)], [false, 0]);
+
+  const falsoTravado = novoFalso({ codigosLiberados: ["OUTRO"] });
+  const travado = await confirmarVenda(clone.numero, { bling: falsoTravado });
+  conferir("trava do Bling fechada: recusa sem POST e solta a marca", [travado.ok, posts(falsoTravado), (await banco.lerRascunho(clone.numero)).aberto], [false, 0, true]);
+
+  const falso400 = novoFalso({ falhas: [{ metodo: "POST", caminho: "/pedidos/vendas", status: 400, mensagem: "Dados inválidos" }] });
+  const recusado = await confirmarVenda(clone.numero, { bling: falso400 });
+  conferir("Bling recusa (400): erro com o detalhe e a marca solta", [recusado.ok, /HTTP 400: Dados inválidos/.test(recusado.erro ?? ""), (await banco.lerRascunho(clone.numero)).aberto], [false, true, true]);
+
+  const outro = await banco.clonarVenda(venda.id, { quem: "zz-rv" });
+  await banco.salvarRascunho(outro.numero, entrada);
+  const falso500 = novoFalso({ falhas: [{ metodo: "POST", caminho: "/pedidos/vendas", status: 500, mensagem: "Erro interno" }] });
+  const semResposta = await confirmarVenda(outro.numero, { bling: falso500 });
+  const preso = await banco.lerRascunho(outro.numero);
+  conferir("Bling 500: a marca fica (ele pode ter gravado)", [semResposta.ok, preso.aberto, Boolean(preso.confirmandoEm), preso.blingPedidoId], [false, false, true, null]);
+  conferir("preso: segundo Confirmar manda conferir no Bling, sem POST", [/Confira no Bling/.test((await confirmarVenda(outro.numero, { bling: falso500 })).erro ?? ""), posts(falso500)], [true, 1]);
+  conferir("preso: não salva nem exclui", [(await banco.salvarRascunho(outro.numero, entrada)).erro, (await banco.excluirRascunho(outro.numero)).erro], ["Este rascunho já virou venda.", "Este rascunho já virou venda."]);
+
+  const falso = novoFalso();
+  const [c1, c2] = await Promise.all([confirmarVenda(clone.numero, { bling: falso }), confirmarVenda(clone.numero, { bling: falso })]);
+  conferir("dois Confirmar ao mesmo tempo: um pedido só no Bling", [posts(falso), [c1.ok, c2.ok].sort()], [1, [false, true]]);
+  const certo = c1.ok ? c1 : c2;
+  const noBling = falso.estado.pedidosDeVenda.get(Number(certo.blingPedidoId));
+  conferir("pedido no Bling: contato, itens, desconto, frete, OC e parcelas", [noBling?.contato?.id, noBling?.itens?.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), noBling?.desconto?.valor, noBling?.transporte?.frete, noBling?.numeroPedidoCompra, Math.round((noBling?.parcelas ?? []).reduce((s, p) => s + p.valor * 100, 0))], [17000000901, [["ZZ-RV-A", 4, 12, 0], ["ZZ-RV-B", 1, 30, 10]], 3, 20, "OC-77", 9200]);
+  conferir("a escrita foi pedida para cada código antes do POST", falso.chamadas.filter((c) => c.metodo === "exigirEscrita").map((c) => c.caminho), ["ZZ-RV-A", "ZZ-RV-B"]);
+  const confirmado = await banco.lerRascunho(clone.numero);
+  conferir("rascunho confirmado: guarda o pedido do Bling, fecha e sai da lista", [confirmado.blingPedidoId, confirmado.aberto, meus(await banco.listarRascunhos()).some((r) => r.numero === clone.numero)], [certo.blingPedidoId, false, false]);
+  const deNovo = await confirmarVenda(clone.numero, { bling: falso });
+  conferir("Confirmar de novo devolve a mesma venda, sem POST", [deNovo.ok, deNovo.jaExistia, deNovo.blingPedidoId, posts(falso)], [true, true, certo.blingPedidoId, 1]);
+  if (certo.pedidoId) {
+    const virou = await prisma.pedidoDeVenda.findUnique({ where: { id: certo.pedidoId }, select: { canal: true, origem: true, idExterno: true } });
+    conferir("a venda entrou em Vendas como pedido do Bling", [virou?.canal, virou?.origem, virou?.idExterno, confirmado.pedidoId], ["BLING", "BLING", certo.blingPedidoId, certo.pedidoId]);
+  } else {
+    conferir("sem leitura na hora: o rascunho fica sem a venda e nada se desfaz", [confirmado.pedidoId, confirmado.blingPedidoId], [null, certo.blingPedidoId]);
+  }
+  console.log(`      (leitura logo depois do envio: ${certo.pedidoId ? "trouxe a venda" : "não trouxe; o worker traria"})`);
+} catch (erro) {
+  falhas++;
+  console.error("\nERRO NO TESTE:", erro);
+} finally {
+  if (manter) {
+    console.log("\n--manter: os dados ZZ-RV-* ficaram no banco.");
+  } else {
+    await limpar();
+  }
+  await prisma.$disconnect();
+}
+
+console.log(falhas ? `\n${falhas} falha(s).` : "\nTudo certo.");
+process.exit(falhas ? 1 : 0);
