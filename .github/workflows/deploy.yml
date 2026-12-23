@@ -1,0 +1,89 @@
+# Deploy do Rise na VPS pelo GitHub (23/12/2026, pedido do dono: subir o que a sessao da nuvem fez sem passar pelo PC).
+#
+# Faz o MESMO que o deploy pelo PC (CLAUDE.md, "Deploy so quando o dono disser sobe"): entra na VPS por SSH, baixa o
+# origin/main (ou o commit pedido) e roda ./deploy/deploy-vps.sh. So roda quando alguem aperta "Run workflow" e digita
+# "sobe": nunca sozinho num push.
+#
+# Segredos (Settings > Secrets and variables > Actions), cadastrados pelo dono:
+#   VPS_SSH_KEY      chave privada SO para o deploy (nao a ~/.ssh/rise_vps do PC), com a publica no authorized_keys do rise
+#   VPS_KNOWN_HOSTS  a linha da VPS do known_hosts (ssh-keyscan -t ed25519 179.199.150.221), para nao aceitar servidor falso
+#   VPS_HOST         179.199.150.221
+#
+# A VPS bloqueia o IP depois de muitas conexoes seguidas (CLAUDE.md, 23/10/2026): por isso e UMA conexao so.
+
+name: Deploy na VPS
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmacao:
+        description: 'Digite "sobe" para publicar na producao'
+        required: true
+        type: string
+      commit:
+        description: "Commit ou tag (vazio = origin/main)"
+        required: false
+        type: string
+        default: ""
+
+# Um deploy por vez; o segundo espera, nunca cancela o que esta no meio.
+concurrency:
+  group: deploy-vps
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: producao
+    # Um deploy ja levou 40 min (02/12/2026).
+    timeout-minutes: 75
+    steps:
+      - name: Confere a confirmacao
+        env:
+          CONFIRMACAO: ${{ inputs.confirmacao }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          if [ "${CONFIRMACAO}" != "sobe" ]; then
+            echo "Confirmacao diferente de \"sobe\": nada foi feito."
+            exit 1
+          fi
+          # So hash, tag ou nome de branch: o valor vai para dentro de um comando na VPS.
+          if [ -n "${COMMIT}" ] && ! printf '%s' "${COMMIT}" | grep -Eq '^[A-Za-z0-9._/-]{1,80}$'; then
+            echo "Commit invalido: ${COMMIT}. Nada foi feito."
+            exit 1
+          fi
+
+      - name: Prepara a chave SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          if [ -z "${VPS_SSH_KEY}" ] || [ -z "${VPS_KNOWN_HOSTS}" ]; then
+            echo "Faltam os segredos VPS_SSH_KEY e/ou VPS_KNOWN_HOSTS. Nada foi feito."
+            exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${VPS_SSH_KEY}" > ~/.ssh/deploy
+          chmod 600 ~/.ssh/deploy
+          printf '%s\n' "${VPS_KNOWN_HOSTS}" > ~/.ssh/known_hosts
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Deploy na VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          ALVO="${COMMIT:-origin/main}"
+          # Baixa antes de rodar, porque o proprio script pode ter mudado (CLAUDE.md).
+          ssh -i ~/.ssh/deploy \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
+            "rise@${VPS_HOST}" \
+            "cd /srv/rise/app && git fetch -q --tags origin && git checkout -q --detach '${ALVO}' && ./deploy/deploy-vps.sh"
+
+      - name: Apaga a chave
+        if: always()
+        run: rm -f ~/.ssh/deploy
