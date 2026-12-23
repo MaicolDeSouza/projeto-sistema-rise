@@ -200,7 +200,9 @@ export default function CartaoPagamento({
       </div>
 
       {(lista.length > 0 || manuais) && (
-        <div className="mt-3 border-t border-borda pt-3 text-sm" aria-label="Parcelas">
+        // Uma faixa envolve as parcelas e os botoes de adicionar (pedido do dono em 23/12/2026: "envolver, pois se trata
+        // do mesmo assunto"), o padrao dos campos que se complementam.
+        <div className="mt-3 rounded-md border border-borda bg-fundo/50 px-3 py-2.5 text-sm" aria-label="Parcelas">
           <div className={`${LINHA} pb-1 text-xs font-medium text-suave`}>
             <span>Parcela</span>
             <span>Vencimento</span>
