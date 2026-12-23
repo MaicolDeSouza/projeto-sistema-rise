@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
 
-import { buscarClientesDoRascunhoAcao, conferirConfirmacaoAcao, conferirEdicaoAcao, confirmarVendaAcao, desfazerEdicaoAcao, excluirRascunhoAcao, salvarEdicaoNoBlingAcao } from "@/app/pedidos/rascunhos/acoes";
+import { conferirConfirmacaoAcao, conferirEdicaoAcao, confirmarVendaAcao, desfazerEdicaoAcao, excluirRascunhoAcao, salvarEdicaoNoBlingAcao } from "@/app/pedidos/rascunhos/acoes";
 import { moeda } from "@/components/pedidos/formato";
-import SeloDoNivel from "@/components/pedidos/SeloDoNivel";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
 const FUNDO = "fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4";
@@ -32,76 +31,6 @@ function useEsc(aoFechar) {
     window.addEventListener("keydown", aoTeclar);
     return () => window.removeEventListener("keydown", aoTeclar);
   }, [aoFechar]);
-}
-
-/** Escolher (ou trocar) o cliente do rascunho: busca no cadastro pelo nome ou pelo CPF/CNPJ. */
-export function JanelaEscolherCliente({ aoEscolher, aoFechar }) {
-  const [texto, setTexto] = useState("");
-  const [clientes, setClientes] = useState(null);
-  const relogio = useRef(null);
-  const pedido = useRef(0);
-  useEsc(aoFechar);
-  useEffect(() => () => clearTimeout(relogio.current), []);
-
-  function digitar(valor) {
-    setTexto(valor);
-    clearTimeout(relogio.current);
-    if (valor.trim().length < 2) {
-      setClientes(null);
-      return;
-    }
-    const este = ++pedido.current;
-    relogio.current = setTimeout(async () => {
-      const resposta = await buscarClientesDoRascunhoAcao(valor);
-      if (este === pedido.current) setClientes(resposta?.clientes ?? []);
-    }, 250);
-  }
-
-  return (
-    <div className={FUNDO} {...propsDoFundo(aoFechar)}>
-      <div role="dialog" aria-modal="true" aria-labelledby="titulo-escolher-cliente" className={`${JANELA} max-w-lg`}>
-        <Cabecalho id="titulo-escolher-cliente" titulo="Cliente da venda" aoFechar={aoFechar} />
-        <div className="overflow-y-auto px-5 py-4">
-          <div className="relative">
-            <Search size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-suave" />
-            <input
-              type="search"
-              autoFocus
-              value={texto}
-              onChange={(evento) => digitar(evento.target.value)}
-              aria-label="Buscar cliente pelo nome ou CPF/CNPJ"
-              placeholder="Nome ou CPF/CNPJ"
-              className="w-full rounded-md border border-borda bg-superficie py-2 pr-3 pl-8 text-sm outline-none focus:border-acento"
-            />
-          </div>
-          {clientes && (
-            <ul className="mt-3 max-h-64 divide-y divide-borda overflow-y-auto rounded-md border border-borda">
-              {clientes.map((cliente) => (
-                <li key={cliente.id}>
-                  <button type="button" onClick={() => aoEscolher(cliente)} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors hover:bg-fundo">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate">{cliente.nome}</span>
-                      <SeloDoNivel nivel={cliente.nivel} />
-                    </span>
-                    <span className="shrink-0 text-xs text-suave tabular-nums">{cliente.documento ?? "sem documento"}</span>
-                  </button>
-                </li>
-              ))}
-              {clientes.length === 0 && <li className="px-3 py-2.5 text-sm text-suave">Nenhum cliente com esse nome ou documento.</li>}
-            </ul>
-          )}
-        </div>
-        <div className="flex items-center justify-between gap-2 border-t border-borda px-5 py-3">
-          <a href="/cadastros/clientes/novo" target="_blank" rel="noreferrer" className="text-sm text-acento hover:underline">
-            Cadastrar cliente novo
-          </a>
-          <button type="button" onClick={aoFechar} className={SECUNDARIO}>
-            Cancelar
-          </button>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function ListaDeItens({ itens }) {

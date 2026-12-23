@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { buscarClientesParaVincular } from "@/lib/pedidos/banco";
 import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
+import { buscarClienteParaProposta, copiarContatoDoBling } from "@/lib/propostas/cliente";
 import { buscarProdutosParaORascunho, clonarVenda, criarRascunho, excluirRascunho, liberarRascunho, salvarRascunho } from "@/lib/pedidos/rascunho/banco";
 import { conferirConfirmacao, confirmarVenda } from "@/lib/pedidos/rascunho/confirmar";
 import { abrirEdicao, conferirEdicao, desfazerEdicao, salvarEdicaoNoBling } from "@/lib/pedidos/rascunho/editar";
@@ -84,12 +85,37 @@ export async function buscarProdutosDoRascunhoAcao(texto) {
   });
 }
 
-export async function buscarClientesDoRascunhoAcao(texto) {
+/**
+ * A busca do cliente da venda, igual a da proposta (pedido do dono em 23/12/2026): o Rise primeiro, depois o Bling. Os do
+ * Rise passam pela projecao do acesso (documento so para quem ve dado pessoal); os do Bling sao os que o Rise ainda nao tem.
+ */
+export async function buscarClienteDaVendaAcao(texto) {
+  const vazio = { rise: [], bling: [], erroBling: null };
   const negado = await negarSemAcesso(...ACESSO);
-  if (negado) return { ...negado, clientes: [] };
-  return protegendo(async () => {
+  if (negado) return vazio;
+  const termo = String(texto ?? "").slice(0, 80);
+  try {
     const { pode } = await sessaoDeAcessos();
-    return { ok: true, clientes: projetarClientesDaBusca(await buscarClientesParaVincular(String(texto ?? "").slice(0, 80)), pode) };
+    const [rise, comBling] = await Promise.all([buscarClientesParaVincular(termo), buscarClienteParaProposta(termo)]);
+    const jaNoRise = new Set(rise.map((c) => c.id));
+    // O que a busca da proposta achou no Rise e a dos pedidos nao (nome fantasia) entra sem o nivel.
+    const outros = comBling.rise.filter((c) => !jaNoRise.has(c.id)).map((c) => ({ id: c.id, nome: c.nome, documento: c.documento, nivel: null }));
+    return { rise: projetarClientesDaBusca([...rise, ...outros], pode), bling: pode("dado.pessoalDoCliente", "ver") ? comBling.bling : comBling.bling.map((c) => ({ ...c, documento: null })), erroBling: comBling.erroBling };
+  } catch (erro) {
+    console.error("[rascunho de venda] busca do cliente:", erro);
+    return { ...vazio, erroBling: "A busca falhou. Tente de novo." };
+  }
+}
+
+/** Escolher um contato do Bling na busca: copia para o cadastro do Rise. Sem CPF/CNPJ nao entra (a venda nao tem cliente provisorio). */
+export async function usarContatoDoBlingNaVendaAcao(blingId) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  return protegendo(async () => {
+    const resultado = await copiarContatoDoBling(String(blingId ?? "").replace(/\D/g, ""));
+    if (!resultado.ok) return resultado;
+    if (!resultado.clienteId) return { ok: false, erro: "Este contato do Bling não tem CPF/CNPJ. Complete o cadastro dele no Bling ou cadastre o cliente no Rise." };
+    return { ok: true, cliente: { id: resultado.clienteId } };
   });
 }
 

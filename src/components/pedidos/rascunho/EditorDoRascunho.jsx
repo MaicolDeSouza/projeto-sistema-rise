@@ -15,7 +15,8 @@ import { MAXIMO_DE_PARCELAS, totaisDoRascunho } from "@/lib/pedidos/rascunho/reg
 import { ROTULO_DO_FRETE } from "@/lib/propostas/regras";
 
 import ItensDoRascunho, { itemDaTela, itemParaSalvar, precoEmTexto } from "./ItensDoRascunho";
-import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaEscolherCliente, JanelaExcluirRascunho } from "./JanelasDoRascunho";
+import BuscaDoCliente from "./BuscaDoCliente";
+import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaExcluirRascunho } from "./JanelasDoRascunho";
 
 const ABAS = [
   { id: "itens", rotulo: "Cliente e itens" },
@@ -69,7 +70,9 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
   const [estado, setEstado] = useState("salvo"); // salvo | pendente | salvando | erro
   const [erro, setErro] = useState(null);
   const [errosDasLinhas, setErrosDasLinhas] = useState({});
-  const [janela, setJanela] = useState(null); // cliente | confirmar | excluir | desfazer
+  const [janela, setJanela] = useState(null); // confirmar | excluir | desfazer
+  // "Trocar cliente" abre a busca no proprio cartao (como na proposta); o cliente so muda quando outro e escolhido.
+  const [trocandoCliente, setTrocandoCliente] = useState(false);
   const [desfeita, setDesfeita] = useState(null);
   const [concluida, setConcluida] = useState(null);
   const [liberando, setLiberando] = useState(false);
@@ -128,7 +131,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
   }, [salvarAgora]);
 
   async function escolherCliente(cliente) {
-    setJanela(null);
+    setTrocandoCliente(false);
     mudar({ clienteId: cliente.id });
     // O cartao le o cliente do servidor (com endereco e contatos): grava e rele a pagina.
     const resultado = await salvarAgora();
@@ -230,14 +233,17 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
 
         {/* As duas abas ficam montadas: trocar de aba nao perde o foco do que esta sendo gravado. */}
         <div role="tabpanel" hidden={aba !== "itens"} className="space-y-4 p-4">
-          <CartaoDoCliente
-            pedido={{ cliente: rascunho.cliente, enderecoDeEntrega: null, nomeDoComprador: "Cliente não escolhido" }}
-            podeVincular={!bloqueado}
-            aoVincular={() => setJanela("cliente")}
-            aoTrocar={bloqueado ? null : () => setJanela("cliente")}
-            rotuloDeVincular="Escolher cliente"
-            semCliente="Escolha o cliente da venda."
-          />
+          {!bloqueado && (!rascunho.cliente || trocandoCliente) ? (
+            <BuscaDoCliente aoEscolher={escolherCliente} aoCancelar={rascunho.cliente ? () => setTrocandoCliente(false) : null} />
+          ) : (
+            <CartaoDoCliente
+              pedido={{ cliente: rascunho.cliente, enderecoDeEntrega: null, nomeDoComprador: "Cliente não escolhido" }}
+              podeVincular={false}
+              aoVincular={null}
+              aoTrocar={bloqueado ? null : () => setTrocandoCliente(true)}
+              semCliente="Venda sem cliente."
+            />
+          )}
           <ItensDoRascunho itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
         </div>
 
@@ -369,7 +375,6 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes }) {
         </div>
       )}
 
-      {janela === "cliente" && <JanelaEscolherCliente aoEscolher={escolherCliente} aoFechar={() => setJanela(null)} />}
       {janela === "confirmar" && (
         <JanelaConfirmarVenda
           numero={rascunho.numero}
