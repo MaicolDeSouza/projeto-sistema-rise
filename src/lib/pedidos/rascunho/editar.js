@@ -35,7 +35,18 @@ async function lerNoBling(bling, blingId) {
     return { ok: false, erro: `Não foi possível ler a venda no Bling: ${erro?.message ?? erro}.` };
   }
   if (!resposta?.ok || !resposta.dados?.data) return { ok: false, erro: resposta?.status === 404 ? "A venda não existe mais no Bling." : `Não foi possível ler a venda no Bling (HTTP ${resposta?.status ?? "?"}).` };
-  return { ok: true, pedido: resposta.dados.data };
+  // A nota do pedido, para saber se esta cancelada (so ai a venda com nota volta a ser editavel). Falha na leitura = sem
+  // a nota em maos, e `impedimentosNoBling` trata como nota valendo.
+  const notaId = Number(resposta.dados.data.notaFiscal?.id ?? 0);
+  let nota = null;
+  if (notaId > 0) {
+    try {
+      nota = (await bling.get(`/nfe/${notaId}`))?.dados?.data ?? null;
+    } catch {
+      nota = null;
+    }
+  }
+  return { ok: true, pedido: resposta.dados.data, nota };
 }
 
 async function produtosNoBlingDo(rascunho, db) {
@@ -81,7 +92,7 @@ export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db =
 
   const lido = await lerNoBling(bling, pedido.idExterno);
   if (!lido.ok) return lido;
-  const noBling = impedimentosNoBling(lido.pedido);
+  const noBling = impedimentosNoBling(lido.pedido, lido.nota);
   if (noBling.length) return { ok: false, erro: noBling.join(" ") };
 
   const itens = lido.pedido.itens ?? [];
@@ -182,7 +193,7 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
 
   const agoraNoBling = await lerNoBling(bling, rascunho.edicao.blingId);
   if (!agoraNoBling.ok) return recusar(agoraNoBling.erro);
-  const noBling = impedimentosNoBling(agoraNoBling.pedido);
+  const noBling = impedimentosNoBling(agoraNoBling.pedido, agoraNoBling.nota);
   if (noBling.length) return recusar(noBling.join(" "));
   if (assinaturaDoPedido(agoraNoBling.pedido) !== assinaturaDoPedido(original)) {
     return recusar("A venda mudou no Bling depois que esta edição começou. Descarte a edição e clique em Editar venda de novo.");
@@ -247,7 +258,7 @@ export async function desfazerEdicao(numero, { bling = clienteBling(), db = pris
   }
   const agoraNoBling = await lerNoBling(bling, rascunho.edicao.blingId);
   if (!agoraNoBling.ok) return recusar(agoraNoBling.erro);
-  const noBling = impedimentosNoBling(agoraNoBling.pedido);
+  const noBling = impedimentosNoBling(agoraNoBling.pedido, agoraNoBling.nota);
   if (noBling.length) return recusar(noBling.join(" "));
 
   let resposta;

@@ -34,16 +34,24 @@ export function impedimentosDeEditar(pedido) {
   if (pedido.canal !== "BLING" || pedido.origem !== "BLING") return ["Venda de loja (Mercado Livre, Loja Integrada, Shopee) não é editada: use o Clonar venda."];
   const motivos = [];
   if (pedido.status === "CANCELADO") motivos.push("A venda está cancelada.");
-  if (pedido.nf && (pedido.nf.numero || pedido.nf.idExterno || pedido.nf.chave)) motivos.push("A venda já tem nota fiscal.");
+  // Nota CANCELADA nao impede (pedido do dono em 23/12/2026: "se a NF for cancelada deve permitir editar"); as outras, sim.
+  if (pedido.nf && (pedido.nf.numero || pedido.nf.idExterno || pedido.nf.chave) && pedido.nf.status !== "cancelada") motivos.push("A venda já tem nota fiscal.");
   if (QUE_JA_SAIRAM.has(pedido.status) || (pedido.statusDoEnvio && !ENVIO_PARADO.has(pedido.statusDoEnvio))) motivos.push("A venda já foi enviada.");
   return motivos;
 }
 
 /** O mesmo, no pedido lido AGORA do Bling (o Salvar confere antes de escrever: a nota pode ter saido no meio da edicao). */
-export function impedimentosNoBling(pedidoDoBling) {
+/** A `situacao` da NF-e cancelada no Bling (a mesma tabela de `pedidos/bling.js`). */
+const NOTA_CANCELADA_NO_BLING = 2;
+
+/**
+ * `nota` = o `data` de GET /nfe/{id} do pedido (quem chama le quando ha `notaFiscal.id`). Nota cancelada libera a edicao;
+ * nota que nao deu para ler conta como valendo (na duvida, nao se escreve por cima de venda faturada).
+ */
+export function impedimentosNoBling(pedidoDoBling, nota = null) {
   const motivos = [];
   if (Number(pedidoDoBling?.situacao?.id) === CANCELADO_NO_BLING) motivos.push("A venda está cancelada no Bling.");
-  if (Number(pedidoDoBling?.notaFiscal?.id) > 0) motivos.push("A venda já tem nota fiscal no Bling.");
+  if (Number(pedidoDoBling?.notaFiscal?.id) > 0 && Number(nota?.situacao) !== NOTA_CANCELADA_NO_BLING) motivos.push("A venda já tem nota fiscal no Bling.");
   return motivos;
 }
 

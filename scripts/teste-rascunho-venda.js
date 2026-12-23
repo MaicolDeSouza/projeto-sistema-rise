@@ -246,7 +246,9 @@ try {
     edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "PAGO", nf: { numero: "12" } }),
     edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "ENVIADO", statusDoEnvio: "POSTADO" }),
     edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "PAGO", statusDoEnvio: "SEM_ENVIO", nf: null }),
-  ], [1, ["A venda está cancelada."], ["A venda já tem nota fiscal."], ["A venda já foi enviada."], []]);
+    edicao.impedimentosDeEditar({ canal: "BLING", origem: "BLING", status: "PAGO", statusDoEnvio: "SEM_ENVIO", nf: { numero: "12", status: "cancelada" } }),
+  ], [1, ["A venda está cancelada."], ["A venda já tem nota fiscal."], ["A venda já foi enviada."], [], []]);
+  conferir("no Bling: nota autorizada ou não lida impede, nota cancelada libera", [edicao.impedimentosNoBling({ notaFiscal: { id: 9 } }, { situacao: 5 }).length, edicao.impedimentosNoBling({ notaFiscal: { id: 9 } }, null).length, edicao.impedimentosNoBling({ notaFiscal: { id: 9 } }, { situacao: 2 })], [1, 1, []]);
 
   const falsoDaEdicao = (opcoes = {}) => {
     const falso = novoFalso({ pedidosDeVenda: [pedidoNoBling()], ...opcoes });
@@ -322,6 +324,17 @@ try {
   const d3 = falsoE.estado.pedidosDeVenda.get(ID);
   conferir("dois Desfazer ao mesmo tempo: um PUT só, e o pedido volta ao de antes", [puts(falsoE), [u1.ok, u2.ok].sort(), d3.itens.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), d3.total, d3.parcelas.map((p) => [p.dataVencimento, p.valor]), d3.observacoes], [3, [false, true], [["ZZ-RV-A", 6, 10, 0], ["ZZ-RV-B", 1, 27, 10]], 100, [["2027-01-20", 50], ["2027-02-20", 50]], "Obs nova"]);
   conferir("desfeita: marcada, e desfazer de novo recusa", [Boolean((await banco.lerRascunho(segunda.numero)).edicao.desfeitoEm), (await desfazerEdicao(segunda.numero, { bling: falsoE })).erro], [true, "Esta alteração já foi desfeita."]);
+
+  // Nota cancelada libera a edicao; nota autorizada nao (pedido do dono em 23/12/2026).
+  const comNota = (situacao) => {
+    const falso = novoFalso({ pedidosDeVenda: [{ ...pedidoNoBling(), notaFiscal: { id: 556 } }], notas: [{ id: 556, numero: "77", serie: 1, situacao }] });
+    return falso;
+  };
+  conferir("Editar venda com nota autorizada no Bling: recusa", /nota fiscal no Bling/.test((await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: comNota(5) })).erro ?? ""), true);
+  const falsoCancelada = comNota(2);
+  const comCancelada = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoCancelada });
+  const salvaCancelada = comCancelada.ok ? await salvarEdicaoNoBling(comCancelada.numero, { bling: falsoCancelada }) : comCancelada;
+  conferir("Editar venda com nota CANCELADA no Bling: abre e salva", [comCancelada.ok, salvaCancelada.ok, puts(falsoCancelada)], [true, true, 1]);
 } catch (erro) {
   falhas++;
   console.error("\nERRO NO TESTE:", erro);
