@@ -194,7 +194,7 @@ export function totalDoItem({ quantidade, precoUnitario, descontoPercentual = 0 
 
 /**
  * Os totais da proposta. O frete so soma com CIF (no FOB o cliente paga direto a transportadora; Retira e A combinar
- * nao tem valor). O desconto geral incide sobre o subtotal; o total nunca fica negativo. Custo e lucro (markup) so
+ * nao tem valor). O desconto geral incide sobre o subtotal; o total nunca fica negativo. Custo e lucro (com a margem) so
  * quando TODO item tem custo: com um item sem custo o lucro do total mentiria.
  */
 export function totaisDaProposta({ itens = [], descontoTipo = null, descontoValor = 0, fretePorConta = "A_COMBINAR", frete = 0, freteDiluido = false }) {
@@ -227,7 +227,9 @@ export function totaisDaProposta({ itens = [], descontoTipo = null, descontoValo
     numeroDeItens: itens.length,
     custo: todosComCusto ? reais(custo) : null,
     lucro: todosComCusto ? reais(vendaSemFrete - custo) : null,
-    markup: todosComCusto && custo > 0 ? ((vendaSemFrete - custo) / custo) * 100 : null,
+    // MARGEM: lucro / venda (pedido do dono em 23/12/2026: "Quero que mude tudo para margem"; era o markup, lucro / custo).
+    // A chave `markup` ficou porque a tela e o PDF a leem.
+    markup: todosComCusto && custo > 0 && vendaSemFrete > 0 ? ((vendaSemFrete - custo) / vendaSemFrete) * 100 : null,
   };
 }
 
@@ -257,12 +259,12 @@ export function itensComFreteDiluido(itens = [], frete = 0) {
   });
 }
 
-/** Markup do item (lucro sobre o custo, regra do Rise), com o desconto do item. Sem custo = null. */
+/** Margem do item (lucro sobre a venda, desde 23/12/2026; o nome ficou), com o desconto do item. Sem custo ou sem venda = null. */
 export function markupDoItem(item) {
   const custo = Number(item.custoUnitario);
   if (!(custo > 0)) return null;
   const venda = totalDoItem(item) / (Number(item.quantidade) || 1);
-  return ((venda - custo) / custo) * 100;
+  return venda > 0 ? ((venda - custo) / venda) * 100 : null;
 }
 
 /** "Pronta entrega" ou "10 dias úteis". */

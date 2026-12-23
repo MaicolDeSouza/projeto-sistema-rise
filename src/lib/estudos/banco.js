@@ -321,7 +321,7 @@ async function parecidosComVendas(skus, { agora = new Date() } = {}) {
 
 /**
  * O lucro no ML vendendo pelo preco de referencia, com as taxas e o frete REAIS lidos do ML (a mesma conta do editor de
- * anuncio), e o preco minimo para 30% de markup. Sem medidas, o frete vai pelo pacote estimado.
+ * anuncio), e o preco minimo para 30% de margem. Sem medidas, o frete vai pelo pacote estimado.
  */
 async function lucroNoML(cliente, { preco, custo, categoriaId, medidas }) {
   if (!(preco > 0)) return null;

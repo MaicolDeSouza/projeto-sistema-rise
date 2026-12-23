@@ -239,20 +239,21 @@ const fotoDe = (x) => FOTOS["n" + x.n] ?? x.foto ?? null;
 const dataCurta = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" }); };
 const COLETA = dataCurta(DADOS.coletaEm);
 const FAIXAS = [
-  { id: "otimo", rot: "Ótimo", desc: "100% ou mais", cor: "var(--ok)" },
-  { id: "bom", rot: "Bom", desc: "60 a 99%", cor: "var(--good)" },
-  { id: "apertado", rot: "Apertado", desc: "30 a 59%", cor: "var(--warn)" },
+  { id: "otimo", rot: "Ótimo", desc: "60% ou mais", cor: "var(--ok)" },
+  { id: "bom", rot: "Bom", desc: "45 a 59%", cor: "var(--good)" },
+  { id: "apertado", rot: "Apertado", desc: "30 a 44%", cor: "var(--warn)" },
   { id: "nao", rot: "Não compensa", desc: "menos de 30%", cor: "var(--bad)" },
   { id: "sem", rot: "Sem concorrente", desc: "nenhuma loja coletada vende", cor: "var(--none)" },
 ];
-const faixaDe = (g) => g == null ? "sem" : g >= 100 ? "otimo" : g >= 60 ? "bom" : g >= 30 ? "apertado" : "nao";
+const faixaDe = (g) => g == null ? "sem" : g >= 60 ? "otimo" : g >= 45 ? "bom" : g >= 30 ? "apertado" : "nao";
 function mediana(lista) {
   const v = lista.slice().sort((a, b) => a - b);
   if (!v.length) return null;
   const m = Math.floor(v.length / 2);
   return v.length % 2 ? v[m] : Math.round(((v[m - 1] + v[m]) / 2) * 100) / 100;
 }
-const markup = (venda, custo) => venda == null || !custo ? null : Math.round(((venda - custo) / custo) * 100);
+// Ganho = MARGEM sobre a venda, (venda - custo) / venda (pedido do dono em 23/12/2026: "nao usar mais markup"; era sobre o custo).
+const markup = (venda, custo) => venda == null || !custo || !(venda > 0) ? null : Math.round(((venda - custo) / venda) * 100);
 const semAcento = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 const urlDoProduto = (p) => p?.id ? `${SITE}/produtos/${p.id}` : p?.url ?? null;
 

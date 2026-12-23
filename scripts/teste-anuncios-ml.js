@@ -1346,7 +1346,7 @@ try {
     // A partir de R$ 79 o frete gratis e obrigatorio (pedido do dono em 22/10/2026: marcado e sem desmarcar).
     conferir("frete gratis obrigatorio a partir de R$ 79", [freteGratisObrigatorio(78.99), freteGratisObrigatorio(79), freteGratisObrigatorio("120,00".replace(",", "."))], [false, true, true]);
     conferir("custos: 49 com custo 24, 13%, sem tarifa e sem frete", custosDoAnuncio({ preco: 49, custo: 24, percentual: 0.13, tarifaFixa: 0, frete: 0 }), {
-      comissao: 6.37, tarifaFixa: 0, frete: 0, imposto: 2.94, lucro: 15.69, margem: 32, markup: 47.1,
+      comissao: 6.37, tarifaFixa: 0, frete: 0, imposto: 2.94, lucro: 15.69, margem: 32, markup: 32,
     });
     conferir(
       "custos: sem custo, lucro e margem nulos",
@@ -1355,9 +1355,9 @@ try {
     );
     conferir("custos: sem preco e null", custosDoAnuncio({ preco: 0, custo: 24, percentual: 0.13, tarifaFixa: 0, frete: 0 }), null);
     conferir("preco por margem: R$ 20 de lucro", precoPorMargem({ custo: 24, percentual: 0.13, tarifaFixa: 0, frete: 0, margem: { tipo: "reais", valor: 20 } }), 54.4);
-    // "percentual" = markup sobre o custo total (24/10/2026): P = 1,3 * 24 / (1 - 1,3 * 0,19) = 31,2 / 0,753 = 41,434...
-    conferir("preco por markup: 30%", precoPorMargem({ custo: 24, percentual: 0.13, tarifaFixa: 0, frete: 0, margem: { tipo: "percentual", valor: 30 } }), 41.5);
-    conferir("preco por markup: inatingivel (comissao de 95% + 6%)", precoPorMargem({ custo: 24, percentual: 0.95, tarifaFixa: 0, frete: 0, margem: { tipo: "percentual", valor: 40 } }), null);
+    // "percentual" = margem sobre o preco (23/12/2026; era o markup): P = 24 / (1 - 0,13 - 0,06 - 0,30) = 24 / 0,51 = 47,06 -> 47,10.
+    conferir("preco por margem: 30%", precoPorMargem({ custo: 24, percentual: 0.13, tarifaFixa: 0, frete: 0, margem: { tipo: "percentual", valor: 30 } }), 47.1);
+    conferir("preco por margem: inatingivel (comissao de 95% + 6%)", precoPorMargem({ custo: 24, percentual: 0.95, tarifaFixa: 0, frete: 0, margem: { tipo: "percentual", valor: 40 } }), null);
     conferir(
       "preco por margem: arredonda para cima ao centavo (24,8 / 0,81 = 30,617...)",
       precoPorMargem({ custo: 10, percentual: 0.13, tarifaFixa: 6.65, frete: 8.15, margem: { tipo: "reais", valor: 0 } }),
@@ -1437,9 +1437,9 @@ try {
     conferir("lerCustosDoAnuncio: sem medidas, frete nulo", (await lerCustosDoAnuncio(falso, { ...r, envio: { ...r.envio, pesoKg: null } })).frete, null);
     const porMargem = await precoPorMargemNoML(falso, { ...r, envio: { ...r.envio, logistica: "self_service", freteGratis: true } }, { custo: 24, margem: { tipo: "reais", valor: 20 } });
     conferir("precoPorMargemNoML: converge com tarifa fixa e frete (self_service, frete gratis)", [porMargem.preco, porMargem.custosML.preco, porMargem.custosML.tarifaFixa], [72.6, 72.6, 6.65]);
-    // O "percentual" e markup (% do custo) desde 24/10/2026: 100% devolve um preco cujo lucro, com as taxas, cobre o custo.
-    const porMarkup = await precoPorMargemNoML(falso, r, { custo: 24, margem: { tipo: "percentual", valor: 100 } });
-    conferir("precoPorMargemNoML: 100% de markup da lucro igual ao custo", custosDoAnuncio({ preco: porMarkup.preco, custo: 24, percentual: porMarkup.custosML.percentual, tarifaFixa: porMarkup.custosML.tarifaFixa, frete: freteQueConta(porMarkup.custosML, r) }).markup >= 100, true);
+    // O "percentual" e a margem (% do preco) desde 23/12/2026: 40% devolve um preco cujo lucro, com as taxas, e 40% dele.
+    const porMarkup = await precoPorMargemNoML(falso, r, { custo: 24, margem: { tipo: "percentual", valor: 40 } });
+    conferir("precoPorMargemNoML: 40% de margem da lucro de 40% do preco", custosDoAnuncio({ preco: porMarkup.preco, custo: 24, percentual: porMarkup.custosML.percentual, tarifaFixa: porMarkup.custosML.tarifaFixa, frete: freteQueConta(porMarkup.custosML, r) }).markup >= 40, true);
     // Acima do limite (79) a tarifa fixa some: o preco que a calcula tem que reler as taxas nele.
     const acimaDoLimite = await precoPorMargemNoML(falso, { ...r, envio: { ...r.envio, logistica: "self_service" } }, { custo: 60, margem: { tipo: "reais", valor: 10 } });
     // (60 + 10 + frete 8,15) / (1 - 13% - 6%) = 96,49, fechado em 96,50: o frete agora conta sempre (era 86,42 sem ele).

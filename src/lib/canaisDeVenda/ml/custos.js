@@ -34,10 +34,10 @@ export function custosDoAnuncio({ preco, custo, percentual, tarifaFixa, frete, i
     imposto: doImposto,
     lucro,
     margem: lucro === null ? null : Math.round((lucro / valor) * 1000) / 10,
-    // MARKUP sobre o CUSTO TOTAL (pedido do dono em 24/10/2026: "quero que o custo total entre na conta"; custo R$ 130
-    // com 40% tem de dar 40% de lucro sobre os 130): o lucro dividido pela soma de fornecedor, comissao, tarifa, frete e
-    // imposto, o "Total dos custos" da tela. E o numero que a tela do ML mostra.
-    markup: lucro === null ? null : Math.round((lucro / (Number(custo) + comissao + fixa + envio + doImposto)) * 1000) / 10,
+    // O % que a tela do ML mostra: a MARGEM, lucro / preco (pedido do dono em 23/12/2026: "Quero que mude tudo para margem.
+    // Nao usar mais markup"). De 24/10 a 23/12/2026 era o markup sobre o custo total. A chave `markup` ficou porque a tela,
+    // a proposta e o estudo a leem; o valor e o mesmo da `margem`.
+    markup: lucro === null ? null : Math.round((lucro / valor) * 1000) / 10,
   };
 }
 
@@ -53,8 +53,8 @@ export function precoFechado(valor) {
 }
 
 /**
- * O preco que deixa o lucro pedido, em R$ (`reais`) ou em % DO CUSTO TOTAL (`percentual`, o markup
- * sobre fornecedor + taxas + frete + imposto, desde 24/10/2026; ate ali era % do preco), a partir de
+ * O preco que deixa o lucro pedido, em R$ (`reais`) ou em % DO PRECO (`percentual`, a margem, desde 23/12/2026; de
+ * 24/10 a 23/12/2026 era o markup sobre o custo total), a partir de
  * `P*(1 - comissao% - imposto%) - tarifa - frete - custo = lucro`. Arredonda PARA CIMA ao
  * preco fechado (`precoFechado`, multiplo de R$ 0,10; ate 11/11/2026 era ao centavo): para baixo entregaria um lucro menor. `null` sem custo
  * ou quando nenhum preco chega la (as porcentagens somam 100% ou mais).
@@ -66,11 +66,9 @@ export function precoPorMargem({ custo, percentual, tarifaFixa, frete, imposto =
 
   const fixos = Number(custo) + numeroOuZero(tarifaFixa) + numeroOuZero(frete);
   const parteDoPreco = 1 - numeroOuZero(percentual) - imposto;
-  // Markup sobre o custo total T = fixos + P*(comissao% + imposto%): P - T = m*T, entao
-  // P = (1+m)*fixos / (1 - (1+m)*(comissao% + imposto%)). Em R$: P*parte - fixos = lucro.
-  const fator = 1 + valor / 100;
+  // Margem sobre o preco: P*parte - fixos = m*P, entao P = fixos / (parte - m). Em R$: P*parte - fixos = lucro.
   const [numerador, denominador] =
-    margem.tipo === "percentual" ? [fator * fixos, 1 - fator * (1 - parteDoPreco)] : [fixos + valor, parteDoPreco];
+    margem.tipo === "percentual" ? [fixos, parteDoPreco - valor / 100] : [fixos + valor, parteDoPreco];
   if (!(denominador > 0)) return null;
 
   return precoFechado(numerador / denominador);

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { gravarAjusteDeEstoque, gravarLocalizacao, gravarPrecoVenda } from "@/lib/ajusteRapido";
 import { ajustarESincronizar, lerSaldoParaAjuste } from "@/lib/blingSync/ajusteComBling";
 import { MOTIVOS, novoSaldo } from "@/lib/estoque";
+import { calcularMarkup } from "@/lib/margem";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
 import { CONFIRMO, ESCRITA, ESCRITA_FORA, acharProdutoPorSku, exigir, exigirOk, previa } from "./doisPassos.js";
@@ -33,7 +34,7 @@ export async function alterarPrecoDeVenda({ sku, preco, confirmo }, { pode }) {
     produto: `${produto.sku} · ${produto.tituloBase}`,
     precoAntes: reais(antes),
     precoDepois: reais(preco),
-    ...(pode("dado.custo", "ver") && Number(produto.custo) > 0 ? { markupDepois: `${Math.round(((preco - Number(produto.custo)) / Number(produto.custo)) * 100)}%` } : {}),
+    ...(pode("dado.custo", "ver") && Number(produto.custo) > 0 ? { margemDepois: `${Math.round(calcularMarkup(preco, Number(produto.custo)))}%` } : {}),
     aviso: "Muda o preço do cadastro do Rise. O Bling, a Loja Integrada e os anúncios do ML recebem pelo Sincronizar de cada canal.",
   };
   if (!confirmo) return previa(resumo);

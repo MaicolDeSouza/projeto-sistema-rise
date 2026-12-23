@@ -114,7 +114,7 @@ const nomeDoMes = (dia) => {
 
 /**
  * As Metricas de faturamento de Vendas (pedido do dono em 25/11/2026; eram as caixinhas de 12/11/2026 atras do "Mostrar
- * resumo", que seguiam os filtros da lista): uma caixinha por canal (vendas, lucro com markup e ticket medio) e a Geral.
+ * resumo", que seguiam os filtros da lista): uma caixinha por canal (vendas, lucro com a margem e ticket medio) e a Geral.
  * O botao fica a esquerda e o painel nasce fechado; ao abrir, mostra o MES ATUAL, com "Mes anterior", "Mes atual" e um
  * intervalo de datas proprio (os outros filtros da lista nao entram). Os numeros vem da acao `metricasDeFaturamentoAcao`.
  * Cancelados, devolvidos e vendas em mediacao nao entram nas vendas nem no ticket.

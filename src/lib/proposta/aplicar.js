@@ -173,7 +173,8 @@ function mesmoValor(campo, a, b) {
 }
 
 /**
- * "84,7% markup · 5º de 9". Desde 24/10/2026 a proposta grava o `markup` (sobre o custo); as de antes guardaram a `margem`
+ * "45,6% margem · 5º de 9". Desde 23/12/2026 a proposta grava a `margem` (em %, sobre o preco); de 24/10 a 23/12/2026,
+ * o `markup` (sobre o custo, mostrado como "markup"); antes de 24/10, a `margem`
  * (sobre o preco), em porcentagem ou em fracao (0,46), e aparecem como "margem".
  */
 function textoDoPreco(opcao) {

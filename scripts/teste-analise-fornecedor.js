@@ -90,7 +90,7 @@ function abrirPagina(html, { claude = null, clipboard = null, store = {} } = {})
 const modelo = await lerModeloDaAnalise(new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
 
 // --- 0. roteiro e montagem
-conferir("roteiro com versão, os 7 passos e o formato", [VERSAO_ROTEIRO_ANALISE, ["PASSO 1", "PASSO 2", "PASSO 3", "PASSO 4", "PASSO 5", "PASSO 6", "PASSO 7", "NUNCA"].every((p) => ROTEIRO_ANALISE.includes(p)), ESQUEMA_ANALISE.includes('"moeda": "USD"')], ["v2", true, true]);
+conferir("roteiro com versão, os 7 passos e o formato", [VERSAO_ROTEIRO_ANALISE, ["PASSO 1", "PASSO 2", "PASSO 3", "PASSO 4", "PASSO 5", "PASSO 6", "PASSO 7", "NUNCA"].every((p) => ROTEIRO_ANALISE.includes(p)), ESQUEMA_ANALISE.includes('"moeda": "USD"')], ["v3", true, true]);
 conferir("roteiro manda vincular o que entrou no pedido sem vínculo (lista vincular e o script)", ["semVinculoComOFornecedor", 'lista "vincular"', "scripts/analise-fornecedor-vincular.mjs"].map((t) => ROTEIRO_ANALISE.includes(t)), [true, true, true]);
 conferir("o modelo não tem nome de fornecedor fixo", /NexMind|PC-0027|ptax/i.test(modelo.replace(/\/\*[\s\S]*?\*\//g, "")), false);
 const usd = fixture("dados-usd.json");
@@ -166,7 +166,7 @@ conferir("US$: título e pedido com o nome do fornecedor", [p1.doc.title, p1.ids
 conferir("US$: pedido lido ao abrir, só ele", [p1.ids.pedidoLinha2.textContent, chamadas.map((c) => c[1])], ["Rascunho · 1 itens · R$1.001,00", ["lerPedidoDeCompra"]]);
 conferir("US$: fórmula do custo no cabeçalho", p1.ids.meta.textContent.includes("custo = US$ × câmbio 5,5000 (06/11/2026) × fator 2"), true);
 conferir("custo = US$ × câmbio × fator, com o preço da lista embaixo e o código do fornecedor", [p1.texto(1).includes("R$11,00"), p1.texto(1).includes("US$1,00"), p1.texto(1).includes("ZZ Dólar · item 1 da lista · cód. A-1")], [true, true, true]);
-conferir("ganho sobre o menor concorrente", [p1.card(1).querySelector(".pct").textContent, p1.texto(1).includes(`${brl(22)}`) && p1.texto(1).includes("menor de 3 lojas: Loja A")], ["100%", true]);
+conferir("ganho sobre o menor concorrente", [p1.card(1).querySelector(".pct").textContent, p1.texto(1).includes(`${brl(22)}`) && p1.texto(1).includes("menor de 3 lojas: Loja A")], ["50%", true]);
 conferir("comparação com o fornecedor mais barato", p1.texto(1).includes("ZZ Dólar 16% mais caro que Fortek"), true);
 conferir("sem fornecedor: diz que nenhum vende", p1.texto(2).includes("Nenhum fornecedor coletado vende."), true);
 conferir("produto do Rise preenchido com a data dos dados", [p1.ids["sku-1"].value, p1.texto(1).includes("190201 · SENSOR A") && p1.texto(1).includes("(Rise em 07/11)")], ["190201", true]);
@@ -209,9 +209,9 @@ p1.mudar("fForn", "outroBarato");
 conferir("filtro fornecedor mais barato que a lista", p1.cartoes(), 2);
 p1.mudar("fForn", "todos");
 const faixas = () => p1.raiz.querySelectorAll(".faixa");
-conferir("faixas pelo menor concorrente", faixas().map((f) => Number(f.querySelector(".qt").textContent)), [2, 1, 3, 0, 2]);
+conferir("faixas pelo menor concorrente", faixas().map((f) => Number(f.querySelector(".qt").textContent)), [1, 2, 3, 0, 2]);
 faixas()[0].dispatch("click");
-conferir("faixa Ótimo filtra", p1.cartoes(), 2);
+conferir("faixa Ótimo filtra", p1.cartoes(), 1);
 faixas()[0].dispatch("click");
 conferir("clicar de novo tira o filtro", p1.cartoes(), 8);
 const bFoto = p1.card(1).querySelector(".fotoBtn");

@@ -925,23 +925,25 @@ function comDuasCasas(valor) {
 const IMPOSTO_PADRAO = 0.06;
 
 /**
- * % de lucro = MARKUP sobre o CUSTO (pedido do dono em 24/10/2026: "se eu comprei por R$50 e
- * digitar 100% de lucro, o preco de venda deve ir para R$100"): (preco - custo) / custo, SEM o
- * imposto. Ate ali era a margem liquida sobre o preco de venda (o mesmo produto mostrava 50%
- * onde o dono esperava ~100%). O lucro em reais continua liquido (com o imposto descontado).
- * Custo vazio ou zero nao tem o que calcular: o fornecedor padrao ainda nao foi escolhido.
- * O Mercado Livre e a proposta seguem com a margem sobre o preco (lib/margem.js e custos do ML).
+ * % de lucro = MARGEM sobre o PRECO de venda (pedido do dono em 23/12/2026: "Quero que mude tudo para margem. Nao usar
+ * mais markup"; com 100 mil de venda e 10 mil de lucro, 10%): lucro liquido (preco menos o imposto e o custo) dividido
+ * pelo preco. De 24/10 a 23/12/2026 era o markup sobre o custo, sem o imposto. O nome `calcularMarkup` ficou (muitos
+ * usos); a conta e a margem. Custo vazio ou zero nao tem o que calcular.
  */
 function calcularMarkup(preco, custo) {
   if (!(custo > 0) || !(preco > 0)) return null;
-  return ((preco - custo) / custo) * 100;
+  return ((preco * (1 - IMPOSTO_PADRAO) - custo) / preco) * 100;
 }
 
-/** Preco que da o markup pedido: `preco = custo * (1 + markup/100)`; markup negativo nao. */
+/**
+ * Preco que da a margem pedida: `preco = custo / (1 - imposto - margem/100)`. Margem negativa vira 0, e a margem que
+ * nao cabe (imposto + margem de 100% ou mais) nao tem preco.
+ */
 function calcularPrecoDoMarkup(markup, custo) {
   if (!(custo > 0)) return null;
   const m = Math.max(Number(markup) || 0, 0);
-  return custo * (1 + m / 100);
+  const divisor = 1 - IMPOSTO_PADRAO - m / 100;
+  return divisor > 0 ? custo / divisor : null;
 }
 
 /**
@@ -957,8 +959,8 @@ function calcularPrecoDaMargemReais(margemReais, custo) {
 /**
  * Cor do indicador de margem (pedido do dono em 22/09/2026): vermelho quando o
  * preco de venda fica ABAIXO do custo do fornecedor (prejuizo, nao margem
- * baixa); amarelo com lucro abaixo de 60%; verde a partir de 60%. Desde 24/10/2026 o
- * percentual e o markup sobre o custo (ver calcularMarkup).
+ * baixa); amarelo com margem abaixo de 60%; verde a partir de 60%. Desde 23/12/2026 o
+ * percentual e a margem sobre o preco (ver calcularMarkup).
  */
 function corDaMargem(preco, custo) {
   if (!(custo > 0) || !(preco > 0)) return "text-suave";
@@ -1159,7 +1161,7 @@ function CampoPreco({
               <button
                 type="button"
                 onClick={() => setAbertoMargem((atual) => !atual)}
-                title={`% de lucro sobre o custo / lucro em reais, já com ${(IMPOSTO_PADRAO * 100).toFixed(0)}% de imposto descontado — clique para editar`}
+                title={`Margem (lucro ÷ preço de venda) / lucro em reais, já com ${(IMPOSTO_PADRAO * 100).toFixed(0)}% de imposto descontado — clique para editar`}
                 className={`shrink-0 text-sm font-semibold tabular-nums whitespace-nowrap hover:underline ${corIndicador}`}
               >
                 ({margemAtual.toFixed(1)}% / {reais(lucroAtual)})
@@ -1343,7 +1345,7 @@ function CampoPreco({
             </label>
 
             <label className="block">
-              <span className="block text-xs text-suave">% de lucro (sobre o custo)</span>
+              <span className="block text-xs text-suave">Margem (% do preço)</span>
               <div className="relative mt-0.5">
                 <input
                   ref={lucroPercentual}

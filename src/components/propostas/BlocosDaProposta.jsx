@@ -399,7 +399,7 @@ export function CartaoTotais({ formulario, totais, editar, erros, aoMudar, veCus
               <>
                 <dt className="text-suave">Lucro</dt>
                 <dd className={`text-right ${totais.lucro < 0 ? "text-rose-600" : "text-emerald-700"}`}>
-                  {moeda.format(totais.lucro)} {totais.markup !== null && <span className="text-suave">({Math.round(totais.markup)}%)</span>}
+                  {moeda.format(totais.lucro)} {totais.markup !== null && <span className="text-suave">(margem {Math.round(totais.markup)}%)</span>}
                 </dd>
               </>
             )}

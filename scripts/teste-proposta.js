@@ -22,26 +22,26 @@ function conferir(nome, condicao) {
 // Preco por margem (a margem e a do Rise: lucro liquido, com 6% de imposto, dividido pelo preco de venda)
 // ---------------------------------------------------------------------------
 {
-  // Markup sobre o custo, sem imposto (pedido do dono em 24/10/2026: custo R$ 50 com 100% = R$ 100).
-  conferir("precoParaMarkup(50; 100%) = 100,00", precoParaMarkup(50, 100) === 100);
-  conferir("precoParaMarkup(18,90; 60%) = 30,25 (30,24, para cima de 5 em 5 centavos)", precoParaMarkup(18.9, 60) === 30.25);
-  conferir("precoParaMarkup sempre em multiplo de 5 centavos", [10, 13.33, 18.9, 21.07].every((c) => [60, 80, 100].every((m) => Math.round(precoParaMarkup(c, m) * 100) % 5 === 0)));
-  conferir("precoParaMarkup devolve o markup pedido pela conta do cadastro", Math.abs(calcularMarkup(precoParaMarkup(18.9, 60), 18.9) - 60) < 0.1);
+  // MARGEM sobre o preco, com 6% de imposto (pedido do dono em 23/12/2026; era o markup): preco = custo / (1 - 0,06 - m).
+  conferir("precoParaMarkup(50; 30%) = 78,15 (78,125, para cima de 5 em 5 centavos)", precoParaMarkup(50, 30) === 78.15);
+  conferir("precoParaMarkup(18,90; 60%) = 55,60 (55,59)", precoParaMarkup(18.9, 60) === 55.6);
+  conferir("precoParaMarkup sempre em multiplo de 5 centavos", [10, 13.33, 18.9, 21.07].every((c) => [60, 70, 80].every((m) => Math.round(precoParaMarkup(c, m) * 100) % 5 === 0)));
+  conferir("precoParaMarkup devolve a margem pedida pela conta do cadastro", Math.abs(calcularMarkup(precoParaMarkup(18.9, 60), 18.9) - 60) < 0.1);
   conferir("precoParaMarkup sem custo = null", precoParaMarkup(0, 60) === null);
-  conferir("precoParaMarkup de -100% = null", precoParaMarkup(10, -100) === null);
+  conferir("precoParaMarkup de 100% (nao existe) = null", precoParaMarkup(10, 100) === null);
 }
 
 {
   const concorrentes = [30, 40, 50, 60, 70, 80].map((preco, i) => ({ loja: `Loja ${"ABCDEF"[i]}`, preco }));
   const resultado = opcoesDePreco(18.9, concorrentes);
-  conferir("opcoesDePreco traz os markups 60, 80 e 100", JSON.stringify(resultado.opcoes.map((o) => o.markup)) === "[60,80,100]");
+  conferir("opcoesDePreco traz as margens 60, 70 e 80", JSON.stringify(resultado.opcoes.map((o) => o.margem)) === "[60,70,80]");
   conferir("cada opcao traz o preco e a posicao", resultado.opcoes.every((o) => o.preco > 0 && o.posicao?.posicao >= 1));
   // Regra de 24/10/2026 (pedido do dono): R$ 0,10 abaixo do 5º concorrente (Loja E, R$ 70) = R$ 69,90, em 5º.
   conferir("recomendada: R$0,10 abaixo do 5º concorrente", resultado.recomendada?.preco === 69.9);
   conferir("recomendada: fica em 5º", resultado.recomendada?.posicao.posicao === 5 && resultado.recomendada.posicao.total === 7);
   conferir("recomendada: diz quem decidiu", resultado.recomendada?.referencia?.loja === "Loja E" && resultado.recomendada.referencia.regra === "5º concorrente");
-  conferir("recomendada: markup com uma casa (69,90 / 18,90 = 269,8%)", resultado.recomendada?.markup === 269.8);
-  conferir("recomendada: markup alto, sem aviso", resultado.recomendada?.aviso === null);
+  conferir("recomendada: margem com uma casa ((69,90 x 0,94 - 18,90) / 69,90 = 67,0%)", resultado.recomendada?.margem === 67);
+  conferir("recomendada: margem alta, sem aviso", resultado.recomendada?.aviso === null);
   conferir("com recomendada, sem motivo", resultado.motivoSemRecomendada === null);
 
   const tres = opcoesDePreco(18.9, [30, 40, 50].map((preco, i) => ({ loja: `L${i}`, preco })));
@@ -53,8 +53,8 @@ function conferir(nome, condicao) {
     { loja: "E", preco: 60 }, { loja: "F", preco: 15, indisponivel: true },
   ]);
   conferir("loja repetida conta uma vez e a sem estoque fica de fora (5º = E, R$60)", repetida.recomendada?.preco === 59.9);
-  const apertada = opcoesDePreco(30, [30, 32, 34, 36, 39.9].map((preco, i) => ({ loja: `L${i}`, preco })));
-  conferir("markup entre 30% e 60%: recomenda o mesmo preco, com aviso", apertada.recomendada?.preco === 39.8 && /60%/.test(apertada.recomendada.aviso ?? "") && !/piso/.test(apertada.recomendada.aviso ?? ""));
+  const apertada = opcoesDePreco(20, [30, 32, 34, 36, 39.9].map((preco, i) => ({ loja: `L${i}`, preco })));
+  conferir("margem entre 30% e 60%: recomenda o mesmo preco, com aviso", apertada.recomendada?.preco === 39.8 && apertada.recomendada.margem === 43.7 && /60%/.test(apertada.recomendada.aviso ?? "") && !/piso/.test(apertada.recomendada.aviso ?? ""));
 }
 
 {
@@ -66,24 +66,24 @@ function conferir(nome, condicao) {
 {
   const baratos = ["A", "B", "C", "D", "E", "F"].map((loja) => ({ loja, preco: 10 }));
   const caro = opcoesDePreco(18.9, baratos);
-  // 25/10/2026 (pedido do dono): com piso de 30%, nunca fica sem recomendada por causa dos concorrentes. Custo 18,90: o preco de
-  // 30% e 24,57, que vai a 24,60 (para cima, de 5 em 5 centavos), em 7º de 7.
-  conferir("concorrentes abaixo do custo: sobe ao piso de 30%", caro.recomendada?.preco === 24.6 && caro.recomendada.markup === 30.2 && caro.motivoSemRecomendada === null);
+  // Com piso de 30% (de margem desde 23/12/2026), nunca fica sem recomendada por causa dos concorrentes. Custo 18,90: o preco de
+  // 30% e 18,90 / 0,64 = 29,53, que vai a 29,55 (para cima, de 5 em 5 centavos), em 7º de 7.
+  conferir("concorrentes abaixo do custo: sobe ao piso de 30%", caro.recomendada?.preco === 29.55 && caro.recomendada.margem === 30 && caro.motivoSemRecomendada === null);
   conferir("concorrentes abaixo do custo: o aviso diz o piso e a posicao fora dos 5 primeiros",
     /piso de 30%/.test(caro.recomendada?.aviso ?? "") && /7º de 7 \(fora dos 5 primeiros\)/.test(caro.recomendada?.aviso ?? "") && /abaixo de 60%/.test(caro.recomendada?.aviso ?? ""));
-  conferir("concorrentes abaixo do custo: a referencia e o piso", caro.recomendada?.referencia?.regra === "piso de 30% de markup");
+  conferir("concorrentes abaixo do custo: a referencia e o piso", caro.recomendada?.referencia?.regra === "piso de 30% de margem");
   conferir("concorrentes abaixo do custo: as 3 opcoes continuam", caro.opcoes.length === 3);
 }
 
 // ---------------------------------------------------------------------------
-// A Usinainfo e um teto (pedido do dono em 25/10/2026): abaixo dela, entre os 5 primeiros, piso de 30% de markup
+// A Usinainfo e um teto (pedido do dono em 25/10/2026): abaixo dela, entre os 5 primeiros, piso de 30% de margem
 // ---------------------------------------------------------------------------
 {
   const lojas = (precos) => Object.entries(precos).map(([loja, preco]) => ({ loja, preco }));
   // Usinainfo a 40 e o 5º a 60: o teto dela (39,90) e o menor. 3ª mais barata.
   const abaixo = opcoesDePreco(18.9, lojas({ A: 30, B: 35, Usinainfo: 40, C: 50, D: 60, E: 70, F: 80 }));
   conferir("Usinainfo: fica R$0,10 abaixo dela, antes do 5º", abaixo.recomendada?.preco === 39.9 && abaixo.recomendada.referencia.loja === "Usinainfo" && abaixo.recomendada.referencia.regra === "Usinainfo");
-  conferir("Usinainfo: em 3º lugar, markup alto, sem aviso", abaixo.recomendada?.posicao.posicao === 3 && abaixo.recomendada.markup === 111.1 && abaixo.recomendada.aviso === null);
+  conferir("Usinainfo: em 3º lugar, margem de 46,6%, com o aviso dos 60%", abaixo.recomendada?.posicao.posicao === 3 && abaixo.recomendada.margem === 46.6 && abaixo.recomendada.aviso === "margem abaixo de 60%");
 
   // Usinainfo mais cara que o 5º (70): o top 5 e o teto, e abaixo dela ja esta.
   const cara = opcoesDePreco(18.9, lojas({ A: 30, B: 40, C: 50, D: 60, E: 70, Usinainfo: 90 }));
@@ -101,19 +101,19 @@ function conferir(nome, condicao) {
   const duas = opcoesDePreco(18.9, [...lojas({ A: 30, B: 35, C: 50, D: 60, E: 70 }), { loja: "Usinainfo", preco: 45 }, { loja: "Usinainfo", preco: 40 }]);
   conferir("Usinainfo com dois produtos: o de menor preco", duas.recomendada?.preco === 39.9);
 
-  // O piso manda quando o teto da Usinainfo da menos de 30%: custo 32,53 (o Pro Micro); 30% = 42,29 -> 42,30; Usinainfo a 41,00.
+  // O piso manda quando o teto da Usinainfo da menos de 30%: custo 32,53 (o Pro Micro); 30% = 32,53 / 0,64 = 50,83 -> 50,85.
   const piso = opcoesDePreco(32.53, lojas({ Robocore: 45.9, Smartkits: 47.9, Piscaled: 48.3, Usinainfo: 41, Eletrogate: 55.9 }));
-  conferir("piso: sobe a R$42,30 (30%), acima da Usinainfo", piso.recomendada?.preco === 42.3 && piso.recomendada.markup === 30);
+  conferir("piso: sobe a R$50,85 (30%), acima da Usinainfo", piso.recomendada?.preco === 50.85 && piso.recomendada.margem === 30);
   conferir("piso: o aviso diz o piso, o teto e que fica acima da Usinainfo",
-    /piso de 30% de markup \(o teto seria R\$40,90, R\$0,10 abaixo da Usinainfo\)/.test(piso.recomendada?.aviso ?? "") && /fica acima da Usinainfo \(R\$41,00\)/.test(piso.recomendada?.aviso ?? ""));
-  conferir("piso: continua entre os 5 primeiros (2º de 6) e a referencia e o piso", piso.recomendada?.posicao.posicao === 2 && !/fora dos 5/.test(piso.recomendada.aviso) && piso.recomendada.referencia.regra === "piso de 30% de markup" && piso.recomendada.referencia.loja === "Usinainfo");
+    /piso de 30% de margem \(o teto seria R\$40,90, R\$0,10 abaixo da Usinainfo\)/.test(piso.recomendada?.aviso ?? "") && /fica acima da Usinainfo \(R\$41,00\)/.test(piso.recomendada?.aviso ?? ""));
+  conferir("piso: continua entre os 5 primeiros (5º de 6) e a referencia e o piso", piso.recomendada?.posicao.posicao === 5 && !/fora dos 5/.test(piso.recomendada.aviso) && piso.recomendada.referencia.regra === "piso de 30% de margem" && piso.recomendada.referencia.loja === "Usinainfo");
 
-  // Piso exatamente no teto: o teto (40,90) da markup de 30,3%? custo 31,40 -> 30% = 40,82 -> 40,85; teto 40,90 cumpre, sem piso.
-  const naBorda = opcoesDePreco(31.4, lojas({ A: 30, B: 35, Usinainfo: 41, C: 50, D: 60 }));
+  // Piso logo abaixo do teto: custo 26 -> 30% = 40,63 -> 40,65; teto 40,90 cumpre (margem de 30,4%), sem piso.
+  const naBorda = opcoesDePreco(26, lojas({ A: 30, B: 35, Usinainfo: 41, C: 50, D: 60 }));
   conferir("teto acima do piso: fica no teto, sem aviso de piso", naBorda.recomendada?.preco === 40.9 && !/piso/.test(naBorda.recomendada.aviso ?? "") && /60%/.test(naBorda.recomendada.aviso ?? ""));
-  conferir("o 60% nunca puxa o preco: o piso (30%) so vale se o teto der menos", naBorda.recomendada?.markup === 30.3);
+  conferir("o 60% nunca puxa o preco: o piso (30%) so vale se o teto der menos", naBorda.recomendada?.margem === 30.4);
   // Sem custo continua sem recomendada; sem concorrente continua na maior opcao.
-  conferir("sem concorrente: a maior das tres opcoes", opcoesDePreco(18.9, []).recomendada?.markup === 100);
+  conferir("sem concorrente: a maior das tres opcoes", opcoesDePreco(18.9, []).recomendada?.margem === 80);
 }
 
 // ---------------------------------------------------------------------------
@@ -933,12 +933,12 @@ try {
     const lixo = { custo: 999, opcoes: [{ margem: 0.46, preco: 1, posicao: null }], recomendada: null, motivoSemRecomendada: "inventado", observacao: "nota da conversa" };
     const gravado = await gravarProposta("ZZ-PROP-11", { secao: "preco", conteudo: lixo });
     const preco = (await lerProposta("ZZ-PROP-11")).secoes.preco;
-    conferir("preco: o Rise recalcula com o custo do fornecedor padrao (os numeros mandados sao ignorados)", gravado.ok === true && preco.custo === 10 && preco.opcoes.map((o) => o.markup).join() === "60,80,100");
+    conferir("preco: o Rise recalcula com o custo do fornecedor padrao (os numeros mandados sao ignorados)", gravado.ok === true && preco.custo === 10 && preco.opcoes.map((o) => o.margem).join() === "60,70,80");
     conferir("preco: a observacao da conversa fica", preco.observacao === "nota da conversa");
     conferir("preco: so entram os com estoque e sem a propria loja (2 lojas + o produto)", preco.opcoes[0].posicao?.total === 3);
     conferir("preco: a lista diz quem entrou e quem ficou de fora", preco.concorrentesUsados?.length === 2 && preco.foraDaConta?.some((f) => /4hobby/i.test(f.loja)) && preco.foraDaConta?.some((f) => f.loja === "ZZ-PROP Preco C"));
     // So 2 lojas com estoque (A a 30 e B a 40): R$ 0,10 abaixo da mais cara (24/10/2026), margem com uma casa.
-    conferir("preco: recomendada R$0,10 abaixo do mais caro com estoque (menos de 5)", preco.recomendada?.preco === 39.9 && preco.recomendada.referencia?.loja === "ZZ-PROP Preco B" && preco.recomendada.markup === 299 && preco.motivoSemRecomendada === null);
+    conferir("preco: recomendada R$0,10 abaixo do mais caro com estoque (menos de 5)", preco.recomendada?.preco === 39.9 && preco.recomendada.referencia?.loja === "ZZ-PROP Preco B" && preco.recomendada.margem === 68.9 && preco.motivoSemRecomendada === null);
 
     await prisma.produto.create({ data: { sku: "ZZ-PROP-12", tituloBase: "SEM CUSTO" } });
     const semCusto = await gravarProposta("ZZ-PROP-12", { secao: "preco", conteudo: {} });
@@ -1071,7 +1071,7 @@ try {
     conferir("correcoes, leitura sem prompt: so as globais", !(await lerParaProposta("ZZ-CORR-2")).correcoes.itens.some((c) => c.errado === "Zzfunciona"));
     // v18 (09/11/2026): o estilo dos paragrafos e o bloco unico, e vale mesmo quando o prompt nao o traz.
     const { ESTILO_DOS_PARAGRAFOS } = await import("../src/lib/ia/estiloDosParagrafos.js");
-    conferir("correcoes, roteiro v18 com o passo das correcoes e o estilo dos paragrafos", VERSAO_DO_ROTEIRO === "18" && ROTEIRO.includes("Correções da descrição") && ROTEIRO.includes("correcoes") && ROTEIRO.includes(ESTILO_DOS_PARAGRAFOS));
+    conferir("correcoes, roteiro v19 com o passo das correcoes e o estilo dos paragrafos", VERSAO_DO_ROTEIRO === "19" && ROTEIRO.includes("Correções da descrição") && ROTEIRO.includes("correcoes") && ROTEIRO.includes(ESTILO_DOS_PARAGRAFOS));
     // A gravacao acha o prompt como a leitura acha (sem caixa, ou pelo id): senao a TROCA do prompt nao valeria no texto.
     const comOutraCaixa = await gravarProposta("ZZ-CORR-2", { secao: "descricao", conteudo: { texto: "T\n\nZzfunciona.", prompt: "padrão do sistema", divergencias: [] } });
     conferir("correcoes, proposta: o prompt escrito com outra caixa acha as TROCAs dele", comOutraCaixa.ok === true && (await lerProposta("ZZ-CORR-2")).secoes.descricao.texto === "T\n\nZzopera.");

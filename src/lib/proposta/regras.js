@@ -1,35 +1,37 @@
+import { IMPOSTO_PADRAO } from "../margem.js";
 import { posicaoDePreco } from "../posicaoDePreco.js";
 
 /**
  * Regras puras da proposta automatica de produto (spec docs/superpowers/specs/2026-10-16-proposta-automatica-de-produto-
- * design.md): preco por markup com a posicao entre os concorrentes, peso e medidas, NCM e origem fiscal. Sem banco e
+ * design.md): preco por margem com a posicao entre os concorrentes, peso e medidas, NCM e origem fiscal. Sem banco e
  * sem rede: o script da sessao e a tela usam as mesmas contas.
  *
  * Imports RELATIVOS de proposito: o teste roda em Node puro, sem o resolvedor do "@/".
  */
 
 /**
- * As tres opcoes de MARKUP da proposta (pedido do dono em 24/10/2026: "markup em todo o Rise", com o aviso abaixo de 60%
- * para a loja). Ate ali eram as margens 40, 50 e 60% sobre o preco (19/10/2026); 60/80/100 e decisao da sessao, para as
- * tres ficarem no aviso ou acima dele.
+ * As tres opcoes de MARGEM da proposta (pedido do dono em 23/12/2026: "Quero que mude tudo para margem. Nao usar mais
+ * markup", mantendo os numeros). De 24/10 a 23/12/2026 eram os markups 60, 80 e 100%; a margem de 100% nao existe (o preco
+ * seria infinito), por isso a terceira virou 70 (decisao da sessao). O nome da constante ficou.
  */
-export const MARKUPS_DA_PROPOSTA = [60, 80, 100];
+export const MARKUPS_DA_PROPOSTA = [60, 70, 80];
 
 /** O dono quer ficar entre os 5 primeiros (1º = o mais barato). */
 export const POSICAO_MAXIMA = 5;
 
 /**
- * Preco de venda que da o markup pedido, na conta do cadastro (`calcularMarkup`): preco = custo * (1 + markup), sem o
- * imposto (custo R$ 50 com 100% = R$ 100). Arredonda PARA CIMA ate o proximo multiplo de 5 centavos (pedido do dono em
- * 22/10/2026: a loja nao usa preco quebrado como 35,41; 35,41 vira 35,45): para baixo daria um markup menor que o pedido.
- * @returns {number|null} nulo sem custo ou com markup que nao e numero
+ * Preco de venda que da a MARGEM pedida, na conta do cadastro (`calcularMarkup`, que desde 23/12/2026 e a margem): preco =
+ * custo / (1 - imposto - margem), com o imposto de 6% (custo R$ 50 com 30% = R$ 78,13 -> 78,15). Arredonda PARA CIMA ate o
+ * proximo multiplo de 5 centavos (pedido do dono em 22/10/2026: a loja nao usa preco quebrado como 35,41; 35,41 vira
+ * 35,45): para baixo daria uma margem menor que a pedida. O nome ficou (era o markup ate 23/12/2026).
+ * @returns {number|null} nulo sem custo ou com margem que nao cabe (imposto + margem de 100% ou mais)
  */
 export function precoParaMarkup(custo, markup) {
   const base = Number(custo);
-  const fator = 1 + Number(markup) / 100;
-  if (!(base > 0) || !(fator > 0)) return null;
-  // O epsilon tira o ruido do ponto flutuante (30,24 * 1,6 nao vira 48,38400001 e depois 48,45).
-  const centavos = Math.ceil(base * fator * 100 - 1e-9);
+  const divisor = 1 - IMPOSTO_PADRAO - Number(markup) / 100;
+  if (!(base > 0) || !(divisor > 0) || !Number.isFinite(divisor)) return null;
+  // O epsilon tira o ruido do ponto flutuante (48,38400001 nao vira 48,45).
+  const centavos = Math.ceil((base / divisor) * 100 - 1e-9);
   return (Math.ceil(centavos / DEGRAU_DO_PRECO) * DEGRAU_DO_PRECO) / 100;
 }
 
@@ -40,24 +42,24 @@ export const DEGRAU_DO_PRECO = 5;
 export const CENTAVOS_ABAIXO_DO_CONCORRENTE = 10;
 
 /**
- * Abaixo deste markup a recomendada leva um aviso para o relatorio (24/10/2026: o aviso passou de 30% de margem para 60% de
- * markup, "60% para LI"). Desde 25/10/2026 ele e so o desejado: o que manda no preco sao os tetos (Usinainfo e top 5), e o
- * piso e o `MARKUP_MINIMO`.
+ * Abaixo desta MARGEM a recomendada leva um aviso para o relatorio (60% de markup de 24/10 a 23/12/2026; desde ali 60% de
+ * margem, o mesmo numero). E so o desejado: o que manda no preco sao os tetos (Usinainfo e top 5), e o piso e o
+ * `MARKUP_MINIMO`.
  */
 export const MARKUP_DE_AVISO = 60;
 
 /**
- * O PISO da recomendada (pedido do dono em 25/10/2026: "limite minimo de markup de 30%, se possivel manter 60%"; desfaz a
- * "sem piso" de 24/10). Se os tetos derem menos que isto, a recomendada sobe ate o preco deste markup e avisa.
+ * O PISO da recomendada (pedido do dono em 25/10/2026: "limite minimo de markup de 30%, se possivel manter 60%"; desde
+ * 23/12/2026 30% de MARGEM). Se os tetos derem menos que isto, a recomendada sobe ate o preco desta margem e avisa.
  */
 export const MARKUP_MINIMO = 30;
 
-/** O markup do Rise para um preco: (preco - custo) / custo, em %, com uma casa. Sem custo ou sem preco, null. */
+/** A margem do Rise para um preco: (preco - imposto - custo) / preco, em %, com uma casa (o nome ficou). Sem custo ou sem preco, null. */
 export function markupDoPreco(custo, preco) {
   const base = Number(custo);
   const valor = Number(preco);
   if (!(base > 0) || !(valor > 0)) return null;
-  return Math.round(((valor - base) / base) * 1000) / 10;
+  return Math.round(((valor * (1 - IMPOSTO_PADRAO) - base) / valor) * 1000) / 10;
 }
 
 const centavosDe = (valor) => {
@@ -97,7 +99,7 @@ export function concorrenteDeReferencia(concorrentes) {
 const reais = (centavos) => `R$${(centavos / 100).toFixed(2).replace(".", ",")}`;
 
 /**
- * As tres opcoes de markup (60, 80, 100%) com a posicao de cada uma, e a recomendada. REGRA DE 25/10/2026 (pedido do dono:
+ * As tres opcoes de margem (60, 70, 80%) com a posicao de cada uma, e a recomendada. REGRA DE 25/10/2026 (pedido do dono:
  * "o valor tem que ficar abaixo da Usinainfo; depois entre os top 5; markup minimo de 30%, se possivel manter 60%"), em tres
  * contas, todas com os concorrentes COM estoque:
  * - teto da Usinainfo: R$ 0,10 abaixo do preco dela (so se ela vende e tem preco; senao nao vale);
@@ -108,17 +110,18 @@ const reais = (centavos) => `R$${(centavos / 100).toFixed(2).replace(".", ",")}`
  *   ou fora dos 5 primeiros. Entre 30% e 60% mantem o preco e avisa; com 60% ou mais, sem aviso. O 60% nunca puxa o preco.
  * Ate 23/10/2026 subia de 1 em 1% e parava no ultimo preco que cabia; em 24/10 nao havia piso (so aviso) e a Usinainfo nao
  * decidia. So sem custo nao ha recomendada.
- * Os campos se chamam `markup` desde 24/10/2026 (as propostas de antes guardaram `margem`, sobre o preco).
+ * Desde 23/12/2026 os campos se chamam `margem` (em %, sobre o preco). De 24/10 a 23/12/2026 a proposta gravou `markup`;
+ * antes de 24/10, `margem`.
  * @param {number|null} custo custo do fornecedor padrao
  * @param {{loja: string, preco: number|string|null, indisponivel?: boolean}[]} concorrentes o formato de `posicaoDePreco`
  */
 export function opcoesDePreco(custo, concorrentes) {
-  const opcoes = MARKUPS_DA_PROPOSTA.map((markup) => {
-    const preco = precoParaMarkup(custo, markup);
-    return { markup, preco, posicao: preco === null ? null : posicaoDePreco(preco, concorrentes) };
+  const opcoes = MARKUPS_DA_PROPOSTA.map((margem) => {
+    const preco = precoParaMarkup(custo, margem);
+    return { margem, preco, posicao: preco === null ? null : posicaoDePreco(preco, concorrentes) };
   });
   if (!(Number(custo) > 0)) {
-    return { opcoes, recomendada: null, motivoSemRecomendada: "sem custo do fornecedor padrão: não há como calcular o markup" };
+    return { opcoes, recomendada: null, motivoSemRecomendada: "sem custo do fornecedor padrão: não há como calcular a margem" };
   }
   const referencia = concorrenteDeReferencia(concorrentes);
   // Sem concorrente com preco, nao ha posicao: a recomendada vira a maior das tres opcoes do dono.
@@ -130,12 +133,12 @@ export function opcoesDePreco(custo, concorrentes) {
   const tetoDoTop5 = abaixoDe(referencia.centavos);
   const tetoDaUsina = usina ? abaixoDe(usina.centavos) : Infinity;
   const teto = Math.min(tetoDoTop5, tetoDaUsina);
-  // O piso e o preco do markup minimo (para CIMA aos 5 centavos): o maior entre ele e o teto e o menor desvio dos dois tetos.
+  // O piso e o preco da margem minima (para CIMA aos 5 centavos): o maior entre ele e o teto e o menor desvio dos dois tetos.
   const piso = Math.round(precoParaMarkup(custo, MARKUP_MINIMO) * 100);
   const noPiso = piso > teto;
   const centavos = Math.max(piso, teto);
   const preco = centavos / 100;
-  const markup = markupDoPreco(custo, preco);
+  const margem = markupDoPreco(custo, preco);
   const posicao = posicaoDePreco(preco, concorrentes);
 
   // Quem decidiu o teto: a Usinainfo (prioridade 1, tambem no empate) ou o top 5.
@@ -146,18 +149,18 @@ export function opcoesDePreco(custo, concorrentes) {
 
   const avisos = [];
   if (noPiso) {
-    avisos.push(`piso de ${MARKUP_MINIMO}% de markup (o teto seria ${reais(teto)}, R$0,10 abaixo ${porUsina ? "da Usinainfo" : `do ${decisor.regra}`})`);
+    avisos.push(`piso de ${MARKUP_MINIMO}% de margem (o teto seria ${reais(teto)}, R$0,10 abaixo ${porUsina ? "da Usinainfo" : `do ${decisor.regra}`})`);
     if (usina && centavos >= usina.centavos) avisos.push(`fica acima da Usinainfo (${reais(usina.centavos)})`);
     if (posicao && posicao.posicao > POSICAO_MAXIMA) avisos.push(`fica em ${posicao.posicao}º de ${posicao.total} (fora dos ${POSICAO_MAXIMA} primeiros)`);
   }
-  if (markup < MARKUP_DE_AVISO) avisos.push(`markup abaixo de ${MARKUP_DE_AVISO}%`);
+  if (margem < MARKUP_DE_AVISO) avisos.push(`margem abaixo de ${MARKUP_DE_AVISO}%`);
   return {
     opcoes,
     recomendada: {
-      markup,
+      margem,
       preco,
       posicao,
-      referencia: noPiso ? { ...decisor, regra: `piso de ${MARKUP_MINIMO}% de markup` } : decisor,
+      referencia: noPiso ? { ...decisor, regra: `piso de ${MARKUP_MINIMO}% de margem` } : decisor,
       aviso: avisos.length > 0 ? avisos.join("; ") : null,
     },
     motivoSemRecomendada: null,

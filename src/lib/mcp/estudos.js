@@ -96,7 +96,7 @@ const ANUNCIO = z.object({
 const CALCULAR = {
   nome: "calcularEstudoDeViabilidade",
   descricao: [
-    "Grava o que você leu no Mercado Livre e apontou (anúncios, fornecedores coletados pelo produtoColetadoId, produtos parecidos da 4hobby pelo SKU) e faz as contas do Rise: preço de referência (mediana por unidade dos anúncios do mesmo produto), taxas e frete reais do ML no Clássico, lucro, markup, preço mínimo para 30%, demanda, quantidade inicial e o veredito pelas regras com os motivos.",
+    "Grava o que você leu no Mercado Livre e apontou (anúncios, fornecedores coletados pelo produtoColetadoId, produtos parecidos da 4hobby pelo SKU) e faz as contas do Rise: preço de referência (mediana por unidade dos anúncios do mesmo produto), taxas e frete reais do ML no Clássico, lucro, margem, preço mínimo para 30% de margem, demanda, quantidade inicial e o veredito pelas regras com os motivos.",
     "Pode chamar de novo para corrigir: refaz tudo. Não fecha o estudo (isso é gravarEstudoDeViabilidade).",
   ].join(" "),
   esquema: z.object({

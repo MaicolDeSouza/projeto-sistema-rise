@@ -51,7 +51,7 @@ const lerJson = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/importacao
     { id: "d", descricao: "Sem custo", quantidade: 5, fator: 1, venda: 9, custo: null },
   ]);
   conferir("resultado: faturamento pelo fator, custo e lucro", [r.faturamento, r.custo, r.lucro, r.contados], [270, 130, 140, 2]);
-  conferir("resultado: % e markup sobre o custo", Math.round(r.markup * 100) / 100, 107.69);
+  conferir("resultado: % e a margem sobre o faturamento (era o markup)", Math.round(r.markup * 100) / 100, 51.85);
   conferir("resultado: sem venda e sem custo ficam fora das duas contas", r.fora.map((x) => `${x.id}:${x.motivo}`), ["c:sem-venda", "d:sem-custo"]);
   conferir("resultado: nada contado nao tem %", resultadoDaImportacao([{ id: "x", quantidade: 1, venda: null, custo: 5 }]).markup, null);
   conferir("estoque: sem leitura", estoqueDoVinculo(null).estoque, "nao-informado");

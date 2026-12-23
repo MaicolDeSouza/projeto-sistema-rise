@@ -84,7 +84,19 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   trouxer o bloco igual, voltar a pedir frase telegráfica ou passar do teto da tela (`MAXIMO_PROMPT_DESCRICAO`, 16.000 desde
   09/11/2026). O prompt da biblioteca da VPS é cópia do arquivo: mudou o bloco, regrave a biblioteca. Regras comuns e molde de
   prompt novo em `docs/prompts-descricao/LEIA-ME.md`.
-- **% de lucro = MARKUP sobre o custo, nunca margem sobre o preço** (pedido do dono em 24/10/2026: "custo R$ 50 com 100%
+- **% de lucro = MARGEM sobre o preço de venda, nunca markup** (pedido do dono em 23/12/2026: "Quero que mude tudo para
+  margem. Nao usar mais markup"; com 100 mil de venda e 10 mil de lucro, 10%). **Os números dos limites ficaram iguais**
+  (escolha do dono, sabendo que os preços sobem): verde a partir de 60% de margem, piso de 30% na proposta, aviso abaixo de
+  60%, estudo de viabilidade 30%/15%. Cadastro de Produto e edição rápida: lucro líquido (preço − 6% de imposto − custo) ÷
+  preço (`calcularMarkup` em `lib/margem.js` e a cópia em `FormularioProduto.jsx`, nomes que ficaram; o inverso é
+  `preço = custo ÷ (1 − 0,06 − margem)`). Mercado Livre: lucro ÷ preço (`custosDoAnuncio().markup`, igual à `margem`); o modo
+  "percentual" do `precoPorMargem` resolve `P = fixos ÷ (1 − comissão% − imposto% − margem)`. Proposta de produto: opções de
+  **60, 70 e 80%** (a margem de 100% não existe; o 70 é decisão da sessão), grava a chave `margem`; roteiro v19. Proposta para
+  cliente, Estudo de importação (sem o imposto, `margemSemImposto`), lista de Vendas, Métricas e a análise de lista de
+  fornecedor (faixas 60/45/30, roteiro v3) também são margem. As chaves `markup` que a tela lê ficaram com o valor da margem.
+  Propostas gravadas de 24/10 a 23/12/2026 guardaram `markup` e aparecem como markup. **O texto abaixo é o que valia de
+  24/10 a 23/12/2026:**
+- (Histórico) **% de lucro = MARKUP sobre o custo, nunca margem sobre o preço** (pedido do dono em 24/10/2026: "custo R$ 50 com 100%
   = R$ 100"). Cadastro de Produto e edição rápida: `(preço − custo) ÷ custo`, sem o imposto (`calcularMarkup` em
   `lib/margem.js`; o R$ continua líquido). Mercado Livre: o lucro ÷ o CUSTO TOTAL (fornecedor + comissão + tarifa +
   frete + imposto, o "Total dos custos" da tela; dono: "quero que o custo total entre na conta"), em

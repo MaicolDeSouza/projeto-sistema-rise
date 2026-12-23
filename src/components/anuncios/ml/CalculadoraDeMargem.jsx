@@ -51,7 +51,7 @@ function Campo({ rotulo, prefixo, sufixo, valor, aoMudar, aoSair, desligado }) {
 /**
  * Calculadora do preco do anuncio (pedido do dono em 26/10/2026: "abrir igual temos hoje em produtos, porem no topo o
  * custo total"): painel flutuante com o CUSTO TOTAL em cima (fornecedor + comissao + tarifa + frete + imposto, no preco
- * da tela) e os tres campos presos entre si, Preco de venda, % de lucro (markup sobre o custo total) e Lucro em R$.
+ * da tela) e os tres campos presos entre si, Preco de venda, margem (lucro sobre o preco de venda) e Lucro em R$.
  * Mexer em qualquer um muda NA HORA o preco da aba; os outros dois se recalculam. A conta e local com as taxas ja lidas
  * do ML; sem elas (categoria nova, nenhum preco ainda), o % e o R$ vao ao servidor, que le as taxas e devolve o preco.
  */
@@ -187,7 +187,7 @@ export default function CalculadoraDeMargem({ rascunho, alterar, setContexto, cu
 
             <Campo rotulo="Preço de venda" prefixo="R$" valor={mostrado("preco", preco > 0 ? preco : null, 2)} aoMudar={(texto) => mudar("preco", texto)} aoSair={() => setDigitado(null)} />
             <Campo
-              rotulo="% de lucro (sobre o custo total)"
+              rotulo="Margem (% do preço de venda)"
               sufixo="%"
               valor={mostrado("percentual", conta?.markup ?? null, 1)}
               aoMudar={(texto) => mudar("percentual", texto)}
@@ -203,8 +203,8 @@ export default function CalculadoraDeMargem({ rascunho, alterar, setContexto, cu
             {erro && <p className="text-[11px] text-red-700">{erro}</p>}
 
             <p className="border-t border-borda pt-2 text-[11px] text-suave">
-              % de lucro: quanto o preço passa do custo total (fornecedor, comissão, tarifa, frete e imposto de{" "}
-              {Math.round(IMPOSTO_PADRAO * 100)}%). As taxas são relidas no ML quando o preço muda.
+              Margem: o lucro dividido pelo preço de venda, já sem o custo, a comissão, a tarifa, o frete e o imposto de{" "}
+              {Math.round(IMPOSTO_PADRAO * 100)}%. As taxas são relidas no ML quando o preço muda.
             </p>
           </div>
         </div>
