@@ -1,7 +1,7 @@
 /**
  * Regras PURAS da tela dos passos da venda (entrega 3a, Task 7): o que o popup "Conferir vendas" e a tela da venda
  * decidem a partir do retrato, sem banco e sem rede. Moram aqui para o teste as alcancar sem o React; o desenho fica em
- * `PassosDaVenda.jsx` e `RodapeDoPedido.jsx`.
+ * `PassosDaVenda.jsx` e `BarraDeAcoesDaVenda.jsx`.
  */
 
 import { NOTA_AUTORIZADA } from "./passos.js";

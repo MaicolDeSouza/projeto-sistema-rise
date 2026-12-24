@@ -910,13 +910,18 @@ export async function lerPedidoDeVenda(id) {
     prisma.rascunhoDeVenda.findFirst({
       where: { blingPedidoId: { not: null }, desfeitoEm: null, OR: [{ pedidoId: p.id }, { editaPedidoId: p.id }] },
       orderBy: { numero: "desc" },
-      select: { garantia: true, itens: true, ocCliente: true },
+      select: { garantia: true, itens: true, ocCliente: true, fretePorConta: true, frete: true },
     }),
   ]);
-  const extras = doRise
+  // Desde 24/12/2026 (pedido do dono: observacao por item, prazo e garantia editaveis em qualquer canal e depois da
+  // nota) o que foi editado na propria venda mora nela (`extrasDoRise`) e passa na frente do registro e da proposta.
+  const guardados = extrasGuardados(p.extrasDoRise);
+  const extras = guardados
+    ? guardados.itens.map((item) => ({ ...item }))
+    : doRise
     ? (Array.isArray(doRise.itens) ? doRise.itens : []).map((item) => ({ sku: item.sku ?? null, prontaEntrega: item.prontaEntrega !== false, prazoDiasUteis: item.prazoDiasUteis ?? null, observacao: item.observacao ?? null }))
     : (proposta?.itens ?? []).map((item) => ({ sku: item.produto?.sku ?? null, prontaEntrega: item.prontaEntrega, prazoDiasUteis: item.prazoDiasUteis, observacao: item.observacao }));
-  const temExtras = Boolean(doRise || proposta);
+  const temExtras = Boolean(guardados || doRise || proposta);
   const itensDaTela = p.itens.map(itemParaTela).map((item, indice) => {
     // Casa pelo codigo (o primeiro ainda nao usado) e, sem codigo, pela posicao da linha.
     const achado = extras.findIndex((extra) => extra && (item.produto?.sku ? extra.sku === item.produto.sku : !extra.sku && extras.indexOf(extra) === indice));
@@ -930,7 +935,9 @@ export async function lerPedidoDeVenda(id) {
     freteNoPreco,
     proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
     anexos,
-    garantia: (doRise ? doRise.garantia : proposta?.garantia) || null,
+    garantia: (guardados ? guardados.garantia : doRise ? doRise.garantia : proposta?.garantia) || null,
+    // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
+    freteDoRise: doRise ? { porConta: doRise.fretePorConta, valor: numero(doRise.frete) } : null,
     ocDoCliente: doRise?.ocCliente || proposta?.ocCliente || null,
     temPrazoPorItem: temExtras,
     totalProdutos: numero(p.totalProdutos),
@@ -1067,6 +1074,60 @@ export const MAXIMO_DAS_OBSERVACOES = 500;
  * Aparado; vazio vira nulo. Devolve o texto de ANTES, que e o que o Desfazer da tela regrava. A observacao do cliente
  * (`observacaoDoCliente`, lida da Loja Integrada) e outro campo e nunca e tocada aqui.
  */
+/** O `extrasDoRise` da venda conferido: { garantia, itens: [{ sku, prontaEntrega, prazoDiasUteis, observacao }] } ou null. */
+function extrasGuardados(bruto) {
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
+  return {
+    garantia: typeof bruto.garantia === "string" ? bruto.garantia : null,
+    itens: (Array.isArray(bruto.itens) ? bruto.itens : []).map((item) => ({
+      sku: item?.sku ?? null,
+      prontaEntrega: item?.prontaEntrega !== false,
+      prazoDiasUteis: item?.prontaEntrega === false ? Number(item?.prazoDiasUteis) || null : null,
+      observacao: typeof item?.observacao === "string" && item.observacao.trim() ? item.observacao : null,
+    })),
+  };
+}
+
+const MAXIMO_DA_OBSERVACAO_DO_ITEM = 500;
+const MAXIMO_DA_GARANTIA = 120;
+
+/**
+ * Observacao e prazo de um item, ou a garantia, editados NA VENDA (pedido do dono em 24/12/2026): vale em qualquer canal e
+ * depois da nota fiscal, porque fica so no Rise (tela, PDF e link publico). `mudanca` = { garantia } ou { item: { indice,
+ * prontaEntrega, prazoDiasUteis, observacao } } ou { tudo } (o Desfazer regrava o que havia antes, inclusive nulo). A
+ * primeira gravacao copia para a venda o que ela ja mostrava (do registro de trabalho ou da proposta), para nada se perder.
+ */
+export async function salvarExtrasDaVenda(id, mudanca) {
+  const venda = await lerPedidoDeVenda(String(id ?? ""));
+  if (!venda) return { ok: false, erro: "Pedido não encontrado." };
+  const anterior = (await prisma.pedidoDeVenda.findUnique({ where: { id: venda.id }, select: { extrasDoRise: true } }))?.extrasDoRise ?? null;
+  let novo;
+  if (mudanca && "tudo" in mudanca) {
+    novo = mudanca.tudo === null ? null : extrasGuardados(mudanca.tudo);
+    if (mudanca.tudo !== null && !novo) return { ok: false, erro: "Dados inválidos." };
+  } else {
+    novo = {
+      garantia: venda.garantia ?? null,
+      itens: venda.itens.map((item) => ({ sku: item.produto?.sku ?? null, prontaEntrega: item.prontaEntrega !== false, prazoDiasUteis: item.prontaEntrega === false ? Number(item.prazoDiasUteis) || null : null, observacao: item.observacaoDoItem ?? null })),
+    };
+    if (typeof mudanca?.garantia === "string") {
+      if (mudanca.garantia.length > MAXIMO_DA_GARANTIA) return { ok: false, erro: `Garantia com no máximo ${MAXIMO_DA_GARANTIA} caracteres.` };
+      novo.garantia = mudanca.garantia.trim() || null;
+    } else if (mudanca?.item) {
+      const linha = novo.itens[Number(mudanca.item.indice)];
+      if (!linha) return { ok: false, erro: "Item não encontrado na venda." };
+      const observacao = String(mudanca.item.observacao ?? "").trim();
+      if (observacao.length > MAXIMO_DA_OBSERVACAO_DO_ITEM) return { ok: false, erro: `Observação com no máximo ${MAXIMO_DA_OBSERVACAO_DO_ITEM} caracteres.` };
+      const dias = Number(mudanca.item.prazoDiasUteis);
+      const comPrazo = mudanca.item.prontaEntrega === false;
+      if (comPrazo && (!Number.isInteger(dias) || dias < 1 || dias > 999)) return { ok: false, erro: "O prazo vai de 1 a 999 dias úteis." };
+      Object.assign(linha, { observacao: observacao || null, prontaEntrega: !comPrazo, prazoDiasUteis: comPrazo ? dias : null });
+    } else return { ok: false, erro: "Nada a salvar." };
+  }
+  await prisma.pedidoDeVenda.update({ where: { id: venda.id }, data: { extrasDoRise: novo ?? Prisma.DbNull } });
+  return { ok: true, anterior };
+}
+
 export async function salvarObservacoes(id, texto) {
   if (texto !== null && texto !== undefined && typeof texto !== "string") return { ok: false, erro: "Observações inválidas." };
   const novo = (texto ?? "").trim() || null;

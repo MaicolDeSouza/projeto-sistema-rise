@@ -5,9 +5,13 @@ import IconeDoCanalDoPedido from "@/components/pedidos/IconeDoCanalDoPedido";
 import PedidoDeVenda from "@/components/pedidos/PedidoDeVenda";
 import { COR_DO_STATUS, TEXTO_DO_STATUS } from "@/components/pedidos/textos";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
+import SetaDeSair from "@/components/pedidos/rascunho/SetaDeSair";
+import { LugarDasAcoesNoTopo } from "@/components/ui/AcoesNoTopo";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
+import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
+import { prisma } from "@/lib/db";
 import { config } from "@/lib/integracoes/config";
 import { linkDoWhatsappDoEnvio } from "@/lib/frete/aviso";
 import { listarCaixas } from "@/lib/frete/caixas";
@@ -17,7 +21,8 @@ import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { projetarPedido } from "@/lib/pedidos/projecao";
 import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
-import { ultimaEdicaoDaVenda } from "@/lib/pedidos/rascunho/editar";
+import { ultimaEdicaoDaVenda, vendaEditavelParaATela } from "@/lib/pedidos/rascunho/editar";
+import { FORMAS_DE_PAGAMENTO } from "@/lib/propostas/regras";
 import { reclamacaoDoPedido } from "@/lib/posVenda/reclamacoesLoja";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +43,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   const acesso = await exigirAcessoNaPagina("tela.pedidos", "ver");
   const { id } = await params;
   // Dado pessoal e custo saem no servidor para quem nao os ve (o que vai ao componente de cliente chega ao navegador).
-  const pedido = projetarPedido(await lerPedidoDeVenda(id), acesso.pode);
+  const bruto = await lerPedidoDeVenda(id);
+  const pedido = projetarPedido(bruto, acesso.pode);
   if (!pedido) notFound();
   // Os anexos da proposta (OC, e-mails) so para quem ve as propostas: o download (/api/propostas/anexos) exige o mesmo.
   const verPropostas = acesso.pode("tela.propostas", "ver");
@@ -65,6 +71,43 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   if (pode.editarVenda && pedido.canal === "BLING" && pedido.origem === "BLING") {
     const ultima = await ultimaEdicaoDaVenda(pedido.id);
     edicao = { motivo: impedimentosDeEditar(pedido)[0] ?? null, ultima: ultima ? { numero: ultima.numero, desfeita: Boolean(ultima.desfeitoEm) } : null };
+  }
+  // A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026): o pedido e
+  // lido ao vivo no Bling (so leitura; nada e gravado ao abrir) e vira o formulario da aba Geral. A que nao pode ser
+  // editada (nota, enviada, cancelada, venda de loja) abre so leitura com o motivo (`trava`).
+  let edicaoNaTela = null;
+  let trava = null;
+  const motivoFixo = impedimentosDeEditar(pedido)[0] ?? null;
+  if (motivoFixo) trava = { motivo: motivoFixo, definitiva: true };
+  else if (pode.editarVenda) {
+    const lida = await vendaEditavelParaATela(bruto).catch(() => ({ ok: false, erro: "Não foi possível ler o pedido no Bling agora." }));
+    if (!lida.ok) trava = { motivo: lida.erro, definitiva: false, presa: lida.presa ?? null };
+    else {
+      const [condicoes, transportadoras, caixas] = await Promise.all([
+        prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } }),
+        prisma.transportadora.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, nomeFantasia: true } }),
+        listarCaixas({ soAtivas: true }),
+      ]);
+      const verLocal = acesso.pode("dado.localizacao", "ver");
+      const verEstoque = acesso.pode("dado.estoqueExato", "ver");
+      const cliente = lida.rascunho.cliente;
+      // So o que a tela mostra vai ao navegador, ja sem o que este login nao ve (como na pagina da venda nova).
+      edicaoNaTela = JSON.parse(
+        JSON.stringify({
+          assinatura: lida.assinatura,
+          formas: FORMAS_DE_PAGAMENTO,
+          condicoes: ordenarCondicoes(condicoes).map((c) => c.nome),
+          transportadoras,
+          caixas,
+          rascunho: {
+            ...lida.rascunho,
+            itens: lida.rascunho.itens.map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
+            verPropostas,
+            cliente: cliente && !acesso.pode("dado.pessoalDoCliente", "ver") ? { id: cliente.id, nome: cliente.nome, nivel: cliente.nivel, enderecos: [] } : cliente,
+          },
+        }),
+      );
+    }
   }
   // A reclamacao da Loja 4hobby (a mais recente) vira o selo "Reclamacao N" no lugar do botao (so pedido do Bling e da LI).
   const reclamacaoLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA" ? await reclamacaoDoPedido(pedido.id) : null;
@@ -93,7 +136,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   return (
     <>
       <PageHeader
-        voltar={<SetaParaLista caminho="/pedidos" rotulo="Voltar aos pedidos" />}
+        // Com a venda editavel, a seta pergunta antes de descartar o que foi mudado (o editor ouve o pedido de saida).
+        voltar={edicaoNaTela ? <SetaDeSair rotulo="Voltar aos pedidos" /> : <SetaParaLista caminho="/pedidos" rotulo="Voltar aos pedidos" />}
+        acao={<LugarDasAcoesNoTopo />}
         titulo={
           <span className="inline-flex items-center gap-2.5">
             <IconeDoCanalDoPedido canal={pedido.canal} avisos={pedido.avisos} doRise={pedido.doRise} />
@@ -156,6 +201,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         abaInicial={typeof abaInicial === "string" ? abaInicial : null}
         reclamacaoLoja={reclamacaoLoja}
         edicao={edicao}
+        edicaoNaTela={edicaoNaTela}
+        trava={trava}
       />
     </>
   );

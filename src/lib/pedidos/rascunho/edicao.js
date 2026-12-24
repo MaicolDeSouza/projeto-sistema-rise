@@ -111,6 +111,8 @@ export function rascunhoDoPedidoDoBling(pedidoDoBling, produtos = []) {
     itens,
     descontoGeral: descontoEmReais(pedidoDoBling),
     ...freteDoBling(pedidoDoBling),
+    // A transportadora da venda (24/12/2026, pedido do dono: editavel na edicao e enviada ao Bling).
+    transportadoraNome: texto(pedidoDoBling?.transporte?.contato?.nome),
     ocCliente: texto(pedidoDoBling?.numeroPedidoCompra),
     observacoesNf: texto(pedidoDoBling?.observacoes),
     observacoesInternas: texto(pedidoDoBling?.observacoesInternas),
@@ -127,7 +129,7 @@ export function assinaturaDoPedido(pedidoDoBling) {
     total: centavos(p.total),
     itens: (p.itens ?? []).map((i) => [String(i.id ?? ""), String(i.codigo ?? ""), Number(i.quantidade) || 0, quatroCasas(i.valor), Number(i.desconto) || 0, String(i.descricao ?? "")]),
     desconto: [Number(p.desconto?.valor) || 0, String(p.desconto?.unidade ?? "REAL")],
-    frete: [Number(p.transporte?.fretePorConta ?? 0), centavos(p.transporte?.frete)],
+    frete: [Number(p.transporte?.fretePorConta ?? 0), centavos(p.transporte?.frete), String(p.transporte?.contato?.nome ?? "")],
     parcelas: (p.parcelas ?? []).map((x) => [String(x.dataVencimento ?? ""), centavos(x.valor), Number(x.formaPagamento?.id ?? 0)]),
     textos: [String(p.numeroPedidoCompra ?? ""), String(p.observacoes ?? ""), String(p.observacoesInternas ?? "")],
   });
@@ -194,14 +196,59 @@ export function pagamentoFoiEscolhido(rascunho) {
   return Boolean(rascunho?.formaPagamento || rascunho?.condicaoNome || Number(rascunho?.parcelas) > 1 || Array.isArray(rascunho?.parcelasManuais) || Number(rascunho?.entradaPercentual) > 0 || Number(rascunho?.entradaValor) > 0);
 }
 
-/** Frete que vai no PUT: o original enquanto o operador nao mexeu no campo; mexido, a regra do Rise (so o CIF cobra). */
+const COM_TRANSPORTADORA = new Set(["CIF", "FOB", "GRATIS"]);
+
+/**
+ * Frete que vai no PUT: o original enquanto o operador nao mexeu no campo; mexido, a regra do Rise (so o CIF cobra).
+ * A transportadora (24/12/2026) so troca quando o frete da tela tem transporte (CIF, FOB, gratis) E o nome mudou: vai
+ * pelo nome, sem o `id` do contato antigo; apagada na tela, sai do pedido. Fora disso a do Bling volta como veio (a
+ * venda "a combinar" nao mostra o campo, e salvar nao pode apagar a transportadora que o Bling tem).
+ */
 function transporteDaEdicao(original, rascunho) {
   const antes = freteDoBling(original);
   const mexeu = antes.fretePorConta !== rascunho.fretePorConta || centavos(antes.frete) !== centavos(rascunho.frete);
   const base = semVazios(original?.transporte ?? {}) ?? {};
+  const nomeAntes = texto(original?.transporte?.contato?.nome);
+  const nomeAgora = texto(rascunho.transportadoraNome);
+  const trocou = COM_TRANSPORTADORA.has(rascunho.fretePorConta) && nomeAgora !== nomeAntes;
+  if (trocou) {
+    if (nomeAgora) base.contato = { nome: nomeAgora };
+    else delete base.contato;
+  }
   if (!mexeu) return { transporte: base, frete: reais(centavos(original?.transporte?.frete)) };
   const frete = totaisDoRascunho(rascunho).frete;
   return { transporte: { ...base, fretePorConta: FRETE_NO_BLING[rascunho.fretePorConta] ?? 0, frete }, frete };
+}
+
+/**
+ * O que so o Rise guarda da venda, posto nos campos lidos do Bling (24/12/2026): prazo e observacao de cada item (casados
+ * pelo codigo, o primeiro ainda nao usado; sem codigo, pela posicao), a garantia, a OC e o frete gratis. Ate ali, abrir a
+ * edicao perdia tudo isso e o frete gratis voltava "a combinar" (o GET do Bling nao distingue os dois).
+ * `venda` = `lerPedidoDeVenda`.
+ */
+export function comOsDadosDoRise(campos, venda) {
+  const daVenda = (venda?.itens ?? []).map((item) => ({ sku: String(item.produto?.sku ?? item.codigoNaOrigem ?? "").toLowerCase(), prontaEntrega: item.prontaEntrega, prazoDiasUteis: item.prazoDiasUteis, observacao: item.observacaoDoItem }));
+  const itens = (campos.itens ?? []).map((item, indice) => {
+    const sku = String(item.sku ?? "").toLowerCase();
+    let achado = sku ? daVenda.findIndex((extra) => extra && extra.sku === sku) : -1;
+    if (achado < 0 && !sku && daVenda[indice] && !daVenda[indice].sku) achado = indice;
+    if (achado < 0) return item;
+    const extra = daVenda[achado];
+    daVenda[achado] = null;
+    return {
+      ...item,
+      ...(extra.prontaEntrega === false && Number(extra.prazoDiasUteis) > 0 ? { prontaEntrega: false, prazoDiasUteis: Number(extra.prazoDiasUteis) } : {}),
+      ...(extra.observacao ? { observacao: extra.observacao } : {}),
+    };
+  });
+  const gratis = campos.fretePorConta === "A_COMBINAR" && venda?.freteDoRise?.porConta === "GRATIS";
+  return {
+    ...campos,
+    itens,
+    garantia: venda?.garantia ?? null,
+    ocCliente: campos.ocCliente ?? venda?.ocDoCliente ?? null,
+    ...(gratis ? { fretePorConta: "GRATIS", frete: Number(venda.freteDoRise.valor) || 0 } : {}),
+  };
 }
 
 /**

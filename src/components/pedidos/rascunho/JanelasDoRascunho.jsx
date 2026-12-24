@@ -57,6 +57,8 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   const [conferencia, setConferencia] = useState(null);
   const [erro, setErro] = useState(null);
   const [enviando, setEnviando] = useState(false);
+  // Na venda que abre ja editavel o registro de trabalho nasce no `antesDeAbrir`, e o numero vem na resposta dele.
+  const [numeroCerto, setNumeroCerto] = useState(numero);
   useEsc(enviando ? nada : aoFechar);
 
   useEffect(() => {
@@ -69,6 +71,8 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
         setErro(salvo.erro);
         return;
       }
+      const numero = salvo?.numero ?? numeroCerto;
+      setNumeroCerto(numero);
       // Na edicao de uma venda do Bling a mesma janela confere e salva pelo PUT (entrega 2, 23/12/2026).
       const resposta = await (edicao ? conferirEdicaoAcao : conferirConfirmacaoAcao)(numero);
       if (!vivo) return;
@@ -85,7 +89,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   async function confirmar() {
     setEnviando(true);
     setErro(null);
-    const resultado = await (edicao ? salvarEdicaoNoBlingAcao : confirmarVendaAcao)(numero);
+    const resultado = await (edicao ? salvarEdicaoNoBlingAcao : confirmarVendaAcao)(numeroCerto);
     setEnviando(false);
     if (resultado?.ok) aoConfirmar(resultado);
     else setErro(resultado?.erro ?? (edicao ? "Não foi possível salvar no Bling." : "Não foi possível confirmar a venda."));

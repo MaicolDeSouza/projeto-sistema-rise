@@ -116,10 +116,9 @@ export async function clonarVenda(pedidoId, { quem }) {
  * O rascunho para a tela: o cliente como o cartao da venda le, cada item com a foto, a localizacao, o estoque e o preco
  * de hoje do produto (`existe: false` quando o produto foi apagado depois: abre sem erro e o Confirmar recusa), e os totais.
  */
-export async function lerRascunho(numeroDoRascunho) {
-  const rascunho = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, include: { cliente: CLIENTE_DA_TELA } });
-  if (!rascunho) return null;
-  const brutos = Array.isArray(rascunho.itens) ? rascunho.itens : [];
+/** Os itens gravados com o que a tela mostra de cada produto (foto, local, estoque, preco de hoje). `numeroDoRascunho` so para a foto do item sem cadastro. */
+export async function itensParaATela(brutos, numeroDoRascunho = null) {
+  const rascunho = { numero: numeroDoRascunho };
   const ids = [...new Set(brutos.map((item) => item.produtoId).filter(Boolean))];
   const produtos = ids.length ? await prisma.produto.findMany({ where: { id: { in: ids } }, select: PRODUTO_DO_ITEM }) : [];
   const porId = new Map(produtos.map((p) => [p.id, p]));
@@ -131,9 +130,19 @@ export async function lerRascunho(numeroDoRascunho) {
       existe: Boolean(produto),
       ...(produto
         ? { foto: fotoDe(produto), localizacao: produto.localizacao ?? null, estoque: produto.estoque ?? null, precoDeHoje: numero(precoEmVigor(produto, produto.promocoes[0])), noBling: Boolean(produto.blingId) }
-        : { ...semProduto, foto: item.fotoDoItem ? urlDaFoto(rascunho.numero, item.fotoDoItem) : null }),
+        : { ...semProduto, foto: item.fotoDoItem && rascunho.numero ? urlDaFoto(rascunho.numero, item.fotoDoItem) : null }),
     };
   });
+  return itens;
+}
+
+/** O cliente como o cartao da venda le (com os enderecos). */
+export const clienteParaATela = (clienteId) => (clienteId ? prisma.cliente.findUnique({ where: { id: clienteId }, ...CLIENTE_DA_TELA }) : null);
+
+export async function lerRascunho(numeroDoRascunho) {
+  const rascunho = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, include: { cliente: CLIENTE_DA_TELA } });
+  if (!rascunho) return null;
+  const itens = await itensParaATela(Array.isArray(rascunho.itens) ? rascunho.itens : [], rascunho.numero);
   // O pedido lido do Bling (`corpoAntes`) tem dado pessoal do contato e nunca sai daqui: quem salva le por `lerCorpoAntes`.
   const { corpoAntes, ...semCorpo } = rascunho;
   const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), descontoGeralPercentual: numero(rascunho.descontoGeralPercentual) ?? 0, frete: numero(rascunho.frete), entradaPercentual: numero(rascunho.entradaPercentual), entradaValor: numero(rascunho.entradaValor), parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null };

@@ -2,9 +2,8 @@ import { Package } from "lucide-react";
 
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { codigoVendido } from "@/lib/pedidos/codigo";
-import { textoDoPrazo } from "@/lib/propostas/regras";
-
 import CopiarCodigo from "./CopiarCodigo";
+import { ExtrasDoItem } from "./ExtrasDaVenda";
 import { moeda } from "./formato";
 
 /** O "R" do Rise na linha do item: verde quando o produto esta Conferido, fosco quando nao, cinza quando nao existe no Rise. */
@@ -44,7 +43,7 @@ export function descontoDaLinha(item) {
  * `table-fixed` com as colunas divididas por linhas. So leitura. Os totais moram no cartao Totais, logo abaixo. Ate ali
  * (04/11/2026) eram 4 colunas com os totais no pe da tabela.
  */
-export default function AbaItens({ pedido }) {
+export default function AbaItens({ pedido, podeEditarExtras = false }) {
   const itens = pedido.itens ?? [];
   return (
     <div>
@@ -74,7 +73,7 @@ export default function AbaItens({ pedido }) {
           </tr>
         </thead>
         <tbody>
-          {itens.map((item) => {
+          {itens.map((item, indice) => {
             const codigo = codigoVendido({ sku: item.produto?.sku, codigoNaOrigem: item.codigoNaOrigem, quantidadeDoKit: item.quantidadeDoKit });
             const desconto = descontoDaLinha(item);
             return (
@@ -100,11 +99,10 @@ export default function AbaItens({ pedido }) {
                   <span className="mt-1 flex items-center gap-1.5 text-xs text-suave">
                     <IconeDoRise item={item} />
                     {item.produto && !(item.quantidadeDoKit > 1) && item.codigoNaOrigem && item.codigoNaOrigem !== item.produto.sku && <span title="Código no canal">({item.codigoNaOrigem})</span>}
-                    {/* O prazo do item (24/12/2026): so o que nao e pronta entrega; o geral fica no cartao Dados para a NF. */}
-                    {item.prontaEntrega === false && Number(item.prazoDiasUteis) > 0 && <span className="tabular-nums">Prazo: {textoDoPrazo(item)}</span>}
                   </span>
-                  {/* A observacao do item (24/12/2026): so no Rise; sai no PDF e no link da venda. */}
-                  {item.observacaoDoItem && <p className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs whitespace-pre-line text-amber-900">{item.observacaoDoItem}</p>}
+                  {/* O prazo e a observacao do item (24/12/2026): so no Rise, saem no PDF e no link; quem edita Vendas
+                      muda aqui em qualquer canal, tambem depois da nota. */}
+                  <ExtrasDoItem pedidoId={pedido.id} indice={indice} item={item} podeEditar={podeEditarExtras} />
                 </td>
                 {/* O codigo VENDIDO (09/11/2026): no kit do ML, o do anuncio (910207_20), com o produto base na dica. Nao
                     abre o produto: seleciona-se e tem o botao Copiar. */}

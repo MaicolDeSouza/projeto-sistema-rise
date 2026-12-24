@@ -11,7 +11,7 @@ import AbaHistorico from "./AbaHistorico";
 import AbaNotaFiscal from "./AbaNotaFiscal";
 import AbaPecas from "./AbaPecas";
 import JanelaVincularCliente from "./JanelaVincularCliente";
-import RodapeDoPedido from "./RodapeDoPedido";
+import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
 import { ABA_DO_AVISO, AVISOS_GRAVES, TEXTO_DO_AVISO } from "./textos";
 
 const semErro = () => false;
@@ -21,7 +21,7 @@ const semErro = () => false;
  * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
  * o lucro (so para quem ve custo) abre pelo olho do cartao Totais.
  */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null }) {
+export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null, edicaoNaTela = null, trava = null }) {
   const [vinculando, setVinculando] = useState(false);
   const [quantosAnexos, setQuantosAnexos] = useState((pedido.anexos?.length ?? 0) + (pedido.proposta?.anexos?.length ?? 0));
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
@@ -101,6 +101,8 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
             veCusto={Boolean(veCusto)}
             podeAceitar={Boolean(pode.aceitarDivergencia)}
             abrirLucro={abaInicial === "lucro"}
+            edicaoNaTela={edicaoNaTela}
+            trava={trava}
           />
         </Painel>
         {mostrarPecas && (
@@ -119,7 +121,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
         </Painel>
       </Card>
 
-      <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
+      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
 
       {vinculando && <JanelaVincularCliente pedido={pedido} aoFechar={() => setVinculando(false)} />}
     </>

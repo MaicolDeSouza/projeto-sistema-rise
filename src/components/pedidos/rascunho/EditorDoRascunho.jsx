@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { CircleCheck, ExternalLink, FileDown, Link2, MessageCircle, MoreVertical, Plus, Undo2 } from "lucide-react";
 
 import { pacoteSugeridoAcao } from "@/app/frete/acoes";
-import { excluirRascunhoAcao, liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
+import { abrirEdicaoNaVendaAcao, clienteDaVendaAcao, excluirRascunhoAcao, liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
 import JanelaDeCotacao from "@/components/frete/JanelaDeCotacao";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import AnexosDaVenda from "@/components/pedidos/AnexosDaVenda";
@@ -15,6 +15,7 @@ import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
 import CartaoPagamento from "@/components/propostas/CartaoPagamento";
 import { doTexto, soDecimal } from "@/components/propostas/formato";
 import { QuadroDosTotais } from "@/components/propostas/PecasDosTotais";
+import NoTopo from "@/components/ui/AcoesNoTopo";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
@@ -33,9 +34,14 @@ const ABAS = [
   { id: "geral", rotulo: "Geral" },
 ];
 const ESPERA_MS = 800;
+
+/** A moldura da tela propria (cartao com a aba). Dentro da venda pronta os cartoes entram soltos na aba Geral dela. */
+function Moldura({ naVenda, children }) {
+  return naVenda ? <div className="space-y-4">{children}</div> : <Card className="p-0">{children}</Card>;
+}
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2.5 py-2 text-sm outline-none transition-colors focus:border-acento disabled:bg-fundo disabled:text-suave";
 const ROTULO = "mb-1 block text-xs font-medium text-suave";
-const BOTAO_DA_BARRA = "inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm text-texto transition-colors hover:bg-fundo disabled:cursor-not-allowed disabled:text-suave disabled:opacity-60 disabled:hover:bg-transparent";
+const BOTAO_DA_BARRA = "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm whitespace-nowrap text-texto transition-colors hover:bg-fundo disabled:cursor-not-allowed disabled:text-suave disabled:opacity-60 disabled:hover:bg-transparent";
 const DEPOIS_DE_CONFIRMAR = "Disponível depois de confirmar a venda";
 
 /** O rascunho lido do servidor como o formulario da tela (numeros digitaveis viram texto com virgula). */
@@ -91,8 +97,15 @@ function entradaDo(formulario) {
  * e digitado continua indo ao servidor 0,8 s depois da ultima tecla, porque o Confirmar, o Simular frete, a foto e os
  * anexos leem de la, mas e um registro de TRABALHO, sem "Salvo" na tela: sair sem confirmar (seta, Cancelar) o apaga, e o
  * que ficou para tras com a aba fechada sai sozinho em 24 h (`limparVendasEsquecidas`). So o erro de validacao aparece.
+ *
+ * `naVenda` ({ pedidoId, assinatura }): a venda do Bling que abre JA EDITAVEL na propria tela dela (pedido do dono em
+ * 24/12/2026: "ao abrir a venda quero que ja fique totalmente editavel assim como e no Bling hoje"). O formulario vem do
+ * pedido lido ao vivo no Bling, sem registro no banco: nada e gravado enquanto o operador so olha. Na 1a mudanca o
+ * registro de trabalho e criado (para a foto, o Simular frete e o Salvar terem de onde ler), nada e mandado a cada tecla,
+ * e o "Salvar no Bling" so aparece, no topo, depois de alguma mudanca. Os cartoes entram na aba Geral da venda, sem a
+ * moldura e sem os Anexos (que moram na aba Anexos da venda); `extra` sao os cartoes da venda que vem depois deles.
  */
-export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [] }) {
+export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [], naVenda = null, extra = null }) {
   const router = useRouter();
   const bloqueado = !rascunho.aberto;
   // Edicao de uma venda do Bling (entrega 2, 23/12/2026): a mesma tela, com "Salvar no Bling" no lugar do Confirmar.
@@ -112,6 +125,14 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   const [desfeita, setDesfeita] = useState(null);
   const [concluida, setConcluida] = useState(null);
   const [liberando, setLiberando] = useState(false);
+  // Na venda que abre ja editavel: o Salvar so aparece depois de uma mudanca, e o cliente trocado e lido por acao.
+  const [mudou, setMudou] = useState(false);
+  const [clienteEscolhido, setClienteEscolhido] = useState(null);
+  const cliente = clienteEscolhido ?? rascunho.cliente;
+  const [numero, setNumero] = useState(rascunho.numero ?? null);
+  const numeroAtual = useRef(rascunho.numero ?? null);
+  const criando = useRef(null);
+  const descartando = useRef(false);
 
   // O formulario mais novo fora do render: o relogio do Salvar le daqui, e nunca um valor preso num fechamento antigo.
   const atual = useRef(formulario);
@@ -121,14 +142,38 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   // Algo foi digitado, escolhido ou anexado nesta abertura da tela: e o que decide se a saida pergunta antes.
   const alterado = useRef(false);
 
+  /** O registro de trabalho: o da pagina ou, na venda editada na propria tela, o criado na primeira mudanca. */
+  const garantirNumero = useCallback(async () => {
+    if (numeroAtual.current) return { ok: true, numero: numeroAtual.current };
+    if (!naVenda) return { ok: false, erro: "Venda inválida." };
+    if (!criando.current) {
+      criando.current = abrirEdicaoNaVendaAcao(naVenda.pedidoId, naVenda.assinatura)
+        .catch(() => ({ ok: false, erro: "Não foi possível começar a edição. Tente de novo." }))
+        .then((resposta) => {
+          if (resposta?.ok) {
+            numeroAtual.current = resposta.numero;
+            setNumero(resposta.numero);
+          } else {
+            criando.current = null;
+            setErro(resposta?.erro ?? "Não foi possível começar a edição.");
+            setEstado("erro");
+          }
+          return resposta;
+        });
+    }
+    return criando.current;
+  }, [naVenda]);
+
   const salvarAgora = useCallback(async () => {
     clearTimeout(relogio.current);
     // Um Salvar por vez: o segundo espera o primeiro e so entao manda o que mudou depois.
     if (emCurso.current) await emCurso.current;
-    if (!pendente.current) return { ok: true };
+    if (!pendente.current) return { ok: true, numero: numeroAtual.current };
+    const registro = await garantirNumero();
+    if (!registro?.ok) return registro;
     pendente.current = false;
     setEstado("salvando");
-    const envio = salvarRascunhoAcao(rascunho.numero, entradaDo(atual.current));
+    const envio = salvarRascunhoAcao(numeroAtual.current, entradaDo(atual.current));
     emCurso.current = envio;
     const resultado = await envio;
     emCurso.current = null;
@@ -140,9 +185,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       setErro(resultado?.erro ?? "Não foi possível salvar.");
       setErrosDasLinhas(Object.fromEntries((resultado?.erros ?? []).filter((e) => e.linha !== null).map((e) => [e.linha, e.texto])));
       setEstado("erro");
+      // Na venda editada na propria tela nao ha relogio: o proximo Salvar precisa mandar de novo.
+      pendente.current = true;
     }
-    return resultado;
-  }, [rascunho.numero]);
+    return { ...resultado, numero: numeroAtual.current };
+  }, [garantirNumero]);
 
   const mudar = useCallback(
     (campos) => {
@@ -152,22 +199,28 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       pendente.current = true;
       setEstado("pendente");
       clearTimeout(relogio.current);
+      if (naVenda) {
+        // Nada vai ao servidor a cada tecla: so o registro de trabalho nasce agora (e avisa cedo se a venda mudou no Bling).
+        setMudou(true);
+        garantirNumero();
+        return;
+      }
       relogio.current = setTimeout(salvarAgora, ESPERA_MS);
     },
-    [salvarAgora],
+    [salvarAgora, naVenda, garantirNumero],
   );
 
   // Sair da tela (ou fechar a aba) com algo por gravar: grava na hora, sem esperar o relogio.
   useEffect(() => {
     const aoSair = () => {
-      if (pendente.current) salvarAgora();
+      if (pendente.current && !naVenda) salvarAgora();
     };
     window.addEventListener("pagehide", aoSair);
     return () => {
       window.removeEventListener("pagehide", aoSair);
       aoSair();
     };
-  }, [salvarAgora]);
+  }, [salvarAgora, naVenda]);
 
   /**
    * Sair sem confirmar (seta do cabecalho e o Cancelar da barra): o registro de trabalho e apagado e nada fica guardado.
@@ -178,11 +231,14 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
     clearTimeout(relogio.current);
     pendente.current = false;
     if (emCurso.current) await emCurso.current;
-    if (!bloqueado && rascunho.temporario) await excluirRascunhoAcao(rascunho.numero).catch(() => null);
-    if (edicao) return router.push(`/pedidos/${edicao.pedidoId}?aba=geral`);
+    if (criando.current) await criando.current;
+    if (!bloqueado && rascunho.temporario && numeroAtual.current) await excluirRascunhoAcao(numeroAtual.current).catch(() => null);
+    // "Descartar" na venda editada na propria tela: ela reabre como esta no Bling.
+    if (naVenda && descartando.current) return window.location.reload();
+    if (edicao && !naVenda) return router.push(`/pedidos/${edicao.pedidoId}?aba=geral`);
     pedirVoltaNaRolagem("/pedidos");
     router.push(lerListaDaTela("/pedidos"), { scroll: false });
-  }, [bloqueado, edicao, rascunho.numero, rascunho.temporario, router]);
+  }, [bloqueado, edicao, naVenda, rascunho.temporario, router]);
 
   const pedirSaida = useCallback(() => {
     if (bloqueado || !alterado.current) sair();
@@ -204,7 +260,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   async function abrirSimulacao(guardada) {
     const salva = guardada ? atual.current.cotacaoDoFrete : null;
     if (salva) return setSimulacao({ ...salva, incompletos: 0 });
-    const endereco = rascunho.cliente?.enderecos?.find((e) => e.tipo === "ENTREGA") ?? rascunho.cliente?.enderecos?.find((e) => e.tipo === "GERAL") ?? null;
+    const endereco = cliente?.enderecos?.find((e) => e.tipo === "ENTREGA") ?? cliente?.enderecos?.find((e) => e.tipo === "GERAL") ?? null;
     const linhas = itensParaSalvar(atual.current.itens);
     const itens = linhas.filter((item) => item.produtoId).map((item) => ({ produtoId: item.produtoId, quantidade: item.quantidade, valorUnitario: item.quantidade ? totalDoItem(item) / item.quantidade : 0 }));
     const semCadastro = linhas.length - itens.length;
@@ -219,7 +275,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       valorDeclarado: sugerido?.ok && sugerido.valorDeclarado && semCadastro === 0 ? sugerido.valorDeclarado : totaisDoRascunho(entradaDo(atual.current)).produtos,
       incompletos: sugerido?.ok ? sugerido.incompletos + semCadastro : linhas.length,
       motivo: sugerido?.ok ? sugerido.motivo : null,
-      aviso: endereco?.cep ? null : rascunho.cliente ? "O cliente não tem CEP no cadastro: informe o CEP de destino." : "Venda sem cliente: informe o CEP de destino.",
+      aviso: endereco?.cep ? null : cliente ? "O cliente não tem CEP no cadastro: informe o CEP de destino." : "Venda sem cliente: informe o CEP de destino.",
     });
   }
   function usarFrete(servico, pacote, cotadoEm) {
@@ -270,6 +326,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   async function escolherCliente(cliente) {
     setTrocandoCliente(false);
     mudar({ clienteId: cliente.id });
+    if (naVenda) {
+      // Sem reler a pagina (ela releria o pedido no Bling e o digitado se perderia): o cartao le o cliente por acao.
+      const lido = await clienteDaVendaAcao(cliente.id).catch(() => null);
+      return setClienteEscolhido(lido?.ok ? lido.cliente : { id: cliente.id, nome: cliente.nome ?? "Cliente escolhido", nivel: cliente.nivel ?? null, enderecos: [] });
+    }
     // O cartao le o cliente do servidor (com endereco e contatos): grava e rele a pagina.
     const resultado = await salvarAgora();
     if (resultado?.ok) router.refresh();
@@ -277,7 +338,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
 
   async function liberar() {
     setLiberando(true);
-    const resultado = await liberarRascunhoAcao(rascunho.numero);
+    const resultado = await liberarRascunhoAcao(numeroAtual.current);
     setLiberando(false);
     if (resultado?.ok) router.refresh();
     else setErro(resultado?.erro ?? "Não foi possível liberar.");
@@ -352,8 +413,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
         </div>
       )}
 
-      <Card className="p-0">
-        <div role="tablist" aria-label="Seções da venda" className="flex gap-1 border-b border-borda px-3">
+      <Moldura naVenda={Boolean(naVenda)}>
+        <div role="tablist" aria-label="Seções da venda" hidden={Boolean(naVenda)} className="flex gap-1 border-b border-borda px-3">
           {ABAS.map((item) => (
             <button
               key={item.id}
@@ -368,19 +429,19 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           ))}
         </div>
 
-        <div role="tabpanel" hidden={aba !== "geral"} className="space-y-4 p-4">
-          {!bloqueado && (!rascunho.cliente || trocandoCliente) ? (
-            <BuscaDoCliente aoEscolher={escolherCliente} aoCancelar={rascunho.cliente ? () => setTrocandoCliente(false) : null} />
+        <div role={naVenda ? undefined : "tabpanel"} hidden={aba !== "geral"} className={naVenda ? "space-y-4" : "space-y-4 p-4"}>
+          {!bloqueado && (!cliente || trocandoCliente) ? (
+            <BuscaDoCliente aoEscolher={escolherCliente} aoCancelar={cliente ? () => setTrocandoCliente(false) : null} />
           ) : (
             <CartaoDoCliente
-              pedido={{ cliente: rascunho.cliente, enderecoDeEntrega: null, nomeDoComprador: "Cliente não escolhido" }}
+              pedido={{ cliente, enderecoDeEntrega: null, nomeDoComprador: "Cliente não escolhido" }}
               podeVincular={false}
               aoVincular={null}
               aoTrocar={bloqueado ? null : () => setTrocandoCliente(true)}
               semCliente="Venda sem cliente."
             />
           )}
-          <ItensDoRascunho numero={rascunho.numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
+          <ItensDoRascunho numero={numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
           {/* Totais (pedidos do dono em 23 e 24/12/2026): o desconto geral numa linha discreta, em R$ ou %, e a faixa com
               Subtotal (preco cheio), Desconto (itens + geral) e Frete, sempre a vista; o total em destaque a direita. */}
           <SecaoDoAnuncio titulo="Totais" ajuda="Subtotal: os produtos pelo preço cheio. Desconto: o dos itens mais o geral (o geral em % vale depois dos descontos dos itens e nunca sobre o frete). O frete soma no total só no CIF.">
@@ -406,7 +467,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           </SecaoDoAnuncio>
         </div>
 
-        <div hidden={aba !== "geral"} className="grid gap-4 px-4 pb-4 lg:grid-cols-2">
+        <div hidden={aba !== "geral"} className={naVenda ? "grid items-start gap-4 lg:grid-cols-2" : "grid gap-4 px-4 pb-4 lg:grid-cols-2"}>
           <CartaoPagamento
             formulario={{ ...formulario, condicaoPagamentoId: formulario.condicaoNome }}
             condicoes={[...new Set([...condicoes, formulario.condicaoNome].filter(Boolean))].map((nome) => ({ id: nome, nome }))}
@@ -438,10 +499,9 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             cotarNoFob
             simulacaoSalva
             comDiluir={false}
-            semTransportadora={Boolean(edicao)}
             ajuda={
               edicao
-                ? "O valor do frete soma no total só no CIF. A transportadora da venda no Bling é mantida."
+                ? "O valor do frete soma no total só no CIF. A transportadora trocada aqui vai ao pedido no Bling no Salvar; sem transporte (cliente retira, a combinar) a do Bling é mantida."
                 : "O valor do frete soma no total só no CIF. Simular frete abre com o CEP, a caixa e o peso que o Rise conhece; a simulação escolhida fica guardada."
             }
             tituloDoLivre="Nome digitado: fica só nesta venda, sem entrar no cadastro de transportadoras."
@@ -508,6 +568,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
 
           {/* Anexos (pedido do dono em 24/12/2026): OC do cliente, comprovante de pagamento e diversos. Antes de
               confirmar ficam com este registro de trabalho e somem com ele; confirmada, passam a venda. */}
+          {!naVenda && (
           <section aria-label="Anexos" className="rounded-lg border border-borda lg:col-span-2">
             <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
               Anexos <span className="font-normal text-suave tabular-nums">({quantosAnexos})</span>
@@ -515,7 +576,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             </h3>
             <div className="px-4 py-3.5">
               <AnexosDaVenda
-                dono={{ rascunho: rascunho.numero }}
+                dono={{ rascunho: numero }}
                 iniciais={rascunho.anexos ?? []}
                 podeEditar={!bloqueado || Boolean(rascunho.pedidoId)}
                 aoMudar={(lista) => {
@@ -525,66 +586,101 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               />
             </div>
           </section>
-        </div>
-      </Card>
-
-      {/* A barra de acoes no desenho da proposta (pedido do dono em 24/12/2026): a acao principal a esquerda, no meio o
-          link publico e o WhatsApp, e o Gerar PDF a direita. Link, WhatsApp e PDF so existem depois de confirmar. */}
-      <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-lg border border-borda bg-superficie px-4 py-2.5">
-        {!bloqueado && (
-          <button
-            type="button"
-            onClick={() => setJanela("confirmar")}
-            disabled={saindo}
-            className="inline-flex items-center gap-1.5 rounded bg-acento px-4 py-2 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50"
-          >
-            <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar no Bling" : "Confirmar venda"}
-          </button>
-        )}
-        <button type="button" onClick={pedirSaida} disabled={saindo} className="rounded border border-borda px-4 py-2 text-sm transition-colors hover:bg-fundo disabled:opacity-50">
-          {bloqueado ? "Voltar" : "Cancelar"}
-        </button>
-        <span className="mx-1 h-6 w-px bg-borda" aria-hidden="true" />
-        <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>
-          <Link2 size={16} aria-hidden="true" /> Link público
-        </button>
-        <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>
-          <MessageCircle size={16} aria-hidden="true" /> WhatsApp
-        </button>
-        <div className="relative">
-          <button type="button" onClick={() => setMenu((aberto) => !aberto)} aria-label="Mais ações da venda" aria-expanded={menu} title="Mais ações" className="rounded-md p-2 text-suave transition-colors hover:bg-fundo hover:text-texto">
-            <MoreVertical size={18} aria-hidden="true" />
-          </button>
-          {menu && (
-            <div className="absolute bottom-full left-0 z-20 mb-1 w-60 rounded-md border border-borda bg-superficie py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
-              {["Editar venda", "Clonar venda"].map((rotulo) => (
-                <button key={rotulo} type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm text-suave opacity-60">
-                  {rotulo}
-                </button>
-              ))}
-              {rascunho.blingPedidoId || edicao ? (
-                <a href={noBling} target="_blank" rel="noreferrer" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-fundo">
-                  <ExternalLink size={14} aria-hidden="true" /> Abrir no Bling
-                </a>
-              ) : (
-                <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm text-suave opacity-60">
-                  Abrir no Bling
-                </button>
-              )}
-            </div>
           )}
+          {extra}
         </div>
-        {estado === "erro" && (
-          <span role="alert" className="max-w-md text-sm text-red-600">
-            {erro}
-          </span>
-        )}
-        <div className="ml-auto flex items-center gap-2">
+      </Moldura>
+
+      {/* A barra de acoes NO TOPO, na linha do titulo (pedido do dono em 24/12/2026: "deve ficar no topo como em
+          propostas", com o Gerar PDF e, por ultimo, os tres pontinhos). Link, WhatsApp e PDF so existem depois de
+          confirmar. Na venda editada na propria tela a barra e a da venda; aqui entram so o Salvar e o Descartar, e so
+          depois de alguma mudanca. */}
+      {naVenda ? (
+        <NoTopo onde="principal">
+          {estado === "erro" && (
+            <span role="alert" className="max-w-xs text-sm text-red-600">
+              {erro}
+            </span>
+          )}
+          {mudou && (
+            <>
+              <button
+                type="button"
+                onClick={() => setJanela("confirmar")}
+                disabled={saindo}
+                title="Envia as mudanças desta tela ao pedido no Bling"
+                className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-[background-color,transform] duration-150 hover:bg-emerald-700 active:scale-[0.97] disabled:opacity-50"
+              >
+                <CircleCheck size={16} aria-hidden="true" /> Salvar no Bling
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  descartando.current = true;
+                  setJanela("sair");
+                }}
+                disabled={saindo}
+                title="Desfaz o que foi mudado nesta tela; a venda e o Bling ficam como estão"
+                className="rounded border border-borda px-3 py-1.5 text-sm whitespace-nowrap transition-colors hover:bg-fundo disabled:opacity-50"
+              >
+                Descartar
+              </button>
+              <span className="mx-0.5 h-6 w-px bg-borda" aria-hidden="true" />
+            </>
+          )}
+        </NoTopo>
+      ) : (
+        <NoTopo>
+          {estado === "erro" && (
+            <span role="alert" className="max-w-xs text-sm text-red-600">
+              {erro}
+            </span>
+          )}
+          {!bloqueado && (
+            <button
+              type="button"
+              onClick={() => setJanela("confirmar")}
+              disabled={saindo}
+              className="inline-flex items-center gap-1.5 rounded bg-acento px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50"
+            >
+              <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar no Bling" : "Confirmar venda"}
+            </button>
+          )}
+          <button type="button" onClick={pedirSaida} disabled={saindo} className="rounded border border-borda px-3 py-1.5 text-sm transition-colors hover:bg-fundo disabled:opacity-50">
+            {bloqueado ? "Voltar" : "Cancelar"}
+          </button>
+          <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>
+            <Link2 size={16} aria-hidden="true" /> Link público
+          </button>
+          <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>
+            <MessageCircle size={16} aria-hidden="true" /> WhatsApp
+          </button>
           <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-acento px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-acento opacity-50">
             <FileDown size={15} aria-hidden="true" /> Gerar PDF
           </button>
-        </div>
-      </div>
+          <div className="relative">
+            <button type="button" onClick={() => setMenu((aberto) => !aberto)} aria-label="Mais ações da venda" aria-expanded={menu} title="Mais ações" className="rounded-md p-2 text-suave transition-colors hover:bg-fundo hover:text-texto">
+              <MoreVertical size={18} aria-hidden="true" />
+            </button>
+            {menu && (
+              <div className="absolute top-full right-0 z-30 mt-1 w-60 rounded-md border border-borda bg-superficie py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
+                <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm text-suave opacity-60">
+                  Clonar venda
+                </button>
+                {rascunho.blingPedidoId || edicao ? (
+                  <a href={noBling} target="_blank" rel="noreferrer" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-fundo">
+                    <ExternalLink size={14} aria-hidden="true" /> Abrir no Bling
+                  </a>
+                ) : (
+                  <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm text-suave opacity-60">
+                    Abrir no Bling
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </NoTopo>
+      )}
 
       <JanelaDeCotacao
         aberta={Boolean(simulacao)}
@@ -597,7 +693,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       />
       {janela === "confirmar" && (
         <JanelaConfirmarVenda
-          numero={rascunho.numero}
+          numero={numero}
           edicao={Boolean(edicao)}
           antesDeAbrir={salvarAgora}
           aoFechar={() => setJanela(null)}
@@ -607,10 +703,20 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           }}
         />
       )}
-      {janela === "sair" && <JanelaSairSemSalvar edicao={Boolean(edicao)} saindo={saindo} aoContinuar={() => setJanela(null)} aoSair={sair} />}
+      {janela === "sair" && (
+        <JanelaSairSemSalvar
+          edicao={Boolean(edicao)}
+          saindo={saindo}
+          aoContinuar={() => {
+            descartando.current = false;
+            setJanela(null);
+          }}
+          aoSair={sair}
+        />
+      )}
       {janela === "desfazer" && edicao && (
         <JanelaDesfazerEdicao
-          numero={rascunho.numero}
+          numero={numero}
           venda={edicao.venda}
           totalAntes={edicao.totalAntes}
           aoFechar={() => setJanela(null)}
@@ -626,7 +732,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           titulo="Venda alterada"
           mensagem="O pedido de venda foi alterado no Bling."
           linhas={[`Total: ${moeda.format(concluida.total ?? totais.total)}`, `${formulario.itens.length} ${formulario.itens.length === 1 ? "item" : "itens"}`]}
-          aoFechar={() => router.push(`/pedidos/${concluida.pedidoId}?aba=geral`)}
+          aoFechar={() => (naVenda ? window.location.reload() : router.push(`/pedidos/${concluida.pedidoId}?aba=geral`))}
         />
       )}
       {concluida && !edicao && (

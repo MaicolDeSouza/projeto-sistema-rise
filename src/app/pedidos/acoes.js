@@ -14,6 +14,7 @@ import {
   marcarParaAFolha,
   resumoDosCanais,
   salvarCustoDoFreteManual,
+  salvarExtrasDaVenda,
   salvarObservacoes,
   vincularCliente,
 } from "@/lib/pedidos/banco";
@@ -111,6 +112,17 @@ export async function salvarObservacoesAcao(id, texto) {
   if (negado) return negado;
   if (!ehId(id)) return INVALIDO;
   return protegendo(async () => revalidar(id, await salvarObservacoes(id, texto)));
+}
+
+/**
+ * Observacao e prazo de um item, ou a garantia, na venda pronta (24/12/2026): so no Rise, em qualquer canal e depois da
+ * nota. O Desfazer da tela chama a mesma acao com `{ tudo: <o que havia antes> }`.
+ */
+export async function salvarExtrasDaVendaAcao(id, mudanca) {
+  const negado = await negarSemAcesso("tela.pedidos", "editar");
+  if (negado) return negado;
+  if (!ehId(id) || !mudanca || typeof mudanca !== "object") return INVALIDO;
+  return protegendo(async () => revalidar(id, await salvarExtrasDaVenda(id, mudanca)));
 }
 
 export async function salvarCustoDoFreteManualAcao(id, valor) {

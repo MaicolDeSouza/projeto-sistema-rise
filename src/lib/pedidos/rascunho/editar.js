@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+
+import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
@@ -5,9 +8,10 @@ import { formaDoBlingPara, parcelasDoPedido } from "@/lib/propostas/pedidoDeVend
 import { diferencaDasParcelasManuais } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
-import { criarRascunhoCom, lerCorpoAntes, lerRascunho } from "./banco";
+import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
 import {
   assinaturaDoPedido,
+  comOsDadosDoRise,
   corpoDaEdicao,
   corpoParaDesfazer,
   impedimentosDeEditar,
@@ -18,7 +22,7 @@ import {
   rascunhoDoPedidoDoBling,
   totalDaEdicao,
 } from "./edicao";
-import { comoPropostaParaOBling } from "./regras";
+import { comoPropostaParaOBling, totaisDoRascunho } from "./regras";
 
 /**
  * Editar a venda do Bling pelo Rise (entrega 2 da venda editavel, 23/12/2026). "Editar venda" le o pedido no Bling e abre
@@ -84,13 +88,42 @@ export async function ultimaEdicaoDaVenda(pedidoId, { db = prisma } = {}) {
  * "Editar venda": abre o rascunho com o pedido como esta AGORA no Bling (e nao como o Rise leu), e guarda essa leitura
  * inteira: ela e a base do PUT e do Desfazer. Venda que ja tem uma edicao aberta volta a mesma, sem ler nada.
  */
-export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db = prisma } = {}) {
+export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db = prisma, nova = false, assinatura = null } = {}) {
   const pedido = await lerPedidoDeVenda(String(pedidoId ?? ""));
   const motivos = impedimentosDeEditar(pedido);
   if (motivos.length) return { ok: false, erro: motivos.join(" ") };
-  const aberta = await edicaoAbertaDaVenda(pedido.id, { db });
-  if (aberta) return { ok: true, numero: aberta, jaExistia: true };
+  if (nova) {
+    // A venda que abre ja editavel (24/12/2026) comeca sempre do pedido de AGORA: o registro que ficou de outra abertura
+    // da tela sai; o que espera resposta do Bling nao (ele pode ter entrado la).
+    const abertas = await db.rascunhoDeVenda.findMany({ where: { editaPedidoId: pedido.id, blingPedidoId: null }, select: { numero: true, confirmandoEm: true } });
+    if (abertas.some((aberta) => aberta.confirmandoEm)) return { ok: false, erro: "Uma alteração desta venda ficou sem resposta do Bling. Confira a venda no Bling e libere a alteração antes de editar de novo." };
+    for (const aberta of abertas) await excluirRascunho(aberta.numero);
+  } else {
+    const aberta = await edicaoAbertaDaVenda(pedido.id, { db });
+    if (aberta) return { ok: true, numero: aberta, jaExistia: true };
+  }
 
+  const lida = await lerVendaNoBling(pedido, { bling, db });
+  if (!lida.ok) return lida;
+  // O que a tela mostrava foi lido antes: se o pedido mudou no Bling desde entao, salvar por cima apagaria a mudanca.
+  if (assinatura && assinatura !== lida.assinatura) return { ok: false, erro: "A venda mudou no Bling depois que esta tela abriu. Recarregue a página para ver como ela está agora." };
+  const criado = await criarRascunhoCom({
+    criadoPor: String(quem ?? ""),
+    temporario: true,
+    clienteId: lida.clienteId,
+    editaPedidoId: pedido.id,
+    editaDaVenda: pedido.numeroDaVenda ?? null,
+    editaBlingId: String(lida.pedido.id),
+    corpoAntes: lida.pedido,
+    ...lida.campos,
+  });
+  return { ok: true, numero: criado.numero };
+}
+
+const resumoDa = (assinatura) => createHash("sha256").update(assinatura).digest("hex").slice(0, 32);
+
+/** O pedido como esta AGORA no Bling, ja nos campos da tela e com o que so o Rise guarda (prazo, observacao, garantia). So le. */
+async function lerVendaNoBling(pedido, { bling, db }) {
   const lido = await lerNoBling(bling, pedido.idExterno);
   if (!lido.ok) return lido;
   const noBling = impedimentosNoBling(lido.pedido, lido.nota);
@@ -100,22 +133,49 @@ export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db =
   const idsNoBling = itens.map((item) => String(item.produto?.id ?? "")).filter((id) => Number(id) > 0);
   const codigos = itens.map((item) => String(item.codigo ?? "")).filter(Boolean);
   const produtos = await db.produto.findMany({ where: { OR: [{ blingId: { in: idsNoBling } }, { sku: { in: codigos, mode: "insensitive" } }] }, select: { id: true, sku: true, tituloBase: true, blingId: true } });
-  const campos = rascunhoDoPedidoDoBling(lido.pedido, produtos);
+  const campos = comOsDadosDoRise(rascunhoDoPedidoDoBling(lido.pedido, produtos), pedido);
   if (campos.itens.some((item) => !Number.isInteger(item.quantidade) || item.quantidade < 1)) return { ok: false, erro: "A venda tem item com quantidade fracionada: edite no Bling." };
 
   const contatoId = String(lido.pedido.contato?.id ?? "");
   const cliente = Number(contatoId) > 0 ? await db.cliente.findFirst({ where: { blingContatoId: contatoId }, select: { id: true } }) : null;
-  const criado = await criarRascunhoCom({
-    criadoPor: String(quem ?? ""),
-    temporario: true,
-    clienteId: cliente?.id ?? pedido.clienteId ?? null,
-    editaPedidoId: pedido.id,
-    editaDaVenda: pedido.numeroDaVenda ?? null,
-    editaBlingId: String(lido.pedido.id),
-    corpoAntes: lido.pedido,
-    ...campos,
-  });
-  return { ok: true, numero: criado.numero };
+  return { ok: true, pedido: lido.pedido, campos, clienteId: cliente?.id ?? pedido.clienteId ?? null, assinatura: resumoDa(assinaturaDoPedido(lido.pedido)) };
+}
+
+/**
+ * A venda do Bling que abre JA EDITAVEL (pedido do dono em 24/12/2026: "ao abrir a venda quero que ja fique totalmente
+ * editavel assim como e no Bling hoje"). Le o pedido ao vivo no Bling e devolve o formulario pronto para a tela, SEM gravar
+ * nada: o registro de trabalho so nasce na primeira mudanca (`abrirEdicao` com `nova`), e o Bling so muda no "Salvar no
+ * Bling". A `assinatura` vai a tela e volta na hora de criar o registro, para recusar se o pedido mudou la no meio.
+ * `pedido` = `lerPedidoDeVenda`. Devolve { ok: false, erro } quando nao da para editar agora (a tela fica so leitura).
+ */
+export async function vendaEditavelParaATela(pedido, { bling = clienteBling(), db = prisma } = {}) {
+  const motivos = impedimentosDeEditar(pedido);
+  if (motivos.length) return { ok: false, erro: motivos[0], travada: true };
+  const presa = await db.rascunhoDeVenda.findFirst({ where: { editaPedidoId: pedido.id, blingPedidoId: null, confirmandoEm: { not: null } }, select: { numero: true } });
+  if (presa) return { ok: false, erro: "Uma alteração desta venda ficou sem resposta do Bling.", presa: presa.numero };
+  const lida = await lerVendaNoBling(pedido, { bling, db });
+  if (!lida.ok) return lida;
+  const dados = { descontoGeralTipo: "VALOR", descontoGeralPercentual: 0, parcelas: 1, entradaTipo: "PERCENTUAL", entradaPercentual: 0, entradaValor: 0, parcelasManuais: null, formaPagamento: null, condicaoNome: null, cotacaoDoFrete: null, ...lida.campos };
+  const itens = await itensParaATela(dados.itens);
+  return {
+    ok: true,
+    assinatura: lida.assinatura,
+    rascunho: {
+      ...dados,
+      itens,
+      numero: null,
+      aberto: true,
+      temporario: true,
+      blingPedidoId: null,
+      pedidoId: null,
+      clienteId: lida.clienteId,
+      cliente: await clienteParaATela(lida.clienteId),
+      edicao: { pedidoId: pedido.id, venda: pedido.numeroDaVenda ?? null, blingId: String(lida.pedido.id), totalAntes: Number(lida.pedido.total) || 0, salva: false, desfeitoEm: null },
+      anexos: [],
+      propostaDeOrigem: pedido.proposta?.numero ?? null,
+      totais: totaisDoRascunho({ ...dados, itens }),
+    },
+  };
 }
 
 /**
@@ -231,6 +291,9 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
     return { ok: false, erro: `O Bling recusou a alteração (HTTP ${resposta?.status ?? "?"}${detalhe ? `: ${detalhe}` : ""}).` };
   }
   await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { blingPedidoId: rascunho.edicao.blingId, pedidoId: rascunho.edicao.pedidoId, confirmandoEm: agora } });
+  // Prazo, observacao do item e garantia desta alteracao passam a valer: o que a venda guardava de uma edicao feita na
+  // propria tela (`extrasDoRise`) ja veio no formulario e sai, senao passaria na frente do que acabou de ser salvo.
+  await db.pedidoDeVenda.updateMany({ where: { id: rascunho.edicao.pedidoId }, data: { extrasDoRise: Prisma.DbNull } }).catch(() => null);
   await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId, total };
 }

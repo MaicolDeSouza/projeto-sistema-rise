@@ -129,7 +129,7 @@ function QuadroDaEtiqueta({ quadro }) {
  * `?aba=envio` rola a tela ate ele (`id="frete"`). O conteudo e o de sempre: o tipo, o servico, o rastreio com link, o status com as datas e o custo do frete para o vendedor, com a
  * fonte em cinza ("estimativa, até postar"). No pedido do Bling o custo e digitado pelo operador.
  */
-export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCotarFrete = false, className = "" }) {
+export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCotarFrete = false, className = "", titulo = "Frete" }) {
   const envio = pedido.envio ?? {};
   const link = linkDoRastreio(pedido);
   const passos = PASSOS.filter(([chave]) => envio.historico?.[chave]);
@@ -140,7 +140,7 @@ export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCo
   const quadro = quadroDoEnvio(frete?.envio);
 
   return (
-    <SecaoDoAnuncio titulo="Frete" className={className}>
+    <SecaoDoAnuncio titulo={titulo} className={className}>
      <div id="frete" className="grid scroll-mt-24 gap-x-8 gap-y-6 sm:grid-cols-2">
       <Secao titulo="Envio">
         {quadro ? (

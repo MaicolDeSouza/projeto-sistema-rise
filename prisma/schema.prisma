@@ -3106,6 +3106,9 @@ model PedidoDeVenda {
   anexos          AnexoDaVenda[]
   /// A chave do link publico do pedido de venda (`/p/venda/<chave>`), criada no primeiro clique e nunca trocada.
   linkPublico     String?              @unique
+  /// So no Rise (24/12/2026): { garantia, itens: [{ sku, prontaEntrega, prazoDiasUteis, observacao }] } na ordem dos itens.
+  /// Editavel em qualquer canal e depois da nota; nulo = le do registro de trabalho que virou a venda ou da proposta.
+  extrasDoRise Json?
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt

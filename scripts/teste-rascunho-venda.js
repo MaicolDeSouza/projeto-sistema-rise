@@ -297,6 +297,26 @@ try {
   ], [1, ["A venda está cancelada."], ["A venda já tem nota fiscal."], ["A venda já foi enviada."], [], []]);
   conferir("no Bling: nota autorizada ou não lida impede, nota cancelada libera", [edicao.impedimentosNoBling({ notaFiscal: { id: 9 } }, { situacao: 5 }).length, edicao.impedimentosNoBling({ notaFiscal: { id: 9 } }, null).length, edicao.impedimentosNoBling({ notaFiscal: { id: 9 } }, { situacao: 2 })], [1, 1, []]);
 
+  // 24/12/2026: a transportadora e editavel e vai ao Bling; prazo, observacao do item, garantia e frete gratis nao se perdem.
+  const comTransportadora = () => ({ ...pedidoNoBling(), transporte: { ...pedidoNoBling().transporte, contato: { id: 5, nome: "JADLOG" } } });
+  const lidoComT = edicao.rascunhoDoPedidoDoBling(comTransportadora(), [{ id: A.id, sku: "ZZ-RV-A", tituloBase: "PRODUTO ZZ-RV-A", blingId: "15000009101" }]);
+  const extrasT = { contatoId: 17000000901, parcelas: edicao.parcelasNoNovoTotal(comTransportadora(), 80) };
+  const contatoNoPut = (rascunho) => edicao.corpoDaEdicao(comTransportadora(), { ...lidoComT, parcelas: 1, ...rascunho }, extrasT).transporte.contato ?? null;
+  conferir("transportadora: lida do Bling; sem mexer volta como veio; trocada vai pelo nome; apagada sai; sem transporte fica a do Bling", [lidoComT.transportadoraNome, contatoNoPut({}), contatoNoPut({ transportadoraNome: "CORREIOS" }), contatoNoPut({ transportadoraNome: null }), contatoNoPut({ transportadoraNome: null, fretePorConta: "A_COMBINAR", frete: 0 })], ["JADLOG", { id: 5, nome: "JADLOG" }, { nome: "CORREIOS" }, null, { id: 5, nome: "JADLOG" }]);
+  conferir("assinatura do pedido muda quando a transportadora muda no Bling", edicao.assinaturaDoPedido(comTransportadora()) !== edicao.assinaturaDoPedido(pedidoNoBling()), true);
+  const daVenda = {
+    garantia: "6 meses",
+    ocDoCliente: "OC-RISE",
+    freteDoRise: { porConta: "GRATIS", valor: 22.5 },
+    itens: [
+      { produto: { sku: lidoDoBling.itens[1].sku }, prontaEntrega: false, prazoDiasUteis: 7, observacaoDoItem: "Sem embalagem" },
+      { produto: { sku: lidoDoBling.itens[0].sku }, prontaEntrega: true, prazoDiasUteis: null, observacaoDoItem: null },
+    ],
+  };
+  const comRise = edicao.comOsDadosDoRise({ ...lidoDoBling, fretePorConta: "A_COMBINAR", frete: 0 }, daVenda);
+  conferir("dados só do Rise voltam na edição: prazo e observação pelo código, garantia, frete grátis; a OC do Bling fica", [comRise.itens.map((i) => [i.prontaEntrega ?? true, i.prazoDiasUteis ?? null, i.observacao ?? null]), comRise.garantia, comRise.fretePorConta, comRise.frete, comRise.ocCliente], [[[true, null, null], [false, 7, "Sem embalagem"]], "6 meses", "GRATIS", 22.5, "OC-1"]);
+  conferir("frete cobrado no Bling não vira grátis", edicao.comOsDadosDoRise(lidoDoBling, daVenda).fretePorConta, "CIF");
+
   const falsoDaEdicao = (opcoes = {}) => {
     const falso = novoFalso({ pedidosDeVenda: [pedidoNoBling()], ...opcoes });
     return falso;

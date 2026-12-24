@@ -6,7 +6,7 @@ import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { buscarClientesParaVincular } from "@/lib/pedidos/banco";
 import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
 import { buscarClienteParaProposta, copiarContatoDoBling } from "@/lib/propostas/cliente";
-import { buscarProdutosParaORascunho, clonarVenda, criarRascunho, excluirRascunho, liberarRascunho, salvarRascunho } from "@/lib/pedidos/rascunho/banco";
+import { buscarProdutosParaORascunho, clienteParaATela, clonarVenda, criarRascunho, excluirRascunho, liberarRascunho, salvarRascunho } from "@/lib/pedidos/rascunho/banco";
 import { conferirConfirmacao, confirmarVenda } from "@/lib/pedidos/rascunho/confirmar";
 import { abrirEdicao, conferirEdicao, desfazerEdicao, salvarEdicaoNoBling } from "@/lib/pedidos/rascunho/editar";
 
@@ -117,6 +117,19 @@ export async function buscarClienteDaVendaAcao(texto) {
   }
 }
 
+/** O cliente escolhido na venda que se edita na propria tela (24/12/2026), como o cartao le; sem dado pessoal para quem nao o ve. */
+export async function clienteDaVendaAcao(clienteId) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  if (typeof clienteId !== "string" || !clienteId) return { ok: false, erro: "Cliente inválido." };
+  return protegendo(async () => {
+    const cliente = await clienteParaATela(clienteId);
+    if (!cliente) return { ok: false, erro: "Cliente não encontrado." };
+    const { pode } = await sessaoDeAcessos();
+    return { ok: true, cliente: JSON.parse(JSON.stringify(pode("dado.pessoalDoCliente", "ver") ? cliente : { id: cliente.id, nome: cliente.nome, nivel: cliente.nivel, enderecos: [] })) };
+  });
+}
+
 /** Escolher um contato do Bling na busca: copia para o cadastro do Rise. Sem CPF/CNPJ nao entra (a venda nao tem cliente provisorio). */
 export async function usarContatoDoBlingNaVendaAcao(blingId) {
   const negado = await negarSemAcesso(...ACESSO);
@@ -170,6 +183,17 @@ export async function editarVendaAcao(pedidoId) {
     if (aberta.ok) revalidatePath("/pedidos");
     return aberta;
   });
+}
+
+/**
+ * A venda do Bling abre ja editavel (24/12/2026): na primeira mudanca a tela pede o registro de trabalho, criado com o
+ * pedido de AGORA no Bling. Recusa se o pedido mudou la desde que a tela abriu (`assinatura`). Nada e escrito no Bling.
+ */
+export async function abrirEdicaoNaVendaAcao(pedidoId, assinatura) {
+  const negado = await negarSemAcesso(...ACESSO);
+  if (negado) return negado;
+  if (typeof pedidoId !== "string" || !pedidoId || typeof assinatura !== "string") return { ok: false, erro: "Venda inválida." };
+  return protegendo(async () => abrirEdicao(pedidoId, { quem: await quemEsta(), nova: true, assinatura }));
 }
 
 /** O que a janela do "Salvar no Bling" mostra antes de enviar (so le). */
