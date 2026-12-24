@@ -94,6 +94,10 @@ export function validarRascunho(entrada = {}) {
       precoDeOrigem: origem === null || origem === undefined || origem === "" || !Number.isFinite(Number(origem)) ? null : quatroCasas(origem),
       // Foto do item SEM cadastro (23/12/2026): so o nome gerado pelo Rise; com produto, a foto e a do cadastro.
       ...(!item?.produtoId && /^[0-9a-f]{32}\.jpg$/.test(item?.fotoDoItem ?? "") ? { fotoDoItem: item.fotoDoItem } : {}),
+      // Prazo e observacao do item (24/12/2026), como na proposta: SO no Rise (PDF, link e a tela da venda); nada
+      // disto vai ao Bling nem a nota. So entram quando preenchidos, para o item antigo continuar igual.
+      ...(item?.prontaEntrega === false && Number.isInteger(Number(item?.prazoDiasUteis)) && Number(item.prazoDiasUteis) > 0 ? { prontaEntrega: false, prazoDiasUteis: Math.min(999, Number(item.prazoDiasUteis)) } : {}),
+      ...(texto(item?.observacao, 500) ? { observacao: texto(item.observacao, 500) } : {}),
     };
   });
   // O desconto geral em % (24/12/2026) vira reais aqui, sobre os produtos ja com o desconto dos itens; a coluna em
@@ -144,6 +148,7 @@ export function validarRascunho(entrada = {}) {
       ocCliente: texto(entrada.ocCliente, 60),
       observacoesNf: texto(entrada.observacoesNf, 2000),
       observacoesInternas: texto(entrada.observacoesInternas, 2000),
+      garantia: texto(entrada.garantia, 120),
     },
   };
 }
@@ -199,7 +204,8 @@ export function comoPropostaParaOBling(rascunho) {
   const totais = totaisDoRascunho(rascunho);
   return {
     numero: rascunho.numero,
-    origemDoTexto: `Gerado pelo Rascunho ${rascunho.numero} de venda do Rise.`,
+    // Sem o numero do rascunho (24/12/2026): ele deixou de existir para o operador.
+    origemDoTexto: "Venda criada pelo Rise.",
     itens: (rascunho.itens ?? []).map((item) => ({
       produtoId: item.produtoId,
       sku: item.sku,

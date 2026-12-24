@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import EditorDoRascunho from "@/components/pedidos/rascunho/EditorDoRascunho";
 import { dataCompleta } from "@/components/pedidos/formato";
-import { SetaParaLista } from "@/components/ui/ListaLembrada";
+import SetaDeSair from "@/components/pedidos/rascunho/SetaDeSair";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }) {
   const { numero } = await params;
-  return { title: `Rascunho de venda ${Number(numero) || ""} | Sistema Rise` };
+  return { title: (await lerRascunho(numero).catch(() => null))?.edicao ? "Edição de venda | Sistema Rise" : "Nova venda | Sistema Rise" };
 }
 
 /**
@@ -50,8 +50,8 @@ export default async function RascunhoDeVendaPage({ params }) {
   return (
     <>
       <PageHeader
-        voltar={<SetaParaLista caminho="/pedidos" rotulo="Voltar às vendas" />}
-        titulo={<span className="tabular-nums">{rascunho.edicao ? `Edição da Venda ${rascunho.edicao.venda ?? ""}` : `Rascunho de venda ${rascunho.numero}`}</span>}
+        voltar={<SetaDeSair rotulo={rascunho.edicao ? "Voltar à venda" : "Voltar às vendas"} />}
+        titulo={<span className="tabular-nums">{rascunho.edicao ? `Edição da Venda ${rascunho.edicao.venda ?? ""}` : "Nova venda"}</span>}
         descricao={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="inline-flex items-center gap-1.5 font-medium text-texto">
@@ -65,10 +65,10 @@ export default async function RascunhoDeVendaPage({ params }) {
                       ? "Sem resposta do Bling"
                       : "Nada mudou no Bling ainda"
                 : rascunho.blingPedidoId
-                  ? "Já virou venda"
+                  ? "Venda confirmada"
                   : rascunho.confirmandoEm
                     ? "Sem resposta do Bling"
-                    : "Só no Rise"}
+                    : "Ainda não confirmada: nada fica guardado"}
             </span>
             {rascunho.edicao?.pedidoId && (
               <a href={`/pedidos/${rascunho.edicao.pedidoId}?aba=geral`} className="text-acento hover:underline">

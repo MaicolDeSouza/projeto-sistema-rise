@@ -86,7 +86,9 @@ function botaoDoPdfAssinado(proposta) {
 }
 
 export function htmlDaProposta(proposta, empresa, extras = {}) {
-  const c = conteudoDaProposta(proposta, empresa);
+  // `extras.conteudo` e `extras.baixar` (24/12/2026): o pedido de venda usa esta mesma pagina (`pedidos/documento.js`).
+  const c = extras.conteudo ?? conteudoDaProposta(proposta, empresa);
+  const botao = extras.baixar ? `<div class="baixar"><a href="${escapar(extras.baixar.href)}">${escapar(extras.baixar.rotulo)}</a></div>` : proposta ? botaoDoPdfAssinado(proposta) : "";
   const fotos = extras.fotos ?? {};
   const logo = dataUri(extras.logo, "image/png");
   const largura = c.colunas.length;
@@ -108,8 +110,8 @@ export function htmlDaProposta(proposta, empresa, extras = {}) {
       return `<tr>${celulas}</tr>${obs}`;
     })
     .join("");
-  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapar(c.titulo)}</title><style>${ESTILO}</style></head><body><main>${botaoDoPdfAssinado(proposta)}<div class="folha">
-<header>${logo ? `<img src="${logo}" alt="">` : ""}<div class="nome"><h1>PROPOSTA COMERCIAL</h1><div class="quadro">${c.quadro.map(([r, v]) => `<div><b>${escapar(r)}:</b> ${escapar(v)}</div>`).join("")}</div></div></header>
+  return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>${escapar(c.titulo)}</title><style>${ESTILO}</style></head><body><main>${botao}<div class="folha">
+<header>${logo ? `<img src="${logo}" alt="">` : ""}<div class="nome"><h1>${escapar(c.cabecalho ?? "PROPOSTA COMERCIAL")}</h1><div class="quadro">${c.quadro.map(([r, v]) => `<div><b>${escapar(r)}:</b> ${escapar(v)}</div>`).join("")}</div></div></header>
 <div class="info"><div><div class="coluna">Dados da empresa</div><b class="empresa">${escapar(c.nomeDaEmpresa)}</b><br>${c.empresa.map(escapar).join("<br>")}${c.site ? `<br><a href="${escapar(c.site.url)}">${escapar(c.site.texto)}</a>` : ""}</div>
 <div><div class="coluna">Dados para contato</div>${c.contatos.map(contatoEmHtml).join("")}</div>
 ${c.bancarios.length ? `<div><div class="coluna">Dados bancários</div>${c.bancarios.map(escapar).join("<br>")}</div>` : ""}</div>

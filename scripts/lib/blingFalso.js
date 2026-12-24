@@ -532,6 +532,13 @@ export function criarBlingFalso(opcoes = {}) {
         return pedido ? resposta(200, { data: copia(pedido) }) : naoEncontrado();
       },
     ],
+    // DELETE do pedido de venda ("Excluir venda", 24/12/2026). NUNCA medido no Bling real: o falso responde 204 sem
+    // corpo, como os outros DELETE medidos, e 404 para o que nao existe.
+    [
+      "DELETE",
+      /^\/pedidos\/vendas\/(\d+)$/,
+      ([, id]) => (pedidosDeVenda.delete(Number(id)) ? resposta(204, null) : naoEncontrado()),
+    ],
     // POST do pedido de venda (Propostas para cliente, 12/11/2026). O corpo real NUNCA foi medido: o falso so exige o
     // contato e itens com produto que existem, e guarda o corpo como veio (o teste confere o que o Rise mandou).
     [

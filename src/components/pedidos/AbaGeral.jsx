@@ -1,5 +1,6 @@
 
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
+import { prazoGeral } from "@/lib/propostas/regras";
 
 import AbaEnvio from "./AbaEnvio";
 import AbaItens, { descontoDaLinha } from "./AbaItens";
@@ -61,7 +62,9 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar 
   // Observacoes (05/12/2026): quem edita Vendas tem sempre a caixa; quem so le, o bloco so quando ha o que ler (regra 4).
   const temObservacoes = podeEditar || Boolean(pedido.observacaoDoCliente || pedido.observacoes);
   const totais = totaisDaVenda(pedido);
-  const temDadosDaNf = Boolean(pedido.proposta);
+  // Prazo e garantia (24/12/2026): so a venda criada no Rise ou de proposta os tem; ML e LI ficam sem o cartao (regra 4).
+  const oc = pedido.ocDoCliente ?? pedido.proposta?.oc ?? null;
+  const temDadosDaNf = Boolean(pedido.proposta || pedido.temPrazoPorItem || oc);
 
   return (
     <div className="space-y-4 p-4">
@@ -79,8 +82,10 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar 
         {temDadosDaNf && (
           <SecaoDoAnuncio titulo="Dados para a NF">
             <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
-              <Dado rotulo="OC do cliente">{pedido.proposta.oc}</Dado>
-              <Dado rotulo="Proposta de origem">Proposta {pedido.proposta.numero}</Dado>
+              <Dado rotulo="OC do cliente">{oc}</Dado>
+              {pedido.proposta && <Dado rotulo="Proposta de origem">Proposta {pedido.proposta.numero}</Dado>}
+              {pedido.temPrazoPorItem && <Dado rotulo="Prazo de entrega">{prazoGeral(pedido.itens)}</Dado>}
+              <Dado rotulo="Garantia">{pedido.garantia}</Dado>
             </dl>
           </SecaoDoAnuncio>
         )}

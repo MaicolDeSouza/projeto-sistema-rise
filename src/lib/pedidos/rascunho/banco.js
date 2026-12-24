@@ -3,7 +3,9 @@ import { prisma } from "@/lib/db";
 import { urlDe } from "@/lib/arquivos";
 import { precoEmVigor } from "@/lib/promocoes/regras";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
+import { anexosDoRascunho, apagarArquivosDosAnexosDoRascunho } from "@/lib/pedidos/anexos";
 import { apagarFotosDoRascunho, fotosDoRascunho, urlDaFoto } from "./fotos";
+import { GARANTIA_PADRAO } from "@/lib/propostas/regras";
 import { itensDoClone, totaisDoRascunho, totalDoItem, validarRascunho } from "./regras";
 
 /**
@@ -61,9 +63,28 @@ export async function criarRascunhoCom(dados) {
   return prisma.$transaction(async (tx) => tx.rascunhoDeVenda.create({ data: { ...dados, numero: await proximoNumero(tx) }, select: { numero: true } }));
 }
 
-/** "Nova venda": um rascunho em branco. */
+/**
+ * Fim dos rascunhos (pedido do dono em 24/12/2026: "ou eu comeco uma venda e finalizo ou nao finalizo e nao salva
+ * nada"). A venda nova continua tendo um registro no banco enquanto a tela esta aberta (o Confirmar, o Simular frete, a
+ * foto do item e os anexos precisam dele), mas ele e de TRABALHO (`temporario`): sair sem confirmar o apaga, e o que
+ * ficou para tras (aba fechada, queda de energia) sai aqui, 24 h depois da ultima mexida, na proxima venda aberta.
+ * Nunca toca no rascunho antigo (`temporario` falso), no que espera resposta do Bling nem no que ja virou venda.
+ */
+const ESQUECIDO_HA_MS = 24 * 60 * 60 * 1000;
+export async function limparVendasEsquecidas(agora = new Date()) {
+  const esquecidos = await prisma.rascunhoDeVenda.findMany({ where: { temporario: true, ...ABERTO, atualizadoEm: { lt: new Date(agora.getTime() - ESQUECIDO_HA_MS) } }, select: { id: true, numero: true } });
+  for (const esquecido of esquecidos) {
+    await apagarArquivosDosAnexosDoRascunho(esquecido.id);
+    const apagado = await prisma.rascunhoDeVenda.deleteMany({ where: { id: esquecido.id, temporario: true, ...ABERTO } });
+    if (apagado.count) await apagarFotosDoRascunho(esquecido.id);
+  }
+  return esquecidos.length;
+}
+
+/** "Nova venda": um registro de trabalho em branco. */
 export async function criarRascunho({ quem }) {
-  const criado = await criarRascunhoCom({ criadoPor: String(quem ?? "") });
+  await limparVendasEsquecidas().catch(() => 0);
+  const criado = await criarRascunhoCom({ criadoPor: String(quem ?? ""), temporario: true, garantia: GARANTIA_PADRAO });
   return { ok: true, numero: criado.numero };
 }
 
@@ -75,8 +96,11 @@ export async function clonarVenda(pedidoId, { quem }) {
   const pedido = await lerPedidoDeVenda(String(pedidoId ?? ""));
   if (!pedido) return { ok: false, erro: "Venda não encontrada." };
   const frete = Number(pedido.freteCobrado) || 0;
+  await limparVendasEsquecidas().catch(() => 0);
   const criado = await criarRascunhoCom({
     criadoPor: String(quem ?? ""),
+    temporario: true,
+    garantia: GARANTIA_PADRAO,
     clienteId: pedido.clienteId ?? null,
     clonadoDoPedidoId: pedido.id,
     clonadoDaVenda: pedido.numeroDaVenda ?? null,
@@ -116,7 +140,7 @@ export async function lerRascunho(numeroDoRascunho) {
   const edicao = rascunho.editaBlingId
     ? { pedidoId: rascunho.editaPedidoId, venda: rascunho.editaDaVenda, blingId: rascunho.editaBlingId, totalAntes: numero(corpoAntes?.total), salva: Boolean(rascunho.blingPedidoId), desfeitoEm: rascunho.desfeitoEm }
     : null;
-  return { ...dados, edicao, propostaDeOrigem: await propostaDeOrigem(rascunho), totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
+  return { ...dados, edicao, anexos: await anexosDoRascunho(rascunho), propostaDeOrigem: await propostaDeOrigem(rascunho), totais: totaisDoRascunho(dados), aberto: !rascunho.confirmandoEm && !rascunho.blingPedidoId };
 }
 
 /** O pedido como o Bling devolveu ao abrir a edicao (base do Salvar no Bling e do Desfazer). So para o servidor. */
@@ -146,7 +170,9 @@ const existe = async (numeroDoRascunho) => Boolean(await prisma.rascunhoDeVenda.
 
 /** Excluir de vez (a tela pergunta antes, com o conteudo). O que ja virou venda fica, como registro. */
 export async function excluirRascunho(numeroDoRascunho) {
-  const alvo = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, select: { id: true } });
+  const alvo = await prisma.rascunhoDeVenda.findUnique({ where: { numero: Number(numeroDoRascunho) || 0 }, select: { id: true, confirmandoEm: true, blingPedidoId: true } });
+  // Os arquivos dos anexos saem antes da linha (as linhas vao em cascata); so do que ainda esta aberto.
+  if (alvo && !alvo.confirmandoEm && !alvo.blingPedidoId) await apagarArquivosDosAnexosDoRascunho(alvo.id);
   const apagado = await prisma.rascunhoDeVenda.deleteMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO } });
   if (apagado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
   await apagarFotosDoRascunho(alvo?.id);
@@ -179,6 +205,14 @@ export async function liberarRascunho(numeroDoRascunho) {
 
 export async function contarRascunhos() {
   return prisma.rascunhoDeVenda.count({ where: ABERTO });
+}
+
+/**
+ * As vendas que ficaram SEM RESPOSTA do Bling no Confirmar (ou no Salvar da edicao): sem a lista de rascunhos, e o aviso
+ * no alto de Vendas que leva o operador de volta a elas, para conferir no Bling e liberar.
+ */
+export async function vendasSemRespostaDoBling() {
+  return prisma.rascunhoDeVenda.findMany({ where: { confirmandoEm: { not: null }, blingPedidoId: null }, orderBy: { numero: "asc" }, select: { numero: true, editaDaVenda: true, confirmandoEm: true } });
 }
 
 /** A lista do botao "Rascunhos (N)": so os abertos, do mais novo ao mais antigo, com os itens no formato do "Diversos". */

@@ -3102,6 +3102,10 @@ model PedidoDeVenda {
   envios          Envio[]
   /// A conferencia de vendas (05/12/2026): bipar a folha e as pecas antes de embalar.
   conferencia     ConferenciaDeVenda?
+  /// Anexos da venda (24/12/2026): OC do cliente, comprovante de pagamento e diversos. So no Rise.
+  anexos          AnexoDaVenda[]
+  /// A chave do link publico do pedido de venda (`/p/venda/<chave>`), criada no primeiro clique e nunca trocada.
+  linkPublico     String?              @unique
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -3118,6 +3122,28 @@ model PedidoDeVenda {
 /// Rascunho de venda (spec 2026-12-23-venda-editavel-design.md, pedido do dono em 23/12/2026): nasce do "Nova venda" ou
 /// do "Clonar venda" e vive SO no Rise ate o "Confirmar venda", que cria o pedido no Bling. Fica fora de PedidoDeVenda
 /// de proposito: nada do que le Vendas (metricas, Telegram, Enviar hoje, conferencia) precisa saber que ele existe.
+/// Anexo de uma venda (pedido do dono em 24/12/2026): antes do Confirmar venda pertence ao registro de trabalho
+/// (`rascunhoId`) e some com ele; confirmada a venda, passa a ela (`pedidoId`). O arquivo fica em dados/vendas-anexos/,
+/// com nome gerado; o nome real volta no download. Nunca vai ao Bling nem a nota.
+model AnexoDaVenda {
+  id         String           @id @default(cuid())
+  rascunhoId String?
+  rascunho   RascunhoDeVenda? @relation(fields: [rascunhoId], references: [id], onDelete: Cascade)
+  pedidoId   String?
+  pedido     PedidoDeVenda?   @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+
+  /// "OC" (a ordem de compra do cliente), "COMPROVANTE" (de pagamento) ou "DIVERSOS".
+  grupo        String   @default("DIVERSOS")
+  arquivo      String
+  nomeOriginal String
+  tamanho      Int
+  criadoPor    String?
+  criadoEm     DateTime @default(now())
+
+  @@index([rascunhoId])
+  @@index([pedidoId])
+}
+
 model RascunhoDeVenda {
   id     String @id @default(cuid())
   numero Int    @unique
@@ -3173,6 +3199,13 @@ model RascunhoDeVenda {
   blingPedidoId String?
   /// A venda do Rise que nasceu dele (PedidoDeVenda.id), quando a leitura logo depois do envio deu certo.
   pedidoId      String?
+
+  /// Garantia da venda, como a da proposta (24/12/2026): so no Rise, sai no PDF e no link publico.
+  garantia   String?
+  /// Fim dos rascunhos (24/12/2026): a venda nova e a edicao sao registros de TRABALHO, apagados ao sair sem confirmar. Os
+  /// que ficaram para tras (aba fechada) saem sozinhos depois de 24 h. Falso = rascunho antigo, que so o dono manda apagar.
+  temporario Boolean @default(false)
+  anexos     AnexoDaVenda[]
 
   criadoPor    String
   criadoEm     DateTime @default(now())

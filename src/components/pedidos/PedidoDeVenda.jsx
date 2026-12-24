@@ -23,6 +23,7 @@ const semErro = () => false;
  */
 export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null }) {
   const [vinculando, setVinculando] = useState(false);
+  const [quantosAnexos, setQuantosAnexos] = useState((pedido.anexos?.length ?? 0) + (pedido.proposta?.anexos?.length ?? 0));
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
@@ -34,8 +35,8 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
     mostrarPecas && { id: "pecas", rotulo: "Peças" },
     { id: "nf", rotulo: "Nota fiscal" },
     { id: "historico", rotulo: "Histórico" },
-    // Os anexos da proposta de origem (30/11/2026): so no pedido que veio de uma proposta.
-    pedido.proposta && { id: "anexos", rotulo: `Anexos (${pedido.proposta.anexos?.length ?? 0})` },
+    // Anexos da venda (24/12/2026, em toda venda) e, na que veio de proposta, os da proposta (30/11/2026).
+    { id: "anexos", rotulo: `Anexos (${quantosAnexos})` },
     // A aba "Lucro" saiu em 24/12/2026 (pedido do dono): o lucro abre pelo olho do cartao Totais, na aba Geral.
   ]
     .filter(Boolean)
@@ -113,11 +114,9 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
         <Painel id="historico" aba={aba}>
           <AbaHistorico historico={pedido.historico} />
         </Painel>
-        {pedido.proposta && (
-          <Painel id="anexos" aba={aba}>
-            <AbaAnexos proposta={pedido.proposta} />
-          </Painel>
-        )}
+        <Painel id="anexos" aba={aba}>
+          <AbaAnexos pedido={pedido} podeEditar={Boolean(pode.editarVenda)} aoMudar={(lista) => setQuantosAnexos(lista.length + (pedido.proposta?.anexos?.length ?? 0))} />
+        </Painel>
       </Card>
 
       <RodapeDoPedido pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />

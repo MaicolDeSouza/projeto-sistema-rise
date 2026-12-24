@@ -150,6 +150,15 @@ rise.4hobby.com.br {
 		method GET HEAD
 		path_regexp ^/p/proposta/[A-Za-z0-9_-]{43}(/pdf)?$
 	}
+	# Link publico da VENDA (24/12/2026), no mesmo desenho (src/lib/pedidos/linkPublico.js): a pagina do pedido de venda
+	# e, com "/pdf" no fim, o PDF dele. So GET e HEAD, so esse formato exato.
+	@vendaPublica {
+		method GET HEAD
+		path_regexp ^/p/venda/[A-Za-z0-9_-]{43}(/pdf)?$
+	}
+	handle @vendaPublica {
+		reverse_proxy app:3000
+	}
 	handle @propostaPublica {
 		reverse_proxy app:3000
 	}

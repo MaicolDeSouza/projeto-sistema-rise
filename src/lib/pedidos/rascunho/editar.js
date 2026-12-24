@@ -107,6 +107,7 @@ export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db =
   const cliente = Number(contatoId) > 0 ? await db.cliente.findFirst({ where: { blingContatoId: contatoId }, select: { id: true } }) : null;
   const criado = await criarRascunhoCom({
     criadoPor: String(quem ?? ""),
+    temporario: true,
     clienteId: cliente?.id ?? pedido.clienteId ?? null,
     editaPedidoId: pedido.id,
     editaDaVenda: pedido.numeroDaVenda ?? null,

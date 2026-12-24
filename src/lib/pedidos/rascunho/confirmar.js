@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
 import { formaDoBlingPara, montarCorpoDoPedido } from "@/lib/propostas/pedidoDeVenda";
+import { passarAnexosParaAVenda } from "@/lib/pedidos/anexos";
 import { aplicarPedidoLido } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { lerRascunho } from "./banco";
@@ -87,7 +88,11 @@ export async function confirmarVenda(numero, { bling = clienteBling(), db = pris
   try {
     const aplicado = await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", id, { bling }), { agora });
     pedidoId = aplicado?.id ?? null;
-    if (pedidoId) await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { pedidoId } });
+    if (pedidoId) {
+      await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { pedidoId } });
+      // Os anexos postos antes de confirmar (OC, comprovante) passam a venda que acabou de nascer.
+      await passarAnexosParaAVenda(rascunho.id, pedidoId, db);
+    }
   } catch (erro) {
     console.error(`[rascunho de venda] pedido ${id} criado no Bling, mas a leitura logo depois falhou:`, erro?.message ?? erro);
   }

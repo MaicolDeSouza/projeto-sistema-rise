@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, CircleCheck, ExternalLink, Plus, Trash2, Undo2 } from "lucide-react";
+import { CircleCheck, ExternalLink, FileDown, Link2, MessageCircle, MoreVertical, Plus, Undo2 } from "lucide-react";
 
 import { pacoteSugeridoAcao } from "@/app/frete/acoes";
-import { liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
+import { excluirRascunhoAcao, liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
 import JanelaDeCotacao from "@/components/frete/JanelaDeCotacao";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
+import AnexosDaVenda from "@/components/pedidos/AnexosDaVenda";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
 import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
@@ -19,10 +20,13 @@ import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { pagamentoFoiEscolhido } from "@/lib/pedidos/rascunho/edicao";
 import { totaisDoRascunho, totalDoItem } from "@/lib/pedidos/rascunho/regras";
+import { GARANTIAS_DA_PROPOSTA } from "@/lib/propostas/regras";
+import { lerListaDaTela, pedirVoltaNaRolagem } from "@/lib/ultimaListaDaTela";
 
 import ItensDoRascunho, { itemDaTela, itensParaSalvar, precoEmTexto } from "./ItensDoRascunho";
 import BuscaDoCliente from "./BuscaDoCliente";
-import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaExcluirRascunho } from "./JanelasDoRascunho";
+import { JanelaConfirmarVenda, JanelaDesfazerEdicao, JanelaSairSemSalvar } from "./JanelasDoRascunho";
+import { PEDIDO_DE_SAIDA } from "./SetaDeSair";
 
 const ABAS = [
   // Uma aba so (pedido do dono em 23/12/2026): pagamento e frete ficam na mesma tela do cliente e dos itens.
@@ -31,6 +35,8 @@ const ABAS = [
 const ESPERA_MS = 800;
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2.5 py-2 text-sm outline-none transition-colors focus:border-acento disabled:bg-fundo disabled:text-suave";
 const ROTULO = "mb-1 block text-xs font-medium text-suave";
+const BOTAO_DA_BARRA = "inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-sm text-texto transition-colors hover:bg-fundo disabled:cursor-not-allowed disabled:text-suave disabled:opacity-60 disabled:hover:bg-transparent";
+const DEPOIS_DE_CONFIRMAR = "Disponível depois de confirmar a venda";
 
 /** O rascunho lido do servidor como o formulario da tela (numeros digitaveis viram texto com virgula). */
 function formularioDo(rascunho) {
@@ -55,6 +61,7 @@ function formularioDo(rascunho) {
     ocCliente: rascunho.ocCliente ?? "",
     observacoesNf: rascunho.observacoesNf ?? "",
     observacoesInternas: rascunho.observacoesInternas ?? "",
+    garantia: rascunho.garantia ?? "",
   };
 }
 
@@ -77,9 +84,13 @@ function entradaDo(formulario) {
 }
 
 /**
- * O rascunho de venda na tela (pedido do dono em 23/12/2026: a venda criada no Rise, ou clonada, e editavel). Nesta tela o
- * operador ve primeiro o cliente e os itens; a acao principal e "Confirmar venda". Nao ha botao Salvar: cada mudanca e
- * gravada sozinha 0,8 s depois da ultima tecla, e o estado ("Salvo") fica ao lado do rodape.
+ * A venda nova na tela (pedido do dono em 23/12/2026: a venda criada no Rise, ou clonada, e editavel). Nesta tela o
+ * operador ve primeiro o cliente e os itens; a acao principal e "Confirmar venda".
+ *
+ * Sem rascunho (pedido do dono em 24/12/2026: "ou eu comeco uma venda e finalizo ou nao finalizo e nao salva nada"): o que
+ * e digitado continua indo ao servidor 0,8 s depois da ultima tecla, porque o Confirmar, o Simular frete, a foto e os
+ * anexos leem de la, mas e um registro de TRABALHO, sem "Salvo" na tela: sair sem confirmar (seta, Cancelar) o apaga, e o
+ * que ficou para tras com a aba fechada sai sozinho em 24 h (`limparVendasEsquecidas`). So o erro de validacao aparece.
  */
 export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [] }) {
   const router = useRouter();
@@ -92,7 +103,10 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   const [estado, setEstado] = useState("salvo"); // salvo | pendente | salvando | erro
   const [erro, setErro] = useState(null);
   const [errosDasLinhas, setErrosDasLinhas] = useState({});
-  const [janela, setJanela] = useState(null); // confirmar | excluir | desfazer
+  const [janela, setJanela] = useState(null); // confirmar | sair | desfazer
+  const [menu, setMenu] = useState(false);
+  const [saindo, setSaindo] = useState(false);
+  const [quantosAnexos, setQuantosAnexos] = useState((rascunho.anexos ?? []).length);
   // "Trocar cliente" abre a busca no proprio cartao (como na proposta); o cliente so muda quando outro e escolhido.
   const [trocandoCliente, setTrocandoCliente] = useState(false);
   const [desfeita, setDesfeita] = useState(null);
@@ -104,6 +118,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   const relogio = useRef(null);
   const pendente = useRef(false);
   const emCurso = useRef(null);
+  // Algo foi digitado, escolhido ou anexado nesta abertura da tela: e o que decide se a saida pergunta antes.
+  const alterado = useRef(false);
 
   const salvarAgora = useCallback(async () => {
     clearTimeout(relogio.current);
@@ -132,6 +148,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
     (campos) => {
       atual.current = { ...atual.current, ...campos };
       setFormulario(atual.current);
+      alterado.current = true;
       pendente.current = true;
       setEstado("pendente");
       clearTimeout(relogio.current);
@@ -151,6 +168,31 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       aoSair();
     };
   }, [salvarAgora]);
+
+  /**
+   * Sair sem confirmar (seta do cabecalho e o Cancelar da barra): o registro de trabalho e apagado e nada fica guardado.
+   * O rascunho antigo (de antes de 24/12/2026, `temporario` falso) so sai com o ok do dono: aqui a tela apenas fecha.
+   */
+  const sair = useCallback(async () => {
+    setSaindo(true);
+    clearTimeout(relogio.current);
+    pendente.current = false;
+    if (emCurso.current) await emCurso.current;
+    if (!bloqueado && rascunho.temporario) await excluirRascunhoAcao(rascunho.numero).catch(() => null);
+    if (edicao) return router.push(`/pedidos/${edicao.pedidoId}?aba=geral`);
+    pedirVoltaNaRolagem("/pedidos");
+    router.push(lerListaDaTela("/pedidos"), { scroll: false });
+  }, [bloqueado, edicao, rascunho.numero, rascunho.temporario, router]);
+
+  const pedirSaida = useCallback(() => {
+    if (bloqueado || !alterado.current) sair();
+    else setJanela("sair");
+  }, [bloqueado, sair]);
+
+  useEffect(() => {
+    window.addEventListener(PEDIDO_DE_SAIDA, pedirSaida);
+    return () => window.removeEventListener(PEDIDO_DE_SAIDA, pedirSaida);
+  }, [pedirSaida]);
 
   /**
    * Simular frete (pedido do dono em 23/12/2026): a janela abre com o que o Rise sabe (CEP de entrega do cliente, caixa
@@ -268,7 +310,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       )}
       {!edicao && rascunho.blingPedidoId && (
         <p className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-sm text-emerald-900">
-          <CircleCheck size={16} aria-hidden="true" /> Este rascunho já virou venda e não muda mais.
+          <CircleCheck size={16} aria-hidden="true" /> Esta venda já foi confirmada e não muda mais por aqui.
           {rascunho.pedidoId && (
             <a href={`/pedidos/${rascunho.pedidoId}?aba=geral`} className="font-semibold underline">
               Abrir a venda
@@ -302,16 +344,16 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             type="button"
             onClick={liberar}
             disabled={liberando}
-            title={edicao ? "Só depois de conferir no Bling que a alteração NÃO entrou: a edição volta a ser editável" : "Só depois de conferir no Bling que o pedido NÃO foi criado: o rascunho volta a ser editável"}
+            title={edicao ? "Só depois de conferir no Bling que a alteração NÃO entrou: a edição volta a ser editável" : "Só depois de conferir no Bling que o pedido NÃO foi criado: a venda volta a ser editável"}
             className="rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold transition-colors hover:bg-amber-100 disabled:opacity-50"
           >
-            {liberando ? "Liberando…" : edicao ? "Não entrou: liberar edição" : "Não foi criado: liberar rascunho"}
+            {liberando ? "Liberando…" : edicao ? "Não entrou: liberar edição" : "Não foi criado: liberar a venda"}
           </button>
         </div>
       )}
 
       <Card className="p-0">
-        <div role="tablist" aria-label="Seções do rascunho" className="flex gap-1 border-b border-borda px-3">
+        <div role="tablist" aria-label="Seções da venda" className="flex gap-1 border-b border-borda px-3">
           {ABAS.map((item) => (
             <button
               key={item.id}
@@ -405,14 +447,15 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             tituloDoLivre="Nome digitado: fica só nesta venda, sem entrar no cadastro de transportadoras."
           />
 
-          {/* Dados para a NF (pedido do dono em 23/12/2026): a OC saiu do Pagamento e mora aqui, junto da proposta de
-              origem; cada uma tem o botao que escreve a sua linha nas observacoes da nota. */}
-          <section aria-label="Dados para a NF" className="rounded-lg border border-borda">
+          {/* Dados para a NF e observacoes (pedido do dono em 24/12/2026: "observações internas fundir com dados para NF
+              e deixar um card exclusivo para anexos"): a OC e a proposta de origem escrevem a sua linha nas observacoes
+              da nota; as internas ficam abaixo de uma linha, com a marca de que nao saem na nota. */}
+          <section aria-label="Dados para a NF e observações" className="rounded-lg border border-borda lg:col-span-2">
             <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
-              Dados para a NF
-              <BolhaDeAjuda variante="inline" texto="As observações saem na nota fiscal. Os botões escrevem nelas a OC do cliente e a proposta que gerou a venda." />
+              Dados para a NF e observações
+              <BolhaDeAjuda variante="inline" texto="As observações da nota saem na nota fiscal; os botões escrevem nelas a OC do cliente e a proposta que gerou a venda. As internas ficam no pedido, só para a loja. A garantia sai no PDF e no link da venda." />
             </h3>
-            <div className="grid gap-3 px-4 py-3.5">
+            <div className="grid gap-3 px-4 py-3.5 lg:grid-cols-2">
               <div>
                 <label htmlFor="oc-do-cliente" className={ROTULO}>
                   OC do cliente
@@ -422,7 +465,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                   {botaoDeIncluir(formulario.ocCliente.trim() ? `Pedido de compra (OC): ${formulario.ocCliente.trim()}` : null, "Digite a OC do cliente")}
                 </div>
               </div>
-              {rascunho.propostaDeOrigem && (
+              {rascunho.propostaDeOrigem ? (
                 <div>
                   <span className={ROTULO}>Proposta de origem</span>
                   <div className="flex gap-1.5">
@@ -438,58 +481,115 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                     {botaoDeIncluir(`Venda a partir da proposta: ${rascunho.propostaDeOrigem}`)}
                   </div>
                 </div>
-              )}
-              <label>
+              ) : null}
+              <div>
+                <label htmlFor="garantia-da-venda" className={ROTULO}>
+                  Garantia
+                </label>
+                <input id="garantia-da-venda" list="garantias-da-venda" {...campo("garantia")} maxLength={120} placeholder="Escolha ou digite a garantia" className={CAMPO} />
+                <datalist id="garantias-da-venda">
+                  {GARANTIAS_DA_PROPOSTA.map((garantia) => (
+                    <option key={garantia} value={garantia} />
+                  ))}
+                </datalist>
+              </div>
+              <label className="lg:col-span-2">
                 <span className={ROTULO}>Observações da nota fiscal</span>
                 <textarea rows={3} maxLength={2000} {...campo("observacoesNf")} className={CAMPO} />
               </label>
+              <div className="border-t border-borda pt-3 lg:col-span-2">
+                <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
+                  Observações internas <span className="font-normal">· não saem na nota</span>
+                </label>
+                <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+              </div>
             </div>
           </section>
-          {/* Em cartao como os vizinhos (pedido do dono em 24/12/2026). */}
-          <section aria-label="Observações internas" className="rounded-lg border border-borda">
+
+          {/* Anexos (pedido do dono em 24/12/2026): OC do cliente, comprovante de pagamento e diversos. Antes de
+              confirmar ficam com este registro de trabalho e somem com ele; confirmada, passam a venda. */}
+          <section aria-label="Anexos" className="rounded-lg border border-borda lg:col-span-2">
             <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
-              <label htmlFor="observacoes-internas-da-venda">Observações internas</label>
-              <BolhaDeAjuda variante="inline" texto="Ficam no pedido, só para a loja: não saem na nota fiscal." />
+              Anexos <span className="font-normal text-suave tabular-nums">({quantosAnexos})</span>
+              <BolhaDeAjuda variante="inline" texto="Ficam só no Rise: não vão ao Bling nem à nota. Depois de confirmar aparecem na aba Anexos da venda. Saindo sem confirmar, são apagados." />
             </h3>
             <div className="px-4 py-3.5">
-              <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+              <AnexosDaVenda
+                dono={{ rascunho: rascunho.numero }}
+                iniciais={rascunho.anexos ?? []}
+                podeEditar={!bloqueado || Boolean(rascunho.pedidoId)}
+                aoMudar={(lista) => {
+                  alterado.current = true;
+                  setQuantosAnexos(lista.length);
+                }}
+              />
             </div>
           </section>
         </div>
-
       </Card>
 
-      {!bloqueado && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={() => setJanela("excluir")} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-suave transition-colors hover:bg-red-50 hover:text-red-600">
-            <Trash2 size={14} aria-hidden="true" /> {edicao ? "Descartar edição" : "Excluir rascunho"}
+      {/* A barra de acoes no desenho da proposta (pedido do dono em 24/12/2026): a acao principal a esquerda, no meio o
+          link publico e o WhatsApp, e o Gerar PDF a direita. Link, WhatsApp e PDF so existem depois de confirmar. */}
+      <div className="mt-4 flex flex-wrap items-center gap-1.5 rounded-lg border border-borda bg-superficie px-4 py-2.5">
+        {!bloqueado && (
+          <button
+            type="button"
+            onClick={() => setJanela("confirmar")}
+            disabled={saindo}
+            className="inline-flex items-center gap-1.5 rounded bg-acento px-4 py-2 text-sm font-medium text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50"
+          >
+            <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar no Bling" : "Confirmar venda"}
           </button>
-          <div className="flex flex-wrap items-center gap-3">
-            {estado === "erro" ? (
-              <span role="alert" className="max-w-md text-sm text-red-600">
-                Não salvo: {erro}
-              </span>
-            ) : (
-              <span aria-live="polite" className="inline-flex items-center gap-1 text-sm text-suave">
-                {estado === "salvo" && <Check size={14} aria-hidden="true" className="text-emerald-600" />}
-                {estado === "salvo" ? "Salvo" : "Salvando…"}
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => setJanela("confirmar")}
-              className="inline-flex items-center gap-1.5 rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97]"
-            >
-              <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar no Bling" : "Confirmar venda"}
-            </button>
-          </div>
+        )}
+        <button type="button" onClick={pedirSaida} disabled={saindo} className="rounded border border-borda px-4 py-2 text-sm transition-colors hover:bg-fundo disabled:opacity-50">
+          {bloqueado ? "Voltar" : "Cancelar"}
+        </button>
+        <span className="mx-1 h-6 w-px bg-borda" aria-hidden="true" />
+        <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>
+          <Link2 size={16} aria-hidden="true" /> Link público
+        </button>
+        <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>
+          <MessageCircle size={16} aria-hidden="true" /> WhatsApp
+        </button>
+        <div className="relative">
+          <button type="button" onClick={() => setMenu((aberto) => !aberto)} aria-label="Mais ações da venda" aria-expanded={menu} title="Mais ações" className="rounded-md p-2 text-suave transition-colors hover:bg-fundo hover:text-texto">
+            <MoreVertical size={18} aria-hidden="true" />
+          </button>
+          {menu && (
+            <div className="absolute bottom-full left-0 z-20 mb-1 w-60 rounded-md border border-borda bg-superficie py-1 shadow-lg" onMouseLeave={() => setMenu(false)}>
+              {["Editar venda", "Clonar venda"].map((rotulo) => (
+                <button key={rotulo} type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm text-suave opacity-60">
+                  {rotulo}
+                </button>
+              ))}
+              {rascunho.blingPedidoId || edicao ? (
+                <a href={noBling} target="_blank" rel="noreferrer" className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-fundo">
+                  <ExternalLink size={14} aria-hidden="true" /> Abrir no Bling
+                </a>
+              ) : (
+                <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="flex w-full cursor-not-allowed items-center gap-2 px-3 py-2 text-left text-sm text-suave opacity-60">
+                  Abrir no Bling
+                </button>
+              )}
+            </div>
+          )}
         </div>
-      )}
+        {estado === "erro" && (
+          <span role="alert" className="max-w-md text-sm text-red-600">
+            {erro}
+          </span>
+        )}
+        <div className="ml-auto flex items-center gap-2">
+          <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-acento px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-acento opacity-50">
+            <FileDown size={15} aria-hidden="true" /> Gerar PDF
+          </button>
+        </div>
+      </div>
 
       <JanelaDeCotacao
         aberta={Boolean(simulacao)}
         aoFechar={() => setSimulacao(null)}
-        titulo={edicao ? "Simular frete" : `Simular frete · Rascunho ${rascunho.numero}`}
+        titulo="Simular frete"
         caixas={caixas}
         inicial={simulacao ?? {}}
         aoEscolher={usarFrete}
@@ -507,19 +607,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           }}
         />
       )}
-      {janela === "excluir" && (
-        <JanelaExcluirRascunho
-          numero={rascunho.numero}
-          edicao={edicao}
-          cliente={rascunho.cliente?.nome ?? null}
-          itens={formulario.itens.map((item) => ({ quantidade: item.quantidade, sku: item.sku, titulo: item.titulo }))}
-          aoFechar={() => setJanela(null)}
-          aoExcluir={() => {
-            pendente.current = false;
-            router.push(edicao ? `/pedidos/${edicao.pedidoId}?aba=geral` : "/pedidos?rascunhos=1");
-          }}
-        />
-      )}
+      {janela === "sair" && <JanelaSairSemSalvar edicao={Boolean(edicao)} saindo={saindo} aoContinuar={() => setJanela(null)} aoSair={sair} />}
       {janela === "desfazer" && edicao && (
         <JanelaDesfazerEdicao
           numero={rascunho.numero}

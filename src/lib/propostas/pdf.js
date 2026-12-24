@@ -39,7 +39,7 @@ const LOGO_ALTURA = 56;
 // Espaco entre os blocos (17/11/2026: o dono pediu mais respiro entre cabecalho, cliente, condicoes e itens).
 const ENTRE_BLOCOS = 22;
 // O titulo do documento (pedido do dono em 17/11/2026; ate ali "PROPOSTA").
-const TITULO = "PROPOSTA COMERCIAL";
+const TITULO_DA_PROPOSTA = "PROPOSTA COMERCIAL";
 const AZUL = "#1f3d6b";
 const AZUL_LINK = "#1d4ed8";
 const TEXTO_SUAVE = "#374151";
@@ -96,7 +96,9 @@ export async function dadosDoPdfDaProposta(proposta) {
 
 /** @returns {Promise<Buffer>} */
 export function pdfDaProposta(proposta, empresa, extras = {}) {
-  const bruto = conteudoDaProposta(proposta, empresa);
+  // `extras.conteudo` (24/12/2026): o pedido de venda usa esta MESMA pagina com o conteudo dele (`pedidos/documento.js`).
+  const bruto = extras.conteudo ?? conteudoDaProposta(proposta, empresa);
+  const TITULO = paraFonteDoPdf(bruto.cabecalho ?? TITULO_DA_PROPOSTA);
   const f = paraFonteDoPdf;
   const conteudo = {
     ...bruto,
@@ -112,6 +114,8 @@ export function pdfDaProposta(proposta, empresa, extras = {}) {
     cliente: { nome: f(bruto.cliente.nome), linhas: bruto.cliente.linhas.map(f), ac: bruto.cliente.ac ? f(bruto.cliente.ac) : null, acLinha: bruto.cliente.acLinha ? f(bruto.cliente.acLinha) : null },
     itens: bruto.itens.map((item) => ({ ...item, celulas: Object.fromEntries(Object.entries(item.celulas).map(([k, v]) => [k, f(v)])), obs: item.obs ? f(item.obs) : null })),
     blocos: bruto.blocos.map(([r, v]) => [r, f(v)]),
+    // O sinal de menos tipografico nao existe na Helvetica do PDF e saia como aspas no "Desconto" (visto em 24/12/2026).
+    linhasDeTotal: bruto.linhasDeTotal.map(([r, v]) => [f(r), f(String(v ?? "").replace(/\u2212/g, "-"))]),
   };
   const fotos = extras.fotos ?? {};
 
@@ -287,8 +291,10 @@ export function pdfDaProposta(proposta, empresa, extras = {}) {
     doc.y = yFaixa + alturaDoTitulo + alturaDoValor + ENTRE_BLOCOS;
 
     // Tabela.
-    const fixas = conteudo.colunas.reduce((soma, c) => soma + LARGURAS[c.chave], 0);
-    const colunas = conteudo.colunas.map((c) => ({ ...c, largura: LARGURAS[c.chave] || largura - fixas, alinhar: ALINHAR[c.chave] ?? "left" }));
+    // Desconto em reais (24/12/2026) nao cabe nos 36 pt do "10%": "R$30,00" quebrava em duas linhas.
+    const larguraDa = (chave) => (chave === "desconto" && conteudo.itens.some((item) => /R\$/.test(item.celulas.desconto ?? "")) ? 58 : LARGURAS[chave]);
+    const fixas = conteudo.colunas.reduce((soma, c) => soma + larguraDa(c.chave), 0);
+    const colunas = conteudo.colunas.map((c) => ({ ...c, largura: larguraDa(c.chave) || largura - fixas, alinhar: ALINHAR[c.chave] ?? "left" }));
     const INTEIRAS = 2;
     const inicioDaObs = MARGEM + colunas.slice(0, INTEIRAS).reduce((s, c) => s + c.largura, 0);
     const larguraDaObs = MARGEM + largura - inicioDaObs - RESPIRO * 2;

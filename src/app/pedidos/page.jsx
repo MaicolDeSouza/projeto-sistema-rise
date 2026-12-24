@@ -1,9 +1,8 @@
 import Link from "next/link";
-import { FilePen, MessageSquareWarning, ShoppingCart } from "lucide-react";
+import { MessageSquareWarning, ShoppingCart } from "lucide-react";
 
 import { diaIso } from "@/components/pedidos/formato";
 import { BotaoNovaVenda } from "@/components/pedidos/rascunho/BotoesDoRascunho";
-import TabelaRascunhos from "@/components/pedidos/rascunho/TabelaRascunhos";
 import VendasComSelecao from "@/components/pedidos/VendasComSelecao";
 import { SITUACOES, STATUS, TEXTO_DO_STATUS_DO_ENVIO } from "@/components/pedidos/textos";
 import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
@@ -17,7 +16,7 @@ import ResumoDosCanais from "@/components/pedidos/ResumoDosCanais";
 import { etapasDasConferidasParadas, etapasSemFalhar } from "@/lib/conferencia/paradas";
 import { contarEmSeparacao, contarEnviosDeHoje, listarPedidosDeVenda, opcoesDasColunas } from "@/lib/pedidos/banco";
 import { projetarLinhaDaLista } from "@/lib/pedidos/projecao";
-import { contarRascunhos, listarRascunhos } from "@/lib/pedidos/rascunho/banco";
+import { vendasSemRespostaDoBling } from "@/lib/pedidos/rascunho/banco";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 
 export const metadata = { title: "Vendas | Sistema Rise" };
@@ -84,9 +83,9 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   // Imprimir a folha marca a venda em separacao: sem essa acao, nem quadradinho nem botao.
   const podeImprimir = acesso.pode("acao.pedidos.marcarSeparacao", "executar");
   const podeConferir = acesso.pode("acao.pedidos.conferir", "executar");
-  // Rascunhos de venda (23/12/2026): so para quem edita vendas; para os outros o `?rascunhos=1` e ignorado.
+  // Sem rascunhos desde 24/12/2026 (pedido do dono): a venda nova so existe depois do Confirmar. O `?rascunhos=1` antigo
+  // e ignorado; o que sobra para mostrar aqui e a venda que ficou sem resposta do Bling, num aviso com o link.
   const podeEditarVenda = acesso.pode("acao.pedidos.editar", "executar");
-  const soRascunhos = podeEditarVenda && umDe(params?.rascunhos) === "1";
 
   let resultado = null;
   // As opcoes do filtro de Status e Envio e as caixinhas dos canais saem do mesmo filtro da lista (sem a pagina).
@@ -95,8 +94,7 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   // Pedido -> etapa em que a conferida parou: uma conta so, para o filtro, o numero do botao e a linha.
   let etapas = new Map();
   let emSeparacao = null;
-  let quantosRascunhos = 0;
-  let rascunhos = [];
+  let semResposta = [];
   let erro = null;
   try {
     // Com o filtro ligado a conta DECIDE a lista: falhou, o erro da lista aparece. Sem ele ela so enfeita (a linha e o numero
@@ -131,9 +129,7 @@ export default async function PedidosDeVendaPage({ searchParams }) {
       etapasEmParalelo,
     ]);
     if (lidas) etapas = lidas;
-    if (podeEditarVenda) [quantosRascunhos, rascunhos] = await Promise.all([contarRascunhos(), soRascunhos ? listarRascunhos() : []]);
-    // A localizacao e dado de Acessos: sai no servidor para quem nao a ve (o quadro do "Diversos" a mostra).
-    if (!acesso.pode("dado.localizacao", "ver")) rascunhos = rascunhos.map((r) => ({ ...r, itens: r.itens.map((item) => ({ ...item, localizacao: null })) }));
+    if (podeEditarVenda) semResposta = await vendasSemRespostaDoBling();
     // Pagina alem do fim (link antigo, filtro que encolheu a lista): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(resultado.total / porPagina));
     if (paginaPedida > ultima) resultado = await listarPedidosDeVenda({ ...filtro, pagina: ultima });
@@ -168,14 +164,31 @@ export default async function PedidosDeVendaPage({ searchParams }) {
 
       {erro && <AvisoBanco erro={erro} />}
 
+      {semResposta.length > 0 && (
+        <p role="alert" className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm text-amber-900">
+          {semResposta.length === 1 ? "Uma venda ficou sem resposta do Bling ao confirmar:" : `${semResposta.length} vendas ficaram sem resposta do Bling ao confirmar:`}
+          {semResposta.map((presa) => (
+            <Link key={presa.numero} href={`/pedidos/rascunhos/${presa.numero}`} className="font-semibold underline">
+              {presa.editaDaVenda ? `edição da Venda ${presa.editaDaVenda}` : "abrir a venda"}
+            </Link>
+          ))}
+        </p>
+      )}
+
       {/* As Metricas de faturamento (25/11/2026) tem o periodo delas, sem os filtros da lista; nascem no mes atual. */}
       <ResumoDosCanais hoje={hoje} />
 
       <VendasComSelecao
         // O endereco dos filtros: outro filtro, outra busca ou outra pagina zera a marcacao da folha.
         chave={JSON.stringify(params ?? {})}
-        podeImprimir={podeImprimir}
-        podeConferir={podeConferir}
+        pode={{
+          imprimir: podeImprimir,
+          conferir: podeConferir,
+          editar: podeEditarVenda,
+          // Nota e etiqueta saem pela conferencia da venda: valem as duas permissoes, como nas acoes.
+          emitirNF: podeConferir && acesso.pode("acao.pedidos.emitirNF", "executar"),
+          etiqueta: podeConferir && acesso.pode("acao.envios.comprarEtiqueta", "executar"),
+        }}
         filtros={{
           busca,
           desde,
@@ -188,19 +201,12 @@ export default async function PedidosDeVendaPage({ searchParams }) {
           enviarHoje: { ativo: despacho === "hoje", total: enviosDeHoje },
           emSeparacao: { ativo: despacho === "separacao", total: emSeparacao?.total ?? 0, atrasadas: emSeparacao?.atrasadas ?? 0 },
           paradas: { ativo: soParadas, total: etapas.size },
-          rascunhos: podeEditarVenda ? { ativo: soRascunhos, total: quantosRascunhos } : null,
         }}
         // O "Lucro no período" que morava aqui saiu em 12/11/2026: a caixinha Geral do ResumoDosCanais mostra o lucro.
-        navegacao={soRascunhos ? null : <NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />}
-        tabela={soRascunhos ? null : linhas.length > 0 ? { linhas, ordenar, direcao, veLucro, opcoes, filtros: { situacoes, codigos, locais }, agora: agora.toISOString() } : null}
+        navegacao={<NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />}
+        tabela={linhas.length > 0 ? { linhas, ordenar, direcao, veLucro, opcoes, filtros: { situacoes, codigos, locais }, agora: agora.toISOString() } : null}
       >
-        {soRascunhos ? (
-          rascunhos.length > 0 ? (
-            <TabelaRascunhos rascunhos={rascunhos} />
-          ) : (
-            <EmptyState icone={FilePen} titulo="Nenhum rascunho de venda." descricao="Use Nova venda, ou Clonar venda dentro de uma venda." />
-          )
-        ) : !erro && linhas.length === 0 ? (
+        {!erro && linhas.length === 0 ? (
           <EmptyState
             icone={ShoppingCart}
             titulo={filtrando ? "Nenhum pedido com esses filtros." : "Nenhum pedido lido ainda."}

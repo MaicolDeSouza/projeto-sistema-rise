@@ -364,6 +364,24 @@ export async function linkDaEtiqueta(envioId) {
 }
 
 /**
+ * Um link so para imprimir VARIAS etiquetas ja compradas (a fila "Emitir etiquetas" da lista de Vendas, 24/12/2026).
+ * As que ainda nao foram compradas ficam de fora. O pedido com varios envios numa impressao so nunca foi medido no
+ * Melhor Envio real.
+ */
+export async function linkDasEtiquetas(envioIds) {
+  const envios = await prisma.envio.findMany({ where: { id: { in: (envioIds ?? []).map(String) }, status: { in: ["A_POSTAR", "POSTADO"] }, idNoProvedor: { not: null } } });
+  if (envios.length === 0) return { ok: false, erro: "Nenhuma etiqueta comprada para imprimir." };
+  try {
+    const provedor = provedorDo(envios[0]);
+    const mesmos = envios.filter((envio) => envio.provedor === envios[0].provedor);
+    const impressao = provedor.imprimirVarias ? await provedor.imprimirVarias(mesmos) : await provedor.imprimir(mesmos[0]);
+    return { ok: true, url: impressao.url, quantas: provedor.imprimirVarias ? mesmos.length : 1 };
+  } catch (erro) {
+    return { ok: false, erro: mensagemDe(erro) };
+  }
+}
+
+/**
  * Cancela a etiqueta ainda nao postada: o valor volta a carteira (em ate 12 h quando ja gerada) e o pedido volta a aceitar
  * cotacao. `aoMudarCusto(pedidoId)` refaz o lucro do pedido (a action passa `recalcularLucroDoPedido`).
  */

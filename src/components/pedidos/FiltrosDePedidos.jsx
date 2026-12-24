@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { CirclePause, FilePen, PackageCheck, Truck } from "lucide-react";
+import { CirclePause, PackageCheck, Truck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import CampoBusca from "@/components/ui/CampoBusca";
@@ -30,9 +30,9 @@ function diasAntes(dia, n) {
  * (`desde`/`ate`, padrao 1 mes, decidido pela pagina; atalhos Hoje e 7 dias), canais e status (parametro repetido; nenhum = todos) e "Só com
  * !" (`aviso=1`). Cada mudanca volta a pagina 1. `navegacao` e a paginacao do topo, posta no canto direito da 1a linha;
  * `acaoPrincipal` (o botao de imprimir a folha de separacao, quando ha venda marcada) vem logo antes dela; `conferir`
- * (o botao Conferir vendas) mora na faixa "Processo de despacho".
+ * (o botao Conferir vendas) mora na faixa "Processo de embalagem".
  */
-export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, paradas = null, rascunhos = null, conferir = null, acaoPrincipal = null, navegacao = null }) {
+export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, paradas = null, conferir = null, acaoPrincipal = null, navegacao = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -83,8 +83,10 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
 
   const chip = (ativo) =>
     `rounded-full border px-3 py-1 text-xs font-medium transition-colors ${ativo ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:text-texto"}`;
-  const faixa = "rounded-md border border-borda bg-fundo/50 px-3 py-2";
-  const tituloDaFaixa = "mb-1.5 text-[11px] font-semibold tracking-wide text-suave uppercase";
+  // Faixa com o titulo EM CIMA da linha do contorno (pedidos do dono em 24/12/2026: "as areas devem ser demarcadas mais
+  // fortes" e "o titulo deve ficar na mesma linha do envolvimento"): um <fieldset> de verdade, cuja <legend> interrompe a borda.
+  const faixa = "min-w-0 rounded-lg border-[1.5px] border-zinc-400 bg-superficie/70 px-3 pt-1 pb-2.5";
+  const tituloDaFaixa = "px-1.5 text-[11px] font-bold tracking-wide text-texto uppercase";
   const campoData = "rounded-md border border-borda bg-superficie px-2 py-1.5 text-sm tabular-nums outline-none focus:border-acento";
 
   return (
@@ -152,37 +154,16 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
           Só com aviso
         </button>
 
-        {/* "Rascunhos" (23/12/2026): as vendas ainda so no Rise (Nova venda e Clonar venda). E outra lista, entao o botao
-            troca a tela inteira e sai dela limpando o endereco; some quando nao ha nenhum. */}
-        {rascunhos && (rascunhos.total > 0 || rascunhos.ativo) && (
-          <button
-            type="button"
-            onClick={() => router.push(rascunhos.ativo ? pathname : `${pathname}?rascunhos=1`)}
-            aria-pressed={rascunhos.ativo}
-            title="Vendas em rascunho: só existem no Rise até o Confirmar venda"
-            className={`inline-flex items-center gap-1.5 ${chip(rascunhos.ativo)}`}
-          >
-            <FilePen size={14} aria-hidden="true" />
-            Rascunhos
-            {rascunhos.total > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{rascunhos.total}</span>}
-          </button>
-        )}
-
-        {(acaoPrincipal || navegacao) && (
-          <div className="ml-auto flex items-end gap-4">
-            {acaoPrincipal}
-            {navegacao}
-          </div>
-        )}
+        {navegacao && <div className="ml-auto flex items-end gap-4">{navegacao}</div>}
       </div>
 
       {/* Duas faixas com titulo (pedido do dono em 24/12/2026: "quero dividir melhor estes status"): o que e do DESPACHO
           (enviar hoje, em separacao, conferidas paradas e o Conferir vendas) separado do STATUS do pedido. Ate ali os
           botoes do despacho ficavam soltos na linha da busca. */}
       <div className="flex flex-wrap items-stretch gap-2.5">
-        {(enviarHoje || emSeparacao || paradas || conferir) && (
-          <div role="group" aria-label="Processo de despacho" className={faixa}>
-            <p className={tituloDaFaixa}>Processo de despacho</p>
+        {(enviarHoje || emSeparacao || paradas || conferir || acaoPrincipal) && (
+          <fieldset className={faixa}>
+            <legend className={tituloDaFaixa}>Processo de embalagem</legend>
             <div className="flex flex-wrap items-center gap-1.5">
             {/* "Enviar hoje" (pedido do dono em 08/11/2026): o que tem de ir a agencia ate o fim de hoje, atrasados juntos, pelo
                 prazo que o ML deu a cada venda. Ignora o periodo. O numero e o total, com o filtro ligado ou nao. */}
@@ -233,11 +214,13 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
               </button>
             )}
               {conferir}
+              {/* As acoes das vendas marcadas (folha de separacao, nota e etiqueta) moram aqui desde 24/12/2026. */}
+              {acaoPrincipal}
             </div>
-          </div>
+          </fieldset>
         )}
-        <div role="group" aria-label="Status do pedido" className={`${faixa} min-w-0 flex-1 basis-[44rem]`}>
-          <p className={tituloDaFaixa}>Status do pedido</p>
+        <fieldset className={`${faixa} flex-1 basis-[44rem]`}>
+          <legend className={tituloDaFaixa}>Status do pedido</legend>
           {/* O numero de cada situacao (pedido do dono em 12/11/2026, "como no Enviar hoje"): os pedidos da lista com os outros
               filtros, igual com o botao ligado ou nao. Zero nao aparece (regra 4: so o que tem dado). */}
           <div className="flex flex-wrap gap-1.5">
@@ -252,7 +235,7 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
               </button>
             ))}
           </div>
-        </div>
+        </fieldset>
       </div>
     </div>
   );

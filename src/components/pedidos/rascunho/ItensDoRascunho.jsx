@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ImagePlus, Loader2, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
+import { ImagePlus, Loader2, MessageSquareText, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
 
 import { buscarProdutosDoRascunhoAcao, enviarFotoDoItemAcao } from "@/app/pedidos/rascunhos/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
@@ -20,7 +20,9 @@ const chaveNova = () => `item-${++proximaChave}`;
 
 /** O item do banco (numeros) como linha da tela: os campos digitaveis viram texto, com virgula. */
 export function itemDaTela(item) {
-  return { ...item, chave: chaveNova(), quantidade: String(item.quantidade ?? 1), precoUnitario: precoEmTexto(item.precoUnitario), descontoPercentual: paraTexto(item.descontoPercentual ?? 0, 2), descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL", descontoValor: item.descontoTipo === "VALOR" ? precoEmTexto(item.descontoValor) : "" };
+  // Prazo e observacao do item (24/12/2026), como na proposta: sem prazo gravado, pronta entrega.
+  const pronta = item.prontaEntrega !== false || !(Number(item.prazoDiasUteis) > 0);
+  return { ...item, prontaEntrega: pronta, prazoDiasUteis: pronta ? "" : String(item.prazoDiasUteis), observacao: item.observacao ?? "", chave: chaveNova(), quantidade: String(item.quantidade ?? 1), precoUnitario: precoEmTexto(item.precoUnitario), descontoPercentual: paraTexto(item.descontoPercentual ?? 0, 2), descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL", descontoValor: item.descontoTipo === "VALOR" ? precoEmTexto(item.descontoValor) : "" };
 }
 
 /** A linha da tela de volta aos numeros que o Salvar confere. */
@@ -38,6 +40,9 @@ export function itemParaSalvar(item) {
     descontoValor: item.descontoTipo === "VALOR" ? (doTexto(item.descontoValor) ?? 0) : 0,
     precoDeOrigem: item.precoDeOrigem ?? null,
     ...(!item.produtoId && item.fotoDoItem ? { fotoDoItem: item.fotoDoItem } : {}),
+    prontaEntrega: item.prontaEntrega !== false || !(Number(item.prazoDiasUteis) > 0),
+    prazoDiasUteis: item.prontaEntrega === false ? Number(item.prazoDiasUteis) || 0 : 0,
+    observacao: String(item.observacao ?? "").trim(),
   };
 }
 
@@ -64,9 +69,12 @@ const doProduto = (produto) => ({
   precoDeHoje: produto.preco,
   existe: true,
   noBling: produto.noBling,
+  prontaEntrega: true,
+  prazoDiasUteis: "",
+  observacao: "",
 });
 
-const linhaNova = () => ({ chave: chaveNova(), produtoId: null, sku: null, titulo: "", quantidade: "1", precoUnitario: "0,00", descontoPercentual: "0", descontoTipo: "PERCENTUAL", descontoValor: "", precoDeOrigem: null, foto: null, fotoDoItem: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
+const linhaNova = () => ({ chave: chaveNova(), produtoId: null, sku: null, titulo: "", quantidade: "1", precoUnitario: "0,00", descontoPercentual: "0", descontoTipo: "PERCENTUAL", descontoValor: "", precoDeOrigem: null, foto: null, fotoDoItem: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false, prontaEntrega: true, prazoDiasUteis: "", observacao: "" });
 
 // As mesmas caixas dos itens da proposta: o campo ocupa a celula inteira.
 const CELULA =
@@ -333,7 +341,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
     aoMudar(
       itens.map((item) =>
         item.chave === chave
-          ? { ...doProduto(produto), chave, quantidade: antigo.quantidade, ...(guardaPreco ? { precoUnitario: antigo.precoUnitario, descontoPercentual: antigo.descontoPercentual, descontoTipo: antigo.descontoTipo, descontoValor: antigo.descontoValor, precoDeOrigem: antigo.precoDeOrigem } : {}) }
+          ? { ...doProduto(produto), chave, quantidade: antigo.quantidade, prontaEntrega: antigo.prontaEntrega, prazoDiasUteis: antigo.prazoDiasUteis, observacao: antigo.observacao, comObservacao: antigo.comObservacao, ...(guardaPreco ? { precoUnitario: antigo.precoUnitario, descontoPercentual: antigo.descontoPercentual, descontoTipo: antigo.descontoTipo, descontoValor: antigo.descontoValor, precoDeOrigem: antigo.precoDeOrigem } : {}) }
           : item,
       ),
     );
@@ -341,7 +349,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
   // O nome digitado vira o item: sem produto, sem codigo, sem foto e sem estoque (o preco e a quantidade ficam).
   // A foto enviada para o item sem cadastro fica; a que vinha do produto trocado sai.
   const fotoLivre = (chave) => (itens.find((item) => item.chave === chave)?.fotoDoItem ? {} : { foto: null });
-  const nomeLivre = (chave, texto) => mudarItem(chave, { produtoId: null, sku: null, titulo: texto, ...fotoLivre(chave), localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
+  const nomeLivre = (chave, texto) => mudarItem(chave, { produtoId: null, sku: null, titulo: texto, ...fotoLivre(chave), localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false, prontaEntrega: true, prazoDiasUteis: "", observacao: "" });
 
   const th = "border-l border-borda px-2 py-2 text-left font-medium first:border-l-0";
   const td = "border-l border-borda px-2 py-2.5 first:border-l-0";
@@ -375,6 +383,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
               <col className="w-28" />
               <col className="w-[72px]" />
               <col className="w-28" />
+              <col className="w-[92px]" />
               <col className="w-11" />
             </colgroup>
             <thead className="bg-[#f7f9fb] text-xs text-suave">
@@ -389,8 +398,9 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                 <th className={`${th} whitespace-nowrap`}>Preço</th>
                 <th className={`${th} whitespace-nowrap`}>Desc.</th>
                 <th className={th}>Total</th>
+                <th className={th}>Prazo</th>
                 <th className={th}>
-                  <span className="sr-only">Remover</span>
+                  <span className="sr-only">Observação e remover</span>
                 </th>
               </tr>
             </thead>
@@ -427,6 +437,20 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                         <span role="alert" className="mt-1 block text-xs text-red-700">
                           {erro}
                         </span>
+                      )}
+                      {/* Observacao do item (pedido do dono em 24/12/2026): so no Rise; sai na venda, no PDF e no link. */}
+                      {(item.comObservacao || item.observacao) && (
+                        <textarea
+                          rows={2}
+                          maxLength={500}
+                          value={item.observacao}
+                          disabled={bloqueado}
+                          autoFocus={Boolean(item.comObservacao) && !item.observacao}
+                          placeholder="Observação deste item (aparece no PDF e no link, não vai ao Bling)"
+                          onChange={(evento) => mudarItem(item.chave, { observacao: evento.target.value })}
+                          aria-label={`Observação de ${nome}`}
+                          className={`${CELULA} mt-1.5 resize-y bg-amber-50/60 text-xs`}
+                        />
                       )}
                     </td>
                     <td className={`${td} pt-4 font-mono text-xs break-all`}>
@@ -491,7 +515,42 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                       />
                     </td>
                     <td className={`${td} pt-4 font-medium whitespace-nowrap tabular-nums`}>{moeda.format(totalDoItem(itemParaSalvar(item)))}</td>
+                    <td className={td}>
+                      {/* Prazo por item, como na proposta (24/12/2026): pronta entrega ou N dias uteis. */}
+                      <select
+                        value={item.prontaEntrega === false ? "dias" : "pronta"}
+                        disabled={bloqueado}
+                        onChange={(evento) => mudarItem(item.chave, evento.target.value === "dias" ? { prontaEntrega: false, prazoDiasUteis: item.prazoDiasUteis || "5" } : { prontaEntrega: true, prazoDiasUteis: "" })}
+                        aria-label={`Prazo de ${nome}`}
+                        className={`${CELULA} px-1 text-xs`}
+                      >
+                        <option value="pronta">Pronta</option>
+                        <option value="dias">Dias úteis</option>
+                      </select>
+                      {item.prontaEntrega === false && (
+                        <input
+                          inputMode="numeric"
+                          value={item.prazoDiasUteis}
+                          disabled={bloqueado}
+                          onChange={(evento) => mudarItem(item.chave, { prazoDiasUteis: soDigitos(evento.target.value, 3) })}
+                          aria-label={`Dias úteis de ${nome}`}
+                          className={`${CELULA} mt-1 tabular-nums`}
+                        />
+                      )}
+                    </td>
                     <td className={`${td} px-1 text-center`}>
+                      {!bloqueado && !emBranco(item) && (
+                        <button
+                          type="button"
+                          onClick={() => mudarItem(item.chave, { comObservacao: !(item.comObservacao || item.observacao), ...(item.comObservacao || item.observacao ? { observacao: "" } : {}) })}
+                          aria-label={item.comObservacao || item.observacao ? `Tirar a observação de ${nome}` : `Escrever observação de ${nome}`}
+                          aria-pressed={Boolean(item.comObservacao || item.observacao)}
+                          title={item.comObservacao || item.observacao ? "Tirar a observação do item" : "Observação do item"}
+                          className={`mb-0.5 rounded p-1.5 transition-colors hover:bg-amber-50 hover:text-amber-700 ${item.observacao ? "text-amber-600" : "text-suave"}`}
+                        >
+                          <MessageSquareText size={15} aria-hidden="true" />
+                        </button>
+                      )}
                       {!bloqueado && (
                         <button
                           type="button"

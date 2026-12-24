@@ -16,7 +16,7 @@ function useAbrirRascunho(criar) {
     iniciar(async () => {
       const resultado = await criar();
       if (resultado?.ok) router.push(`/pedidos/rascunhos/${resultado.numero}`);
-      else setErro(resultado?.erro ?? "Não foi possível criar o rascunho.");
+      else setErro(resultado?.erro ?? "Não foi possível abrir a venda.");
     });
   };
   return { abrir, erro, ocupado };

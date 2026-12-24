@@ -210,6 +210,13 @@ async function imprimir(envio) {
   return { url: String(dados.url) };
 }
 
+/** Varias etiquetas num link so (a fila da lista de Vendas, 24/12/2026): o mesmo pedido, com todos os ids. */
+async function imprimirVarias(envios) {
+  const dados = await chamarComErro(() => meLer("/api/v2/me/shipment/print", { mode: "public", orders: envios.map((envio) => envio.idNoProvedor) }));
+  if (!dados?.url) throw new ErroDoProvedor("RECUSADO", "O Melhor Envio não devolveu o link das etiquetas.");
+  return { url: String(dados.url) };
+}
+
 const LOTE_DO_RASTREIO = 100;
 
 /** Situacao de cada envio, em lotes. O id que o Melhor Envio nao devolve fica fora do mapa (a rotina nao mexe nele). */
@@ -257,6 +264,7 @@ export const melhorEnvio = {
   corpoDoCarrinho,
   comprar,
   imprimir,
+  imprimirVarias,
   rastrear,
   cancelar,
   gerarReverso: daFase3,

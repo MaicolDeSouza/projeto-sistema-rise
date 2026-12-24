@@ -11,6 +11,7 @@ import { conferirComMercadoPago, mercadoPagoParaTela } from "@/lib/pedidos/merca
 import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
+import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
@@ -468,7 +469,18 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
     e.push({ itens: { some: { OR: [{ quantidadeDoKit: 1, produto: { sku: { in: codigos } } }, { quantidadeDoKit: { gt: 1 }, codigoNaOrigem: { in: codigos } }, { produtoId: null, codigoNaOrigem: { in: codigos } }] } } });
   }
   if (Array.isArray(locais) && locais.length > 0) e.push({ itens: { some: { produto: { localizacao: { in: locais } } } } });
-  if (soComAviso) where.avisos = { isEmpty: false };
+  // "Só com aviso" tambem traz o que a coluna Canal pinta de vermelho com "!" (24/12/2026): a nota recusada pela Sefaz e
+  // o envio que nao chegou (nao entregue ou devolvido).
+  if (soComAviso) {
+    e.push({
+      OR: [
+        { avisos: { isEmpty: false } },
+        { statusDoEnvio: { in: ["NAO_ENTREGUE", "DEVOLVIDO"] } },
+        { nf: { path: ["status"], string_contains: "reje" } },
+        { nf: { path: ["status"], string_contains: "error" } },
+      ],
+    });
+  }
   // "Conferidas paradas" (Tarefa 7b): os ids que a conta de `conferencia/paradas.js` achou; ignora o periodo, como o
   // "Enviar hoje" (a venda parada ha 40 dias tem de aparecer). A busca e os outros filtros continuam valendo.
   if (Array.isArray(paradas)) where.id = { in: paradas };
@@ -581,7 +593,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       blingPedidoId: p.blingPedidoId,
       pedidosNoCarrinho: Array.isArray(p.pedidosDoCarrinho) ? p.pedidosDoCarrinho.length : 0,
       // O icone da nota na coluna Canal (24/12/2026): so a situacao e o numero, nunca a chave nem os links.
-      nf: p.nf ? { status: p.nf.status ?? null, numero: p.nf.numero ?? null } : null,
+      // `noBling` (24/12/2026): o endereco da nota no painel do Bling, para o "Cancelar NF" dos tres pontinhos.
+      nf: p.nf ? { status: p.nf.status ?? null, numero: p.nf.numero ?? null, noBling: linkDaNotaNoBling(p.nf) } : null,
       dataDaVenda: p.dataDaVenda,
       cliente: p.cliente ? { id: p.cliente.id, nome: p.cliente.nome, nivel: p.cliente.nivel } : null,
       nomeDoComprador: p.nomeDoComprador,
@@ -883,14 +896,43 @@ export async function lerPedidoDeVenda(id) {
             frete: true,
             freteDiluido: true,
             anexos: { orderBy: { criadoEm: "asc" }, select: { id: true, nomeOriginal: true, tipo: true, tamanho: true, criadoEm: true } },
+            // Prazo, observacao do item e garantia (24/12/2026): a venda de proposta mostra os da proposta.
+            garantia: true,
+            itens: { orderBy: { ordem: "asc" }, select: { produto: { select: { sku: true } }, prontaEntrega: true, prazoDiasUteis: true, observacao: true } },
           },
         })
       : null;
+  // O que so o Rise guarda da venda (24/12/2026, pedidos do dono): os anexos, o link publico e, da venda criada ou
+  // editada no Rise, o prazo e a observacao de cada item e a garantia (nada disso vai ao Bling). Vem do registro de
+  // trabalho que virou a venda (o mais recente salvo); a venda de proposta le da proposta; ML e LI nao tem.
+  const [anexos, doRise] = await Promise.all([
+    prisma.anexoDaVenda.findMany({ where: { pedidoId: p.id }, orderBy: { criadoEm: "asc" }, select: { id: true, grupo: true, nomeOriginal: true, tamanho: true, criadoEm: true } }),
+    prisma.rascunhoDeVenda.findFirst({
+      where: { blingPedidoId: { not: null }, desfeitoEm: null, OR: [{ pedidoId: p.id }, { editaPedidoId: p.id }] },
+      orderBy: { numero: "desc" },
+      select: { garantia: true, itens: true, ocCliente: true },
+    }),
+  ]);
+  const extras = doRise
+    ? (Array.isArray(doRise.itens) ? doRise.itens : []).map((item) => ({ sku: item.sku ?? null, prontaEntrega: item.prontaEntrega !== false, prazoDiasUteis: item.prazoDiasUteis ?? null, observacao: item.observacao ?? null }))
+    : (proposta?.itens ?? []).map((item) => ({ sku: item.produto?.sku ?? null, prontaEntrega: item.prontaEntrega, prazoDiasUteis: item.prazoDiasUteis, observacao: item.observacao }));
+  const temExtras = Boolean(doRise || proposta);
+  const itensDaTela = p.itens.map(itemParaTela).map((item, indice) => {
+    // Casa pelo codigo (o primeiro ainda nao usado) e, sem codigo, pela posicao da linha.
+    const achado = extras.findIndex((extra) => extra && (item.produto?.sku ? extra.sku === item.produto.sku : !extra.sku && extras.indexOf(extra) === indice));
+    const extra = achado >= 0 ? extras[achado] : null;
+    if (achado >= 0) extras[achado] = null;
+    return extra ? { ...item, prontaEntrega: extra.prontaEntrega, prazoDiasUteis: extra.prazoDiasUteis, observacaoDoItem: extra.observacao || null } : item;
+  });
   const freteNoPreco = proposta?.freteDiluido && numero(proposta.frete) > 0 ? { valor: numero(proposta.frete), proposta: proposta.numero } : null;
   return {
     ...p,
     freteNoPreco,
     proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
+    anexos,
+    garantia: (doRise ? doRise.garantia : proposta?.garantia) || null,
+    ocDoCliente: doRise?.ocCliente || proposta?.ocCliente || null,
+    temPrazoPorItem: temExtras,
     totalProdutos: numero(p.totalProdutos),
     desconto: numero(p.desconto),
     freteCobrado: numero(p.freteCobrado),
@@ -898,7 +940,7 @@ export async function lerPedidoDeVenda(id) {
     lucroEstimado: numero(p.lucroEstimado),
     lucroReal: numero(p.lucroReal),
     custoDoFreteManual: numero(p.custoDoFreteManual),
-    itens: p.itens.map(itemParaTela),
+    itens: itensDaTela,
     conferencia: await conferenciaParaTela(p.conferencia, p),
     doRise: p.itens.some((item) => item.anuncioId),
     // So servico (04/12/2026, pedido do dono): sem aba Envio, situacao Em aberto / Concluido.

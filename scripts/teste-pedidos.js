@@ -873,7 +873,8 @@ try {
     const deFora = await listarPedidosDeVenda({ busca: "ZZ-PED-103" });
     conferir("lista marca a venda de anuncio do Rise", [doRise.linhas[0]?.doRise, deFora.linhas[0]?.doRise], [true, false]);
     conferir("o pedido lido diz se a venda e de anuncio do Rise", (await lerPedidoDeVenda(a1.id)).doRise, true);
-    conferir("so com aviso", (await listarPedidosDeVenda({ busca: "ZZ-PED-10", soComAviso: true })).linhas.every((l) => l.avisos.length > 0), true);
+    conferir("so com aviso", (await listarPedidosDeVenda({ busca: "ZZ-PED-10", soComAviso: true })).linhas.every((l) => l.avisos.length > 0 || ["NAO_ENTREGUE", "DEVOLVIDO"].includes(l.statusDoEnvio) || /reje|error/i.test(String(l.nf?.status ?? ""))), true);
+    // Desde 24/12/2026 o filtro tambem traz o que a coluna Canal pinta de vermelho (nota recusada e envio que nao chegou).
     // O filtro das colunas Status e Envio (pedido do dono em 04/11/2026): as opcoes sao as que existem na lista filtrada.
     const opcoes = await opcoesDasColunas({ busca: "ZZ-PED-10" });
     conferir("opcoes das colunas: status e envio que existem, na ordem da tabela", [opcoes.status.includes("PAGO"), opcoes.status.includes("FINALIZADO"), opcoes.envio.length > 0], [true, false, true]);

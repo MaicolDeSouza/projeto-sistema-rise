@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 
-import { conferirConfirmacaoAcao, conferirEdicaoAcao, confirmarVendaAcao, desfazerEdicaoAcao, excluirRascunhoAcao, salvarEdicaoNoBlingAcao } from "@/app/pedidos/rascunhos/acoes";
+import { conferirConfirmacaoAcao, conferirEdicaoAcao, confirmarVendaAcao, desfazerEdicaoAcao, salvarEdicaoNoBlingAcao } from "@/app/pedidos/rascunhos/acoes";
 import { moeda } from "@/components/pedidos/formato";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
@@ -73,7 +73,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
       const resposta = await (edicao ? conferirEdicaoAcao : conferirConfirmacaoAcao)(numero);
       if (!vivo) return;
       if (resposta?.ok) setConferencia(resposta);
-      else setErro(resposta?.erro ?? "Não foi possível conferir o rascunho.");
+      else setErro(resposta?.erro ?? "Não foi possível conferir a venda.");
     })();
     return () => {
       vivo = false;
@@ -97,7 +97,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   return (
     <div className={FUNDO} {...propsDoFundo(enviando ? nada : aoFechar)}>
       <div role="dialog" aria-modal="true" aria-labelledby="titulo-confirmar-venda" className={`${JANELA} max-w-xl`}>
-        <Cabecalho id="titulo-confirmar-venda" titulo={edicao ? `Salvar a Venda ${conferencia?.resumo?.venda ?? ""} no Bling` : `Confirmar a venda do rascunho ${numero}`} aoFechar={enviando ? nada : aoFechar} />
+        <Cabecalho id="titulo-confirmar-venda" titulo={edicao ? `Salvar a Venda ${conferencia?.resumo?.venda ?? ""} no Bling` : "Confirmar a venda"} aoFechar={enviando ? nada : aoFechar} />
         <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
           {!conferencia && !erro && <p className="text-suave">Conferindo…</p>}
           {conferencia && (
@@ -109,7 +109,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
                 </p>
               ) : (
                 <p>
-                  Cria o pedido de venda no <strong>Bling</strong> para <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>. Depois disso o rascunho fecha e a venda aparece em Vendas.
+                  Cria o pedido de venda no <strong>Bling</strong> para <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>. Depois disso a venda aparece em Vendas.
                 </p>
               )}
               <ListaDeItens itens={conferencia.resumo.itens} />
@@ -154,41 +154,29 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   );
 }
 
-/** Excluir o rascunho: lista o que sai (cliente e itens) antes de apagar de vez. */
-export function JanelaExcluirRascunho({ numero, cliente, itens, aoExcluir, aoFechar, edicao = null }) {
-  const [erro, setErro] = useState(null);
-  const [apagando, setApagando] = useState(false);
-  useEsc(aoFechar);
-
-  async function excluir() {
-    setApagando(true);
-    const resultado = await excluirRascunhoAcao(numero);
-    setApagando(false);
-    if (resultado?.ok) aoExcluir();
-    else setErro(resultado?.erro ?? "Não foi possível excluir.");
-  }
-
+/**
+ * "Sair sem salvar?" (o pop-up padrao do Rise, pedido do dono em 24/12/2026 para a venda nova): so aparece com algo
+ * digitado. Continuar editando tem o foco; Esc e clicar fora tambem continuam. Sair apaga o que foi digitado.
+ */
+export function JanelaSairSemSalvar({ edicao = false, saindo = false, aoContinuar, aoSair }) {
+  useEsc(saindo ? nada : aoContinuar);
   return (
-    <div className={FUNDO} {...propsDoFundo(aoFechar)}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-excluir-rascunho" className={`${JANELA} max-w-lg`}>
-        <Cabecalho id="titulo-excluir-rascunho" titulo={edicao ? `Descartar a edição da Venda ${edicao.venda ?? ""}?` : `Excluir o rascunho ${numero}?`} aoFechar={aoFechar} />
-        <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
-          <p>
-            Cliente: <strong>{cliente ?? "(sem cliente)"}</strong>. {edicao ? "O que foi mudado nesta tela some de vez; a venda e o Bling ficam como estão." : "O rascunho some de vez; nenhuma venda e nada no Bling muda."}
+    <div className={FUNDO} {...propsDoFundo(saindo ? nada : aoContinuar)}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-sair-sem-salvar" aria-describedby="texto-sair-sem-salvar" className={`${JANELA} max-w-md`}>
+        <div className="px-5 pt-4 pb-1">
+          <h2 id="titulo-sair-sem-salvar" className="text-base font-semibold">
+            Sair sem salvar?
+          </h2>
+          <p id="texto-sair-sem-salvar" className="mt-1.5 text-sm text-suave">
+            {edicao ? "O que foi mudado nesta tela se perde; a venda e o Bling ficam como estão." : "Esta venda ainda não foi confirmada: o que foi digitado e anexado se perde."}
           </p>
-          <ListaDeItens itens={itens} />
-          {erro && (
-            <p role="alert" className="text-red-700">
-              {erro}
-            </p>
-          )}
         </div>
-        <div className="flex items-center justify-end gap-2 border-t border-borda px-5 py-3">
-          <button type="button" autoFocus onClick={aoFechar} className={SECUNDARIO}>
-            Cancelar
+        <div className="flex items-center justify-end gap-2 px-5 py-3">
+          <button type="button" autoFocus onClick={aoContinuar} disabled={saindo} className="rounded-md border border-borda px-3.5 py-2 text-sm font-medium transition-colors hover:bg-fundo disabled:opacity-50">
+            Continuar editando
           </button>
-          <button type="button" onClick={excluir} disabled={apagando} className="rounded-md bg-red-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50">
-            {edicao ? (apagando ? "Descartando…" : "Descartar edição") : apagando ? "Excluindo…" : "Excluir rascunho"}
+          <button type="button" onClick={aoSair} disabled={saindo} className="rounded-md bg-red-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50">
+            {saindo ? "Saindo…" : "Sair sem salvar"}
           </button>
         </div>
       </div>

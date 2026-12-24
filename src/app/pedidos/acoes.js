@@ -218,3 +218,20 @@ export async function salvarMetaMercadoLiderAcao(entrada) {
   if (negado) return negado;
   return protegendo(() => salvarMetaMercadoLider(entrada));
 }
+
+/**
+ * "Link público" e WhatsApp da barra da venda (24/12/2026): a chave e criada no 1o clique e nunca muda. Quem ve a venda
+ * pode mandar o pedido ao cliente dela (a pagina so tem o que ele ja sabe da propria compra).
+ */
+export async function linkPublicoDaVendaAcao(id) {
+  const negado = await negarSemAcesso("tela.pedidos", "ver");
+  if (negado) return negado;
+  if (typeof id !== "string" || !id || id.length > 60) return { ok: false, erro: "Venda inválida." };
+  try {
+    const { linkPublicoDaVenda } = await import("@/lib/pedidos/linkPublico");
+    return await linkPublicoDaVenda(id);
+  } catch (erro) {
+    console.error("[link público da venda]", erro);
+    return { ok: false, erro: "Não foi possível criar o link." };
+  }
+}

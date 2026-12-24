@@ -122,7 +122,7 @@ try {
     const corpo = montarCorpoDoPedido(regras.comoPropostaParaOBling(rascunho), { blingContatoId: "55", produtosNoBling: new Map([["a", "1"], ["b", "2"]]), hoje: "2026-12-23", formaId: 9 });
     conferir("corpo do Bling: itens, desconto, frete e OC", [corpo.itens.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), corpo.desconto, corpo.transporte, corpo.numeroPedidoCompra], [[["A", 3, 10, 10], ["B", 1, 19.9, 0]], { valor: 5, unidade: "REAL" }, { fretePorConta: 0, frete: 12.5 }, "OC-9"]);
     conferir("corpo do Bling: parcelas somam o total e vencem em 30 e 60 dias", [Math.round(corpo.parcelas.reduce((s, p) => s + p.valor * 100, 0)), corpo.parcelas.map((p) => p.dataVencimento)], [5440, ["2027-01-22", "2027-02-21"]]);
-    conferir("corpo do Bling: internas dizem que veio do rascunho", corpo.observacoesInternas.split("\n")[0], "Gerado pelo Rascunho 7 de venda do Rise.");
+    conferir("corpo do Bling: internas dizem que veio do rascunho", corpo.observacoesInternas.split("\n")[0], "Venda criada pelo Rise.");
     conferir("acesso novo existe", RECURSOS.some((r) => r.id === "acao.pedidos.editar"), true);
   }
 
@@ -390,6 +390,63 @@ try {
   const comCancelada = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoCancelada });
   const salvaCancelada = comCancelada.ok ? await salvarEdicaoNoBling(comCancelada.numero, { bling: falsoCancelada }) : comCancelada;
   conferir("Editar venda com nota CANCELADA no Bling: abre e salva", [comCancelada.ok, salvaCancelada.ok, puts(falsoCancelada)], [true, true, 1]);
+
+  // -------------------------------------------------------------------------
+  console.log("\nPDF do pedido de venda, filas de nota e etiqueta e Excluir venda (24/12/2026)");
+  const { conteudoDaVenda, pdfDaVenda } = await import("../src/lib/pedidos/documento.js");
+  const { lerPedidoDeVenda } = await import("../src/lib/pedidos/banco.js");
+  const { lerDadosDaEmpresa } = await import("../src/lib/compras/empresa.js");
+  const paraOPdf = await lerPedidoDeVenda(vendaDoBling.id);
+  const conteudo = conteudoDaVenda(paraOPdf, await lerDadosDaEmpresa());
+  conferir("documento: título, número da venda e a OC na faixa", [conteudo.cabecalho, conteudo.quadro.some((l) => String(l[1] ?? l.valor ?? "").includes(String(paraOPdf.numeroDaVenda))), JSON.stringify(conteudo.faixa).includes("OC do cliente")], ["PEDIDO DE VENDA", true, true]);
+  conferir("documento: nunca custo, lucro nem observações internas", /custo|lucro|Interna/i.test(JSON.stringify(conteudo)), false);
+  const pdf = await pdfDaVenda(paraOPdf);
+  conferir("PDF do pedido de venda sai", Buffer.from(pdf.bytes).subarray(0, 4).toString("latin1"), "%PDF");
+
+  const lote = await import("../src/lib/pedidos/lote.js");
+  const conferida = { situacao: "CONCLUIDA", embalagemId: "e1", comoVai: "TRANSPORTADORA" };
+  conferir("fila de notas: quem fica de fora e quem entra", [
+    lote.motivoForaDasNotas({ origem: "BLING", status: "CANCELADO" }),
+    /Já tem a nota fiscal 12/.test(lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO", nf: { status: "autorizada", numero: "12" } })),
+    /Mercado Livre/.test(lote.motivoForaDasNotas({ origem: "MERCADO_LIVRE", status: "PAGO" })),
+    /Loja Integrada/.test(lote.motivoForaDasNotas({ origem: "LOJA_INTEGRADA", status: "PAGO" })),
+    /não conferida/.test(lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO" })),
+    /Sem embalagem/.test(lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO", conferencia: { situacao: "CONCLUIDA" } })),
+    lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO", nf: { status: "cancelada", numero: "12" }, conferencia: conferida }),
+  ], ["Venda cancelada.", true, true, true, true, true, null]);
+  const comNotaOk = { origem: "BLING", status: "PAGO", nf: { status: "autorizada", numero: "12" }, conferencia: conferida };
+  conferir("fila de etiquetas: quem fica de fora e quem entra", [
+    /Só serviço/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, soServico: true })),
+    /etiqueta do ML/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, origem: "MERCADO_LIVRE" })),
+    lote.motivoForaDasEtiquetas(comNotaOk, { status: "A_POSTAR" }),
+    /Cliente retira/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, conferencia: { ...conferida, comoVai: "RETIRADA" } })),
+    /Sem nota fiscal/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, nf: null })),
+    lote.motivoForaDasEtiquetas(comNotaOk, { status: "RASCUNHO" }),
+  ], [true, true, "Já tem etiqueta.", true, true, null]);
+
+  const { motivoParaNaoExcluir } = await import("../src/lib/pedidos/excluirRegras.js");
+  conferir("excluir: venda de canal, com nota, conferida; nota cancelada libera", [
+    motivoParaNaoExcluir({ origem: "MERCADO_LIVRE", canal: "MERCADO_LIVRE" }),
+    /Loja Integrada/.test(motivoParaNaoExcluir({ origem: "BLING", canal: "LOJA_INTEGRADA" })),
+    /nota fiscal/.test(motivoParaNaoExcluir({ origem: "BLING", canal: "BLING", nf: { numero: "9", status: "autorizada" } })),
+    /conferida/.test(motivoParaNaoExcluir({ origem: "BLING", canal: "BLING", conferida: true })),
+    motivoParaNaoExcluir({ origem: "BLING", canal: "BLING", nf: { numero: "9", status: "cancelada" } }),
+  ], ["Venda do Mercado Livre não pode ser excluída.", true, true, true, null]);
+
+  const { excluirVenda, conferirExclusaoDaVenda } = await import("../src/lib/pedidos/excluir.js");
+  const apagados = (falso) => falso.chamadas.filter((c) => c.metodo === "DELETE").length;
+  const existe = async () => Boolean(await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { id: true } }));
+  await prisma.pedidoDeVenda.update({ where: { id: vendaDoBling.id }, data: { nf: { numero: "77", status: "autorizada" } } });
+  conferir("excluir com nota autorizada: recusa sem chamar o Bling", [/nota fiscal/.test((await conferirExclusaoDaVenda(vendaDoBling.id)).motivo ?? ""), (await excluirVenda(vendaDoBling.id, { bling: falsoE })).ok, apagados(falsoE)], [true, false, 0]);
+  await prisma.pedidoDeVenda.update({ where: { id: vendaDoBling.id }, data: { nf: { numero: "77", status: "cancelada" } } });
+  const falsoTravadoX = falsoDaEdicao({ codigosLiberados: ["OUTRO"] });
+  conferir("excluir com a trava por código: recusa, nada sai", [/bloqueada/i.test((await excluirVenda(vendaDoBling.id, { bling: falsoTravadoX })).erro ?? ""), apagados(falsoTravadoX), await existe()], [true, 0, true]);
+  const falso500X = falsoDaEdicao({ falhas: [{ metodo: "DELETE", caminho: `/pedidos/vendas/${ID}`, status: 500, mensagem: "Erro interno" }] });
+  conferir("Bling recusa a exclusão: a venda continua no Rise", [(await excluirVenda(vendaDoBling.id, { bling: falso500X })).ok, await existe()], [false, true]);
+  const falsoX = falsoDaEdicao();
+  const excluida = await excluirVenda(vendaDoBling.id, { bling: falsoX });
+  conferir("excluir: sai do Bling e do Rise, com os registros de edição", [excluida.ok, apagados(falsoX), await existe(), await prisma.rascunhoDeVenda.count({ where: { editaPedidoId: vendaDoBling.id } })], [true, 1, false, 0]);
+  conferir("excluir de novo: venda não encontrada", (await excluirVenda(vendaDoBling.id, { bling: falsoX })).erro, "Venda não encontrada.");
 } catch (erro) {
   falhas++;
   console.error("\nERRO NO TESTE:", erro);

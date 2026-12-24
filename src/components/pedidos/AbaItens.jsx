@@ -2,6 +2,7 @@ import { Package } from "lucide-react";
 
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { codigoVendido } from "@/lib/pedidos/codigo";
+import { textoDoPrazo } from "@/lib/propostas/regras";
 
 import CopiarCodigo from "./CopiarCodigo";
 import { moeda } from "./formato";
@@ -99,7 +100,11 @@ export default function AbaItens({ pedido }) {
                   <span className="mt-1 flex items-center gap-1.5 text-xs text-suave">
                     <IconeDoRise item={item} />
                     {item.produto && !(item.quantidadeDoKit > 1) && item.codigoNaOrigem && item.codigoNaOrigem !== item.produto.sku && <span title="Código no canal">({item.codigoNaOrigem})</span>}
+                    {/* O prazo do item (24/12/2026): so o que nao e pronta entrega; o geral fica no cartao Dados para a NF. */}
+                    {item.prontaEntrega === false && Number(item.prazoDiasUteis) > 0 && <span className="tabular-nums">Prazo: {textoDoPrazo(item)}</span>}
                   </span>
+                  {/* A observacao do item (24/12/2026): so no Rise; sai no PDF e no link da venda. */}
+                  {item.observacaoDoItem && <p className="mt-1.5 rounded border border-amber-200 bg-amber-50 px-2 py-1 text-xs whitespace-pre-line text-amber-900">{item.observacaoDoItem}</p>}
                 </td>
                 {/* O codigo VENDIDO (09/11/2026): no kit do ML, o do anuncio (910207_20), com o produto base na dica. Nao
                     abre o produto: seleciona-se e tem o botao Copiar. */}

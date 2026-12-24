@@ -136,7 +136,7 @@ function ItemDaVenda({ item, maisQuantos = 0 }) {
  * com `selecao` ({ marcadas, aoAlternar, aoAlternarTodas }), a 1a coluna traz o quadradinho nas vendas que podem ir na
  * folha; e a linha que traz `itens` (o filtro "Enviar hoje") mostra todos os produtos da venda, um por linha.
  */
-export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null, selecao = null }) {
+export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null, selecao = null, menuDaLinha = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -186,12 +186,12 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           tabela rola de lado e a Descricao guarda ~10rem. A coluna Venda (4.25rem) e o quadradinho (2rem) entraram em
           05/12/2026; para a lista nao rolar de lado em 1366 px com o menu aberto (1060 px), o Cliente cedeu 1rem e a Data
           0.5rem, e com o quadradinho a Descricao guarda 9rem. */}
-      <table className={`w-full table-fixed text-sm ${selecao ? "min-w-[64rem]" : "min-w-[62rem]"}`}>
+      <table className={`w-full table-fixed text-sm ${menuDaLinha ? "min-w-[65.75rem]" : selecao ? "min-w-[64rem]" : "min-w-[62rem]"}`}>
         <colgroup>
           {selecao && <col style={{ width: "2rem" }} />}
-          {/* Venda: o numero da venda no Rise, em negrito; a 1a coluna depois do quadradinho (24/12/2026). */}
-          <col style={{ width: "4.25rem" }} />
           <col style={{ width: "3.25rem" }} />
+          {/* Venda: o numero da venda no Rise, em negrito, logo depois da foto (pedido do dono em 24/12/2026). */}
+          <col style={{ width: "4.25rem" }} />
           {/* Cliente logo depois da foto (pedido do dono em 09/11/2026); fora da aba Pedidos do proprio cliente. */}
           {comCliente && <col style={{ width: "8rem" }} />}
           <col style={{ width: "2.75rem" }} />
@@ -205,7 +205,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           {/* Data em cima e hora embaixo (09/11/2026). */}
           <col style={{ width: "4rem" }} />
           {/* Canal: quatro icones (canal, nota, contas a receber e frete); a coluna Pedido saiu em 24/12/2026. */}
-          <col style={{ width: "6.75rem" }} />
+          {/* Com os tres pontinhos no fim (24/12/2026) a coluna ganha 1.75rem. */}
+          <col style={{ width: menuDaLinha ? "8.5rem" : "6.75rem" }} />
         </colgroup>
         <thead className="border-b border-borda bg-fundo text-left text-xs tracking-wide text-suave uppercase">
           {/* Divisoria entre as colunas (pedido do dono em 04/11/2026: pareciam todas juntas). */}
@@ -215,7 +216,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 <input
                   type="checkbox"
                   aria-label="Marcar todas"
-                  title={marcaveis === 0 ? "Nenhuma venda desta página pode ir na folha de separação" : todasMarcadas ? "Desmarcar todas" : "Marcar todas as vendas desta página que podem ir na folha de separação"}
+                  title={marcaveis === 0 ? "Nenhuma venda nesta página" : todasMarcadas ? "Desmarcar todas" : "Marcar todas as vendas desta página"}
                   checked={todasMarcadas}
                   disabled={marcaveis === 0}
                   ref={(caixa) => {
@@ -226,8 +227,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 />
               </th>
             )}
-            {cabecalho("venda", "Venda", "w-px whitespace-nowrap")}
             {fixo(<span className="sr-only">Foto</span>, "w-px")}
+            {cabecalho("venda", "Venda", "w-px whitespace-nowrap")}
             {comCliente && fixo("Cliente")}
             {fixo("Qtd.", "w-px whitespace-nowrap text-right")}
             {fixo("Descrição")}
@@ -294,7 +295,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                       <label className="-mx-1 -my-2 flex cursor-pointer items-center justify-center px-1 py-2">
                         <input
                           type="checkbox"
-                          aria-label={`Marcar a venda ${linha.numeroDaVenda} para a folha de separação`}
+                          aria-label={`Marcar a venda ${linha.numeroDaVenda}`}
                           checked={marcada}
                           onChange={() => selecao.aoAlternar(linha.id)}
                           className={quadradinho}
@@ -303,6 +304,17 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                     )}
                   </td>
                 )}
+                <td className={`px-2 py-2 ${itens ? "align-top" : ""}`}>
+                  {diversos ? (
+                    <FotosDaVenda itens={diversos} />
+                  ) : linha.item?.foto ? (
+                    <FotoComLupa src={linha.item.foto} alt={linha.item.titulo} className="h-9 w-9" />
+                  ) : (
+                    <span className="flex h-9 w-9 items-center justify-center rounded border border-borda bg-fundo text-suave">
+                      <Package size={15} aria-hidden="true" />
+                    </span>
+                  )}
+                </td>
                 <td className="truncate px-2 py-2 font-semibold tabular-nums" title={linha.numeroDaVenda ? `Venda ${linha.numeroDaVenda} no Rise (o número da folha de separação)` : undefined}>
                   <span className="block">{linha.numeroDaVenda ?? "—"}</span>
                   {/* Conferencia de vendas, entrega 1: a venda bipada e fechada na janela "Conferir vendas". */}
@@ -313,17 +325,6 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                     </span>
                   ) : (
                     linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>
-                  )}
-                </td>
-                <td className={`px-2 py-2 ${itens ? "align-top" : ""}`}>
-                  {diversos ? (
-                    <FotosDaVenda itens={diversos} />
-                  ) : linha.item?.foto ? (
-                    <FotoComLupa src={linha.item.foto} alt={linha.item.titulo} className="h-9 w-9" />
-                  ) : (
-                    <span className="flex h-9 w-9 items-center justify-center rounded border border-borda bg-fundo text-suave">
-                      <Package size={15} aria-hidden="true" />
-                    </span>
                   )}
                 </td>
                 {/* O cliente abre o pedido na aba Dados do cliente (pedido do dono em 09/11/2026). */}
@@ -418,7 +419,14 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   {horaDaVendaConhecida(linha) && <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>}
                 </td>
                 <td className="px-2 py-2">
-                  <IconesDaVenda linha={linha} />
+                  {menuDaLinha ? (
+                    <span className="flex items-center justify-between gap-1">
+                      <IconesDaVenda linha={linha} />
+                      {menuDaLinha(linha)}
+                    </span>
+                  ) : (
+                    <IconesDaVenda linha={linha} />
+                  )}
                 </td>
               </tr>
             );

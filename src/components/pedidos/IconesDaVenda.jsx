@@ -18,13 +18,16 @@ const COR_DO_ENVIO = {
   CANCELADO: SEM_COR,
 };
 
-/** A nota da venda em tres estados: lancada (verde), cancelada (o "x") e sem nota (sem cor). Pendente ou rejeitada ainda nao e nota. */
+/**
+ * A nota da venda: lancada (verde), cancelada (o "x"), com erro (vermelha com "!", a recusada pela Sefaz; pedido do dono
+ * em 24/12/2026) e sem nota (sem cor; a pendente ainda nao e nota).
+ */
 export function estadoDaNota(nf) {
   if (!nf) return { estado: "sem", texto: "Nota fiscal: sem nota" };
   const status = String(nf.status ?? "").toLowerCase();
   const numero = nf.numero ? ` ${nf.numero}` : "";
   if (/cancel/.test(status)) return { estado: "cancelada", texto: `Nota fiscal${numero}: cancelada` };
-  if (/reje|reject/.test(status)) return { estado: "sem", texto: `Nota fiscal${numero}: rejeitada` };
+  if (/reje|reject|error|erro|deneg/.test(status)) return { estado: "erro", texto: `Nota fiscal${numero}: recusada pela Sefaz` };
   if (/pend/.test(status)) return { estado: "sem", texto: `Nota fiscal${numero}: pendente` };
   return { estado: "lancada", texto: `Nota fiscal${numero}: lançada` };
 }
@@ -36,6 +39,15 @@ export function estadoDaNota(nf) {
  * nao lancada, vermelho = vencida; fica sem cor ate o Financeiro › Contas a receber existir. O do FRETE mostra o status do
  * envio pela cor. Cor = estado, e o texto do estado vai no `title` e no `aria-label` (padrao dos icones de Produtos).
  */
+const ENVIO_COM_ERRO = new Set(["NAO_ENTREGUE", "DEVOLVIDO"]);
+
+/** O "!" vermelho no canto do icone que deu erro (o selo dos icones de Produtos). */
+const Erro = () => (
+  <span aria-hidden="true" className="absolute -top-1.5 -right-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-red-600 text-[8px] leading-none font-bold text-white">
+    !
+  </span>
+);
+
 export default function IconesDaVenda({ linha }) {
   const noCanal = linkNoCanal(linha);
   const dicaDoCanal = [
@@ -67,14 +79,16 @@ export default function IconesDaVenda({ linha }) {
       ) : (
         canal
       )}
-      <span title={nota.texto} aria-label={nota.texto} role="img" className={`shrink-0 ${nota.estado === "lancada" ? "text-emerald-600" : nota.estado === "cancelada" ? "text-red-600" : SEM_COR}`}>
+      <span title={nota.texto} aria-label={nota.texto} role="img" className={`relative shrink-0 ${nota.estado === "lancada" ? "text-emerald-600" : nota.estado === "cancelada" || nota.estado === "erro" ? "text-red-600" : SEM_COR}`}>
         {nota.estado === "cancelada" ? <FileX2 size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
+        {nota.estado === "erro" && <Erro />}
       </span>
       <span title={dicaDasContas} aria-label={dicaDasContas} role="img" className={`shrink-0 ${SEM_COR}`}>
         <CircleDollarSign size={16} aria-hidden="true" />
       </span>
-      <span title={dicaDoFrete} aria-label={dicaDoFrete.replace(/\n/g, ". ")} role="img" className={`shrink-0 ${linha.soServico ? SEM_COR : (COR_DO_ENVIO[linha.statusDoEnvio] ?? SEM_COR)}`}>
+      <span title={dicaDoFrete} aria-label={dicaDoFrete.replace(/\n/g, ". ")} role="img" className={`relative shrink-0 ${linha.soServico ? SEM_COR : (COR_DO_ENVIO[linha.statusDoEnvio] ?? SEM_COR)}`}>
         <Truck size={16} aria-hidden="true" />
+        {!linha.soServico && ENVIO_COM_ERRO.has(linha.statusDoEnvio) && <Erro />}
       </span>
     </span>
   );
