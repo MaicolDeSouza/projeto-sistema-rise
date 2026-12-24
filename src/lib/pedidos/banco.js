@@ -580,6 +580,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       blingNumero: p.blingNumero,
       blingPedidoId: p.blingPedidoId,
       pedidosNoCarrinho: Array.isArray(p.pedidosDoCarrinho) ? p.pedidosDoCarrinho.length : 0,
+      // O icone da nota na coluna Canal (24/12/2026): so a situacao e o numero, nunca a chave nem os links.
+      nf: p.nf ? { status: p.nf.status ?? null, numero: p.nf.numero ?? null } : null,
       dataDaVenda: p.dataDaVenda,
       cliente: p.cliente ? { id: p.cliente.id, nome: p.cliente.nome, nivel: p.cliente.nivel } : null,
       nomeDoComprador: p.nomeDoComprador,

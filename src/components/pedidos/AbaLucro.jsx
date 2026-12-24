@@ -28,7 +28,8 @@ function dataDaDevolucao(pedido) {
 }
 
 /**
- * Aba Lucro: a estimativa (o que o editor mostrava no dia da venda) e o real (o que o canal informou), parcela a
+ * Desde 24/12/2026 nao e mais uma aba: abre dentro do cartao Totais da venda, pelo olho (`TotaisDaVenda`).
+ * A conta do lucro: a estimativa (o que o editor mostrava no dia da venda) e o real (o que o canal informou), parcela a
  * parcela, com a fonte de cada numero do real em cinza. Com divergencia, a parcela que mais pesou na diferenca fica em
  * ambar. Pedido devolvido no ML: a venda sai do balanco e so o frete de retorno fica, em vermelho, como prejuizo.
  */

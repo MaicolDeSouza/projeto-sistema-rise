@@ -5,8 +5,8 @@ import AbaEnvio from "./AbaEnvio";
 import AbaItens, { descontoDaLinha } from "./AbaItens";
 import AbaPagamento from "./AbaPagamento";
 import CartaoDoCliente from "./CartaoDoCliente";
-import { moeda } from "./formato";
 import ObservacoesDaVenda from "./ObservacoesDaVenda";
+import TotaisDaVenda from "./TotaisDaVenda";
 
 /** Um par rotulo/valor das abas do pedido; valor vazio nao desenha nada (regra 4: so o que tem dado). */
 export function Dado({ rotulo, children, className = "" }) {
@@ -54,10 +54,10 @@ export function totaisDaVenda(pedido) {
  * Aba "Geral" da venda pronta, com o desenho da venda nova (pedido do dono em 24/12/2026, Opcao 2: "deve se comportar
  * graficamente igual como se tivesse criando uma venda nova"): os mesmos cartoes na mesma ordem (Cliente, Itens, Totais,
  * Pagamento, Frete, Dados para a NF e Observacoes), so leitura. As abas "Pagamento" e "Envio" sairam: o conteudo delas
- * esta nos cartoes Pagamento e Frete. Cada cartao mostra so o que o canal da venda tem (regra 4); as taxas do canal
- * continuam so na aba Lucro. Ate ali (23/12/2026) a aba se chamava "Cliente e itens".
+ * esta nos cartoes Pagamento e Frete. Cada cartao mostra so o que o canal da venda tem (regra 4). A aba "Lucro" tambem
+ * saiu (24/12/2026): o lucro, a margem e as taxas do canal abrem pelo olho do cartao Totais (`TotaisDaVenda`). Ate ali (23/12/2026) a aba se chamava "Cliente e itens".
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar = false, podeEditarFrete = false, frete = null, podeCotarFrete = false }) {
+export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar = false, podeEditarFrete = false, frete = null, podeCotarFrete = false, veCusto = false, podeAceitar = false, abrirLucro = false }) {
   // Observacoes (05/12/2026): quem edita Vendas tem sempre a caixa; quem so le, o bloco so quando ha o que ler (regra 4).
   const temObservacoes = podeEditar || Boolean(pedido.observacaoDoCliente || pedido.observacoes);
   const totais = totaisDaVenda(pedido);
@@ -71,22 +71,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar 
           <AbaItens pedido={pedido} />
         </div>
       </SecaoDoAnuncio>
-      <SecaoDoAnuncio titulo="Totais" ajuda="Subtotal: os produtos pelo preço cheio. Desconto: o dos itens mais o geral. Frete: o cobrado do cliente.">
-        <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-          <dl className="grid max-w-80 grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 rounded-md border border-borda bg-fundo/50 px-3 py-2.5 text-sm tabular-nums">
-            <dt className="text-suave">Subtotal</dt>
-            <dd className="text-right">{moeda.format(totais.subtotal)}</dd>
-            <dt className="text-suave">Desconto</dt>
-            <dd className="text-right">− {moeda.format(totais.desconto)}</dd>
-            <dt className="text-suave">Frete</dt>
-            <dd className="text-right">{moeda.format(totais.frete)}</dd>
-          </dl>
-          <div className="flex min-w-48 flex-col justify-center self-stretch rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4 sm:text-right">
-            <p className="text-xs font-medium text-emerald-700">Total da venda</p>
-            <p className="text-2xl font-semibold tabular-nums text-emerald-800">{moeda.format(totais.total)}</p>
-          </div>
-        </div>
-      </SecaoDoAnuncio>
+      <TotaisDaVenda pedido={pedido} totais={totais} veCusto={veCusto} podeAceitar={podeAceitar} abrirLucro={abrirLucro} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <AbaPagamento pedido={pedido} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}

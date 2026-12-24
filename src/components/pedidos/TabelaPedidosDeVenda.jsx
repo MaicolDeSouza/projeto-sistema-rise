@@ -8,11 +8,11 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 
-import { abreviarPagamento, abrirNoCanal, dataCompleta, diaMes, hora, linhasDoMercadoPago, linkNoBling, linkNoCanal, moedaComSinal, moeda } from "./formato";
+import { abreviarPagamento, dataCompleta, diaMes, hora, linhasDoMercadoPago, moedaComSinal, moeda } from "./formato";
 import CopiarCodigo from "./CopiarCodigo";
 import { DescricaoDiversos, FotosDaVenda } from "./DiversosDaVenda";
 import FiltroDaColuna from "./FiltroDaColuna";
-import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
+import IconesDaVenda from "./IconesDaVenda";
 import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, situacaoDoPedido } from "./textos";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
@@ -117,15 +117,6 @@ function ItemDaVenda({ item, maisQuantos = 0 }) {
   );
 }
 
-// O numero do pedido e o "Bling N" abrem o pedido no sistema de origem, em outra aba (pedido do dono em 04/11/2026).
-const linkExterno = "rounded hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento";
-
-/** Os ultimos 6 digitos do pedido (o numero inteiro fica na dica); numero curto aparece inteiro. */
-const abreviarPedido = (numero) => {
-  const texto = String(numero ?? "");
-  return texto.length > 8 ? `…${texto.slice(-6)}` : texto;
-};
-
 /**
  * A lista de Vendas, na ordem do dono (04/11/2026): Foto, Qtd. ("2x"), Descrição, Código, Local, Total, Lucro, Status,
  * Data, Pedido (abreviado; abre o pedido no canal, e o "Bling N" no Bling) e Canal. Desde 08/11/2026 (pedido do dono,
@@ -137,6 +128,9 @@ const abreviarPedido = (numero) => {
  * 23/12/2026), e a linha INTEIRA abre o pedido (links, botoes e o quadradinho nao abrem). Ordenam: data, total, lucro e pedido (no banco, antes de paginar).
  *
  * `ordenavel={false}` deixa os cabecalhos parados e sem filtro (a aba Pedidos do cadastro do cliente).
+ *
+ * Desde 24/12/2026 (pedido do dono): a coluna Venda e a 1a depois do quadradinho, a coluna Pedido saiu (o numero do
+ * pedido fica na dica do icone do canal, que abre a venda no canal) e a coluna Canal traz quatro icones (`IconesDaVenda`).
  *
  * Folha de separacao (05/12/2026): a coluna Venda (o numero da venda no Rise, o das barras da folha) antes de Pedido;
  * com `selecao` ({ marcadas, aoAlternar, aoAlternarTodas }), a 1a coluna traz o quadradinho nas vendas que podem ir na
@@ -192,9 +186,11 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           tabela rola de lado e a Descricao guarda ~10rem. A coluna Venda (4.25rem) e o quadradinho (2rem) entraram em
           05/12/2026; para a lista nao rolar de lado em 1366 px com o menu aberto (1060 px), o Cliente cedeu 1rem e a Data
           0.5rem, e com o quadradinho a Descricao guarda 9rem. */}
-      <table className={`w-full table-fixed text-sm ${selecao ? "min-w-[66.25rem]" : "min-w-[66rem]"}`}>
+      <table className={`w-full table-fixed text-sm ${selecao ? "min-w-[64rem]" : "min-w-[62rem]"}`}>
         <colgroup>
           {selecao && <col style={{ width: "2rem" }} />}
+          {/* Venda: o numero da venda no Rise, em negrito; a 1a coluna depois do quadradinho (24/12/2026). */}
+          <col style={{ width: "4.25rem" }} />
           <col style={{ width: "3.25rem" }} />
           {/* Cliente logo depois da foto (pedido do dono em 09/11/2026); fora da aba Pedidos do proprio cliente. */}
           {comCliente && <col style={{ width: "8rem" }} />}
@@ -208,10 +204,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           <col style={{ width: "10.25rem" }} />
           {/* Data em cima e hora embaixo (09/11/2026). */}
           <col style={{ width: "4rem" }} />
-          {/* Venda: o numero da venda no Rise, em negrito; a largura e a do cabecalho com a seta de ordenar. */}
-          <col style={{ width: "4.25rem" }} />
-          <col style={{ width: "5.75rem" }} />
-          <col style={{ width: "3.25rem" }} />
+          {/* Canal: quatro icones (canal, nota, contas a receber e frete); a coluna Pedido saiu em 24/12/2026. */}
+          <col style={{ width: "6.75rem" }} />
         </colgroup>
         <thead className="border-b border-borda bg-fundo text-left text-xs tracking-wide text-suave uppercase">
           {/* Divisoria entre as colunas (pedido do dono em 04/11/2026: pareciam todas juntas). */}
@@ -232,6 +226,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 />
               </th>
             )}
+            {cabecalho("venda", "Venda", "w-px whitespace-nowrap")}
             {fixo(<span className="sr-only">Foto</span>, "w-px")}
             {comCliente && fixo("Cliente")}
             {fixo("Qtd.", "w-px whitespace-nowrap text-right")}
@@ -249,8 +244,6 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
               fixo("Status", "w-px whitespace-nowrap")
             )}
             {cabecalho("data", "Data", "w-px whitespace-nowrap")}
-            {cabecalho("venda", "Venda", "w-px whitespace-nowrap")}
-            {cabecalho("numero", "Pedido", "w-px whitespace-nowrap")}
             {fixo("Canal", "w-px")}
           </tr>
         </thead>
@@ -273,9 +266,6 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
               .filter(Boolean)
               .join("\n");
             const pagamento = abreviarPagamento(linha.pagamento);
-            const noCanal = linkNoCanal(linha);
-            const noBling = linha.origem !== "BLING" ? linkNoBling(linha) : null;
-            const parar = (evento) => evento.stopPropagation();
             // "Enviar hoje": todos os produtos da venda, um por linha, cada um com 2,5rem para a Qtd. ficar ao lado do seu.
             const itens = Array.isArray(linha.itens) && linha.itens.length > 1 ? linha.itens : null;
             const marcada = selecao?.marcadas.has(linha.id) ?? false;
@@ -313,6 +303,18 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                     )}
                   </td>
                 )}
+                <td className="truncate px-2 py-2 font-semibold tabular-nums" title={linha.numeroDaVenda ? `Venda ${linha.numeroDaVenda} no Rise (o número da folha de separação)` : undefined}>
+                  <span className="block">{linha.numeroDaVenda ?? "—"}</span>
+                  {/* Conferencia de vendas, entrega 1: a venda bipada e fechada na janela "Conferir vendas". */}
+                  {/* Conferida que parou no meio (Tarefa 7b): a etapa no lugar do selo, em ambar (pede acao). */}
+                  {linha.conferida && linha.etapaParada ? (
+                    <span className="block text-[11px] font-medium text-amber-700" title="Conferida, mas parou nesta etapa">
+                      {TEXTO_DA_ETAPA[linha.etapaParada] ?? "Parada"}
+                    </span>
+                  ) : (
+                    linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>
+                  )}
+                </td>
                 <td className={`px-2 py-2 ${itens ? "align-top" : ""}`}>
                   {diversos ? (
                     <FotosDaVenda itens={diversos} />
@@ -415,41 +417,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   {/* Pedido do Bling sem hora conhecida (o Bling so tem a data): sem a linha da hora. */}
                   {horaDaVendaConhecida(linha) && <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>}
                 </td>
-                <td className="truncate px-2 py-2 font-semibold tabular-nums" title={linha.numeroDaVenda ? `Venda ${linha.numeroDaVenda} no Rise (o número da folha de separação)` : undefined}>
-                  <span className="block">{linha.numeroDaVenda ?? "—"}</span>
-                  {/* Conferencia de vendas, entrega 1: a venda bipada e fechada na janela "Conferir vendas". */}
-                  {/* Conferida que parou no meio (Tarefa 7b): a etapa no lugar do selo, em ambar (pede acao). */}
-                  {linha.conferida && linha.etapaParada ? (
-                    <span className="block text-[11px] font-medium text-amber-700" title="Conferida, mas parou nesta etapa">
-                      {TEXTO_DA_ETAPA[linha.etapaParada] ?? "Parada"}
-                    </span>
-                  ) : (
-                    linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>
-                  )}
-                </td>
-                <td className="truncate px-2 py-2 text-left font-mono text-xs font-semibold">
-                  {noCanal ? (
-                    <a href={noCanal} target="_blank" rel="noreferrer" onClick={parar} title={`${abrirNoCanal(linha.origem)}: ${linha.numero}`} className={linkExterno}>
-                      {linha.origem === "MERCADO_LIVRE" && <span className="mr-1 font-sans font-semibold text-suave">ML</span>}
-                      {abreviarPedido(linha.numero)}
-                    </a>
-                  ) : (
-                    <span title={linha.numero}>{abreviarPedido(linha.numero)}</span>
-                  )}
-                  {/* Carrinho do ML (04/12/2026): uma venda com N pedidos do ML, um envio e uma etiqueta. */}
-                  {linha.pedidosNoCarrinho > 1 && (
-                    <span className="block font-sans text-[11px] font-medium text-acento" title={`Carrinho do Mercado Livre: ${linha.pedidosNoCarrinho} pedidos, um envio`}>
-                      Carrinho ({linha.pedidosNoCarrinho})
-                    </span>
-                  )}
-                  {noBling && (
-                    <a href={noBling} target="_blank" rel="noreferrer" onClick={parar} title="Abrir no Bling" className={`block font-sans text-[11px] font-normal text-suave ${linkExterno}`}>
-                      Bling {linha.blingNumero}
-                    </a>
-                  )}
-                </td>
                 <td className="px-2 py-2">
-                  <IconeDoCanalDoPedido canal={linha.canal} avisos={linha.avisos} doRise={linha.doRise} />
+                  <IconesDaVenda linha={linha} />
                 </td>
               </tr>
             );

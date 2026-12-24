@@ -91,16 +91,16 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
     <button
       type="button"
       onClick={() => setConferindo(true)}
-      className="inline-flex items-center gap-1.5 rounded-md border border-borda bg-superficie px-3 py-2 text-sm font-medium whitespace-nowrap text-texto transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
+      className="inline-flex items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 py-1 text-xs font-medium whitespace-nowrap text-texto transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
     >
-      <ScanBarcode size={15} aria-hidden="true" />
+      <ScanBarcode size={14} aria-hidden="true" />
       Conferir vendas
     </button>
   ) : null;
 
   return (
     <>
-      <FiltrosDePedidos {...filtros} acaoPrincipal={conferir || botao ? <>{conferir}{botao}</> : null} navegacao={navegacao} />
+      <FiltrosDePedidos {...filtros} conferir={conferir} acaoPrincipal={botao} navegacao={navegacao} />
       {conferindo && <JanelaConferencia aoFechar={() => setConferindo(false)} />}
 
       {aviso && (

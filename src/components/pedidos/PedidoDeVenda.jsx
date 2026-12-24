@@ -8,7 +8,6 @@ import Card from "@/components/ui/Card";
 import AbaAnexos from "./AbaAnexos";
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
-import AbaLucro from "./AbaLucro";
 import AbaNotaFiscal from "./AbaNotaFiscal";
 import AbaPecas from "./AbaPecas";
 import JanelaVincularCliente from "./JanelaVincularCliente";
@@ -20,7 +19,7 @@ const semErro = () => false;
 /**
  * A tela de um pedido de venda (spec 5.10): os avisos no topo, as abas lado a lado (todas montadas, so escondidas, no
  * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
- * Lucro so para quem ve custo.
+ * o lucro (so para quem ve custo) abre pelo olho do cartao Totais.
  */
 export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null }) {
   const [vinculando, setVinculando] = useState(false);
@@ -37,8 +36,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
     { id: "historico", rotulo: "Histórico" },
     // Os anexos da proposta de origem (30/11/2026): so no pedido que veio de uma proposta.
     pedido.proposta && { id: "anexos", rotulo: `Anexos (${pedido.proposta.anexos?.length ?? 0})` },
-    // Lucro por ultimo (pedido do dono em 04/11/2026).
-    veCusto && { id: "lucro", rotulo: "Lucro" },
+    // A aba "Lucro" saiu em 24/12/2026 (pedido do dono): o lucro abre pelo olho do cartao Totais, na aba Geral.
   ]
     .filter(Boolean)
     .map((item) =>
@@ -99,16 +97,14 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
             podeEditarFrete={pode.editarCustoDoFrete}
             frete={frete}
             podeCotarFrete={Boolean(pode.cotarFrete)}
+            veCusto={Boolean(veCusto)}
+            podeAceitar={Boolean(pode.aceitarDivergencia)}
+            abrirLucro={abaInicial === "lucro"}
           />
         </Painel>
         {mostrarPecas && (
           <Painel id="pecas" aba={aba}>
             <AbaPecas pecas={pedido.pecas} />
-          </Painel>
-        )}
-        {veCusto && (
-          <Painel id="lucro" aba={aba}>
-            <AbaLucro pedido={pedido} podeAceitar={Boolean(pode.aceitarDivergencia)} />
           </Painel>
         )}
         <Painel id="nf" aba={aba}>

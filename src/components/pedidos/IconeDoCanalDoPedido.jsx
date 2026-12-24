@@ -11,12 +11,13 @@ const LOGO = Object.fromEntries(CANAIS.map((canal) => [canal.id, canal]));
  * Produtos. O `title` lista os motivos, um por linha; o "!" fica vermelho para fraude e NF a cancelar. `doRise`: a venda
  * veio de um anuncio criado pelo Rise, e o "R" verde fica no canto superior esquerdo (pedido do dono em 04/11/2026).
  */
-export default function IconeDoCanalDoPedido({ canal, avisos = [], doRise = false }) {
+export default function IconeDoCanalDoPedido({ canal, avisos = [], doRise = false, dica = null }) {
   const dados = LOGO[canal];
   const motivos = textoDosAvisos(avisos);
   const grave = avisos.some((aviso) => AVISOS_GRAVES.has(aviso));
   const nome = dados?.nome ?? canal;
-  const titulo = [doRise ? `${nome}: venda de anúncio do Rise` : nome, motivos].filter(Boolean).join("\n");
+  // `dica` (24/12/2026): o que o clique no icone faz e o numero do pedido, na lista de Vendas.
+  const titulo = [doRise ? `${nome}: venda de anúncio do Rise` : nome, dica, motivos].filter(Boolean).join("\n");
   return (
     <span className="relative inline-flex h-[22px] w-[22px] shrink-0" title={titulo} aria-label={titulo.replace(/\n/g, ". ")}>
       {dados?.logo ? <Image src={dados.logo} alt="" width={22} height={22} className="rounded" /> : <span className="h-[22px] w-[22px] rounded bg-fundo" />}
