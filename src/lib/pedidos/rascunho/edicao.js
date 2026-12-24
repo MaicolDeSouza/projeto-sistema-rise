@@ -20,7 +20,8 @@ const texto = (valor) => {
 
 /** Situacoes do modulo Vendas do Bling (medidas em 23/12/2026). */
 const CANCELADO_NO_BLING = 12;
-const FRETE_NO_BLING = { CIF: 0, FOB: 1, RETIRA: 9 };
+// Frete gratis (24/12/2026): por conta do remetente e sem valor (os totais nao o somam).
+const FRETE_NO_BLING = { CIF: 0, FOB: 1, GRATIS: 0, RETIRA: 9 };
 const QUE_JA_SAIRAM = new Set(["ENVIADO", "ENTREGUE", "FINALIZADO", "DEVOLVIDO"]);
 const ENVIO_PARADO = new Set(["SEM_ENVIO", "A_POSTAR", "CANCELADO"]);
 
@@ -244,13 +245,15 @@ export function corpoDaEdicao(original, rascunho, { contatoId, produtosNoBling =
   corpo.itens = (rascunho.itens ?? []).map((item) => {
     const antes = item.idNoBling ? porId.get(String(item.idNoBling)) : null;
     const mesmo = antes && String(antes.codigo ?? "").toLowerCase() === String(item.sku ?? "").toLowerCase();
-    const edicao = { descricao: item.titulo, quantidade: Number(item.quantidade), valor: quatroCasas(item.precoUnitario), desconto: Number(item.descontoPercentual) || 0 };
+    // Desconto do item em R$ (24/12/2026): a linha vai cheia e os reais dela entram no desconto geral, logo abaixo (o
+    // Bling so guarda desconto de item em %).
+    const edicao = { descricao: item.titulo, quantidade: Number(item.quantidade), valor: quatroCasas(item.precoUnitario), desconto: item.descontoTipo === "VALOR" ? 0 : Number(item.descontoPercentual) || 0 };
     if (mesmo) return { ...itemOriginalParaOBling(antes, { comId: true }), ...edicao };
     // Item sem cadastro no Rise (23/12/2026): linha solta, sem produto (e sem codigo quando nao ha).
     if (!item.produtoId) return { ...(item.sku ? { codigo: item.sku } : {}), unidade: "UN", ...edicao };
     return { produto: { id: Number(produtosNoBling.get(item.produtoId)) }, codigo: item.sku, unidade: "UN", ...edicao };
   });
-  corpo.desconto = { valor: totais.desconto, unidade: "REAL" };
+  corpo.desconto = { valor: reais(centavos(totais.desconto) + centavos(totais.descontoEmReaisDosItens)), unidade: "REAL" };
   if (Object.keys(transporte).length) corpo.transporte = transporte;
   if (rascunho.ocCliente) corpo.numeroPedidoCompra = rascunho.ocCliente;
   if (rascunho.observacoesNf) corpo.observacoes = rascunho.observacoesNf;

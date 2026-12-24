@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { lerProposta } from "@/lib/propostas/banco";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
-import { diasDasParcelas, diferencaDasParcelasManuais, hojeEmSaoPaulo, inicioDosPrazos, itensComFreteDiluido, parcelasDoPagamento, prazoGeral, somarDiasUteis, textoDoPagamento, TEXTO_DO_FRETE } from "@/lib/propostas/regras";
+import { descontoDoItemEmReais, descontoEmReaisDosItens, diasDasParcelas, diferencaDasParcelasManuais, hojeEmSaoPaulo, inicioDosPrazos, itensComFreteDiluido, parcelasDoPagamento, prazoGeral, somarDiasUteis, textoDoPagamento, TEXTO_DO_FRETE } from "@/lib/propostas/regras";
 
 /**
  * A proposta APROVADA vira pedido de venda no Bling (spec 2026-11-12, extra B). O pedido volta sozinho para Vendas pela
@@ -17,8 +17,11 @@ import { diasDasParcelas, diferencaDasParcelasManuais, hojeEmSaoPaulo, inicioDos
  * condicao, forma casada pelo nome com as formas do Bling, soma igual ao total. O pagamento combinado continua nas internas.
  */
 
-/** fretePorConta do Bling: 0 remetente (CIF), 1 destinatario (FOB), 9 sem transporte (cliente retira). */
-const FRETE_NO_BLING = { CIF: 0, FOB: 1, RETIRA: 9 };
+/**
+ * fretePorConta do Bling: 0 remetente (CIF), 1 destinatario (FOB), 9 sem transporte (cliente retira). O Frete gratis
+ * (24/12/2026) e por conta do remetente e vai sem valor (os totais nao o somam).
+ */
+const FRETE_NO_BLING = { CIF: 0, FOB: 1, GRATIS: 0, RETIRA: 9 };
 
 const semAcento = (texto) =>
   String(texto ?? "")
@@ -87,6 +90,7 @@ export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling,
   const diluido = Boolean(proposta.freteDiluido) && proposta.fretePorConta === "CIF" && totais.frete > 0;
   const itensDoPedido = diluido ? itensComFreteDiluido(proposta.itens, totais.frete) : proposta.itens;
   const pagamento = textoDoPagamento(proposta);
+  const descontoNoBling = Math.round(((Number(totais.desconto) || 0) + descontoEmReaisDosItens(itensDoPedido)) * 100) / 100;
   const internas = [
     // O rascunho de venda (23/12/2026) usa este mesmo corpo e diz de onde veio (`origemDoTexto`).
     proposta.origemDoTexto ?? `Gerado pela Proposta ${proposta.numero} do Rise.`,
@@ -112,10 +116,11 @@ export function montarCorpoDoPedido(proposta, { blingContatoId, produtosNoBling,
       unidade: item.unidade,
       quantidade: Number(item.quantidade) * (Number(item.fator) || 1),
       valor: Math.round((Number(item.precoUnitario) / (Number(item.fator) || 1)) * 10_000) / 10_000,
-      // No Bling o desconto do item e percentual (o mesmo que a leitura dos pedidos usa).
-      desconto: item.descontoPercentual || 0,
+      // No Bling o desconto do item e percentual (o mesmo que a leitura dos pedidos usa). O desconto digitado em R$
+      // (24/12/2026) nao cabe em % de 2 casas sem errar centavos: a linha vai cheia e os reais dela entram no geral.
+      desconto: descontoDoItemEmReais(item) ? 0 : item.descontoPercentual || 0,
     })),
-    ...(totais.desconto > 0 ? { desconto: { valor: totais.desconto, unidade: "REAL" } } : {}),
+    ...(descontoNoBling > 0 ? { desconto: { valor: descontoNoBling, unidade: "REAL" } } : {}),
     ...(FRETE_NO_BLING[proposta.fretePorConta] !== undefined
       ? {
           transporte: {

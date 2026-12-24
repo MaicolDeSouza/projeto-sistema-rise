@@ -13,12 +13,12 @@ import { moeda } from "@/components/pedidos/formato";
 import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
 import CartaoPagamento from "@/components/propostas/CartaoPagamento";
 import { doTexto, soDecimal } from "@/components/propostas/formato";
+import { QuadroDosTotais } from "@/components/propostas/PecasDosTotais";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { pagamentoFoiEscolhido } from "@/lib/pedidos/rascunho/edicao";
-import { totaisDoRascunho } from "@/lib/pedidos/rascunho/regras";
-import { lerDesconto } from "@/lib/propostas/regras";
+import { totaisDoRascunho, totalDoItem } from "@/lib/pedidos/rascunho/regras";
 
 import ItensDoRascunho, { itemDaTela, itensParaSalvar, precoEmTexto } from "./ItensDoRascunho";
 import BuscaDoCliente from "./BuscaDoCliente";
@@ -37,7 +37,9 @@ function formularioDo(rascunho) {
   return {
     clienteId: rascunho.clienteId ?? null,
     itens: rascunho.itens.map(itemDaTela),
-    descontoGeral: precoEmTexto(rascunho.descontoGeral),
+    // Desconto geral em R$ ou % (24/12/2026): o campo mostra o numero do tipo escolhido.
+    descontoGeralTipo: rascunho.descontoGeralTipo === "PERCENTUAL" ? "PERCENTUAL" : "VALOR",
+    descontoGeral: rascunho.descontoGeralTipo === "PERCENTUAL" ? String(Number(rascunho.descontoGeralPercentual) || 0).replace(".", ",") : precoEmTexto(rascunho.descontoGeral),
     frete: precoEmTexto(rascunho.frete),
     fretePorConta: rascunho.fretePorConta ?? "A_COMBINAR",
     transportadoraId: "",
@@ -59,13 +61,14 @@ function formularioDo(rascunho) {
 /** O formulario no formato que o Salvar confere. */
 function entradaDo(formulario) {
   const itens = itensParaSalvar(formulario.itens);
-  // O desconto aceita "5%" enquanto e digitado (como na proposta): aqui ele ja vale em reais, sobre os produtos.
-  const lido = lerDesconto(formulario.descontoGeral);
-  const descontoGeral = "erro" in lido ? 0 : lido.tipo === "PERCENTUAL" ? Math.round(totaisDoRascunho({ itens }).produtos * lido.valor) / 100 : lido.valor;
+  // Em %, o servidor (e os totais) fazem a conta sobre os produtos ja com o desconto dos itens.
+  const emPercentual = formulario.descontoGeralTipo === "PERCENTUAL";
+  const digitado = doTexto(formulario.descontoGeral) ?? 0;
   return {
     ...formulario,
     itens,
-    descontoGeral,
+    descontoGeral: emPercentual ? 0 : digitado,
+    descontoGeralPercentual: emPercentual ? digitado : 0,
     frete: doTexto(formulario.frete) ?? 0,
     parcelas: Number(formulario.parcelas) || 1,
     entradaPercentual: doTexto(formulario.entradaPercentual) ?? 0,
@@ -161,7 +164,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
     if (salva) return setSimulacao({ ...salva, incompletos: 0 });
     const endereco = rascunho.cliente?.enderecos?.find((e) => e.tipo === "ENTREGA") ?? rascunho.cliente?.enderecos?.find((e) => e.tipo === "GERAL") ?? null;
     const linhas = itensParaSalvar(atual.current.itens);
-    const itens = linhas.filter((item) => item.produtoId).map((item) => ({ produtoId: item.produtoId, quantidade: item.quantidade, valorUnitario: item.precoUnitario * (1 - (item.descontoPercentual || 0) / 100) }));
+    const itens = linhas.filter((item) => item.produtoId).map((item) => ({ produtoId: item.produtoId, quantidade: item.quantidade, valorUnitario: item.quantidade ? totalDoItem(item) / item.quantidade : 0 }));
     const semCadastro = linhas.length - itens.length;
     const sugerido = itens.length ? await pacoteSugeridoAcao(itens).catch(() => null) : null;
     const completo = sugerido?.ok && sugerido.incompletos === 0 && semCadastro === 0;
@@ -336,42 +339,23 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             />
           )}
           <ItensDoRascunho numero={rascunho.numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
-          {/* Totais no molde da proposta (pedido do dono em 23/12/2026): o desconto geral a esquerda, com as linhas do
-              subtotal, e o total em destaque a direita. O desconto aceita "5%": vira o valor em reais ao sair do campo. */}
-          <SecaoDoAnuncio titulo="Totais" ajuda="Desconto geral: digite o valor em reais (50) ou em percentual (5%), que vira o valor em reais ao sair do campo. O frete soma no total só no CIF.">
+          {/* Totais (pedidos do dono em 23 e 24/12/2026): o desconto geral numa linha discreta, em R$ ou %, e a faixa com
+              Subtotal (preco cheio), Desconto (itens + geral) e Frete, sempre a vista; o total em destaque a direita. */}
+          <SecaoDoAnuncio titulo="Totais" ajuda="Subtotal: os produtos pelo preço cheio. Desconto: o dos itens mais o geral (o geral em % vale depois dos descontos dos itens e nunca sobre o frete). O frete soma no total só no CIF.">
             <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-              <div className="space-y-2 text-sm">
-                <label className="block max-w-40">
-                  <span className={ROTULO}>Desconto geral</span>
-                  <input
-                    id="desconto-geral-da-venda"
-                    inputMode="decimal"
-                    placeholder="0 ou 5%"
-                    {...campo("descontoGeral")}
-                    onChange={(evento) => mudar({ descontoGeral: evento.target.value.replace(/[^\d.,%]/g, "").slice(0, 14) })}
-                    onBlur={(evento) => {
-                      if (lerDesconto(evento.target.value).tipo === "PERCENTUAL") mudar({ descontoGeral: precoEmTexto(totais.desconto) });
-                    }}
-                    className={`${CAMPO} text-right tabular-nums`}
-                  />
-                </label>
-                <dl className="grid max-w-72 grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 tabular-nums">
-                  <dt className="text-suave">Subtotal</dt>
-                  <dd className="text-right">{moeda.format(totais.produtos)}</dd>
-                  {totais.desconto > 0 && (
-                    <>
-                      <dt className="text-suave">Desconto</dt>
-                      <dd className="text-right">− {moeda.format(totais.desconto)}</dd>
-                    </>
-                  )}
-                  {totais.frete > 0 && (
-                    <>
-                      <dt className="text-suave">Frete</dt>
-                      <dd className="text-right">{moeda.format(totais.frete)}</dd>
-                    </>
-                  )}
-                </dl>
-              </div>
+              <QuadroDosTotais
+                idDoCampo="desconto-geral-da-venda"
+                tipo={formulario.descontoGeralTipo}
+                valor={formulario.descontoGeral}
+                editar={!bloqueado}
+                aoMudarTipo={(tipo) => mudar({ descontoGeralTipo: tipo, descontoGeral: "" })}
+                aoMudarValor={(texto) => mudar({ descontoGeral: texto })}
+                linhas={[
+                  ["Subtotal", moeda.format(totais.bruto)],
+                  ["Desconto", `− ${moeda.format(totais.descontoTotal)}`],
+                  ["Frete", moeda.format(totais.frete)],
+                ]}
+              />
               <div className="flex min-w-48 flex-col justify-center self-stretch rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4 sm:text-right">
                 <p className="text-xs font-medium text-emerald-700">Total da venda</p>
                 <p className="text-2xl font-semibold tabular-nums text-emerald-800">{moeda.format(totais.total)}</p>
@@ -393,6 +377,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             semLista={Boolean(edicao) && !pagamentoFoiEscolhido(entradaDo(formulario))}
             semCondicao={edicao ? "Manter a do Bling" : "Sem condição da lista"}
             semForma={edicao ? "Manter a do Bling" : "Não informada"}
+            lancarContas
             ajuda={
               edicao
                 ? "Sem forma, sem condição, sem entrada e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo algum deles, elas são refeitas como a lista abaixo."
@@ -460,10 +445,16 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               </label>
             </div>
           </section>
-          <label>
-            <span className={ROTULO}>Observações internas</span>
-            <textarea rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
-          </label>
+          {/* Em cartao como os vizinhos (pedido do dono em 24/12/2026). */}
+          <section aria-label="Observações internas" className="rounded-lg border border-borda">
+            <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
+              <label htmlFor="observacoes-internas-da-venda">Observações internas</label>
+              <BolhaDeAjuda variante="inline" texto="Ficam no pedido, só para a loja: não saem na nota fiscal." />
+            </h3>
+            <div className="px-4 py-3.5">
+              <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+            </div>
+          </section>
         </div>
 
       </Card>

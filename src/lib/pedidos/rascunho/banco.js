@@ -112,7 +112,7 @@ export async function lerRascunho(numeroDoRascunho) {
   });
   // O pedido lido do Bling (`corpoAntes`) tem dado pessoal do contato e nunca sai daqui: quem salva le por `lerCorpoAntes`.
   const { corpoAntes, ...semCorpo } = rascunho;
-  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), frete: numero(rascunho.frete), entradaPercentual: numero(rascunho.entradaPercentual), entradaValor: numero(rascunho.entradaValor), parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null };
+  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), descontoGeralPercentual: numero(rascunho.descontoGeralPercentual) ?? 0, frete: numero(rascunho.frete), entradaPercentual: numero(rascunho.entradaPercentual), entradaValor: numero(rascunho.entradaValor), parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null };
   const edicao = rascunho.editaBlingId
     ? { pedidoId: rascunho.editaPedidoId, venda: rascunho.editaDaVenda, blingId: rascunho.editaBlingId, totalAntes: numero(corpoAntes?.total), salva: Boolean(rascunho.blingPedidoId), desfeitoEm: rascunho.desfeitoEm }
     : null;

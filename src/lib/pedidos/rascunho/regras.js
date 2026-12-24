@@ -9,9 +9,9 @@
  */
 
 import { cotacaoDoFreteValida } from "@/lib/propostas/esquema";
-import { conferirParcelasManuais, diferencaDasParcelasManuais } from "@/lib/propostas/regras";
+import { brutoDoItemEmCentavos, conferirParcelasManuais, descontoConferidoDoItem, descontoEmReaisDosItens, diferencaDasParcelasManuais, FRETES_COM_TRANSPORTE, totalDoItem as totalDoItemDaProposta } from "@/lib/propostas/regras";
 
-export const FRETES_DO_RASCUNHO = ["A_COMBINAR", "CIF", "FOB", "RETIRA"];
+export const FRETES_DO_RASCUNHO = ["A_COMBINAR", "CIF", "FOB", "GRATIS", "RETIRA"];
 export const MAXIMO_DE_PARCELAS = 12;
 export const MAXIMO_DE_ITENS = 200;
 
@@ -23,21 +23,40 @@ const texto = (valor, maximo) => {
   return aparado ? aparado.slice(0, maximo) : null;
 };
 
-/** O total da linha: quantidade x preco, menos o desconto % dela. */
+/** O total da linha: quantidade x preco, menos o desconto dela (em % ou em R$, a mesma conta da proposta). */
 export function totalDoItem(item) {
-  const cheio = (Number(item.quantidade) || 0) * (Number(item.precoUnitario) || 0);
-  return reais(Math.round(cheio * (1 - (Number(item.descontoPercentual) || 0) / 100) * 100));
+  return totalDoItemDaProposta(item);
+}
+
+/** O desconto geral em reais: o digitado, ou o percentual sobre os produtos JA com o desconto dos itens (24/12/2026). */
+export function descontoGeralEmReais({ itens = [], descontoGeral = 0, descontoGeralTipo = "VALOR", descontoGeralPercentual = 0 }) {
+  if (descontoGeralTipo !== "PERCENTUAL") return reais(Math.max(0, centavos(descontoGeral)));
+  const produtos = itens.reduce((soma, item) => soma + centavos(totalDoItem(item)), 0);
+  return reais(Math.round((produtos * Math.min(100, Math.max(0, Number(descontoGeralPercentual) || 0))) / 100));
 }
 
 /**
  * `produtos` ja vem com o desconto de cada linha (como na proposta); `desconto` e so o desconto geral, limitado aos
- * produtos; o frete so entra no total quando e por nossa conta e cobrado do cliente (CIF), igual a proposta.
+ * produtos; o frete so entra no total quando e por nossa conta e cobrado do cliente (CIF), igual a proposta (no FOB o
+ * cliente paga a transportadora; no Frete gratis a loja paga). Para a tela (24/12/2026): `bruto` e o preco cheio,
+ * `descontoDosItens` a soma dos descontos das linhas e `descontoTotal` = itens + geral.
  */
-export function totaisDoRascunho({ itens = [], descontoGeral = 0, frete = 0, fretePorConta = "A_COMBINAR" }) {
+export function totaisDoRascunho({ itens = [], descontoGeral = 0, descontoGeralTipo = "VALOR", descontoGeralPercentual = 0, frete = 0, fretePorConta = "A_COMBINAR" }) {
   const produtos = itens.reduce((soma, item) => soma + centavos(totalDoItem(item)), 0);
-  const desconto = Math.min(produtos, Math.max(0, centavos(descontoGeral)));
+  const bruto = itens.reduce((soma, item) => soma + brutoDoItemEmCentavos(item), 0);
+  const desconto = Math.min(produtos, centavos(descontoGeralEmReais({ itens, descontoGeral, descontoGeralTipo, descontoGeralPercentual })));
   const freteNoTotal = fretePorConta === "CIF" ? Math.max(0, centavos(frete)) : 0;
-  return { produtos: reais(produtos), desconto: reais(desconto), frete: reais(freteNoTotal), total: reais(Math.max(0, produtos - desconto + freteNoTotal)) };
+  const dosItens = Math.max(0, bruto - produtos);
+  return {
+    produtos: reais(produtos),
+    desconto: reais(desconto),
+    bruto: reais(bruto),
+    descontoDosItens: reais(dosItens),
+    descontoTotal: reais(dosItens + desconto),
+    descontoEmReaisDosItens: descontoEmReaisDosItens(itens),
+    frete: reais(freteNoTotal),
+    total: reais(Math.max(0, produtos - desconto + freteNoTotal)),
+  };
 }
 
 /**
@@ -55,6 +74,11 @@ export function validarRascunho(entrada = {}) {
     if (!Number.isInteger(quantidade) || quantidade < 1) erros.push({ linha, texto: "A quantidade precisa ser um número inteiro a partir de 1." });
     if (!Number.isFinite(precoUnitario) || precoUnitario < 0) erros.push({ linha, texto: "O valor unitário não pode ser negativo." });
     if (!Number.isFinite(descontoPercentual) || descontoPercentual < 0 || descontoPercentual > 100) erros.push({ linha, texto: "O desconto vai de 0 a 100%." });
+    // Desconto em R$ na linha (24/12/2026): nunca maior que a propria linha.
+    const emReais = item?.descontoTipo === "VALOR";
+    const descontoValor = emReais ? Number(item?.descontoValor ?? 0) : 0;
+    if (emReais && (!Number.isFinite(descontoValor) || descontoValor < 0)) erros.push({ linha, texto: "O desconto não pode ser negativo." });
+    else if (emReais && centavos(descontoValor) > brutoDoItemEmCentavos({ quantidade, precoUnitario })) erros.push({ linha, texto: "O desconto é maior que o total do item." });
     const titulo = texto(item?.titulo, 300);
     if (!titulo) erros.push({ linha, texto: "O item está sem descrição." });
     const origem = item?.precoDeOrigem;
@@ -66,13 +90,18 @@ export function validarRascunho(entrada = {}) {
       titulo,
       quantidade,
       precoUnitario: quatroCasas(precoUnitario),
-      descontoPercentual: Math.round(descontoPercentual * 100) / 100,
+      ...descontoConferidoDoItem({ quantidade, precoUnitario, descontoPercentual, descontoTipo: emReais ? "VALOR" : "PERCENTUAL", descontoValor }),
       precoDeOrigem: origem === null || origem === undefined || origem === "" || !Number.isFinite(Number(origem)) ? null : quatroCasas(origem),
       // Foto do item SEM cadastro (23/12/2026): so o nome gerado pelo Rise; com produto, a foto e a do cadastro.
       ...(!item?.produtoId && /^[0-9a-f]{32}\.jpg$/.test(item?.fotoDoItem ?? "") ? { fotoDoItem: item.fotoDoItem } : {}),
     };
   });
-  const descontoGeral = Number(entrada.descontoGeral ?? 0);
+  // O desconto geral em % (24/12/2026) vira reais aqui, sobre os produtos ja com o desconto dos itens; a coluna em
+  // reais continua sendo a que o resto do Rise le.
+  const descontoGeralTipo = entrada.descontoGeralTipo === "PERCENTUAL" ? "PERCENTUAL" : "VALOR";
+  const descontoGeralPercentual = descontoGeralTipo === "PERCENTUAL" ? Number(entrada.descontoGeralPercentual ?? 0) : 0;
+  if (!Number.isFinite(descontoGeralPercentual) || descontoGeralPercentual < 0 || descontoGeralPercentual > 100) erros.push({ linha: null, texto: "O desconto geral vai de 0 a 100%." });
+  const descontoGeral = descontoGeralTipo === "PERCENTUAL" ? (erros.length ? 0 : descontoGeralEmReais({ itens, descontoGeralTipo, descontoGeralPercentual })) : Number(entrada.descontoGeral ?? 0);
   const frete = Number(entrada.frete ?? 0);
   const parcelas = Number(entrada.parcelas ?? 1);
   const fretePorConta = FRETES_DO_RASCUNHO.includes(entrada.fretePorConta) ? entrada.fretePorConta : "A_COMBINAR";
@@ -85,7 +114,7 @@ export function validarRascunho(entrada = {}) {
   const entradaValor = entradaTipo === "VALOR" ? Number(entrada.entradaValor ?? 0) : 0;
   if (!Number.isFinite(entradaPercentual) || entradaPercentual < 0 || entradaPercentual > 100) erros.push({ linha: null, texto: "Entrada de 0 a 100%." });
   if (!Number.isFinite(entradaValor) || entradaValor < 0) erros.push({ linha: null, texto: "Entrada inválida." });
-  const comTransporte = fretePorConta === "CIF" || fretePorConta === "FOB";
+  const comTransporte = FRETES_COM_TRANSPORTE.includes(fretePorConta);
   if (entrada.cotacaoDoFrete && !cotacaoDoFreteValida(entrada.cotacaoDoFrete)) erros.push({ linha: null, texto: "Simulação de frete inválida." });
   const manuais = conferirParcelasManuais(entrada.parcelasManuais);
   if (manuais.erro) erros.push({ linha: null, texto: manuais.erro });
@@ -97,6 +126,8 @@ export function validarRascunho(entrada = {}) {
       clienteId: entrada.clienteId ? String(entrada.clienteId) : null,
       itens,
       descontoGeral: reais(centavos(descontoGeral)),
+      descontoGeralTipo,
+      descontoGeralPercentual: Math.round(descontoGeralPercentual * 100) / 100,
       frete: reais(centavos(frete)),
       fretePorConta,
       // Transportadora e simulacao so fazem sentido com transporte (CIF ou FOB). A simulacao fica guardada mesmo com
@@ -180,6 +211,8 @@ export function comoPropostaParaOBling(rascunho) {
       fator: 1,
       precoUnitario: item.precoUnitario,
       descontoPercentual: item.descontoPercentual || 0,
+      descontoTipo: item.descontoTipo ?? "PERCENTUAL",
+      descontoValor: item.descontoValor || 0,
       prontaEntrega: true,
     })),
     totais: { subtotal: totais.produtos, desconto: totais.desconto, frete: totais.frete, total: totais.total },

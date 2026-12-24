@@ -25,117 +25,105 @@ function IconeDoRise({ item }) {
   );
 }
 
+const TH = "border-l border-borda px-2 py-2 text-left font-medium first:border-l-0";
+const TD = "border-l border-borda px-2 py-2 align-top first:border-l-0";
+
+/** Quantos o cliente comprou na linha: no kit do ML, os KITS (09/11/2026); as unidades do kit ficam so na dica. */
+const vendidos = (item) => (item.quantidadeDoKit > 1 ? Math.round(item.quantidade / item.quantidadeDoKit) : Number(item.quantidade) || 0);
+
+/** O desconto em reais da linha: o preco cheio x o vendido, menos o que a linha somou. Diferenca de centavo nao conta. */
+export function descontoDaLinha(item) {
+  const desconto = Math.round((vendidos(item) * (Number(item.precoUnitario) || 0) - (Number(item.total) || 0)) * 100) / 100;
+  return desconto >= 0.01 ? desconto : 0;
+}
+
 /**
- * Aba Itens (desenho do dono em 04/11/2026): foto, nome com a localizacao no estoque embaixo, o codigo (abre o produto
- * no Rise em outra aba), Quantidade, Valor un. e Valor total, e o total do pedido logo abaixo (com o frete cobrado,
- * quando houver, para a conta fechar). Custo e comissao ficam na aba Lucro.
+ * Os itens da venda na tabela da proposta e da venda nova (pedido do dono em 24/12/2026: a venda pronta "deve se comportar
+ * graficamente igual como se tivesse criando uma venda nova"): Foto, Produto, Codigo, Local, Qtd., Preco, Desc. e Total,
+ * `table-fixed` com as colunas divididas por linhas. So leitura. Os totais moram no cartao Totais, logo abaixo. Ate ali
+ * (04/11/2026) eram 4 colunas com os totais no pe da tabela.
  */
 export default function AbaItens({ pedido }) {
   const itens = pedido.itens ?? [];
-  const frete = Number(pedido.freteCobrado ?? 0);
-  const desconto = Number(pedido.desconto ?? 0);
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead className="border-b border-borda text-left text-xs tracking-wide text-suave uppercase">
+    <div>
+      <table className="w-full table-fixed border-collapse text-sm">
+        <colgroup>
+          <col className="w-14" />
+          <col />
+          <col className="w-32" />
+          <col className="w-20" />
+          <col className="w-16" />
+          <col className="w-26" />
+          <col className="w-24" />
+          <col className="w-28" />
+        </colgroup>
+        <thead className="border-b border-borda bg-[#f7f9fb] text-xs text-suave">
           <tr>
-            <th className="px-5 py-2.5 font-medium">Produto</th>
-            <th className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">Quantidade</th>
-            <th className="w-px whitespace-nowrap px-3 py-2.5 text-right font-medium">Valor un.</th>
-            <th className="w-px whitespace-nowrap px-5 py-2.5 text-right font-medium">Valor total</th>
+            <th className={TH}>
+              <span className="sr-only">Foto</span>
+            </th>
+            <th className={TH}>Produto</th>
+            <th className={TH}>Código</th>
+            <th className={TH}>Local</th>
+            <th className={TH}>Qtd.</th>
+            <th className={TH}>Preço</th>
+            <th className={TH}>Desc.</th>
+            <th className={TH}>Total</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-borda">
-          {itens.map((item) => (
-            <tr key={item.id}>
-              <td className="max-w-0 px-5 py-2.5">
-                <span className="flex min-w-0 items-center gap-3">
+        <tbody>
+          {itens.map((item) => {
+            const codigo = codigoVendido({ sku: item.produto?.sku, codigoNaOrigem: item.codigoNaOrigem, quantidadeDoKit: item.quantidadeDoKit });
+            const desconto = descontoDaLinha(item);
+            return (
+              <tr key={item.id} className="border-b border-borda last:border-b-0">
+                <td className={TD}>
                   {item.produto?.foto ? (
-                    <FotoComLupa src={item.produto.foto} alt={item.titulo} className="h-10 w-10 shrink-0" />
+                    <FotoComLupa src={item.produto.foto} alt={item.titulo} className="h-10 w-10" />
                   ) : (
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded border border-borda bg-fundo text-suave">
+                    <span className="flex h-10 w-10 items-center justify-center rounded border border-borda bg-fundo text-suave">
                       <Package size={16} aria-hidden="true" />
                     </span>
                   )}
-                  <span className="min-w-0">
-                    {/* O nome tambem abre o produto em nova aba, como o codigo (pedido do dono em 04/11/2026). */}
-                    {item.produto ? (
-                      <a
-                        href={`/produtos/${item.produto.id}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Abrir o produto em nova aba"
-                        className="block truncate hover:text-acento hover:underline"
-                      >
-                        {item.titulo}
-                      </a>
-                    ) : (
-                      <span className="block truncate">{item.titulo}</span>
-                    )}
-                    {item.produto?.localizacao && (
-                      <span className="block text-xs text-suave" title="Localização no estoque">
-                        Local: <span className="font-mono font-medium text-texto">{item.produto.localizacao}</span>
-                      </span>
-                    )}
-                    {/* O codigo nao abre mais o produto (pedido do dono em 09/11/2026): so o nome abre; o codigo se seleciona e tem o botao Copiar. */}
-                    <span className="group mt-0.5 flex items-center gap-1 text-xs text-suave">
-                      <IconeDoRise item={item} />
-                      {/* O codigo VENDIDO (09/11/2026): no kit do ML, o do anuncio (910207_20), com o produto base na dica. */}
-                      <span
-                        className="ml-0.5 select-text font-mono"
-                        title={item.produto && item.quantidadeDoKit > 1 ? `Kit de ${item.quantidadeDoKit} do ${item.produto.sku}` : undefined}
-                      >
-                        {codigoVendido({ sku: item.produto?.sku, codigoNaOrigem: item.codigoNaOrigem, quantidadeDoKit: item.quantidadeDoKit }) ?? "sem código"}
-                      </span>
-                      {codigoVendido({ sku: item.produto?.sku, codigoNaOrigem: item.codigoNaOrigem, quantidadeDoKit: item.quantidadeDoKit }) && (
-                        <CopiarCodigo codigo={codigoVendido({ sku: item.produto?.sku, codigoNaOrigem: item.codigoNaOrigem, quantidadeDoKit: item.quantidadeDoKit })} />
-                      )}
-                      {item.produto && !(item.quantidadeDoKit > 1) && item.codigoNaOrigem && item.codigoNaOrigem !== item.produto.sku && <span title="Código no canal">({item.codigoNaOrigem})</span>}
-                    </span>
+                </td>
+                <td className={`${TD} min-w-0`}>
+                  {/* O nome abre o produto em nova aba (pedido do dono em 04/11/2026). */}
+                  {item.produto ? (
+                    <a href={`/produtos/${item.produto.id}`} target="_blank" rel="noreferrer" title="Abrir o produto em nova aba" className="block truncate hover:text-acento hover:underline">
+                      {item.titulo}
+                    </a>
+                  ) : (
+                    <span className="block truncate">{item.titulo}</span>
+                  )}
+                  <span className="mt-1 flex items-center gap-1.5 text-xs text-suave">
+                    <IconeDoRise item={item} />
+                    {item.produto && !(item.quantidadeDoKit > 1) && item.codigoNaOrigem && item.codigoNaOrigem !== item.produto.sku && <span title="Código no canal">({item.codigoNaOrigem})</span>}
                   </span>
-                </span>
-              </td>
-              {/* Em KITS vendidos (09/11/2026); as unidades do kit so na dica (o dono: o "20 un." embaixo deixava confuso). */}
-              <td className="px-3 py-2.5 text-right tabular-nums" title={item.quantidadeDoKit > 1 ? `Kit de ${item.quantidadeDoKit} unidades` : undefined}>
-                {item.quantidadeDoKit > 1 ? Math.round(item.quantidade / item.quantidadeDoKit) : item.quantidade}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">{moeda.format(item.precoUnitario ?? 0)}</td>
-              <td className="whitespace-nowrap px-5 py-2.5 text-right tabular-nums">{moeda.format(item.total ?? 0)}</td>
-            </tr>
-          ))}
+                </td>
+                {/* O codigo VENDIDO (09/11/2026): no kit do ML, o do anuncio (910207_20), com o produto base na dica. Nao
+                    abre o produto: seleciona-se e tem o botao Copiar. */}
+                <td className={`${TD} pt-3`}>
+                  <span className="group flex items-center gap-1 font-mono text-xs">
+                    <span className="min-w-0 break-all select-text" title={item.produto && item.quantidadeDoKit > 1 ? `Kit de ${item.quantidadeDoKit} do ${item.produto.sku}` : undefined}>
+                      {codigo ?? "—"}
+                    </span>
+                    {codigo && <CopiarCodigo codigo={codigo} />}
+                  </span>
+                </td>
+                <td className={`${TD} pt-3 font-mono text-xs`} title={item.produto?.localizacao ? "Localização no estoque" : undefined}>
+                  {item.produto?.localizacao ?? "—"}
+                </td>
+                <td className={`${TD} pt-3 tabular-nums`} title={item.quantidadeDoKit > 1 ? `Kit de ${item.quantidadeDoKit} unidades` : undefined}>
+                  {vendidos(item)}
+                </td>
+                <td className={`${TD} pt-3 whitespace-nowrap tabular-nums`}>{moeda.format(item.precoUnitario ?? 0)}</td>
+                <td className={`${TD} pt-3 whitespace-nowrap tabular-nums`}>{desconto > 0 ? `− ${moeda.format(desconto)}` : "—"}</td>
+                <td className={`${TD} pt-3 font-medium whitespace-nowrap tabular-nums`}>{moeda.format(item.total ?? 0)}</td>
+              </tr>
+            );
+          })}
         </tbody>
-        <tfoot className="border-t border-borda text-sm">
-          {(frete > 0 || desconto > 0) && (
-            <tr>
-              <td colSpan={3} className="px-3 pt-2.5 text-right text-suave">
-                Produtos
-              </td>
-              <td className="whitespace-nowrap px-5 pt-2.5 text-right tabular-nums">{moeda.format(pedido.totalProdutos ?? 0)}</td>
-            </tr>
-          )}
-          {desconto > 0 && (
-            <tr>
-              <td colSpan={3} className="px-3 pt-1 text-right text-suave">
-                Desconto
-              </td>
-              <td className="whitespace-nowrap px-5 pt-1 text-right tabular-nums">−{moeda.format(desconto)}</td>
-            </tr>
-          )}
-          {frete > 0 && (
-            <tr>
-              <td colSpan={3} className="px-3 pt-1 text-right text-suave">
-                Frete cobrado
-              </td>
-              <td className="whitespace-nowrap px-5 pt-1 text-right tabular-nums">{moeda.format(frete)}</td>
-            </tr>
-          )}
-          <tr className="font-semibold">
-            <td colSpan={3} className="px-3 py-3 text-right">
-              Valor total do pedido
-            </td>
-            <td className="whitespace-nowrap px-5 py-3 text-right text-base tabular-nums">{moeda.format(pedido.total ?? 0)}</td>
-          </tr>
-        </tfoot>
       </table>
       <PedidosDoCarrinho carrinho={pedido.carrinho} />
     </div>

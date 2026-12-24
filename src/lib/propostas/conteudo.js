@@ -1,5 +1,5 @@
 import { formatarTelefone } from "@/lib/telefone";
-import { TEXTO_DO_FRETE, dataBR, garantiaCurta, hojeEmSaoPaulo, itensComFreteDiluido, nomeDoItemParaOCliente, numeroDaProposta, prazoDaFaixa, textoDoFaturamentoMinimo, textoDoPagamento, textoDoPrazo, totalDoItem } from "@/lib/propostas/regras";
+import { TEXTO_DO_FRETE, dataBR, descontoDoItem, descontoDoItemEmReais, garantiaCurta, hojeEmSaoPaulo, itensComFreteDiluido, nomeDoItemParaOCliente, numeroDaProposta, prazoDaFaixa, textoDoFaturamentoMinimo, textoDoPagamento, textoDoPrazo, totalDoItem } from "@/lib/propostas/regras";
 import { formatoDeMoeda } from "@/lib/dinheiro";
 
 /**
@@ -181,6 +181,8 @@ function freteDoTotal(proposta, totais, diluido) {
     return totais.frete > 0 ? `CIF ${moeda.format(totais.frete)}` : "CIF (Grátis)";
   }
   if (proposta.fretePorConta === "FOB") return "FOB";
+  // Frete gratis (24/12/2026): a loja paga, nada soma no total.
+  if (proposta.fretePorConta === "GRATIS") return "Grátis";
   if (proposta.fretePorConta === "RETIRA") return "Cliente retira";
   return "A combinar";
 }
@@ -191,6 +193,7 @@ function freteDoTotal(proposta, totais, diluido) {
  * a transportadora, o valor e "Transporte: N dia(s)"). Retira e A combinar seguem com o texto deles.
  */
 function metodoDeEnvio(proposta) {
+  if (proposta.fretePorConta === "GRATIS") return ["Frete grátis", String(proposta.transportadoraNome ?? "").trim()].filter(Boolean).join("\n");
   if (!["CIF", "FOB"].includes(proposta.fretePorConta)) return TEXTO_DO_FRETE[proposta.fretePorConta] ?? "A combinar";
   // Sem transportadora, so "CIF"/"FOB" (melhoria 2 aprovada em 17/11/2026: "A combinar" embaixo parecia o frete a combinar).
   return [proposta.fretePorConta, String(proposta.transportadoraNome ?? "").trim()].filter(Boolean).join("\n");
@@ -202,7 +205,7 @@ function metodoDeEnvio(proposta) {
  */
 export function conteudoDaProposta(proposta, empresa) {
   const totais = proposta.totais;
-  const temDesconto = proposta.itens.some((item) => Number(item.descontoPercentual) > 0);
+  const temDesconto = proposta.itens.some((item) => Number(item.descontoPercentual) > 0 || descontoDoItem(item) > 0);
   // Marca / Modelo SO quando o padrao do cliente exige (SENAI). Regra do dono em 17/11/2026, na 2032 da FUNPEC: "Nao deve
   // aparecer marca e modelo no PDF nas propostas, apenas quando o cliente solicitar" (ate ali saia tambem quando algum item
   // tinha marca, e o item do Rise traz a marca do cadastro).
@@ -272,7 +275,8 @@ export function conteudoDaProposta(proposta, empresa) {
         qtde: quantidade(item.quantidade),
         un: item.unidade,
         preco: unitario.format(item.precoUnitario),
-        desconto: Number(item.descontoPercentual) > 0 ? `${String(Number(item.descontoPercentual)).replace(".", ",")}%` : "",
+        // Desconto digitado em R$ (24/12/2026) aparece em reais; em %, como sempre.
+        desconto: descontoDoItemEmReais(item) ? (descontoDoItem(item) > 0 ? moeda.format(descontoDoItem(item)) : "") : Number(item.descontoPercentual) > 0 ? `${String(Number(item.descontoPercentual)).replace(".", ",")}%` : "",
         total: moeda.format(totalDoItem(item)),
         prazo: textoDoPrazo(item),
       },

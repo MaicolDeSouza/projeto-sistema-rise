@@ -1,17 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import Card from "@/components/ui/Card";
 
 import AbaAnexos from "./AbaAnexos";
-import AbaEnvio from "./AbaEnvio";
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
 import AbaLucro from "./AbaLucro";
 import AbaNotaFiscal from "./AbaNotaFiscal";
-import AbaPagamento from "./AbaPagamento";
 import AbaPecas from "./AbaPecas";
 import JanelaVincularCliente from "./JanelaVincularCliente";
 import RodapeDoPedido from "./RodapeDoPedido";
@@ -30,13 +28,11 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
   const abas = [
-    // O cliente e os itens numa aba so, no molde da proposta (pedido do dono em 23/12/2026); a aba "Itens" saiu, e o
-    // link antigo `?aba=itens` cai aqui.
-    { id: "geral", rotulo: "Cliente e itens" },
-    { id: "pagamento", rotulo: "Pagamento" },
+    // "Geral", com o desenho da venda nova (pedido do dono em 24/12/2026): cliente, itens, totais, pagamento, frete,
+    // dados da NF e observacoes numa aba so. As abas "Itens" (23/12), "Pagamento" e "Envio" sairam; os links antigos
+    // `?aba=itens|pagamento|envio` caem aqui (o `envio` rola ate o cartao Frete).
+    { id: "geral", rotulo: "Geral" },
     mostrarPecas && { id: "pecas", rotulo: "Peças" },
-    // Servico nao tem envio (04/12/2026, pedido do dono): o pedido so de servico fica sem a aba.
-    !pedido.soServico && { id: "envio", rotulo: "Envio" },
     { id: "nf", rotulo: "Nota fiscal" },
     { id: "historico", rotulo: "Histórico" },
     // Os anexos da proposta de origem (30/11/2026): so no pedido que veio de uma proposta.
@@ -63,8 +59,12 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
           }
         : item,
     );
-  // Abre na aba do link (`?aba=envio`), quando ela existe neste pedido; senao, Cliente e itens.
+  // Abre na aba do link (`?aba=nf`), quando ela existe neste pedido; senao, Geral.
   const [aba, setAba] = useState(() => (abas.some((item) => item.id === abaInicial) ? abaInicial : "geral"));
+  // Os links de Envios e da conferencia (`?aba=envio`) apontavam para a aba que saiu: levam ao cartao Frete.
+  useEffect(() => {
+    if (abaInicial === "envio") document.getElementById("frete")?.scrollIntoView({ block: "start" });
+  }, [abaInicial]);
   const avisos = pedido.avisos ?? [];
 
   return (
@@ -91,19 +91,21 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
       <Card className="p-0">
         <BarraDeAbas abas={abas} aba={aba} aoMudar={setAba} comErro={semErro} />
         <Painel id="geral" aba={aba}>
-          <AbaGeral pedido={pedido} podeVincular={pode.vincularCliente} aoVincular={() => setVinculando(true)} podeEditar={Boolean(pode.editar)} />
-        </Painel>
-        <Painel id="pagamento" aba={aba}>
-          <AbaPagamento pedido={pedido} />
+          <AbaGeral
+            pedido={pedido}
+            podeVincular={pode.vincularCliente}
+            aoVincular={() => setVinculando(true)}
+            podeEditar={Boolean(pode.editar)}
+            podeEditarFrete={pode.editarCustoDoFrete}
+            frete={frete}
+            podeCotarFrete={Boolean(pode.cotarFrete)}
+          />
         </Painel>
         {mostrarPecas && (
           <Painel id="pecas" aba={aba}>
             <AbaPecas pecas={pedido.pecas} />
           </Painel>
         )}
-        <Painel id="envio" aba={aba}>
-          <AbaEnvio pedido={pedido} podeEditarFrete={pode.editarCustoDoFrete} frete={frete} podeCotarFrete={Boolean(pode.cotarFrete)} />
-        </Painel>
         {veCusto && (
           <Painel id="lucro" aba={aba}>
             <AbaLucro pedido={pedido} podeAceitar={Boolean(pode.aceitarDivergencia)} />

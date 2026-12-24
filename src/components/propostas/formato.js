@@ -50,6 +50,9 @@ export function itemDoFormulario(item) {
     fatorBase: Number(item.fator) > 0 ? Number(item.fator) : 1,
     precoUnitario: paraTexto(item.precoUnitario, 4),
     descontoPercentual: item.descontoPercentual ? paraTexto(item.descontoPercentual) : "",
+    // Desconto do item em R$ ou % (24/12/2026): o campo da tela mostra o do tipo escolhido.
+    descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
+    descontoValor: item.descontoTipo === "VALOR" && item.descontoValor ? paraTexto(item.descontoValor) : "",
     prontaEntrega: item.prontaEntrega ?? true,
     prazoDiasUteis: item.prazoDiasUteis ? String(item.prazoDiasUteis) : "",
     observacao: item.observacao ?? "",
@@ -119,6 +122,8 @@ export function itensEmNumero(itens) {
     quantidade: doTexto(item.quantidade) ?? 0,
     precoUnitario: doTexto(item.precoUnitario) ?? 0,
     descontoPercentual: doTexto(item.descontoPercentual) ?? 0,
+    descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
+    descontoValor: doTexto(item.descontoValor) ?? 0,
     custoUnitario: doTexto(item.custoUnitario),
     prontaEntrega: item.prontaEntrega,
     prazoDiasUteis: doTexto(item.prazoDiasUteis),

@@ -7,6 +7,7 @@ import { garantirClienteDaProposta } from "@/lib/propostas/cliente";
 import { conferirProposta, conferirSituacao } from "@/lib/propostas/esquema";
 import {
   camposAoLigarCliente,
+  FRETES_COM_TRANSPORTE,
   GARANTIA_PADRAO,
   PROXIMO_CONTATO_PADRAO_DIAS,
   VENDEDOR_PADRAO,
@@ -155,6 +156,8 @@ export function propostaParaTela(proposta, { hoje = hojeEmSaoPaulo() } = {}) {
     fator: numero(item.fator) ?? 1,
     precoUnitario: numero(item.precoUnitario),
     descontoPercentual: numero(item.descontoPercentual),
+    descontoTipo: item.descontoTipo ?? "PERCENTUAL",
+    descontoValor: numero(item.descontoValor) ?? 0,
     prontaEntrega: item.prontaEntrega,
     prazoDiasUteis: item.prazoDiasUteis,
     observacao: item.observacao,
@@ -421,6 +424,8 @@ export async function salvarProposta(numeroDaProposta, entrada, { manterCusto = 
           fator: item.fator,
           precoUnitario: item.precoUnitario,
           descontoPercentual: item.descontoPercentual,
+          descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
+          descontoValor: item.descontoTipo === "VALOR" ? item.descontoValor : 0,
           prontaEntrega: item.prontaEntrega,
           prazoDiasUteis: item.prazoDiasUteis,
           observacao: item.observacao,
@@ -447,13 +452,14 @@ export async function salvarProposta(numeroDaProposta, entrada, { manterCusto = 
         pagamentoTexto: dados.pagamentoTexto,
         fretePorConta: dados.fretePorConta,
         transportadoraId: transportadora?.id ?? null,
-        // A cadastrada pelo id; senao o nome digitado (so com transporte: CIF ou FOB).
+        // A cadastrada pelo id; senao o nome digitado (so com transporte: CIF, FOB ou Frete gratis).
         transportadoraNome: transportadora
           ? transportadora.nomeFantasia || transportadora.nome
-          : dados.fretePorConta === "CIF" || dados.fretePorConta === "FOB"
+          : FRETES_COM_TRANSPORTE.includes(dados.fretePorConta)
             ? dados.transportadoraNome
             : null,
-        frete: dados.fretePorConta === "CIF" || dados.fretePorConta === "FOB" ? dados.frete : 0,
+        // No Frete gratis (24/12/2026) o valor fica guardado como custo da loja; os totais nunca o somam.
+        frete: FRETES_COM_TRANSPORTE.includes(dados.fretePorConta) ? dados.frete : 0,
         freteDiluido: dados.freteDiluido,
         // Json nulo no Prisma e DbNull (null puro e recusado).
         cotacaoDoFrete: dados.cotacaoDoFrete ?? Prisma.DbNull,
@@ -594,7 +600,7 @@ export async function listarPropostas({ busca, situacoes = [], abertas = false, 
   const propostas = await prisma.propostaParaCliente.findMany({
     where,
     orderBy: { numero: "desc" },
-    include: { itens: { select: { quantidade: true, precoUnitario: true, descontoPercentual: true } } },
+    include: { itens: { select: { quantidade: true, precoUnitario: true, descontoPercentual: true, descontoTipo: true, descontoValor: true } } },
   });
   const linhas = propostas.map((p) => ({
     numero: p.numero,
@@ -602,7 +608,7 @@ export async function listarPropostas({ busca, situacoes = [], abertas = false, 
     provisorio: !p.clienteId,
     situacao: p.situacao,
     total: totaisDaProposta({
-      itens: p.itens.map((i) => ({ quantidade: numero(i.quantidade), precoUnitario: numero(i.precoUnitario), descontoPercentual: numero(i.descontoPercentual) })),
+      itens: p.itens.map((i) => ({ quantidade: numero(i.quantidade), precoUnitario: numero(i.precoUnitario), descontoPercentual: numero(i.descontoPercentual), descontoTipo: i.descontoTipo, descontoValor: numero(i.descontoValor) })),
       descontoTipo: p.descontoTipo,
       descontoValor: numero(p.descontoValor),
       fretePorConta: p.fretePorConta,

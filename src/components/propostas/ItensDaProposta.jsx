@@ -10,6 +10,7 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { UNIDADES_DA_PROPOSTA, UNIDADE_POR_EXTENSO, itensComFreteDiluido, markupDoItem, totalDoItem } from "@/lib/propostas/regras";
 import { doTexto, itemDoFormulario, moeda, moedaUnitaria, paraTexto, soDecimal, soDigitos } from "./formato";
+import { RealOuPercentual } from "./PecasDosTotais";
 
 // `celulaSolta`: sem o w-full, para a caixa que tem largura propria (fator, marca, modelo, custo, dias): as duas classes
 // de largura juntas brigam e a w-full vencia.
@@ -328,7 +329,7 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
   const precosComFrete =
     freteNosProdutos > 0
       ? itensComFreteDiluido(
-          itens.map((i) => ({ quantidade: doTexto(i.quantidade) ?? 0, precoUnitario: doTexto(i.precoUnitario) ?? 0, descontoPercentual: doTexto(i.descontoPercentual) ?? 0 })),
+          itens.map((i) => ({ quantidade: doTexto(i.quantidade) ?? 0, precoUnitario: doTexto(i.precoUnitario) ?? 0, descontoPercentual: doTexto(i.descontoPercentual) ?? 0, descontoTipo: i.descontoTipo, descontoValor: doTexto(i.descontoValor) ?? 0 })),
           freteNosProdutos,
         ).map((i) => i.precoUnitario)
       : null;
@@ -465,7 +466,7 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
               <col className="w-20" />
               <col className="w-[76px]" />
               <col className="w-26" />
-              <col className="w-[72px]" />
+              <col className="w-20" />
               <col className="w-26" />
               <col className="w-42" />
               {veCusto && <col className="w-26" />}
@@ -515,7 +516,7 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                 <th className={`${th} w-20`}>Qtd.</th>
                 <th className={`${th} w-[76px]`}>Un.</th>
                 <th className={`${th} w-26 whitespace-nowrap`}>Preço</th>
-                <th className={`${th} w-[72px] whitespace-nowrap`}>Desc. %</th>
+                <th className={`${th} w-20 whitespace-nowrap`}>Desc.</th>
                 <th className={`${th} w-26`}>Total</th>
                 <th className={`${th} w-42`}>Prazo</th>
                 {veCusto && <th className={`${th} w-26`}>Lucro</th>}
@@ -531,6 +532,8 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                   quantidade: doTexto(item.quantidade) ?? 0,
                   precoUnitario: doTexto(item.precoUnitario) ?? 0,
                   descontoPercentual: doTexto(item.descontoPercentual) ?? 0,
+                  descontoTipo: item.descontoTipo,
+                  descontoValor: doTexto(item.descontoValor) ?? 0,
                   custoUnitario: doTexto(item.custoUnitario),
                 };
                 const markup = markupDoItem(numeros);
@@ -778,15 +781,25 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                       )}
                     </td>
                     <td className={td}>
+                      {/* Desconto do item em R$ ou % (pedido do dono em 24/12/2026, "assim como tem na entrada em
+                          pagamentos"): em R$ o valor sai da linha inteira. Trocar o tipo comeca o campo vazio. */}
                       <input
                         inputMode="decimal"
-                        value={item.descontoPercentual}
+                        value={item.descontoTipo === "VALOR" ? item.descontoValor : item.descontoPercentual}
                         disabled={!editar}
-                        aria-label="Desconto em %"
+                        placeholder={item.descontoTipo === "VALOR" ? "0,00" : "0"}
+                        aria-label={item.descontoTipo === "VALOR" ? "Desconto em R$" : "Desconto em %"}
                         aria-invalid={Boolean(erro("descontoPercentual"))}
                         title={erro("descontoPercentual")}
-                        onChange={(e) => mudarItem(indice, "descontoPercentual", soDecimal(e.target.value))}
+                        onChange={(e) => mudarItem(indice, item.descontoTipo === "VALOR" ? "descontoValor" : "descontoPercentual", soDecimal(e.target.value))}
                         className={`${celula} tabular-nums`}
+                      />
+                      <RealOuPercentual
+                        className="mt-1"
+                        tipo={item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL"}
+                        editar={editar}
+                        rotulo="Desconto do item em"
+                        aoMudar={(tipo) => aoTrocar(itens.map((outro, i) => (i === indice ? { ...outro, descontoTipo: tipo, descontoValor: "", descontoPercentual: "" } : outro)))}
                       />
                     </td>
                     <td className={`${td} pt-4 font-medium tabular-nums`} title={precosComFrete ? "Total com o frete diluído" : undefined}>

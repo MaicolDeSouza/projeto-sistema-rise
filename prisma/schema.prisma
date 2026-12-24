@@ -3129,11 +3129,16 @@ model RascunhoDeVenda {
   clonadoDoPedidoId String?
   clonadoDaVenda    Int?
 
-  /// [{ produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem }], em unidades do produto.
+  /// [{ produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, descontoTipo, descontoValor,
+  /// precoDeOrigem }], em unidades do produto.
   itens         Json    @default("[]")
-  descontoGeral Decimal @default(0) @db.Decimal(12, 2)
+  /// Sempre em reais. Com `descontoGeralTipo` PERCENTUAL (24/12/2026) ele e recalculado no Salvar a partir do
+  /// `descontoGeralPercentual`, sobre os produtos ja com o desconto dos itens.
+  descontoGeral           Decimal @default(0) @db.Decimal(12, 2)
+  descontoGeralTipo       String  @default("VALOR")
+  descontoGeralPercentual Decimal @default(0) @db.Decimal(5, 2)
   frete         Decimal @default(0) @db.Decimal(12, 2)
-  /// A_COMBINAR | CIF | FOB | RETIRA (os mesmos textos da proposta).
+  /// A_COMBINAR | CIF | FOB | GRATIS | RETIRA (os mesmos textos da proposta).
   fretePorConta String  @default("A_COMBINAR")
 
   formaPagamento String?
@@ -3466,6 +3471,8 @@ enum FreteDaProposta {
   FOB
   RETIRA
   A_COMBINAR
+  /// Frete gratis (24/12/2026): a loja despacha e paga; o valor guardado e custo nosso e nao entra no total.
+  GRATIS
 }
 
 /// Uma proposta comercial. Mostrada como "Proposta 2026": a numeracao comeca em 2026 e segue 2027, 2028... sem prefixo
@@ -3616,6 +3623,10 @@ model ItemDaPropostaParaCliente {
   fator              Decimal @default(1) @db.Decimal(12, 4)
   precoUnitario      Decimal @default(0) @db.Decimal(12, 4)
   descontoPercentual Decimal @default(0) @db.Decimal(5, 2)
+  /// Desconto do item em % ou em R$ (24/12/2026). Em VALOR, `descontoValor` e o que sai da linha inteira e o
+  /// `descontoPercentual` guarda so o equivalente arredondado.
+  descontoTipo       TipoDeDesconto @default(PERCENTUAL)
+  descontoValor      Decimal        @default(0) @db.Decimal(12, 2)
 
   prontaEntrega  Boolean @default(true)
   prazoDiasUteis Int?

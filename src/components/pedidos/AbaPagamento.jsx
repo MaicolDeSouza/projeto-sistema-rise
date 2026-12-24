@@ -1,3 +1,5 @@
+import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
+
 import { abreviarPagamento, dataCompleta, moeda } from "./formato";
 
 const SITUACAO = {
@@ -28,14 +30,20 @@ function Campo({ rotulo, children }) {
 }
 
 /**
- * Aba Pagamento, no visual do cartao Pagamento da proposta (pedido do dono em 23/12/2026; ate ali era uma lista de
+ * Desde 24/12/2026 (pedido do dono) e o CARTAO Pagamento da aba Geral da venda: a aba "Pagamento" saiu.
+ * O texto de 23/12/2026: Aba Pagamento, no visual do cartao Pagamento da proposta (pedido do dono em 23/12/2026; ate ali era uma lista de
  * linhas que se repetia inteira a cada parcela): Condicao, Forma, Parcelas e Total lado a lado, a linha de resumo
  * embaixo e, com mais de um pagamento (as parcelas do Bling, ou dois meios no ML), uma tabela com uma linha por parcela.
  * So mostra o que o canal informou. Aqui e somente leitura: o pagamento vem do canal.
  */
 export default function AbaPagamento({ pedido }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
-  if (pagamentos.length === 0) return <p className="p-5 text-sm text-suave">O canal não informou o pagamento.</p>;
+  if (pagamentos.length === 0)
+    return (
+      <SecaoDoAnuncio titulo="Pagamento">
+        <p className="text-sm text-suave">O canal não informou o pagamento.</p>
+      </SecaoDoAnuncio>
+    );
 
   const total = pagamentos.reduce((soma, pg) => soma + valorDe(pg), 0);
   const formas = [...new Set(pagamentos.map((pg) => abreviarPagamento(pg) ?? "Pagamento"))];
@@ -62,10 +70,9 @@ export default function AbaPagamento({ pedido }) {
   };
 
   return (
-    <div className="p-4">
-      <section aria-label="Pagamento" className="max-w-4xl overflow-clip rounded-lg border border-borda">
-        <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Pagamento</h3>
-        <dl className="grid gap-x-8 gap-y-4 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-4">
+    <SecaoDoAnuncio titulo="Pagamento" ajuda="Somente leitura: o pagamento vem do canal da venda.">
+      <div className="-m-4">
+        <dl className="grid gap-x-8 gap-y-4 px-4 py-3.5 sm:grid-cols-2">
           <Campo rotulo="Condição">{condicao}</Campo>
           <Campo rotulo="Forma">
             {formas.join(" + ")}
@@ -115,7 +122,7 @@ export default function AbaPagamento({ pedido }) {
             </tbody>
           </table>
         )}
-      </section>
-    </div>
+      </div>
+    </SecaoDoAnuncio>
   );
 }

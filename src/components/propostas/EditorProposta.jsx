@@ -8,7 +8,7 @@ import { linkPublicoAcao, marcarEnviadaAcao, mudarSituacaoAcao, registrarContato
 import Pergunta from "@/components/compras/Pergunta";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { marcarTelaIniciada } from "@/components/mercados/NavegacaoDoTopo";
-import { MOTIVOS_DE_RECUSA, camposAoLigarCliente, dataBR, linhasDasExigencias, linkDoWhatsApp, mensagemDoWhatsApp, numeroDaProposta, pendenciasDoPdf, precisaContato } from "@/lib/propostas/regras";
+import { MOTIVOS_DE_RECUSA, camposAoLigarCliente, dataBR, linhasDasExigencias, linkDoWhatsApp, mensagemDoWhatsApp, numeroDaProposta, pendenciasDoPdf, precisaContato, totalDoItem } from "@/lib/propostas/regras";
 import { lerListaDaTela, pedirVoltaNaRolagem } from "@/lib/ultimaListaDaTela";
 import { CartaoCondicoesDaProposta, CartaoFrete, CartaoNotasEAnexos, CartaoPagamento, CartaoTotais } from "./BlocosDaProposta";
 import CartaoCliente, { campo, Rotulo } from "./CartaoCliente";
@@ -86,8 +86,9 @@ export default function EditorProposta({ propostaInicial, transportadoras, condi
       .filter((item) => item.produtoId)
       .map((item) => {
         const quantidade = (doTexto(item.quantidade) ?? 0) * (doTexto(item.fator) || 1);
-        const preco = (doTexto(item.precoUnitario) ?? 0) * (1 - (doTexto(item.descontoPercentual) ?? 0) / 100);
-        return { produtoId: item.produtoId, quantidade, valorUnitario: quantidade ? (preco * (doTexto(item.quantidade) ?? 0)) / quantidade : 0 };
+        // O total da linha ja com o desconto dela (em % ou em R$), dividido pelas unidades do produto.
+        const total = totalDoItem({ quantidade: doTexto(item.quantidade) ?? 0, precoUnitario: doTexto(item.precoUnitario) ?? 0, descontoPercentual: doTexto(item.descontoPercentual) ?? 0, descontoTipo: item.descontoTipo, descontoValor: doTexto(item.descontoValor) ?? 0 });
+        return { produtoId: item.produtoId, quantidade, valorUnitario: quantidade ? total / quantidade : 0 };
       });
     const sugerido = itens.length ? await pacoteSugeridoAcao(itens) : null;
     setCotacao({

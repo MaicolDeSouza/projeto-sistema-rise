@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { Check, ExternalLink } from "lucide-react";
 
 import { salvarCustoDoFreteManualAcao } from "@/app/pedidos/acoes";
+import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import EnvioDoPedido from "@/components/frete/EnvioDoPedido";
 import { quadroDoEnvio } from "@/lib/frete/regras";
 
@@ -100,7 +101,7 @@ function QuadroDaEtiqueta({ quadro }) {
         <Dado rotulo="Serviço">{quadro.servico}</Dado>
         <Dado rotulo="Rastreio" className="col-span-2">
           {quadro.rastreio ? (
-            <a href={quadro.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono hover:text-acento hover:underline">
+            <a href={quadro.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono break-all hover:text-acento hover:underline">
               {quadro.rastreio}
               <ExternalLink size={13} aria-hidden="true" />
             </a>
@@ -124,10 +125,11 @@ function QuadroDaEtiqueta({ quadro }) {
 }
 
 /**
- * Aba Envio: o tipo, o servico, o rastreio com link, o status com as datas e o custo do frete para o vendedor, com a
+ * Desde 24/12/2026 (pedido do dono) e o CARTAO Frete da aba Geral da venda: a aba "Envio" saiu, e o link antigo
+ * `?aba=envio` rola a tela ate ele (`id="frete"`). O conteudo e o de sempre: o tipo, o servico, o rastreio com link, o status com as datas e o custo do frete para o vendedor, com a
  * fonte em cinza ("estimativa, até postar"). No pedido do Bling o custo e digitado pelo operador.
  */
-export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCotarFrete = false }) {
+export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCotarFrete = false, className = "" }) {
   const envio = pedido.envio ?? {};
   const link = linkDoRastreio(pedido);
   const passos = PASSOS.filter(([chave]) => envio.historico?.[chave]);
@@ -138,7 +140,8 @@ export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCo
   const quadro = quadroDoEnvio(frete?.envio);
 
   return (
-    <div className="grid gap-x-10 gap-y-7 p-5 md:grid-cols-2">
+    <SecaoDoAnuncio titulo="Frete" className={className}>
+     <div id="frete" className="grid scroll-mt-24 gap-x-8 gap-y-6 sm:grid-cols-2">
       <Secao titulo="Envio">
         {quadro ? (
           <QuadroDaEtiqueta quadro={quadro} />
@@ -155,12 +158,12 @@ export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCo
               <Dado rotulo="Rastreio" className="col-span-2">
                 {envio.rastreio ? (
                   link ? (
-                    <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono hover:text-acento hover:underline">
+                    <a href={link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono break-all hover:text-acento hover:underline">
                       {envio.rastreio}
                       <ExternalLink size={13} aria-hidden="true" />
                     </a>
                   ) : (
-                    <span className="font-mono">{envio.rastreio}</span>
+                    <span className="font-mono break-all">{envio.rastreio}</span>
                   )
                 ) : null}
               </Dado>
@@ -251,6 +254,7 @@ export default function AbaEnvio({ pedido, podeEditarFrete, frete = null, podeCo
           temEmail={Boolean(frete.temEmail)}
         />
       )}
-    </div>
+     </div>
+    </SecaoDoAnuncio>
   );
 }

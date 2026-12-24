@@ -91,17 +91,26 @@ export const MOTIVOS_DE_RECUSA = {
 export const TEXTO_DO_FRETE = {
   CIF: "CIF (frete por nossa conta)",
   FOB: "FOB (frete por conta do cliente)",
+  GRATIS: "Frete grátis",
   RETIRA: "Cliente retira",
   A_COMBINAR: "A combinar",
 };
 
-/** Os botoes do frete na tela (pedido do dono em 17/11/2026: "deixar apenas CIF ou FOB (Cliente paga)"); o PDF segue com TEXTO_DO_FRETE. */
+/**
+ * Os botoes do frete na tela; o PDF segue com TEXTO_DO_FRETE. Em 24/12/2026 o dono pediu "retirar a escrita (cliente
+ * paga)" do FOB (que ele mesmo tinha pedido em 17/11/2026) e o botao "Frete gratis": a loja despacha e paga, o cliente nao
+ * e cobrado (o valor digitado ou simulado fica guardado como custo nosso e nunca entra no total).
+ */
 export const ROTULO_DO_FRETE = {
   CIF: "CIF",
-  FOB: "FOB (Cliente paga)",
+  FOB: "FOB",
+  GRATIS: "Frete grátis",
   RETIRA: "Cliente retira",
   A_COMBINAR: "A combinar",
 };
+
+/** Tipos de frete com transporte de verdade: transportadora, valor e simulacao fazem sentido. */
+export const FRETES_COM_TRANSPORTE = ["CIF", "FOB", "GRATIS"];
 
 export const FORMAS_DE_PAGAMENTO = ["PIX", "Boleto", "Cartão de crédito", "Transferência", "Dinheiro", "A combinar"];
 
@@ -185,24 +194,74 @@ export function validadePadrao(hoje = hojeEmSaoPaulo()) {
   return somarDias(hoje, VALIDADE_PADRAO_DIAS);
 }
 
-/** Total da linha: quantidade x unitario x (1 - desconto%). O unitario tem 4 casas: multiplica antes de arredondar. */
-export function totalDoItem({ quantidade, precoUnitario, descontoPercentual = 0 }) {
+/** O preco cheio da linha (quantidade x unitario), em centavos. O unitario tem 4 casas: multiplica antes de arredondar. */
+export function brutoDoItemEmCentavos({ quantidade, precoUnitario }) {
+  return Math.round((Number(quantidade) || 0) * (Number(precoUnitario) || 0) * 100);
+}
+
+/** O desconto do item foi digitado em reais? (24/12/2026: a coluna de desconto escolhe R$ ou %, como a Entrada.) */
+export const descontoDoItemEmReais = (item) => item?.descontoTipo === "VALOR";
+
+/**
+ * Total da linha. Desconto em %: quantidade x unitario x (1 - desconto%). Desconto em R$ (`descontoTipo: "VALOR"`,
+ * `descontoValor` = reais tirados da LINHA inteira, nunca mais que ela): o cheio menos o valor. O % guardado junto do
+ * desconto em reais e so o equivalente arredondado, para quem mostra; a conta usa o valor.
+ */
+export function totalDoItem(item) {
+  const { quantidade, precoUnitario, descontoPercentual = 0 } = item;
+  if (descontoDoItemEmReais(item)) {
+    const cheio = brutoDoItemEmCentavos(item);
+    return reais(cheio - Math.min(cheio, Math.max(0, centavos(item.descontoValor))));
+  }
   const bruto = (Number(quantidade) || 0) * (Number(precoUnitario) || 0);
   const desconto = Math.min(100, Math.max(0, Number(descontoPercentual) || 0));
   return reais(Math.round(bruto * (1 - desconto / 100) * 100));
 }
 
+/** Quanto a linha perdeu de desconto, em reais (cheio - total), seja ele em % ou em R$. */
+export function descontoDoItem(item) {
+  return reais(Math.max(0, brutoDoItemEmCentavos(item) - centavos(totalDoItem(item))));
+}
+
+/**
+ * Os campos de desconto de um item, conferidos: `{ descontoTipo, descontoValor, descontoPercentual }`. Em R$ o percentual
+ * e o equivalente (2 casas) e o valor para no cheio da linha; em % o valor fica 0.
+ */
+export function descontoConferidoDoItem(item) {
+  if (!descontoDoItemEmReais(item)) return { descontoTipo: "PERCENTUAL", descontoValor: 0, descontoPercentual: Math.round(Math.min(100, Math.max(0, Number(item?.descontoPercentual) || 0)) * 100) / 100 };
+  const cheio = brutoDoItemEmCentavos(item);
+  const valor = Math.min(cheio, Math.max(0, centavos(item.descontoValor)));
+  return { descontoTipo: "VALOR", descontoValor: reais(valor), descontoPercentual: cheio > 0 ? Math.round((valor / cheio) * 10_000) / 100 : 0 };
+}
+
+/**
+ * A soma, em reais, dos descontos de item digitados em R$. O Bling so guarda desconto de item em %, entao no pedido de
+ * venda esses reais vao somados ao desconto GERAL (o total fica exato; em % com 2 casas um desconto de R$3,00 numa linha
+ * grande viraria R$2,99).
+ */
+export function descontoEmReaisDosItens(itens = []) {
+  return reais(itens.reduce((soma, item) => soma + (descontoDoItemEmReais(item) ? centavos(descontoDoItem(item)) : 0), 0));
+}
+
 /**
  * Os totais da proposta. O frete so soma com CIF (no FOB o cliente paga direto a transportadora; Retira e A combinar
- * nao tem valor). O desconto geral incide sobre o subtotal; o total nunca fica negativo. Custo e lucro (com a margem) so
- * quando TODO item tem custo: com um item sem custo o lucro do total mentiria.
+ * nao tem valor; no Frete gratis a loja paga). O desconto geral incide sobre o subtotal; o total nunca fica negativo.
+ * Custo e lucro (com a margem) so quando TODO item tem custo: com um item sem custo o lucro do total mentiria.
+ *
+ * Para a tela (pedido do dono em 24/12/2026: "Em subtotal deve mostrar os precos de todos os produtos sem desconto, em
+ * desconto deve somar desconto aplicado em cada produto e desconto geral"): `bruto` e o preco cheio dos produtos,
+ * `descontoDosItens` a soma dos descontos das linhas e `descontoTotal` = itens + geral. `subtotal` e `desconto` continuam
+ * sendo os produtos ja com o desconto das linhas e so o desconto geral (o geral em % vale depois dos itens), que e o que
+ * o PDF, o pedido do Bling e as parcelas leem.
  */
 export function totaisDaProposta({ itens = [], descontoTipo = null, descontoValor = 0, fretePorConta = "A_COMBINAR", frete = 0, freteDiluido = false }) {
   let subtotal = 0;
+  let bruto = 0;
   let custo = 0;
   let todosComCusto = itens.length > 0;
   for (const item of itens) {
     subtotal += centavos(totalDoItem(item));
+    bruto += brutoDoItemEmCentavos(item);
     if (item.custoUnitario === null || item.custoUnitario === undefined || item.custoUnitario === "") todosComCusto = false;
     else custo += Math.round((Number(item.quantidade) || 0) * (Number(item.custoUnitario) || 0) * 100);
   }
@@ -222,6 +281,10 @@ export function totaisDaProposta({ itens = [], descontoTipo = null, descontoValo
   return {
     subtotal: reais(subtotal),
     desconto: reais(desconto),
+    bruto: reais(bruto),
+    descontoDosItens: reais(Math.max(0, bruto - subtotal)),
+    descontoTotal: reais(Math.max(0, bruto - subtotal) + desconto),
+    descontoEmReaisDosItens: descontoEmReaisDosItens(itens),
     frete: reais(freteNoTotal),
     total: reais(total),
     numeroDeItens: itens.length,
@@ -250,6 +313,13 @@ export function itensComFreteDiluido(itens = [], frete = 0) {
     if (!(totais[indice] > 0)) return item;
     const parte = indice === ultimo ? freteEmCentavos - distribuido : Math.round((freteEmCentavos * totais[indice]) / soma);
     distribuido += parte;
+    // Desconto em R$ na linha (24/12/2026): o valor continua sendo tirado depois, entao o preco novo e o que faz
+    // quantidade x preco - desconto dar o total com o frete.
+    if (descontoDoItemEmReais(item)) {
+      const quantidade = Number(item.quantidade) || 0;
+      if (!(quantidade > 0)) return item;
+      return { ...item, precoUnitario: Math.round((totais[indice] + parte + centavos(descontoDoItem(item))) / quantidade + Number.EPSILON) / 100 };
+    }
     const unidades = (Number(item.quantidade) || 0) * (1 - (Number(item.descontoPercentual) || 0) / 100);
     if (!(unidades > 0)) return item;
     // Em centavos (o dono, 17/11/2026, ao ver "c/ frete R$ 41,888"): o preco com frete e arredondado para o centavo, e o

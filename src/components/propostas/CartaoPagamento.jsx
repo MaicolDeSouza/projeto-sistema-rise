@@ -58,6 +58,7 @@ export default function CartaoPagamento({
   ajuda = "A condição vem da preferida do cliente. O texto livre vai no PDF depois do resumo.",
   semCondicao = "Sem condição da lista",
   semForma = "—",
+  lancarContas = false,
   children = null,
 }) {
   const hoje = hojeEmSaoPaulo();
@@ -257,6 +258,18 @@ export default function CartaoPagamento({
             </div>
           )}
           {erros.parcelasManuais && <span className="mt-1 block text-xs text-rose-600">{erros.parcelasManuais}</span>}
+        </div>
+      )}
+
+      {/* So na venda (pedido do dono em 24/12/2026): a chave que vai lancar uma conta a receber por parcela no Confirmar
+          venda. O Financeiro > Contas a receber ainda nao existe, entao ela nasce apagada e desligada, com o motivo;
+          quando o modulo chegar, ligada nao mostra frase, so o link "Contas a receber". */}
+      {lancarContas && (
+        <div className="mt-3 flex items-center gap-2 border-t border-borda pt-3 text-sm" title="Disponível com o Financeiro › Contas a receber">
+          <button type="button" role="switch" aria-checked={false} aria-label="Lançar contas a receber" disabled className="relative h-6 w-11 shrink-0 cursor-not-allowed rounded-full bg-slate-300 opacity-50">
+            <span className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm" />
+          </button>
+          <span className="text-suave">Lançar contas a receber</span>
         </div>
       )}
 

@@ -51,7 +51,19 @@ try {
       { produtoId: "b", sku: "B", titulo: "Peça B", quantidade: 1, precoUnitario: 19.9, descontoPercentual: 0 },
     ];
     conferir("total da linha com desconto", regras.totalDoItem(itens[0]), 27);
-    conferir("totais com frete CIF", regras.totaisDoRascunho({ itens, descontoGeral: 5, frete: 12.5, fretePorConta: "CIF" }), { produtos: 46.9, desconto: 5, frete: 12.5, total: 54.4 });
+    conferir("totais com frete CIF", regras.totaisDoRascunho({ itens, descontoGeral: 5, frete: 12.5, fretePorConta: "CIF" }), { produtos: 46.9, desconto: 5, bruto: 49.9, descontoDosItens: 3, descontoTotal: 8, descontoEmReaisDosItens: 0, frete: 12.5, total: 54.4 });
+    // Pedidos do dono em 24/12/2026: desconto do item em R$, desconto geral em % (depois dos itens) e Frete gratis.
+    const emReais = [{ produtoId: "a", sku: "A", titulo: "Peça A", quantidade: 1, precoUnitario: 38.9, descontoTipo: "VALOR", descontoValor: 3.89 }];
+    conferir("desconto do item em R$ sai da linha inteira", regras.totalDoItem({ quantidade: 3, precoUnitario: 10, descontoTipo: "VALOR", descontoValor: 4.5 }), 25.5);
+    conferir("esboço do dono: 5% geral depois do item, frete fora do desconto", regras.totaisDoRascunho({ itens: emReais, descontoGeralTipo: "PERCENTUAL", descontoGeralPercentual: 5, frete: 15, fretePorConta: "CIF" }), { produtos: 35.01, desconto: 1.75, bruto: 38.9, descontoDosItens: 3.89, descontoTotal: 5.64, descontoEmReaisDosItens: 3.89, frete: 15, total: 48.26 });
+    conferir("Frete grátis: o valor fica guardado e não entra no total", [regras.totaisDoRascunho({ itens: emReais, frete: 15, fretePorConta: "GRATIS" }).total, (({ frete, fretePorConta, transportadoraNome }) => [frete, fretePorConta, transportadoraNome])(regras.validarRascunho({ itens: emReais, parcelas: 1, frete: 15, fretePorConta: "GRATIS", transportadoraNome: "Correios" }).dados)], [35.01, [15, "GRATIS", "Correios"]]);
+    conferir("validação: o item em R$ guarda o % equivalente; em % o valor zera", regras.validarRascunho({ itens: [...emReais, { ...itens[0], descontoValor: 9 }], parcelas: 1 }).dados.itens.map((i) => [i.descontoTipo, i.descontoValor, i.descontoPercentual]), [["VALOR", 3.89, 10], ["PERCENTUAL", 0, 10]]);
+    conferir("validação: desconto geral em % vira reais", (({ descontoGeral, descontoGeralTipo, descontoGeralPercentual }) => [descontoGeral, descontoGeralTipo, descontoGeralPercentual])(regras.validarRascunho({ itens: emReais, parcelas: 1, descontoGeralTipo: "PERCENTUAL", descontoGeralPercentual: 5 }).dados), [1.75, "PERCENTUAL", 5]);
+    conferir("desconto em R$ maior que a linha recusado", regras.validarRascunho({ itens: [{ ...emReais[0], descontoValor: 40 }], parcelas: 1 }).erros?.map((e) => e.texto), ["O desconto é maior que o total do item."]);
+    {
+      const corpo = montarCorpoDoPedido(regras.comoPropostaParaOBling({ numero: 9, itens: emReais, descontoGeralTipo: "PERCENTUAL", descontoGeralPercentual: 5, descontoGeral: 1.75, frete: 15, fretePorConta: "GRATIS", parcelas: 1 }), { blingContatoId: 1, produtosNoBling: new Map([["a", "77"]]), hoje: "2026-12-24" });
+      conferir("no Bling: item em R$ vai cheio, os reais entram no desconto geral, frete grátis por conta do remetente sem valor", [corpo.itens.map((i) => [i.valor, i.desconto]), corpo.desconto?.valor, corpo.transporte?.fretePorConta, corpo.transporte?.frete ?? 0], [[[38.9, 0]], 5.64, 0, 0]);
+    }
     conferir("frete FOB não entra no total", regras.totaisDoRascunho({ itens, descontoGeral: 0, frete: 12.5, fretePorConta: "FOB" }).total, 46.9);
     conferir("desconto geral nunca passa dos produtos", regras.totaisDoRascunho({ itens, descontoGeral: 999 }).total, 0);
 
@@ -144,7 +156,7 @@ try {
   conferir("clone: cliente, origem, frete e observação", [lido.cliente?.nome, lido.clonadoDoPedidoId, lido.clonadoDaVenda, lido.frete, lido.fretePorConta, lido.observacoesInternas, lido.formaPagamento], ["ZZ RV Cliente", venda.id, venda.numeroDaVenda, 18, "CIF", "Cuidado com a caixa", null]);
   conferir("clone: item do produto com local, estoque e preço de hoje", (({ sku, quantidade, precoUnitario, localizacao, estoque, precoDeHoje, existe, noBling }) => [sku, quantidade, precoUnitario, localizacao, estoque, precoDeHoje, existe, noBling])(lido.itens[0]), ["ZZ-RV-A", 10, 10, "Z9", 7, 12, true, true]);
   conferir("clone: item sem produto abre marcado", [lido.itens[1].produtoId, lido.itens[1].existe, lido.itens[1].titulo], [null, false, "Item fora do Rise"]);
-  conferir("clone: total igual ao da venda", lido.totais, { produtos: 107.5, desconto: 0, frete: 18, total: 125.5 });
+  conferir("clone: total igual ao da venda", lido.totais, { produtos: 107.5, desconto: 0, bruto: 107.5, descontoDosItens: 0, descontoTotal: 0, descontoEmReaisDosItens: 0, frete: 18, total: 125.5 });
   conferir("clonar venda que não existe", (await banco.clonarVenda("nao-existe", { quem: "zz-rv" })).erro, "Venda não encontrada.");
 
   const entrada = {
@@ -157,7 +169,7 @@ try {
   };
   conferir("salvar", await banco.salvarRascunho(clone.numero, entrada), { ok: true });
   const salvo = await banco.lerRascunho(clone.numero);
-  conferir("reler igual ao salvo", [salvo.itens.map((i) => [i.sku, i.quantidade, i.precoUnitario, i.descontoPercentual, i.total]), salvo.totais, salvo.formaPagamento, salvo.condicaoNome, salvo.parcelas, salvo.ocCliente], [[["ZZ-RV-A", 4, 12, 0, 48], ["ZZ-RV-B", 1, 30, 10, 27]], { produtos: 75, desconto: 3, frete: 20, total: 92 }, "Boleto", "30/60 dias", 2, "OC-77"]);
+  conferir("reler igual ao salvo", [salvo.itens.map((i) => [i.sku, i.quantidade, i.precoUnitario, i.descontoPercentual, i.total]), salvo.totais, salvo.formaPagamento, salvo.condicaoNome, salvo.parcelas, salvo.ocCliente], [[["ZZ-RV-A", 4, 12, 0, 48], ["ZZ-RV-B", 1, 30, 10, 27]], { produtos: 75, desconto: 3, bruto: 78, descontoDosItens: 3, descontoTotal: 6, descontoEmReaisDosItens: 0, frete: 20, total: 92 }, "Boleto", "30/60 dias", 2, "OC-77"]);
   conferir("salvar com erro aponta a linha e não grava", [(await banco.salvarRascunho(clone.numero, { ...entrada, itens: [entrada.itens[0], { ...entrada.itens[1], quantidade: 0 }] })).erros?.[0]?.linha, (await banco.lerRascunho(clone.numero)).itens[1].quantidade], [1, 1]);
   conferir("salvar com cliente que não existe", (await banco.salvarRascunho(clone.numero, { ...entrada, clienteId: "nao-existe" })).erro, "Cliente não encontrado.");
 

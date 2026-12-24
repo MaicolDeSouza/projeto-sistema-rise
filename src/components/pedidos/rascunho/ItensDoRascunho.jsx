@@ -8,6 +8,7 @@ import { buscarProdutosDoRascunhoAcao, enviarFotoDoItemAcao } from "@/app/pedido
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { moeda } from "@/components/pedidos/formato";
 import { doTexto, paraTexto, soDecimal, soDigitos } from "@/components/propostas/formato";
+import { RealOuPercentual } from "@/components/propostas/PecasDosTotais";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { totalDoItem } from "@/lib/pedidos/rascunho/regras";
 
@@ -19,7 +20,7 @@ const chaveNova = () => `item-${++proximaChave}`;
 
 /** O item do banco (numeros) como linha da tela: os campos digitaveis viram texto, com virgula. */
 export function itemDaTela(item) {
-  return { ...item, chave: chaveNova(), quantidade: String(item.quantidade ?? 1), precoUnitario: precoEmTexto(item.precoUnitario), descontoPercentual: paraTexto(item.descontoPercentual ?? 0, 2) };
+  return { ...item, chave: chaveNova(), quantidade: String(item.quantidade ?? 1), precoUnitario: precoEmTexto(item.precoUnitario), descontoPercentual: paraTexto(item.descontoPercentual ?? 0, 2), descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL", descontoValor: item.descontoTipo === "VALOR" ? precoEmTexto(item.descontoValor) : "" };
 }
 
 /** A linha da tela de volta aos numeros que o Salvar confere. */
@@ -32,6 +33,9 @@ export function itemParaSalvar(item) {
     quantidade: Number(item.quantidade),
     precoUnitario: doTexto(item.precoUnitario) ?? 0,
     descontoPercentual: doTexto(item.descontoPercentual) ?? 0,
+    // Desconto do item em R$ (24/12/2026): o valor sai da linha inteira; em % os dois campos novos ficam no padrao.
+    descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
+    descontoValor: item.descontoTipo === "VALOR" ? (doTexto(item.descontoValor) ?? 0) : 0,
     precoDeOrigem: item.precoDeOrigem ?? null,
     ...(!item.produtoId && item.fotoDoItem ? { fotoDoItem: item.fotoDoItem } : {}),
   };
@@ -51,6 +55,8 @@ const doProduto = (produto) => ({
   quantidade: "1",
   precoUnitario: precoEmTexto(produto.preco),
   descontoPercentual: "0",
+  descontoTipo: "PERCENTUAL",
+  descontoValor: "",
   precoDeOrigem: null,
   foto: produto.foto,
   localizacao: produto.localizacao,
@@ -60,7 +66,7 @@ const doProduto = (produto) => ({
   noBling: produto.noBling,
 });
 
-const linhaNova = () => ({ chave: chaveNova(), produtoId: null, sku: null, titulo: "", quantidade: "1", precoUnitario: "0,00", descontoPercentual: "0", precoDeOrigem: null, foto: null, fotoDoItem: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
+const linhaNova = () => ({ chave: chaveNova(), produtoId: null, sku: null, titulo: "", quantidade: "1", precoUnitario: "0,00", descontoPercentual: "0", descontoTipo: "PERCENTUAL", descontoValor: "", precoDeOrigem: null, foto: null, fotoDoItem: null, localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false });
 
 // As mesmas caixas dos itens da proposta: o campo ocupa a celula inteira.
 const CELULA =
@@ -327,7 +333,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
     aoMudar(
       itens.map((item) =>
         item.chave === chave
-          ? { ...doProduto(produto), chave, quantidade: antigo.quantidade, ...(guardaPreco ? { precoUnitario: antigo.precoUnitario, descontoPercentual: antigo.descontoPercentual, precoDeOrigem: antigo.precoDeOrigem } : {}) }
+          ? { ...doProduto(produto), chave, quantidade: antigo.quantidade, ...(guardaPreco ? { precoUnitario: antigo.precoUnitario, descontoPercentual: antigo.descontoPercentual, descontoTipo: antigo.descontoTipo, descontoValor: antigo.descontoValor, precoDeOrigem: antigo.precoDeOrigem } : {}) }
           : item,
       ),
     );
@@ -381,7 +387,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                 <th className={th}>Local</th>
                 <th className={th}>Qtd.</th>
                 <th className={`${th} whitespace-nowrap`}>Preço</th>
-                <th className={`${th} whitespace-nowrap`}>Desc. %</th>
+                <th className={`${th} whitespace-nowrap`}>Desc.</th>
                 <th className={th}>Total</th>
                 <th className={th}>
                   <span className="sr-only">Remover</span>
@@ -465,13 +471,23 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                       )}
                     </td>
                     <td className={td}>
+                      {/* R$ ou % (pedido do dono em 24/12/2026, como a Entrada do Pagamento): em R$ o valor sai da linha
+                          inteira. Trocar o tipo comeca o campo vazio. */}
                       <input
                         inputMode="decimal"
-                        value={item.descontoPercentual}
+                        value={item.descontoTipo === "VALOR" ? item.descontoValor : item.descontoPercentual}
                         disabled={bloqueado}
-                        onChange={(evento) => mudarItem(item.chave, { descontoPercentual: soDecimal(evento.target.value).slice(0, 6) })}
-                        aria-label={`Desconto em % de ${nome}`}
+                        placeholder={item.descontoTipo === "VALOR" ? "0,00" : "0"}
+                        onChange={(evento) => mudarItem(item.chave, item.descontoTipo === "VALOR" ? { descontoValor: soDecimal(evento.target.value).slice(0, 12) } : { descontoPercentual: soDecimal(evento.target.value).slice(0, 6) })}
+                        aria-label={`Desconto em ${item.descontoTipo === "VALOR" ? "R$" : "%"} de ${nome}`}
                         className={`${CELULA} tabular-nums`}
+                      />
+                      <RealOuPercentual
+                        className="mt-1"
+                        tipo={item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL"}
+                        editar={!bloqueado}
+                        rotulo={`Desconto de ${nome} em`}
+                        aoMudar={(tipo) => mudarItem(item.chave, { descontoTipo: tipo, descontoValor: "", descontoPercentual: "0" })}
                       />
                     </td>
                     <td className={`${td} pt-4 font-medium whitespace-nowrap tabular-nums`}>{moeda.format(totalDoItem(itemParaSalvar(item)))}</td>

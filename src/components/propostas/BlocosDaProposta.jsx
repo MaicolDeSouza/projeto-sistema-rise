@@ -7,6 +7,7 @@ import {
   DIAS_ATE_O_CONTATO,
   DIAS_DE_VALIDADE,
   FORMAS_DE_PAGAMENTO,
+  FRETES_COM_TRANSPORTE,
   GARANTIAS_DA_PROPOSTA,
   ROTULO_DO_FRETE,
   TEXTO_DO_FRETE,
@@ -24,6 +25,7 @@ import {
 import { campo, Rotulo } from "./CartaoCliente";
 import { doTexto, moeda, paraTexto, soDecimal, soDigitos } from "./formato";
 import CampoComLista from "./CampoComLista";
+import { QuadroDosTotais } from "./PecasDosTotais";
 
 /**
  * Um campo de "N dias" com lista (validade e proximo contato, 17/11/2026): escolher "15 dias" ou digitar "45" grava a
@@ -192,16 +194,18 @@ export function CartaoFrete({
   simulacaoSalva = false,
   comDiluir = true,
   semTransportadora = false,
-  ajuda = "O valor do frete soma no total só no CIF. A transportadora vem da preferida do cliente.",
+  ajuda = "O valor do frete soma no total só no CIF. No FOB o cliente paga direto à transportadora. No Frete grátis a loja paga e o valor fica só como custo. A transportadora vem da preferida do cliente.",
   tituloDoLivre = "Nome digitado: fica só nesta proposta, sem entrar no cadastro de transportadoras.",
 }) {
-  const podeCotar = aoCotar && (formulario.fretePorConta === "CIF" || (cotarNoFob && formulario.fretePorConta === "FOB"));
+  // No Frete gratis (24/12/2026) tambem se cota: o valor e o custo que a loja paga.
+  const podeCotar = aoCotar && (formulario.fretePorConta === "CIF" || formulario.fretePorConta === "GRATIS" || (cotarNoFob && formulario.fretePorConta === "FOB"));
   const dias = (n) => `${n} ${n === 1 ? "dia útil" : "dias úteis"}`;
-  const comTransporte = formulario.fretePorConta === "CIF" || formulario.fretePorConta === "FOB";
+  const comTransporte = FRETES_COM_TRANSPORTE.includes(formulario.fretePorConta);
+  const gratis = formulario.fretePorConta === "GRATIS";
   // A linha da cotacao so vale enquanto o frete e o cotado: trocado a mao, o servidor apaga a cotacao no Salvar.
   const cotacao = formulario.cotacaoDoFrete;
   const cotacaoVale =
-    formulario.fretePorConta === "CIF" && cotacao && Math.round(Number(String(formulario.frete).replace(/\./g, "").replace(",", ".")) * 100) === Math.round(cotacao.valorCobrado * 100);
+    (formulario.fretePorConta === "CIF" || gratis) && cotacao && Math.round(Number(String(formulario.frete).replace(/\./g, "").replace(",", ".")) * 100) === Math.round(cotacao.valorCobrado * 100);
   return (
     <SecaoDoAnuncio className={className} titulo="Frete" ajuda={ajuda}>
       <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Frete por conta de">
@@ -237,7 +241,7 @@ export function CartaoFrete({
           )}
           {/* Duas colunas: o valor e o botao "Cotar frete" lado a lado (numa so, o valor ficava com 3 digitos visiveis). */}
           <div className="sm:col-span-2">
-            <Rotulo texto="Valor do frete (R$)" erro={erros.frete}>
+            <Rotulo texto={gratis ? "Custo do frete (R$), pago pela loja" : "Valor do frete (R$)"} erro={erros.frete}>
               <div className="flex gap-1.5">
                 <input inputMode="decimal" value={formulario.frete} disabled={!editar} aria-invalid={Boolean(erros.frete)} onChange={(e) => aoMudar("frete", soDecimal(e.target.value))} className={`${campo} tabular-nums`} />
                 {podeCotar && (
@@ -291,33 +295,36 @@ export function CartaoFrete({
   );
 }
 
-/** Totais: desconto geral (5% ou 50), o resumo e o total em verde; custo e lucro so para quem ve custo. */
+/**
+ * Totais: o desconto geral numa linha discreta (R$ ou %), a faixa com Subtotal, Desconto e Frete e o total em verde; custo
+ * e lucro so para quem ve custo. Desde 24/12/2026 (pedido do dono) o Subtotal e o preco cheio dos produtos e o Desconto
+ * soma o dos itens com o geral; os tres aparecem sempre, mesmo zerados. O campo `desconto` do formulario continua o texto
+ * "5%" ou "50" de sempre: a escolha R$/% so poe ou tira o "%".
+ */
 export function CartaoTotais({ formulario, totais, editar, erros, aoMudar, veCusto }) {
   const desconto = lerDesconto(formulario.desconto);
   const diluido = Boolean(formulario.freteDiluido) && formulario.fretePorConta === "CIF" && totais.frete > 0;
+  const emPercentual = String(formulario.desconto ?? "").includes("%");
+  const numeroDoDesconto = String(formulario.desconto ?? "").replace(/%/g, "");
   return (
-    <SecaoDoAnuncio titulo="Totais" ajuda="Desconto geral: 5% para percentual ou 50 para R$50,00. Impostos inclusos.">
+    <SecaoDoAnuncio titulo="Totais" ajuda="Subtotal: os produtos pelo preço cheio. Desconto: o dos itens mais o geral (o geral em % vale depois dos descontos dos itens e nunca sobre o frete). Impostos inclusos.">
       <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
-        <div className="space-y-2 text-sm">
-          <Rotulo texto="Desconto geral" erro={erros.desconto ?? ("erro" in desconto ? desconto.erro : null)} className="max-w-40">
-            <input value={formulario.desconto} disabled={!editar} placeholder="0 ou 5%" onChange={(e) => aoMudar("desconto", e.target.value.replace(/[^\d.,%]/g, "").slice(0, 14))} className={`${campo} text-right tabular-nums`} />
-          </Rotulo>
-          <dl className="grid max-w-72 grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 tabular-nums">
-            {/* Frete diluido (17/11/2026): o subtotal ja leva o frete, como no PDF; o total nao muda. */}
-            <dt className="text-suave">{diluido ? "Subtotal (com frete)" : "Subtotal"}</dt>
-            <dd className="text-right">{moeda.format(diluido ? Math.round((totais.subtotal + totais.frete) * 100) / 100 : totais.subtotal)}</dd>
-            {totais.desconto > 0 && (
-              <>
-                <dt className="text-suave">Desconto</dt>
-                <dd className="text-right">− {moeda.format(totais.desconto)}</dd>
-              </>
-            )}
-            {totais.frete > 0 && (
-              <>
-                <dt className="text-suave">Frete</dt>
-                <dd className="text-right">{diluido ? "Incluso nos produtos" : moeda.format(totais.frete)}</dd>
-              </>
-            )}
+        <QuadroDosTotais
+          idDoCampo="desconto-geral-da-proposta"
+          tipo={emPercentual ? "PERCENTUAL" : "VALOR"}
+          valor={numeroDoDesconto}
+          editar={editar}
+          erro={erros.desconto ?? ("erro" in desconto ? desconto.erro : null)}
+          aoMudarTipo={(tipo) => aoMudar("desconto", tipo === "PERCENTUAL" ? `${numeroDoDesconto}%` : numeroDoDesconto)}
+          aoMudarValor={(texto) => aoMudar("desconto", emPercentual ? `${texto}%` : texto)}
+          linhas={[
+            // Frete diluido (17/11/2026): o subtotal ja leva o frete, como no PDF; o total nao muda.
+            [diluido ? "Subtotal (com frete)" : "Subtotal", moeda.format(diluido ? Math.round((totais.bruto + totais.frete) * 100) / 100 : totais.bruto)],
+            ["Desconto", `− ${moeda.format(totais.descontoTotal)}`],
+            ["Frete", diluido ? "Incluso nos produtos" : moeda.format(totais.frete)],
+          ]}
+        >
+          <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-0.5 px-3 tabular-nums">
             <dt className="text-suave">Prazo</dt>
             <dd className="text-right">{prazoGeral(formulario.itens.map((i) => ({ prontaEntrega: i.prontaEntrega, prazoDiasUteis: doTexto(i.prazoDiasUteis) })))}</dd>
             {veCusto && totais.lucro !== null && (
@@ -329,7 +336,7 @@ export function CartaoTotais({ formulario, totais, editar, erros, aoMudar, veCus
               </>
             )}
           </dl>
-        </div>
+        </QuadroDosTotais>
         <div className="flex min-w-48 flex-col justify-center self-stretch rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4 sm:text-right">
           <p className="text-xs font-medium text-emerald-700">Total da proposta</p>
           <p className="text-2xl font-semibold tabular-nums text-emerald-800">{moeda.format(totais.total)}</p>

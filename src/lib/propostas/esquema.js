@@ -1,4 +1,4 @@
-import { conferirParcelasManuais, lerDesconto, SITUACOES, UNIDADES_DA_PROPOSTA, TEXTO_DO_FRETE, MOTIVOS_DE_RECUSA } from "@/lib/propostas/regras";
+import { brutoDoItemEmCentavos, conferirParcelasManuais, descontoConferidoDoItem, lerDesconto, SITUACOES, UNIDADES_DA_PROPOSTA, TEXTO_DO_FRETE, MOTIVOS_DE_RECUSA } from "@/lib/propostas/regras";
 
 /**
  * Confere e converte o que a tela da proposta manda ao Salvar. Os campos chegam como texto (o operador digita "10,50"):
@@ -77,7 +77,8 @@ function conferirCotacaoDoFrete(erros, valor, dados) {
     erros.cotacaoDoFrete = "Cotação de frete inválida.";
     return null;
   }
-  if (dados.fretePorConta !== "CIF") return null;
+  // No Frete gratis (24/12/2026) a cotacao tambem fica: e o custo que a loja vai pagar.
+  if (dados.fretePorConta !== "CIF" && dados.fretePorConta !== "GRATIS") return null;
   if (Math.round(Number(dados.frete) * 100) !== Math.round(valor.valorCobrado * 100)) return null;
   return valor;
 }
@@ -180,6 +181,9 @@ export function conferirProposta(entrada = {}) {
         : 1,
       precoUnitario: conferirNumero(erros, chave("precoUnitario"), item.precoUnitario, { mensagem: "Preço inválido." }) ?? 0,
       descontoPercentual: conferirNumero(erros, chave("descontoPercentual"), item.descontoPercentual, { maximo: 100, mensagem: "Desconto de 0 a 100%." }) ?? 0,
+      // Desconto do item em R$ (24/12/2026): o valor tirado da linha; o % acima vira o equivalente, logo abaixo.
+      descontoTipo: item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL",
+      descontoValor: item.descontoTipo === "VALOR" ? (conferirNumero(erros, chave("descontoPercentual"), item.descontoValor, { mensagem: "Desconto inválido." }) ?? 0) : 0,
       prontaEntrega,
       prazoDiasUteis: prontaEntrega ? null : prazo,
       observacao: texto(item.observacao, 2000),
@@ -191,6 +195,12 @@ export function conferirProposta(entrada = {}) {
       })(),
       custoUnitario: conferirNumero(erros, chave("custoUnitario"), item.custoUnitario, { mensagem: "Custo inválido." }),
     };
+  });
+
+  dados.itens = dados.itens.map((item, indice) => {
+    if (item.descontoTipo !== "VALOR") return item;
+    if (Math.round(item.descontoValor * 100) > brutoDoItemEmCentavos(item)) erros[`itens.${indice}.descontoPercentual`] ??= "O desconto é maior que o total do item.";
+    return { ...item, ...descontoConferidoDoItem(item) };
   });
 
   return Object.keys(erros).length ? { erros } : { dados };

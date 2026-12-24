@@ -55,8 +55,17 @@ conferir(
   "totais com CIF e desconto %",
   regras.totaisDaProposta({ itens, descontoTipo: "PERCENTUAL", descontoValor: 10, fretePorConta: "CIF", frete: 30 }),
   // A margem (23/12/2026; era o markup): lucro / venda sem o frete = 100,5 / 220,5.
-  { subtotal: 245, desconto: 24.5, frete: 30, total: 250.5, numeroDeItens: 2, custo: 120, lucro: 100.5, markup: (100.5 / 220.5) * 100 },
+  { subtotal: 245, desconto: 24.5, bruto: 250, descontoDosItens: 5, descontoTotal: 29.5, descontoEmReaisDosItens: 0, frete: 30, total: 250.5, numeroDeItens: 2, custo: 120, lucro: 100.5, markup: (100.5 / 220.5) * 100 },
 );
+// Pedidos do dono em 24/12/2026: desconto do item em R$ e Frete gratis.
+conferir(
+  "item com desconto em R$ e frete gratis: o frete guardado nao entra no total",
+  (({ subtotal, desconto, bruto, descontoDosItens, descontoTotal, descontoEmReaisDosItens, frete, total }) => [subtotal, desconto, bruto, descontoDosItens, descontoTotal, descontoEmReaisDosItens, frete, total])(
+    regras.totaisDaProposta({ itens: [{ quantidade: 1, precoUnitario: 38.9, descontoTipo: "VALOR", descontoValor: 3.89 }], descontoTipo: "PERCENTUAL", descontoValor: 5, fretePorConta: "GRATIS", frete: 15 }),
+  ),
+  [35.01, 1.75, 38.9, 3.89, 5.64, 3.89, 0, 33.26],
+);
+conferir("frete gratis tem rotulo e conta como frete com transporte", [regras.ROTULO_DO_FRETE.GRATIS, regras.ROTULO_DO_FRETE.FOB, regras.FRETES_COM_TRANSPORTE.includes("GRATIS")], ["Frete grátis", "FOB", true]);
 conferir(
   "FOB nao soma o frete",
   regras.totaisDaProposta({ itens, descontoTipo: "VALOR", descontoValor: 5, fretePorConta: "FOB", frete: 30 }).total,
