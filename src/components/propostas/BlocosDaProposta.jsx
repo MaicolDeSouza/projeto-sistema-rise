@@ -196,6 +196,8 @@ export function CartaoFrete({
   semTransportadora = false,
   ajuda = "O valor do frete soma no total só no CIF. No FOB o cliente paga direto à transportadora. No Frete grátis a loja paga e o valor fica só como custo. A transportadora vem da preferida do cliente.",
   tituloDoLivre = "Nome digitado: fica só nesta proposta, sem entrar no cadastro de transportadoras.",
+  // O que vem abaixo de uma linha, no mesmo cartao (24/12/2026): na venda, o "Status do envio" com os botoes da etiqueta.
+  rodape = null,
 }) {
   // No Frete gratis (24/12/2026) tambem se cota: o valor e o custo que a loja paga.
   const podeCotar = aoCotar && (formulario.fretePorConta === "CIF" || formulario.fretePorConta === "GRATIS" || (cotarNoFob && formulario.fretePorConta === "FOB"));
@@ -291,6 +293,7 @@ export function CartaoFrete({
               "Todos os itens" em cima da coluna Prazo. A coluna prazoTransporteDias fica no banco, sem uso na tela. */}
         </div>
       )}
+      {rodape && <div className="mt-4 border-t border-borda pt-3.5">{rodape}</div>}
     </SecaoDoAnuncio>
   );
 }

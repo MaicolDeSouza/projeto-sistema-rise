@@ -5,11 +5,14 @@ import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { prazoGeral } from "@/lib/propostas/regras";
 
-import AbaEnvio from "./AbaEnvio";
+import AbaAnexos from "./AbaAnexos";
+import AbasDoFimDaVenda from "./AbasDoFimDaVenda";
 import AbaItens, { descontoDaLinha } from "./AbaItens";
 import AbaPagamento from "./AbaPagamento";
 import CartaoDoCliente from "./CartaoDoCliente";
-import { GarantiaDaVenda, Travado } from "./ExtrasDaVenda";
+import CartaoNotaFiscal from "./CartaoNotaFiscal";
+import { GarantiaDaVenda, Travado, VendedorDaVenda } from "./ExtrasDaVenda";
+import FreteDaVenda from "./FreteDaVenda";
 import EditorDoRascunho from "./rascunho/EditorDoRascunho";
 import ObservacoesDaVenda from "./ObservacoesDaVenda";
 import TotaisDaVenda from "./TotaisDaVenda";
@@ -57,31 +60,21 @@ export function totaisDaVenda(pedido) {
 }
 
 /**
- * Aba "Geral" da venda pronta, com o desenho da venda nova (pedido do dono em 24/12/2026, Opcao 2: "deve se comportar
- * graficamente igual como se tivesse criando uma venda nova"): os mesmos cartoes na mesma ordem (Cliente, Itens, Totais,
- * Pagamento, Frete, Dados para a NF e Observacoes), so leitura. As abas "Pagamento" e "Envio" sairam: o conteudo delas
- * esta nos cartoes Pagamento e Frete. Cada cartao mostra so o que o canal da venda tem (regra 4). A aba "Lucro" tambem
- * saiu (24/12/2026): o lucro, a margem e as taxas do canal abrem pelo olho do cartao Totais (`TotaisDaVenda`). Ate ali (23/12/2026) a aba se chamava "Cliente e itens".
+ * Aba "Geral" da venda, com o desenho da venda nova (pedido do dono em 24/12/2026: "deve se comportar graficamente igual
+ * como se tivesse criando uma venda nova"). Os cartoes, na mesma ordem em todo canal (10 tarefas do dono, 24/12/2026):
+ * Cliente (com o Vendedor), Itens, Totais, Pagamento e Frete lado a lado, Nota fiscal e, por ultimo, as abas Observacoes
+ * internas, Anexos e Garantia. O cartao "Observacoes para a separacao" e o "Dados para a NF" sairam. A venda do Bling sem
+ * nota abre editavel (`EditorDoRascunho`, que desenha os mesmos cartoes com o formulario); as demais, so leitura, com o
+ * que fica so no Rise (vendedor, observacao e prazo do item, e-mails da nota, observacoes, anexos, garantia) editavel.
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar = false, podeEditarFrete = false, frete = null, podeCotarFrete = false, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null }) {
-  // Observacoes (05/12/2026): quem edita Vendas tem sempre a caixa; quem so le, o bloco so quando ha o que ler (regra 4).
-  const temObservacoes = podeEditar || Boolean(pedido.observacaoDoCliente || pedido.observacoes);
+export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null }) {
+  const podeEditar = Boolean(pode.editar);
   const totais = totaisDaVenda(pedido);
-  // Prazo e garantia (24/12/2026): so a venda criada no Rise ou de proposta os tem; ML e LI ficam sem o cartao (regra 4).
   const oc = pedido.ocDoCliente ?? pedido.proposta?.oc ?? null;
-  // Quem edita Vendas tem sempre o cartao: a garantia e editavel em qualquer canal e depois da nota (24/12/2026).
-  const temDadosDaNf = Boolean(podeEditar || pedido.proposta || pedido.temPrazoPorItem || oc);
-  // Na venda editavel o cartao "Frete" e o do formulario (por conta de quem, valor, transportadora); este vira "Envio e etiqueta".
-  const envio = !pedido.soServico && <AbaEnvio pedido={pedido} podeEditarFrete={podeEditarFrete} frete={frete} podeCotarFrete={podeCotarFrete} titulo={edicaoNaTela ? "Envio e etiqueta" : "Frete"} />;
-  const observacoes = temObservacoes && (
-    <SecaoDoAnuncio titulo="Observações para a separação" ajuda="Recado para quem separa: sai na folha de separação. Fica só no Rise e é salvo na hora, pelo botão Salvar deste cartão.">
-      <ObservacoesDaVenda pedidoId={pedido.id} doCliente={pedido.observacaoDoCliente} doRise={pedido.observacoes} podeEditar={podeEditar} />
-    </SecaoDoAnuncio>
-  );
 
   /* A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026: "assim como e
-     no Bling hoje"): os mesmos cartoes da venda nova, com Adicionar item, observacao e prazo por item; o Bling so muda no
-     "Salvar no Bling", que aparece no topo depois de alguma mudanca. O envio e as observacoes da separacao vem depois. */
+     no Bling hoje"): os mesmos cartoes da venda nova; o Bling so muda no "Salvar", que aparece no topo depois de alguma
+     mudanca. O Status do envio, a Nota fiscal e as abas do fim sao desenhados pelo proprio editor (`venda`). */
   if (edicaoNaTela) {
     return (
       <div className="p-4">
@@ -93,17 +86,15 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar 
           transportadoras={edicaoNaTela.transportadoras}
           caixas={edicaoNaTela.caixas}
           naVenda={{ pedidoId: pedido.id, assinatura: edicaoNaTela.assinatura }}
-          extra={
-            <>
-              {envio}
-              {observacoes}
-            </>
-          }
+          venda={{ pedido, pode, frete }}
         />
       </div>
     );
   }
 
+  const temObservacoes = podeEditar || Boolean(pedido.observacaoDoCliente || pedido.observacoes);
+  const motivoDaTrava = trava?.motivo ?? "Esta venda é só para leitura.";
+  const temDadosDaNota = Boolean(oc || pedido.proposta || pedido.temPrazoPorItem);
   return (
     <div className="space-y-4 p-4">
       {/* Por que a venda nao e editada (24/12/2026, pedido do dono: os campos travados mostram o motivo). */}
@@ -121,13 +112,13 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar 
             variante="inline"
             texto={
               trava.definitiva
-                ? "Continuam editáveis, porque ficam só no Rise: a observação e o prazo de cada item, a garantia, as observações para a separação e os anexos. Para vender de novo com outros itens ou valores, use o Clonar venda (três pontinhos, no topo)."
+                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação e o prazo de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. Para vender de novo com outros itens ou valores, use o Clonar venda (três pontinhos, no topo)."
                 : "A venda do Bling abre editável quando o Rise consegue ler o pedido no Bling. Recarregue a página para tentar de novo."
             }
           />
         </p>
       )}
-      <CartaoDoCliente pedido={pedido} podeVincular={podeVincular} aoVincular={aoVincular} />
+      <CartaoDoCliente pedido={pedido} podeVincular={podeVincular} aoVincular={aoVincular} vendedor={podeEditar || pedido.vendedor ? <VendedorDaVenda pedidoId={pedido.id} vendedor={pedido.vendedor} podeEditar={podeEditar} /> : null} />
       <SecaoDoAnuncio titulo={`Itens (${pedido.itens?.length ?? 0})`} acao={trava ? <Travado motivo={trava.motivo} /> : null}>
         <div className="-m-4">
           <AbaItens pedido={pedido} podeEditarExtras={podeEditar} />
@@ -137,19 +128,35 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, podeEditar 
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <AbaPagamento pedido={pedido} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}
-        {envio}
-        {temDadosDaNf && (
-          <SecaoDoAnuncio titulo="Dados para a NF">
-            <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
+        {!pedido.soServico && (
+          <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} motivoDaTrava={motivoDaTrava} />
+        )}
+      </div>
+      <CartaoNotaFiscal
+        pedido={pedido}
+        pode={pode}
+        travaDosCampos={temDadosDaNota ? motivoDaTrava : null}
+        campos={
+          temDadosDaNota ? (
+            <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-3">
               <Dado rotulo="OC do cliente">{oc}</Dado>
               {pedido.proposta && <Dado rotulo="Proposta de origem">Proposta {pedido.proposta.numero}</Dado>}
               {pedido.temPrazoPorItem && <Dado rotulo="Prazo de entrega">{prazoGeral(pedido.itens)}</Dado>}
-              <Dado rotulo="Garantia">{podeEditar ? <GarantiaDaVenda pedidoId={pedido.id} garantia={pedido.garantia} podeEditar /> : pedido.garantia}</Dado>
             </dl>
-          </SecaoDoAnuncio>
-        )}
-        {observacoes}
-      </div>
+          ) : null
+        }
+      />
+      <AbasDoFimDaVenda
+        quantosAnexos={(pedido.anexos?.length ?? 0) + (pedido.proposta?.anexos?.length ?? 0)}
+        observacoes={temObservacoes ? <ObservacoesDaVenda pedidoId={pedido.id} doCliente={pedido.observacaoDoCliente} doRise={pedido.observacoes} podeEditar={podeEditar} /> : <p className="text-sm text-suave">Nenhuma observação.</p>}
+        anexos={(contar) => <AbaAnexos pedido={pedido} podeEditar={Boolean(pode.editarVenda)} aoMudar={(lista) => contar(lista.length + (pedido.proposta?.anexos?.length ?? 0))} />}
+        garantia={
+          <div className="max-w-sm text-sm">
+            <p className="mb-1 text-xs font-medium text-suave">Garantia · sai no PDF e no link da venda</p>
+            {podeEditar ? <GarantiaDaVenda pedidoId={pedido.id} garantia={pedido.garantia} podeEditar /> : pedido.garantia}
+          </div>
+        }
+      />
     </div>
   );
 }

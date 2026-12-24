@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, MessageSquareText } from "lucide-react";
+import { Lock } from "lucide-react";
 
 import { salvarExtrasDaVendaAcao } from "@/app/pedidos/acoes";
-import { GARANTIAS_DA_PROPOSTA, textoDoPrazo } from "@/lib/propostas/regras";
+import { GARANTIAS_DA_PROPOSTA, textoDoPrazo, VENDEDORES_DA_PROPOSTA } from "@/lib/propostas/regras";
 
 /**
  * O que so o Rise guarda da venda e continua editavel depois da nota fiscal e em qualquer canal (pedido do dono em
@@ -16,7 +16,7 @@ import { GARANTIAS_DA_PROPOSTA, textoDoPrazo } from "@/lib/propostas/regras";
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2 py-1.5 text-sm outline-none transition-colors focus:border-acento";
 const BOTAO = "rounded-md border border-borda bg-superficie px-2.5 py-1 text-xs font-medium transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50";
 
-function useGravar(pedidoId) {
+export function useGravarExtras(pedidoId) {
   const router = useRouter();
   const [erro, setErro] = useState(null);
   const [anterior, setAnterior] = useState(undefined);
@@ -35,7 +35,7 @@ function useGravar(pedidoId) {
   return { gravar, erro, ocupado, anterior, desfazer: () => gravar({ tudo: anterior }) };
 }
 
-function Salvo({ gravacao, texto = "Salvo" }) {
+export function Salvo({ gravacao, texto = "Salvo" }) {
   if (gravacao.erro)
     return (
       <span role="alert" className="text-xs text-red-700">
@@ -59,7 +59,7 @@ export function ExtrasDoItem({ pedidoId, indice, item, podeEditar = false }) {
   const [observacao, setObservacao] = useState(item.observacaoDoItem ?? "");
   const [comPrazo, setComPrazo] = useState(item.prontaEntrega === false);
   const [dias, setDias] = useState(item.prazoDiasUteis ? String(item.prazoDiasUteis) : "");
-  const gravacao = useGravar(pedidoId);
+  const gravacao = useGravarExtras(pedidoId);
   const temPrazo = item.prontaEntrega === false && Number(item.prazoDiasUteis) > 0;
 
   function abrir() {
@@ -76,9 +76,15 @@ export function ExtrasDoItem({ pedidoId, indice, item, podeEditar = false }) {
         {/* O prazo do item (24/12/2026): so o que nao e pronta entrega; o geral fica no cartao Dados para a NF. */}
         {temPrazo && <span className="tabular-nums">Prazo: {textoDoPrazo(item)}</span>}
         {podeEditar && !aberto && (
-          <button type="button" onClick={abrir} title="Observação e prazo deste item: ficam só no Rise (venda, PDF e link) e podem mudar mesmo depois da nota" className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-acento transition-colors hover:bg-fundo">
-            <MessageSquareText size={13} aria-hidden="true" /> {item.observacaoDoItem ? "Editar observação" : "Observação e prazo"}
-          </button>
+          <>
+            {/* "Adicionar OBS" embaixo do nome, como na proposta (pedido do dono em 24/12/2026); o prazo abre o mesmo quadro. */}
+            <button type="button" onClick={abrir} title="Observação deste item: fica só no Rise (venda, PDF e link) e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
+              {item.observacaoDoItem ? "Editar OBS" : "+ Adicionar OBS"}
+            </button>
+            <button type="button" onClick={abrir} title="Prazo deste item, em dias corridos: fica só no Rise e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
+              Alterar prazo
+            </button>
+          </>
         )}
         <Salvo gravacao={gravacao} />
       </span>
@@ -98,9 +104,9 @@ export function ExtrasDoItem({ pedidoId, indice, item, podeEditar = false }) {
           <div className="flex flex-wrap items-center gap-2">
             <select value={comPrazo ? "dias" : "pronta"} onChange={(evento) => (setComPrazo(evento.target.value === "dias"), evento.target.value === "dias" && !dias && setDias("5"))} aria-label={`Prazo de ${item.titulo}`} className={`${CAMPO} w-auto text-xs`}>
               <option value="pronta">Pronta entrega</option>
-              <option value="dias">Dias úteis</option>
+              <option value="dias">Dias corridos</option>
             </select>
-            {comPrazo && <input inputMode="numeric" value={dias} onChange={(evento) => setDias(evento.target.value.replace(/\D/g, "").slice(0, 3))} aria-label={`Dias úteis de ${item.titulo}`} className={`${CAMPO} w-16 text-xs tabular-nums`} />}
+            {comPrazo && <input inputMode="numeric" value={dias} onChange={(evento) => setDias(evento.target.value.replace(/\D/g, "").slice(0, 3))} aria-label={`Dias corridos de ${item.titulo}`} className={`${CAMPO} w-16 text-xs tabular-nums`} />}
             <button type="button" onClick={salvar} disabled={gravacao.ocupado} className={`${BOTAO} ml-auto border-acento text-acento`}>
               {gravacao.ocupado ? "Salvando…" : "Salvar"}
             </button>
@@ -117,7 +123,7 @@ export function ExtrasDoItem({ pedidoId, indice, item, podeEditar = false }) {
 /** A garantia da venda no cartao Dados para a NF: texto para quem le, campo com Salvar para quem edita Vendas. */
 export function GarantiaDaVenda({ pedidoId, garantia = null, podeEditar = false }) {
   const [texto, setTexto] = useState(garantia ?? "");
-  const gravacao = useGravar(pedidoId);
+  const gravacao = useGravarExtras(pedidoId);
   if (!podeEditar) return garantia;
   const mudou = texto.trim() !== (garantia ?? "");
   return (
@@ -134,6 +140,42 @@ export function GarantiaDaVenda({ pedidoId, garantia = null, podeEditar = false 
         </button>
       )}
       {!mudou && <Salvo gravacao={gravacao} texto="Garantia salva" />}
+    </span>
+  );
+}
+
+/**
+ * O campo Vendedor, igual ao da proposta (pedido do dono em 24/12/2026): a mesma lista, e da para digitar outro nome.
+ * So o campo: na venda nova ele e do formulario; na venda que ja existe, o `VendedorDaVenda` salva na hora.
+ */
+export function CampoDoVendedor({ valor, aoMudar, desabilitado = false, id = "vendedor-da-venda" }) {
+  return (
+    <>
+      <input id={id} list={`${id}-opcoes`} value={valor} maxLength={120} disabled={desabilitado} onChange={(evento) => aoMudar(evento.target.value)} placeholder="Escolha ou digite o vendedor" aria-label="Vendedor" className={`${CAMPO} max-w-56 disabled:bg-fundo disabled:text-suave`} />
+      <datalist id={`${id}-opcoes`}>
+        {VENDEDORES_DA_PROPOSTA.map((opcao) => (
+          <option key={opcao} value={opcao} />
+        ))}
+      </datalist>
+    </>
+  );
+}
+
+/** O vendedor da venda que ja existe: so no Rise (PDF e link), em qualquer canal e depois da nota; Salvar e Desfazer. */
+export function VendedorDaVenda({ pedidoId, vendedor = null, podeEditar = false }) {
+  const [texto, setTexto] = useState(vendedor ?? "");
+  const gravacao = useGravarExtras(pedidoId);
+  if (!podeEditar) return vendedor;
+  const mudou = texto.trim() !== (vendedor ?? "");
+  return (
+    <span className="flex flex-wrap items-center gap-2">
+      <CampoDoVendedor valor={texto} aoMudar={setTexto} />
+      {mudou && (
+        <button type="button" onClick={() => gravacao.gravar({ vendedor: texto })} disabled={gravacao.ocupado} className={`${BOTAO} border-acento text-acento`}>
+          {gravacao.ocupado ? "Salvando…" : "Salvar"}
+        </button>
+      )}
+      {!mudou && <Salvo gravacao={gravacao} texto="Vendedor salvo" />}
     </span>
   );
 }

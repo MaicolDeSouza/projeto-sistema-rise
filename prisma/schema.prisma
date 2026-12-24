@@ -3205,6 +3205,8 @@ model RascunhoDeVenda {
 
   /// Garantia da venda, como a da proposta (24/12/2026): so no Rise, sai no PDF e no link publico.
   garantia   String?
+  /// Vendedor da venda, como o da proposta (24/12/2026): so no Rise, sai no PDF e no link publico.
+  vendedor   String?
   /// Fim dos rascunhos (24/12/2026): a venda nova e a edicao sao registros de TRABALHO, apagados ao sair sem confirmar. Os
   /// que ficaram para tras (aba fechada) saem sozinhos depois de 24 h. Falso = rascunho antigo, que so o dono manda apagar.
   temporario Boolean @default(false)

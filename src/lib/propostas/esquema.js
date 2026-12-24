@@ -159,7 +159,7 @@ export function conferirProposta(entrada = {}) {
     const chave = (campo) => `itens.${indice}.${campo}`;
     const quantidade = conferirNumero(erros, chave("quantidade"), item.quantidade, { maximo: 9_999_999, mensagem: "Quantidade inválida." });
     if (!(quantidade > 0) && !erros[chave("quantidade")]) erros[chave("quantidade")] = "Informe a quantidade.";
-    const prazo = conferirNumero(erros, chave("prazoDiasUteis"), item.prazoDiasUteis, { maximo: 3650, inteiro: true, mensagem: "Prazo em dias úteis inteiros." });
+    const prazo = conferirNumero(erros, chave("prazoDiasUteis"), item.prazoDiasUteis, { maximo: 3650, inteiro: true, mensagem: "Prazo em dias inteiros." });
     const prontaEntrega = item.prontaEntrega === true || item.prontaEntrega === "true" || !(prazo > 0);
     // O item precisa de um nome: o do produto do Rise (ou o digitado do item sem cadastro) ou a descricao do cliente.
     if (!texto(item.nomeInterno, 300) && !texto(item.descricaoCliente, 2000)) erros[chave("nomeInterno")] = "Informe o produto.";

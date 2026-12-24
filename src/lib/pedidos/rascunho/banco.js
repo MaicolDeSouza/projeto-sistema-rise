@@ -101,6 +101,8 @@ export async function clonarVenda(pedidoId, { quem }) {
     criadoPor: String(quem ?? ""),
     temporario: true,
     garantia: GARANTIA_PADRAO,
+    // O vendedor da venda clonada vem junto (24/12/2026); o operador troca na tela se for outro.
+    vendedor: pedido.vendedor ?? null,
     clienteId: pedido.clienteId ?? null,
     clonadoDoPedidoId: pedido.id,
     clonadoDaVenda: pedido.numeroDaVenda ?? null,

@@ -81,11 +81,11 @@ conferir("margem do item", regras.markupDoItem({ quantidade: 2, precoUnitario: 1
 conferir("margem sem custo", regras.markupDoItem({ quantidade: 2, precoUnitario: 100 }), null);
 
 conferir("prazo pronta entrega", regras.textoDoPrazo({ prontaEntrega: true, prazoDiasUteis: 5 }), "Pronta entrega");
-conferir("prazo 1 dia", regras.textoDoPrazo({ prontaEntrega: false, prazoDiasUteis: 1 }), "1 dia útil");
+conferir("prazo 1 dia", regras.textoDoPrazo({ prontaEntrega: false, prazoDiasUteis: 1 }), "1 dia");
 conferir(
   "prazo geral = o maior",
   regras.prazoGeral([{ prontaEntrega: true }, { prontaEntrega: false, prazoDiasUteis: 10 }, { prontaEntrega: false, prazoDiasUteis: 3 }]),
-  "10 dias úteis",
+  "10 dias",
 );
 conferir("prazo geral todos prontos", regras.prazoGeral([{ prontaEntrega: true }]), "Pronta entrega");
 
@@ -97,7 +97,7 @@ conferir(
     regras.prazoDaFaixa([{ prontaEntrega: false, prazoDiasUteis: 10 }, { prontaEntrega: false, prazoDiasUteis: 10 }]),
     regras.prazoDaFaixa([{ prontaEntrega: true }, { prontaEntrega: true }]),
   ],
-  ["Varia por item\nVeja a coluna Prazo", "10 dias úteis", "Pronta entrega"],
+  ["Varia por item\nVeja a coluna Prazo", "10 dias", "Pronta entrega"],
 );
 conferir("contato hoje", regras.precisaContato({ situacao: "ENVIADA", proximoContato: "2026-11-12" }, "2026-11-12"), true);
 conferir("contato passado", regras.precisaContato({ situacao: "EM_NEGOCIACAO", proximoContato: "2026-11-01" }, "2026-11-12"), true);
@@ -682,11 +682,12 @@ try {
   conferir("3 parcelas: centavos na última, sem forma", [tres.map((p) => p.valor), tres.map((p) => p.dataVencimento), "formaPagamento" in tres[0]], [[33.33, 33.33, 33.34], ["2026-12-30", "2027-01-29", "2027-02-28"], false]);
   const comEntrada = pedido.parcelasDoPedido({ condicaoNome: "50% de entrada + 30 dias", parcelas: 1, entradaPercentual: 50 }, { total: 200, hoje: "2026-11-30" });
   conferir("entrada hoje e o resto no prazo", comEntrada.map((p) => [p.dataVencimento, p.valor]), [["2026-11-30", 100], ["2026-12-30", 100]]);
-  // "28 dias após o recebimento" (30/11/2026): conta da entrega estimada = hoje + prazo dos itens + 5 dias uteis de aceite.
+  // "28 dias após o recebimento" (30/11/2026): conta da entrega estimada = hoje + prazo dos itens + 5 dias de aceite,
+  // em dias CORRIDOS desde 24/12/2026 (Opcao 1 do dono).
   conferir("dias úteis pulam o fim de semana", pedido.somarDiasUteis("2026-11-27", 1), "2026-11-30");
   const aposReceber = { condicaoNome: "28 dias após o recebimento", formaPagamento: "Transferência", parcelas: 1, entradaPercentual: 0, itens: [{ prazoDiasUteis: 10 }, { prontaEntrega: true }] };
-  conferir("recebimento: início = 10 + 5 dias úteis", pedido.inicioDosPrazos(aposReceber, "2026-11-30"), "2026-12-21");
-  conferir("recebimento: vence 28 dias depois", pedido.parcelasDoPedido(aposReceber, { total: 405, hoje: "2026-11-30" }).map((p) => [p.dataVencimento, p.observacoes]), [["2027-01-18", "28 dias após o recebimento · Transferência"]]);
+  conferir("recebimento: início = 10 + 5 dias corridos", pedido.inicioDosPrazos(aposReceber, "2026-11-30"), "2026-12-15");
+  conferir("recebimento: vence 28 dias depois", pedido.parcelasDoPedido(aposReceber, { total: 405, hoje: "2026-11-30" }).map((p) => [p.dataVencimento, p.observacoes]), [["2027-01-12", "28 dias após o recebimento · Transferência"]]);
   // Pagamento com as parcelas na tela, "Entrada + parcelas" e Personalizado (pedido do dono em 23/12/2026).
   conferir("uma parcela só: à vista, 28 dias; não: 30/60, entrada, a combinar", ["À vista", "28 dias", "30/60/90 dias", "50% de entrada + 30 dias", "Entrada + parcelas", "A combinar", null].map((n) => regras.condicaoDeUmaParcela(n)), [true, true, false, false, false, false, false]);
   conferir("entrada + parcelas não mexe no digitado", regras.planoDaCondicao("Entrada + parcelas"), null);

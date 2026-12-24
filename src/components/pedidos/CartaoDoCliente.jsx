@@ -45,7 +45,7 @@ function oQueMudou(antes, agora) {
  * para a venda, ela se rele; se o cadastro mudou, um popup diz o que mudou, com OK. Sem cliente no cadastro, o botao e o
  * "Vincular cliente" de sempre.
  */
-export default function CartaoDoCliente({ pedido, podeVincular, aoVincular, aoTrocar = null, rotuloDeVincular = "Vincular cliente", semCliente = "Pedido sem cliente no cadastro." }) {
+export default function CartaoDoCliente({ pedido, podeVincular, aoVincular, aoTrocar = null, rotuloDeVincular = "Vincular cliente", semCliente = "Pedido sem cliente no cadastro.", vendedor = null }) {
   const router = useRouter();
   const cliente = pedido.cliente;
   // O retrato do cadastro na hora do clique em "Editar cliente"; enquanto existe, cada volta a esta aba rele a venda.
@@ -121,6 +121,13 @@ export default function CartaoDoCliente({ pedido, podeVincular, aoVincular, aoTr
           <p className="text-suave tabular-nums">{documento || "CPF/CNPJ não informado"}</p>
           {cliente?.telefone && <p className="text-suave tabular-nums">{formatarTelefone(cliente.telefone)}</p>}
           {cliente?.email && <p className="break-all text-suave">{cliente.email}</p>}
+          {/* O vendedor da venda (24/12/2026), como na proposta: so no Rise, sai no PDF e no link. */}
+          {vendedor && (
+            <div className="pt-2.5">
+              <p className="mb-1 text-xs font-medium text-suave">Vendedor</p>
+              {vendedor}
+            </div>
+          )}
         </div>
         <div className="min-w-0 space-y-0.5 text-sm">
           <p className="text-xs font-medium text-suave">Endereço</p>

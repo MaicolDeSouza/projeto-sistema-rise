@@ -49,7 +49,7 @@ export default function AbaItens({ pedido, podeEditarExtras = false }) {
     <div>
       <table className="w-full table-fixed border-collapse text-sm">
         <colgroup>
-          <col className="w-14" />
+          <col className="w-16" />
           <col />
           <col className="w-32" />
           <col className="w-20" />
@@ -60,9 +60,7 @@ export default function AbaItens({ pedido, podeEditarExtras = false }) {
         </colgroup>
         <thead className="border-b border-borda bg-[#f7f9fb] text-xs text-suave">
           <tr>
-            <th className={TH}>
-              <span className="sr-only">Foto</span>
-            </th>
+            <th className={TH}>Imagem</th>
             <th className={TH}>Produto</th>
             <th className={TH}>Código</th>
             <th className={TH}>Local</th>

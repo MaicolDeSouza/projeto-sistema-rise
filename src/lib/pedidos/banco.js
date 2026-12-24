@@ -12,6 +12,7 @@ import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
+import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA } from "@/lib/pedidos/extras";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
@@ -871,6 +872,8 @@ export async function lerPedidoDeVenda(id) {
           documento: true,
           telefone: true,
           email: true,
+          // Os e-mails de NF do cadastro preenchem o campo do cartao Nota fiscal (24/12/2026).
+          emailsNotaFiscal: true,
           enderecos: { select: { tipo: true, cep: true, uf: true, cidade: true, bairro: true, logradouro: true, numero: true, complemento: true } },
         },
       },
@@ -898,6 +901,8 @@ export async function lerPedidoDeVenda(id) {
             anexos: { orderBy: { criadoEm: "asc" }, select: { id: true, nomeOriginal: true, tipo: true, tamanho: true, criadoEm: true } },
             // Prazo, observacao do item e garantia (24/12/2026): a venda de proposta mostra os da proposta.
             garantia: true,
+            // Venda que nasce de proposta ja vem com o vendedor dela (24/12/2026).
+            vendedor: true,
             itens: { orderBy: { ordem: "asc" }, select: { produto: { select: { sku: true } }, prontaEntrega: true, prazoDiasUteis: true, observacao: true } },
           },
         })
@@ -910,12 +915,14 @@ export async function lerPedidoDeVenda(id) {
     prisma.rascunhoDeVenda.findFirst({
       where: { blingPedidoId: { not: null }, desfeitoEm: null, OR: [{ pedidoId: p.id }, { editaPedidoId: p.id }] },
       orderBy: { numero: "desc" },
-      select: { garantia: true, itens: true, ocCliente: true, fretePorConta: true, frete: true },
+      select: { garantia: true, vendedor: true, itens: true, ocCliente: true, fretePorConta: true, frete: true },
     }),
   ]);
   // Desde 24/12/2026 (pedido do dono: observacao por item, prazo e garantia editaveis em qualquer canal e depois da
   // nota) o que foi editado na propria venda mora nela (`extrasDoRise`) e passa na frente do registro e da proposta.
-  const guardados = extrasGuardados(p.extrasDoRise);
+  // Vendedor e e-mails da nota tambem moram ali, mas sozinhos nao contam como "itens editados na venda" (`itens` nulo).
+  const daVenda = extrasGuardados(p.extrasDoRise);
+  const guardados = daVenda?.itens ? daVenda : null;
   const extras = guardados
     ? guardados.itens.map((item) => ({ ...item }))
     : doRise
@@ -935,7 +942,11 @@ export async function lerPedidoDeVenda(id) {
     freteNoPreco,
     proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
     anexos,
-    garantia: (guardados ? guardados.garantia : doRise ? doRise.garantia : proposta?.garantia) || null,
+    // Garantia de 90 dias em toda venda, de qualquer canal (pedido do dono em 24/12/2026: "90 dias em todos"): a venda
+    // sem garantia gravada, e a que teve a garantia apagada, mostram o padrao na tela, no PDF e no link.
+    garantia: (guardados ? guardados.garantia : doRise ? doRise.garantia : proposta?.garantia) || GARANTIA_PADRAO_DA_VENDA,
+    vendedor: (typeof daVenda?.vendedor === "string" ? daVenda.vendedor : (doRise?.vendedor ?? proposta?.vendedor)) || null,
+    emailsDaNota: emailsDaNotaDaVenda({ extras: daVenda, cliente: p.cliente, emailDoComprador: p.emailDoComprador }),
     // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
     freteDoRise: doRise ? { porConta: doRise.fretePorConta, valor: numero(doRise.frete) } : null,
     ocDoCliente: doRise?.ocCliente || proposta?.ocCliente || null,
@@ -1074,19 +1085,7 @@ export const MAXIMO_DAS_OBSERVACOES = 500;
  * Aparado; vazio vira nulo. Devolve o texto de ANTES, que e o que o Desfazer da tela regrava. A observacao do cliente
  * (`observacaoDoCliente`, lida da Loja Integrada) e outro campo e nunca e tocada aqui.
  */
-/** O `extrasDoRise` da venda conferido: { garantia, itens: [{ sku, prontaEntrega, prazoDiasUteis, observacao }] } ou null. */
-function extrasGuardados(bruto) {
-  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
-  return {
-    garantia: typeof bruto.garantia === "string" ? bruto.garantia : null,
-    itens: (Array.isArray(bruto.itens) ? bruto.itens : []).map((item) => ({
-      sku: item?.sku ?? null,
-      prontaEntrega: item?.prontaEntrega !== false,
-      prazoDiasUteis: item?.prontaEntrega === false ? Number(item?.prazoDiasUteis) || null : null,
-      observacao: typeof item?.observacao === "string" && item.observacao.trim() ? item.observacao : null,
-    })),
-  };
-}
+
 
 const MAXIMO_DA_OBSERVACAO_DO_ITEM = 500;
 const MAXIMO_DA_GARANTIA = 120;
@@ -1105,8 +1104,23 @@ export async function salvarExtrasDaVenda(id, mudanca) {
   if (mudanca && "tudo" in mudanca) {
     novo = mudanca.tudo === null ? null : extrasGuardados(mudanca.tudo);
     if (mudanca.tudo !== null && !novo) return { ok: false, erro: "Dados inválidos." };
+  } else if (typeof mudanca?.vendedor === "string" || typeof mudanca?.emailsNf === "string") {
+    // Vendedor e e-mails da nota (24/12/2026): so a chave mudada; o prazo, a observacao e a garantia ficam onde estao.
+    const base = anterior && typeof anterior === "object" && !Array.isArray(anterior) ? anterior : {};
+    if (typeof mudanca.vendedor === "string") {
+      if (mudanca.vendedor.length > MAXIMO_DA_GARANTIA) return { ok: false, erro: `Vendedor com no máximo ${MAXIMO_DA_GARANTIA} caracteres.` };
+      novo = { ...base, vendedor: mudanca.vendedor.trim() };
+    } else {
+      const { validos, invalidos } = listaDeEmails(mudanca.emailsNf);
+      if (invalidos.length) return { ok: false, erro: `E-mail inválido: ${invalidos[0].slice(0, 80)}` };
+      if (validos.length > MAXIMO_DE_EMAILS_DA_NOTA) return { ok: false, erro: `No máximo ${MAXIMO_DE_EMAILS_DA_NOTA} e-mails.` };
+      novo = { ...base, emailsNf: validos.join("; ") };
+    }
   } else {
+    // Vendedor e e-mails da nota que a venda ja guarda continuam (o `extrasGuardados` os traz de volta).
+    const mantidos = extrasQueFicam(anterior) ?? {};
     novo = {
+      ...mantidos,
       garantia: venda.garantia ?? null,
       itens: venda.itens.map((item) => ({ sku: item.produto?.sku ?? null, prontaEntrega: item.prontaEntrega !== false, prazoDiasUteis: item.prontaEntrega === false ? Number(item.prazoDiasUteis) || null : null, observacao: item.observacaoDoItem ?? null })),
     };
@@ -1120,7 +1134,7 @@ export async function salvarExtrasDaVenda(id, mudanca) {
       if (observacao.length > MAXIMO_DA_OBSERVACAO_DO_ITEM) return { ok: false, erro: `Observação com no máximo ${MAXIMO_DA_OBSERVACAO_DO_ITEM} caracteres.` };
       const dias = Number(mudanca.item.prazoDiasUteis);
       const comPrazo = mudanca.item.prontaEntrega === false;
-      if (comPrazo && (!Number.isInteger(dias) || dias < 1 || dias > 999)) return { ok: false, erro: "O prazo vai de 1 a 999 dias úteis." };
+      if (comPrazo && (!Number.isInteger(dias) || dias < 1 || dias > 999)) return { ok: false, erro: "O prazo vai de 1 a 999 dias." };
       Object.assign(linha, { observacao: observacao || null, prontaEntrega: !comPrazo, prazoDiasUteis: comPrazo ? dias : null });
     } else return { ok: false, erro: "Nada a salvar." };
   }

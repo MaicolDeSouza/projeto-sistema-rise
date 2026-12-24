@@ -9,7 +9,7 @@
  * Sem imports: `pode(id, nivel)` e o da sessao de Acessos.
  */
 
-const PESSOAIS_DO_CLIENTE = ["documento", "telefone", "email", "enderecos"];
+const PESSOAIS_DO_CLIENTE = ["documento", "telefone", "email", "enderecos", "emailsNotaFiscal"];
 
 export function projetarPedido(pedido, pode) {
   if (!pedido) return pedido;
@@ -19,7 +19,8 @@ export function projetarPedido(pedido, pode) {
   if (vePessoal && veCusto && veLocal) return pedido;
   const copia = { ...pedido };
   if (!vePessoal) {
-    Object.assign(copia, { documentoDoComprador: null, telefoneDoComprador: null, emailDoComprador: null, enderecoDeEntrega: null });
+    // `emailsDaNota` (24/12/2026): os e-mails que recebem o XML e o DANFE sao dado pessoal como o e-mail do cliente.
+    Object.assign(copia, { documentoDoComprador: null, telefoneDoComprador: null, emailDoComprador: null, enderecoDeEntrega: null, emailsDaNota: null });
     if (copia.cliente) {
       copia.cliente = { ...copia.cliente };
       for (const campo of PESSOAIS_DO_CLIENTE) delete copia.cliente[campo];

@@ -337,11 +337,15 @@ export function markupDoItem(item) {
   return venda > 0 ? ((venda - custo) / venda) * 100 : null;
 }
 
-/** "Pronta entrega" ou "10 dias úteis". */
+/**
+ * "Pronta entrega" ou "10 dias". O prazo do item e sempre em dias CORRIDOS (pedido do dono em 24/12/2026: "todos os dias
+ * do prazo devem ser usados sempre dias corridos", na venda e na proposta); ate ali o texto dizia "dias úteis". O campo
+ * `prazoDiasUteis` guarda o nome antigo da coluna, e o numero gravado nao mudou.
+ */
 export function textoDoPrazo({ prontaEntrega, prazoDiasUteis }) {
   if (prontaEntrega || !(Number(prazoDiasUteis) > 0)) return "Pronta entrega";
   const dias = Number(prazoDiasUteis);
-  return `${dias} ${dias === 1 ? "dia útil" : "dias úteis"}`;
+  return `${dias} ${dias === 1 ? "dia" : "dias"}`;
 }
 
 /** O prazo geral da proposta = o maior dos itens ("Pronta entrega" quando todos sao). */
@@ -464,18 +468,19 @@ export function somarDiasUteis(data, dias) {
   return atual;
 }
 
-/** Dias uteis que o cliente leva para dar o aceite depois de receber (OC da FIESC/SENAI, item 10: ate 5). */
-const DIAS_UTEIS_DO_ACEITE = 5;
+/** Dias que o cliente leva para dar o aceite depois de receber (OC da FIESC/SENAI, item 10: ate 5). Corridos desde 24/12/2026. */
+const DIAS_DO_ACEITE = 5;
 
 /**
  * De onde os prazos contam. "28 dias apos o recebimento" (pedido do dono em 30/11/2026, a OC 2822 do SENAI conta do
- * recebimento e aceite da mercadoria): da entrega estimada = hoje + o maior prazo dos itens + 5 dias uteis de aceite. As
- * outras condicoes contam da emissao da NF, que sai junto do pedido (hoje).
+ * recebimento e aceite da mercadoria): da entrega estimada = hoje + o maior prazo dos itens + 5 dias de aceite, tudo em
+ * dias CORRIDOS (Opcao 1 do dono em 24/12/2026; antes eram dias uteis). As outras condicoes contam da emissao da NF, que
+ * sai junto do pedido (hoje).
  */
 export function inicioDosPrazos(proposta, hoje = hojeEmSaoPaulo()) {
   if (!/receb|entrega|aceite/.test(semAcentoMinusculo(proposta.condicaoNome))) return hoje;
   const prazo = Math.max(0, ...(proposta.itens ?? []).map((item) => (item.prontaEntrega ? 0 : Number(item.prazoDiasUteis) || 0)));
-  return somarDiasUteis(hoje, prazo + DIAS_UTEIS_DO_ACEITE);
+  return somarDias(hoje, prazo + DIAS_DO_ACEITE);
 }
 
 export const MAXIMO_DE_PARCELAS_MANUAIS = 48;

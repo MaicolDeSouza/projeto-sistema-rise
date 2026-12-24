@@ -1,0 +1,66 @@
+/**
+ * O que so o Rise guarda NA VENDA (`PedidoDeVenda.extrasDoRise`), conferido. Puro, sem banco.
+ *
+ * - `garantia` e `itens` (prazo e observacao de cada item): editados na venda (24/12/2026). `itens` nulo = a venda ainda
+ *   le do registro de trabalho ou da proposta.
+ * - `vendedor` e `emailsNf` (24/12/2026, pedidos do dono: Vendedor na venda e os e-mails que recebem o XML e o DANFE):
+ *   salvos na hora, em qualquer canal e depois da nota. Texto vazio = o dono apagou de proposito; ausente = nunca mexeu
+ *   (vale o da proposta, ou os e-mails do cadastro do cliente).
+ */
+
+export const GARANTIA_PADRAO_DA_VENDA = "90 dias";
+export const MAXIMO_DE_EMAILS_DA_NOTA = 10;
+const EMAIL_VALIDO = /^[^\s@,;]+@[^\s@,;]+[.][^\s@,;]+$/;
+
+export function extrasGuardados(bruto) {
+  if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return null;
+  return {
+    garantia: typeof bruto.garantia === "string" ? bruto.garantia : null,
+    itens: Array.isArray(bruto.itens)
+      ? bruto.itens.map((item) => ({
+          sku: item?.sku ?? null,
+          prontaEntrega: item?.prontaEntrega !== false,
+          prazoDiasUteis: item?.prontaEntrega === false ? Number(item?.prazoDiasUteis) || null : null,
+          observacao: typeof item?.observacao === "string" && item.observacao.trim() ? item.observacao : null,
+        }))
+      : null,
+    ...(typeof bruto.vendedor === "string" ? { vendedor: bruto.vendedor } : {}),
+    ...(typeof bruto.emailsNf === "string" ? { emailsNf: bruto.emailsNf } : {}),
+  };
+}
+
+/** O que continua na venda depois do Salvar que manda tudo ao Bling: so o vendedor e os e-mails da nota; null sem nenhum. */
+export function extrasQueFicam(bruto) {
+  const guardados = extrasGuardados(bruto);
+  if (!guardados) return null;
+  const fica = {};
+  if (typeof guardados.vendedor === "string") fica.vendedor = guardados.vendedor;
+  if (typeof guardados.emailsNf === "string") fica.emailsNf = guardados.emailsNf;
+  return Object.keys(fica).length ? fica : null;
+}
+
+/** "a@x.com; b@y.com" em lista, sem repetir. `invalidos` traz o que nao e e-mail (a tela recusa com o texto digitado). */
+export function listaDeEmails(texto) {
+  const vistos = new Set();
+  const validos = [];
+  const invalidos = [];
+  for (const parte of String(texto ?? "").split(/[;,\n]/)) {
+    const email = parte.trim();
+    if (!email) continue;
+    if (!EMAIL_VALIDO.test(email)) invalidos.push(email);
+    else if (!vistos.has(email.toLowerCase())) {
+      vistos.add(email.toLowerCase());
+      validos.push(email);
+    }
+  }
+  return { validos, invalidos };
+}
+
+/** Os e-mails que a venda mostra no cartao Nota fiscal: os digitados nela, senao os de NF do cadastro, senao o principal. */
+export function emailsDaNotaDaVenda({ extras, cliente, emailDoComprador }) {
+  if (typeof extras?.emailsNf === "string") return { texto: extras.emailsNf, digitado: true };
+  const doCadastro = (cliente?.emailsNotaFiscal ?? []).map((email) => String(email ?? "").trim()).filter(Boolean);
+  const principal = [cliente?.email, emailDoComprador].map((email) => String(email ?? "").trim()).find(Boolean);
+  const lista = doCadastro.length ? doCadastro : principal ? [principal] : [];
+  return { texto: listaDeEmails(lista.join("; ")).validos.join("; "), digitado: false };
+}

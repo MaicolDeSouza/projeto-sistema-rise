@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ImagePlus, Loader2, MessageSquareText, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
+import { ImagePlus, Loader2, PackagePlus, Plus, Search, Trash2, X } from "lucide-react";
 
 import { buscarProdutosDoRascunhoAcao, enviarFotoDoItemAcao } from "@/app/pedidos/rascunhos/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
@@ -327,6 +327,8 @@ function FotoDoItemLivre({ numero, item, bloqueado, aoMudar }) {
 
 export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, erros = {} }) {
   const [focar, setFocar] = useState(null);
+  // A observacao aberta para digitar (pedido do dono em 24/12/2026: "Adicionar OBS" embaixo do nome, como na proposta).
+  const [obsAberta, setObsAberta] = useState(null);
 
   const mudarItem = (chave, campos) => aoMudar(itens.map((item) => (item.chave === chave ? { ...item, ...campos } : item)));
   const adicionar = () => {
@@ -341,7 +343,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
     aoMudar(
       itens.map((item) =>
         item.chave === chave
-          ? { ...doProduto(produto), chave, quantidade: antigo.quantidade, prontaEntrega: antigo.prontaEntrega, prazoDiasUteis: antigo.prazoDiasUteis, observacao: antigo.observacao, comObservacao: antigo.comObservacao, ...(guardaPreco ? { precoUnitario: antigo.precoUnitario, descontoPercentual: antigo.descontoPercentual, descontoTipo: antigo.descontoTipo, descontoValor: antigo.descontoValor, precoDeOrigem: antigo.precoDeOrigem } : {}) }
+          ? { ...doProduto(produto), chave, quantidade: antigo.quantidade, prontaEntrega: antigo.prontaEntrega, prazoDiasUteis: antigo.prazoDiasUteis, observacao: antigo.observacao, ...(guardaPreco ? { precoUnitario: antigo.precoUnitario, descontoPercentual: antigo.descontoPercentual, descontoTipo: antigo.descontoTipo, descontoValor: antigo.descontoValor, precoDeOrigem: antigo.precoDeOrigem } : {}) }
           : item,
       ),
     );
@@ -375,7 +377,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
           {/* Sem rolagem lateral, como na proposta: table-fixed, colunas de largura fixa e o Produto com o resto. */}
           <table className="w-full table-fixed border-collapse text-sm">
             <colgroup>
-              <col className="w-14" />
+              <col className="w-16" />
               <col />
               <col className="w-24" />
               <col className="w-20" />
@@ -383,14 +385,12 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
               <col className="w-28" />
               <col className="w-[72px]" />
               <col className="w-28" />
-              <col className="w-[92px]" />
+              <col className="w-36" />
               <col className="w-11" />
             </colgroup>
             <thead className="bg-[#f7f9fb] text-xs text-suave">
               <tr className="border-b border-borda">
-                <th className={th}>
-                  <span className="sr-only">Foto</span>
-                </th>
+                <th className={th}>Imagem</th>
                 <th className={th}>Produto</th>
                 <th className={th}>Código</th>
                 <th className={th}>Local</th>
@@ -400,7 +400,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                 <th className={th}>Total</th>
                 <th className={th}>Prazo</th>
                 <th className={th}>
-                  <span className="sr-only">Observação e remover</span>
+                  <span className="sr-only">Remover</span>
                 </th>
               </tr>
             </thead>
@@ -412,6 +412,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                 const mudouDeHoje = item.precoDeHoje !== null && item.precoDeHoje !== undefined && Math.abs(precoDigitado - item.precoDeHoje) >= 0.005;
                 const poucoEstoque = item.estoque !== null && item.estoque !== undefined && Number(item.quantidade) > item.estoque;
                 const nome = item.titulo || "item novo";
+                const verObs = Boolean(item.observacao) || obsAberta === item.chave;
                 return (
                   <tr key={item.chave} className={`border-b border-borda align-top last:border-b-0 ${erro ? "bg-red-50" : ""}`}>
                     <td className={td}>
@@ -439,18 +440,24 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                         </span>
                       )}
                       {/* Observacao do item (pedido do dono em 24/12/2026): so no Rise; sai na venda, no PDF e no link. */}
-                      {(item.comObservacao || item.observacao) && (
+                      {verObs && (
                         <textarea
                           rows={2}
                           maxLength={500}
                           value={item.observacao}
                           disabled={bloqueado}
-                          autoFocus={Boolean(item.comObservacao) && !item.observacao}
+                          autoFocus={obsAberta === item.chave}
                           placeholder="Observação deste item (aparece no PDF e no link, não vai ao Bling)"
                           onChange={(evento) => mudarItem(item.chave, { observacao: evento.target.value })}
+                          onBlur={() => setObsAberta(null)}
                           aria-label={`Observação de ${nome}`}
                           className={`${CELULA} mt-1.5 resize-y bg-amber-50/60 text-xs`}
                         />
+                      )}
+                      {!bloqueado && !verObs && !emBranco(item) && (
+                        <button type="button" onClick={() => setObsAberta(item.chave)} title="Observação deste item: fica só no Rise e sai no PDF e no link" className="mt-1 block text-xs font-medium text-acento hover:underline">
+                          + Adicionar OBS
+                        </button>
                       )}
                     </td>
                     <td className={`${td} pt-4 font-mono text-xs break-all`}>
@@ -516,7 +523,8 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                     </td>
                     <td className={`${td} pt-4 font-medium whitespace-nowrap tabular-nums`}>{moeda.format(totalDoItem(itemParaSalvar(item)))}</td>
                     <td className={td}>
-                      {/* Prazo por item, como na proposta (24/12/2026): pronta entrega ou N dias uteis. */}
+                      {/* Prazo por item, como na proposta: pronta entrega ou N dias CORRIDOS (pedido do dono em 24/12/2026:
+                          "todos os dias do prazo devem ser sempre dias corridos"; a coluna do banco guarda o nome antigo). */}
                       <select
                         value={item.prontaEntrega === false ? "dias" : "pronta"}
                         disabled={bloqueado}
@@ -524,8 +532,8 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                         aria-label={`Prazo de ${nome}`}
                         className={`${CELULA} px-1 text-xs`}
                       >
-                        <option value="pronta">Pronta</option>
-                        <option value="dias">Dias úteis</option>
+                        <option value="pronta">Pronta entrega</option>
+                        <option value="dias">Dias corridos</option>
                       </select>
                       {item.prontaEntrega === false && (
                         <input
@@ -533,24 +541,12 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                           value={item.prazoDiasUteis}
                           disabled={bloqueado}
                           onChange={(evento) => mudarItem(item.chave, { prazoDiasUteis: soDigitos(evento.target.value, 3) })}
-                          aria-label={`Dias úteis de ${nome}`}
+                          aria-label={`Dias corridos de ${nome}`}
                           className={`${CELULA} mt-1 tabular-nums`}
                         />
                       )}
                     </td>
                     <td className={`${td} px-1 text-center`}>
-                      {!bloqueado && !emBranco(item) && (
-                        <button
-                          type="button"
-                          onClick={() => mudarItem(item.chave, { comObservacao: !(item.comObservacao || item.observacao), ...(item.comObservacao || item.observacao ? { observacao: "" } : {}) })}
-                          aria-label={item.comObservacao || item.observacao ? `Tirar a observação de ${nome}` : `Escrever observação de ${nome}`}
-                          aria-pressed={Boolean(item.comObservacao || item.observacao)}
-                          title={item.comObservacao || item.observacao ? "Tirar a observação do item" : "Observação do item"}
-                          className={`mb-0.5 rounded p-1.5 transition-colors hover:bg-amber-50 hover:text-amber-700 ${item.observacao ? "text-amber-600" : "text-suave"}`}
-                        >
-                          <MessageSquareText size={15} aria-hidden="true" />
-                        </button>
-                      )}
                       {!bloqueado && (
                         <button
                           type="button"

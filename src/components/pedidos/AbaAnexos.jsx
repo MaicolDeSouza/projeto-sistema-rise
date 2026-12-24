@@ -16,7 +16,7 @@ export default function AbaAnexos({ pedido, podeEditar = false, aoMudar }) {
   const proposta = pedido.proposta;
   const daProposta = [...(proposta?.anexos ?? [])].sort((a, b) => (a.tipo === "OC" ? 0 : 1) - (b.tipo === "OC" ? 0 : 1));
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4">
       <AnexosDaVenda dono={{ pedido: pedido.id }} iniciais={pedido.anexos ?? []} podeEditar={podeEditar} aoMudar={aoMudar} />
       {proposta && (
         <div className="rounded-md border border-borda">

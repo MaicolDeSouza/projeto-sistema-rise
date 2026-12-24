@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { salvarRascunhoDoPedido } from "@/lib/frete/envios";
+import { cancelarEtiquetaDoEnviali, gerarEtiquetaDoEnviali, prepararEtiquetaDoEnviali } from "@/lib/frete/enviali";
 import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
 import {
   aceitarDivergenciaDoLucro,
@@ -246,4 +247,31 @@ export async function linkPublicoDaVendaAcao(id) {
     console.error("[link público da venda]", erro);
     return { ok: false, erro: "Não foi possível criar o link." };
   }
+}
+
+/** "Gerar etiqueta" da venda da Loja Integrada, passo 1: cota no Enviali e devolve servico, preco, prazo e saldo. */
+export async function prepararEtiquetaDoEnvialiAcao(id) {
+  const negado = await negarSemAcesso("acao.envios.comprarEtiqueta", "executar");
+  if (negado) return negado;
+  if (!ehId(id)) return INVALIDO;
+  return protegendo(async () => {
+    const pronto = await prepararEtiquetaDoEnviali(id);
+    return pronto.ok ? { ok: true, servico: pronto.servico, preco: pronto.preco, prazo: pronto.prazo, saldo: pronto.saldo } : pronto;
+  });
+}
+
+/** Passo 2: compra a etiqueta no Enviali pelo preco que a janela mostrou (gasta o saldo da carteira). */
+export async function gerarEtiquetaDoEnvialiAcao(id, precoConfirmado) {
+  const negado = await negarSemAcesso("acao.envios.comprarEtiqueta", "executar");
+  if (negado) return negado;
+  if (!ehId(id) || !Number.isFinite(Number(precoConfirmado))) return INVALIDO;
+  return protegendo(async () => revalidar(id, await gerarEtiquetaDoEnviali(id, { precoConfirmado: Number(precoConfirmado) })));
+}
+
+/** "Cancelar etiqueta" do Enviali (ate 2 dias uteis; o valor volta depois). */
+export async function cancelarEtiquetaDoEnvialiAcao(id) {
+  const negado = await negarSemAcesso("acao.envios.comprarEtiqueta", "executar");
+  if (negado) return negado;
+  if (!ehId(id)) return INVALIDO;
+  return protegendo(async () => revalidar(id, await cancelarEtiquetaDoEnviali(id)));
 }

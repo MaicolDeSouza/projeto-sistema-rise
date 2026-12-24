@@ -149,6 +149,7 @@ export function validarRascunho(entrada = {}) {
       observacoesNf: texto(entrada.observacoesNf, 2000),
       observacoesInternas: texto(entrada.observacoesInternas, 2000),
       garantia: texto(entrada.garantia, 120),
+      vendedor: texto(entrada.vendedor, 120),
     },
   };
 }

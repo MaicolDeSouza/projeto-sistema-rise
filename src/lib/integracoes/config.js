@@ -130,6 +130,9 @@ export const config = {
     freteCompra: lerBooleano("FRETE_COMPRA"),
     // E-mail a cliente (aviso de postagem): fechada, o e-mail e montado e registrado como "nao enviado (trava)".
     emailEnvio: lerBooleano("EMAIL_ENVIO"),
+    // Gerar, imprimir e cancelar a etiqueta do Enviali (Loja Integrada) pelo Rise (24/12/2026). Nasce fechada e so abre
+    // depois da 1a etiqueta real conferida com o dono: nenhuma escrita no Enviali foi medida. Precisa tambem da LI_ESCRITA.
+    envialiEtiqueta: lerBooleano("ENVIALI_ETIQUETA"),
   },
 };
 

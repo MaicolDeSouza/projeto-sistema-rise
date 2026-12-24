@@ -150,7 +150,7 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
             title={impedimentos.length > 0 ? impedimentos.join(" ") : undefined}
             className="rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100"
           >
-            {edicao ? (enviando ? "Salvando no Bling…" : "Salvar no Bling") : enviando ? "Criando no Bling…" : "Confirmar venda"}
+            {edicao ? (enviando ? "Salvando no Bling…" : "Salvar") : enviando ? "Criando no Bling…" : "Confirmar venda"}
           </button>
         </div>
       </div>

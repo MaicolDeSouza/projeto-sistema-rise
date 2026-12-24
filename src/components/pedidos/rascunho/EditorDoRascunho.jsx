@@ -8,7 +8,13 @@ import { pacoteSugeridoAcao } from "@/app/frete/acoes";
 import { abrirEdicaoNaVendaAcao, clienteDaVendaAcao, excluirRascunhoAcao, liberarRascunhoAcao, salvarRascunhoAcao } from "@/app/pedidos/rascunhos/acoes";
 import JanelaDeCotacao from "@/components/frete/JanelaDeCotacao";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
+import AbaAnexos from "@/components/pedidos/AbaAnexos";
+import AbasDoFimDaVenda from "@/components/pedidos/AbasDoFimDaVenda";
 import AnexosDaVenda from "@/components/pedidos/AnexosDaVenda";
+import CartaoNotaFiscal from "@/components/pedidos/CartaoNotaFiscal";
+import { CampoDoVendedor, VendedorDaVenda } from "@/components/pedidos/ExtrasDaVenda";
+import ObservacoesDaVenda from "@/components/pedidos/ObservacoesDaVenda";
+import StatusDoEnvio from "@/components/pedidos/StatusDoEnvio";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
 import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
@@ -68,6 +74,7 @@ function formularioDo(rascunho) {
     observacoesNf: rascunho.observacoesNf ?? "",
     observacoesInternas: rascunho.observacoesInternas ?? "",
     garantia: rascunho.garantia ?? "",
+    vendedor: rascunho.vendedor ?? "",
   };
 }
 
@@ -105,7 +112,7 @@ function entradaDo(formulario) {
  * e o "Salvar no Bling" so aparece, no topo, depois de alguma mudanca. Os cartoes entram na aba Geral da venda, sem a
  * moldura e sem os Anexos (que moram na aba Anexos da venda); `extra` sao os cartoes da venda que vem depois deles.
  */
-export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [], naVenda = null, extra = null }) {
+export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [], naVenda = null, venda = null }) {
   const router = useRouter();
   const bloqueado = !rascunho.aberto;
   // Edicao de uma venda do Bling (entrega 2, 23/12/2026): a mesma tela, com "Salvar no Bling" no lugar do Confirmar.
@@ -119,7 +126,6 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   const [janela, setJanela] = useState(null); // confirmar | sair | desfazer
   const [menu, setMenu] = useState(false);
   const [saindo, setSaindo] = useState(false);
-  const [quantosAnexos, setQuantosAnexos] = useState((rascunho.anexos ?? []).length);
   // "Trocar cliente" abre a busca no proprio cartao (como na proposta); o cliente so muda quando outro e escolhido.
   const [trocandoCliente, setTrocandoCliente] = useState(false);
   const [desfeita, setDesfeita] = useState(null);
@@ -439,6 +445,14 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               aoVincular={null}
               aoTrocar={bloqueado ? null : () => setTrocandoCliente(true)}
               semCliente="Venda sem cliente."
+              // Na venda que ja existe o vendedor e salvo na hora (so no Rise); na venda nova vai com o Confirmar.
+              vendedor={
+                venda ? (
+                  <VendedorDaVenda pedidoId={venda.pedido.id} vendedor={venda.pedido.vendedor} podeEditar={Boolean(venda.pode?.editar)} />
+                ) : (
+                  <CampoDoVendedor valor={formulario.vendedor} desabilitado={bloqueado} aoMudar={(vendedor) => mudar({ vendedor: vendedor.slice(0, 120) })} />
+                )
+              }
             />
           )}
           <ItensDoRascunho numero={numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
@@ -488,7 +502,19 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             }
           />
 
+          {/* Um cartao Frete so (desenho aprovado pelo dono em 24/12/2026): em cima o combinado com o cliente; abaixo de
+              uma linha, o Status do envio com os botoes da etiqueta. O `id` recebe os links antigos `?aba=envio`. */}
+          <div id="frete" className="min-w-0 scroll-mt-24">
           <CartaoFrete
+            rodape={
+              <StatusDoEnvio
+                pedido={venda?.pedido ?? null}
+                frete={venda?.frete ?? null}
+                podeCotar={Boolean(venda?.pode?.cotarFrete)}
+                podeEditarFrete={Boolean(venda?.pode?.editarCustoDoFrete)}
+                semTransporte={!["CIF", "FOB", "GRATIS"].includes(formulario.fretePorConta) || Boolean(venda?.pedido?.soServico)}
+              />
+            }
             formulario={formulario}
             transportadoras={transportadoras}
             editar={!bloqueado}
@@ -506,45 +532,93 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             }
             tituloDoLivre="Nome digitado: fica só nesta venda, sem entrar no cadastro de transportadoras."
           />
+          </div>
 
-          {/* Dados para a NF e observacoes (pedido do dono em 24/12/2026: "observações internas fundir com dados para NF
-              e deixar um card exclusivo para anexos"): a OC e a proposta de origem escrevem a sua linha nas observacoes
-              da nota; as internas ficam abaixo de uma linha, com a marca de que nao saem na nota. */}
-          <section aria-label="Dados para a NF e observações" className="rounded-lg border border-borda lg:col-span-2">
-            <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
-              Dados para a NF e observações
-              <BolhaDeAjuda variante="inline" texto="As observações da nota saem na nota fiscal; os botões escrevem nelas a OC do cliente e a proposta que gerou a venda. As internas ficam no pedido, só para a loja. A garantia sai no PDF e no link da venda." />
-            </h3>
-            <div className="grid gap-3 px-4 py-3.5 lg:grid-cols-2">
-              <div>
-                <label htmlFor="oc-do-cliente" className={ROTULO}>
-                  OC do cliente
-                </label>
-                <div className="flex gap-1.5">
-                  <input id="oc-do-cliente" {...campo("ocCliente")} maxLength={60} className={CAMPO} />
-                  {botaoDeIncluir(formulario.ocCliente.trim() ? `Pedido de compra (OC): ${formulario.ocCliente.trim()}` : null, "Digite a OC do cliente")}
-                </div>
-              </div>
-              {rascunho.propostaDeOrigem ? (
+          {/* Nota fiscal em cartao proprio (desenho aprovado pelo dono em 24/12/2026): em cima o que vai na nota (a OC e a
+              proposta de origem escrevem a sua linha nas observacoes dela) e os e-mails; embaixo o Status da nota. */}
+          <CartaoNotaFiscal
+            className="lg:col-span-2"
+            pedido={venda?.pedido ?? null}
+            pode={venda?.pode ?? {}}
+            campos={
+              <div className="grid gap-3 lg:grid-cols-2">
                 <div>
-                  <span className={ROTULO}>Proposta de origem</span>
+                  <label htmlFor="oc-do-cliente" className={ROTULO}>
+                    OC do cliente
+                  </label>
                   <div className="flex gap-1.5">
-                    <span className={`${CAMPO} bg-fundo tabular-nums`}>
-                      {rascunho.verPropostas ? (
-                        <a href={`/propostas/${rascunho.propostaDeOrigem}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
-                          Proposta {rascunho.propostaDeOrigem} <ExternalLink size={13} />
-                        </a>
-                      ) : (
-                        `Proposta ${rascunho.propostaDeOrigem}`
-                      )}
-                    </span>
-                    {botaoDeIncluir(`Venda a partir da proposta: ${rascunho.propostaDeOrigem}`)}
+                    <input id="oc-do-cliente" {...campo("ocCliente")} maxLength={60} className={CAMPO} />
+                    {botaoDeIncluir(formulario.ocCliente.trim() ? `Pedido de compra (OC): ${formulario.ocCliente.trim()}` : null, "Digite a OC do cliente")}
                   </div>
                 </div>
-              ) : null}
-              <div>
+                {rascunho.propostaDeOrigem ? (
+                  <div>
+                    <span className={ROTULO}>Proposta de origem</span>
+                    <div className="flex gap-1.5">
+                      <span className={`${CAMPO} bg-fundo tabular-nums`}>
+                        {rascunho.verPropostas ? (
+                          <a href={`/propostas/${rascunho.propostaDeOrigem}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-acento hover:underline">
+                            Proposta {rascunho.propostaDeOrigem} <ExternalLink size={13} />
+                          </a>
+                        ) : (
+                          `Proposta ${rascunho.propostaDeOrigem}`
+                        )}
+                      </span>
+                      {botaoDeIncluir(`Venda a partir da proposta: ${rascunho.propostaDeOrigem}`)}
+                    </div>
+                  </div>
+                ) : null}
+                <label className="lg:col-span-2">
+                  <span className={ROTULO}>Observações da nota fiscal</span>
+                  <textarea rows={3} maxLength={2000} {...campo("observacoesNf")} className={CAMPO} />
+                </label>
+              </div>
+            }
+          />
+
+          {/* O ultimo cartao (pedido do dono em 24/12/2026): abas Observacoes internas, Anexos e Garantia. Os anexos da
+              venda nova ficam com o registro de trabalho e passam a venda no Confirmar; saindo sem confirmar, somem. */}
+          <AbasDoFimDaVenda
+            quantosAnexos={venda ? (venda.pedido.anexos?.length ?? 0) + (venda.pedido.proposta?.anexos?.length ?? 0) : (rascunho.anexos ?? []).length}
+            observacoes={
+              venda ? (
+                <div className="space-y-3">
+                  <ObservacoesDaVenda pedidoId={venda.pedido.id} doCliente={venda.pedido.observacaoDoCliente} doRise={venda.pedido.observacoes} podeEditar={Boolean(venda.pode?.editar)} />
+                  <div className="border-t border-borda pt-3">
+                    <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
+                      Observações internas do pedido no Bling <span className="font-normal">· vão no Salvar</span>
+                    </label>
+                    <textarea id="observacoes-internas-da-venda" rows={2} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
+                    Observações internas <span className="font-normal">· não saem na nota; ficam no pedido, só para a loja</span>
+                  </label>
+                  <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+                </>
+              )
+            }
+            anexos={(contar) =>
+              venda ? (
+                <AbaAnexos pedido={venda.pedido} podeEditar={Boolean(venda.pode?.editarVenda)} aoMudar={(lista) => contar(lista.length + (venda.pedido.proposta?.anexos?.length ?? 0))} />
+              ) : (
+                <AnexosDaVenda
+                  dono={{ rascunho: numero }}
+                  iniciais={rascunho.anexos ?? []}
+                  podeEditar={!bloqueado || Boolean(rascunho.pedidoId)}
+                  aoMudar={(lista) => {
+                    alterado.current = true;
+                    contar(lista.length);
+                  }}
+                />
+              )
+            }
+            garantia={
+              <div className="max-w-sm">
                 <label htmlFor="garantia-da-venda" className={ROTULO}>
-                  Garantia
+                  Garantia <span className="font-normal">· sai no PDF e no link da venda</span>
                 </label>
                 <input id="garantia-da-venda" list="garantias-da-venda" {...campo("garantia")} maxLength={120} placeholder="Escolha ou digite a garantia" className={CAMPO} />
                 <datalist id="garantias-da-venda">
@@ -553,41 +627,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                   ))}
                 </datalist>
               </div>
-              <label className="lg:col-span-2">
-                <span className={ROTULO}>Observações da nota fiscal</span>
-                <textarea rows={3} maxLength={2000} {...campo("observacoesNf")} className={CAMPO} />
-              </label>
-              <div className="border-t border-borda pt-3 lg:col-span-2">
-                <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
-                  Observações internas <span className="font-normal">· não saem na nota</span>
-                </label>
-                <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
-              </div>
-            </div>
-          </section>
-
-          {/* Anexos (pedido do dono em 24/12/2026): OC do cliente, comprovante de pagamento e diversos. Antes de
-              confirmar ficam com este registro de trabalho e somem com ele; confirmada, passam a venda. */}
-          {!naVenda && (
-          <section aria-label="Anexos" className="rounded-lg border border-borda lg:col-span-2">
-            <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
-              Anexos <span className="font-normal text-suave tabular-nums">({quantosAnexos})</span>
-              <BolhaDeAjuda variante="inline" texto="Ficam só no Rise: não vão ao Bling nem à nota. Depois de confirmar aparecem na aba Anexos da venda. Saindo sem confirmar, são apagados." />
-            </h3>
-            <div className="px-4 py-3.5">
-              <AnexosDaVenda
-                dono={{ rascunho: numero }}
-                iniciais={rascunho.anexos ?? []}
-                podeEditar={!bloqueado || Boolean(rascunho.pedidoId)}
-                aoMudar={(lista) => {
-                  alterado.current = true;
-                  setQuantosAnexos(lista.length);
-                }}
-              />
-            </div>
-          </section>
-          )}
-          {extra}
+            }
+          />
         </div>
       </Moldura>
 
@@ -608,10 +649,10 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 type="button"
                 onClick={() => setJanela("confirmar")}
                 disabled={saindo}
-                title="Envia as mudanças desta tela ao pedido no Bling"
+                title="Salva as mudanças desta tela: elas vão ao pedido no Bling"
                 className="inline-flex items-center gap-1.5 rounded bg-emerald-600 px-3.5 py-1.5 text-sm font-semibold whitespace-nowrap text-white transition-[background-color,transform] duration-150 hover:bg-emerald-700 active:scale-[0.97] disabled:opacity-50"
               >
-                <CircleCheck size={16} aria-hidden="true" /> Salvar no Bling
+                <CircleCheck size={16} aria-hidden="true" /> Salvar
               </button>
               <button
                 type="button"
@@ -643,7 +684,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               disabled={saindo}
               className="inline-flex items-center gap-1.5 rounded bg-acento px-3.5 py-1.5 text-sm font-medium whitespace-nowrap text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50"
             >
-              <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar no Bling" : "Confirmar venda"}
+              <CircleCheck size={16} aria-hidden="true" /> {edicao ? "Salvar" : "Confirmar venda"}
             </button>
           )}
           <button type="button" onClick={pedirSaida} disabled={saindo} className="rounded border border-borda px-3 py-1.5 text-sm transition-colors hover:bg-fundo disabled:opacity-50">

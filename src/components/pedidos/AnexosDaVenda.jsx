@@ -15,7 +15,8 @@ import { propsDoFundo } from "@/lib/fundoDaJanela";
 export const GRUPOS = [
   { id: "OC", rotulo: "OC do cliente" },
   { id: "COMPROVANTE", rotulo: "Comprovante de pagamento" },
-  { id: "DIVERSOS", rotulo: "Diversos" },
+  // "Geral" na tela (pedido do dono em 24/12/2026); o id gravado continua DIVERSOS.
+  { id: "DIVERSOS", rotulo: "Geral" },
 ];
 
 export function tamanhoDoArquivo(bytes) {
@@ -39,7 +40,7 @@ function Grupo({ grupo, anexos, podeEditar, ocupado, aoAnexar, aoPedirExclusao }
               type="file"
               multiple
               hidden
-              aria-label={`Anexar em ${grupo.rotulo}`}
+              aria-label={`Adicionar em ${grupo.rotulo}`}
               onChange={(evento) => {
                 aoAnexar(grupo.id, [...(evento.target.files ?? [])]);
                 evento.target.value = "";
@@ -52,7 +53,7 @@ function Grupo({ grupo, anexos, podeEditar, ocupado, aoAnexar, aoPedirExclusao }
               title="PDF, imagem, planilha, e-mail ou texto, até 20 MB cada"
               className="inline-flex shrink-0 items-center gap-1 rounded-md border border-acento px-2 py-1 text-xs font-medium text-acento transition-colors hover:bg-acento hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {ocupado ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Paperclip size={12} aria-hidden="true" />} Anexar
+              {ocupado ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Paperclip size={12} aria-hidden="true" />} Adicionar
             </button>
           </>
         )}

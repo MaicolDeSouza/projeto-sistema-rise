@@ -418,12 +418,13 @@ export default function EditorProposta({ propostaInicial, transportadoras, condi
             aoMudar={mudar}
             quantos={{ anexos: proposta.anexos.length }}
             anexos={
-              <div className="grid gap-4 sm:grid-cols-2">
+              // Um grupo por linha: o cartao "Notas e anexos" tem meia largura, e tres lado a lado cortavam os titulos.
+              <div className="grid gap-2.5">
                 <AnexosDaProposta
                   numero={proposta.numero}
                   tipo="OC"
                   titulo="OC do cliente"
-                  rotuloDoBotao="Anexar OC"
+                  rotuloDoBotao="Anexar a OC do cliente"
                   aceita=".pdf,image/*,.xlsx,.xls,.ods,.docx"
                   anexos={proposta.anexos.filter((a) => a.tipo === "OC")}
                   editar={podeEditar}
@@ -431,11 +432,21 @@ export default function EditorProposta({ propostaInicial, transportadoras, condi
                 />
                 <AnexosDaProposta
                   numero={proposta.numero}
+                  tipo="PAGAMENTO"
+                  titulo="Comprovante de pagamento"
+                  rotuloDoBotao="Anexar o comprovante de pagamento"
+                  aceita=".pdf,image/*"
+                  anexos={proposta.anexos.filter((a) => a.tipo === "PAGAMENTO")}
+                  editar={podeEditar}
+                  aoAtualizar={(nova) => setProposta((antes) => ({ ...antes, anexos: nova.anexos }))}
+                />
+                <AnexosDaProposta
+                  numero={proposta.numero}
                   tipo="GERAL"
-                  titulo="Geral (conversas, e-mails, cotação)"
-                  rotuloDoBotao="Anexar arquivo"
+                  titulo="Geral"
+                  rotuloDoBotao="Conversas, e-mails, a cotação e outros arquivos"
                   aceita=".pdf,image/*,.xlsx,.xls,.ods,.docx,.eml,.msg,.txt"
-                  anexos={proposta.anexos.filter((a) => a.tipo !== "OC")}
+                  anexos={proposta.anexos.filter((a) => a.tipo !== "OC" && a.tipo !== "PAGAMENTO")}
                   editar={podeEditar}
                   aoAtualizar={(nova) => setProposta((antes) => ({ ...antes, anexos: nova.anexos }))}
                 />

@@ -137,7 +137,8 @@ export async function apagarPastaDaProposta(propostaId) {
   await rm(path.join(RAIZ_PROPOSTAS, propostaId), { recursive: true, force: true });
 }
 
-export const TIPOS_DE_ANEXO = ["OC", "GERAL"];
+// "PAGAMENTO" (comprovante de pagamento) entrou em 24/12/2026, com os tres grupos iguais aos anexos da venda.
+export const TIPOS_DE_ANEXO = ["OC", "PAGAMENTO", "GERAL"];
 
 /**
  * Grava os arquivos enviados e as linhas do banco. Um arquivo recusado nao grava nenhum (a mensagem diz qual). `tipo`:
@@ -153,7 +154,7 @@ export async function anexarCotacao(numeroDaProposta, arquivos, { tipo = "GERAL"
 
   const preparados = [];
   for (const arquivo of lista) {
-    const preparado = await prepararArquivo(arquivo, tipoDoAnexo === "OC" ? "oc-do-cliente" : "anexo", { textos: true });
+    const preparado = await prepararArquivo(arquivo, tipoDoAnexo === "OC" ? "oc-do-cliente" : tipoDoAnexo === "PAGAMENTO" ? "comprovante" : "anexo", { textos: true });
     if (preparado.erro) return { ok: false, erro: preparado.erro };
     preparados.push(preparado);
   }

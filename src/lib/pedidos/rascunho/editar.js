@@ -8,6 +8,7 @@ import { formaDoBlingPara, parcelasDoPedido } from "@/lib/propostas/pedidoDeVend
 import { diferencaDasParcelasManuais } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
+import { extrasQueFicam } from "@/lib/pedidos/extras";
 import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
 import {
   assinaturaDoPedido,
@@ -293,7 +294,9 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
   await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { blingPedidoId: rascunho.edicao.blingId, pedidoId: rascunho.edicao.pedidoId, confirmandoEm: agora } });
   // Prazo, observacao do item e garantia desta alteracao passam a valer: o que a venda guardava de uma edicao feita na
   // propria tela (`extrasDoRise`) ja veio no formulario e sai, senao passaria na frente do que acabou de ser salvo.
-  await db.pedidoDeVenda.updateMany({ where: { id: rascunho.edicao.pedidoId }, data: { extrasDoRise: Prisma.DbNull } }).catch(() => null);
+  // O vendedor e os e-mails da nota (24/12/2026) nao passam pelo formulario: continuam na venda.
+  const antes = await db.pedidoDeVenda.findUnique({ where: { id: rascunho.edicao.pedidoId }, select: { extrasDoRise: true } }).catch(() => null);
+  await db.pedidoDeVenda.updateMany({ where: { id: rascunho.edicao.pedidoId }, data: { extrasDoRise: extrasQueFicam(antes?.extrasDoRise) ?? Prisma.DbNull } }).catch(() => null);
   await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId, total };
 }

@@ -7,6 +7,7 @@ import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
 import { obter } from "@/lib/coleta/http";
 import { enviarEmail } from "@/lib/email/enviar";
 import { config } from "@/lib/integracoes/config";
+import { listaDeEmails } from "@/lib/pedidos/extras";
 
 /**
  * O e-mail da nota fiscal ao cliente (conferencia de vendas, entrega 3a, Task 4): o PDF e o XML anexados, uma vez por nota.
@@ -40,6 +41,9 @@ export const ASSUNTO_DA_NOTA = (numeroDaVenda) => `Nota fiscal da sua compra na 
  * e-mail invalido do canal esconder o do cliente, e o "Reenviar" depois de corrigir o cadastro nunca chegava.
  */
 export function destinatariosDaNota(pedido) {
+  // Os e-mails digitados no cartao Nota fiscal da venda (24/12/2026) valem so para ela e passam na frente do cadastro.
+  const daVenda = pedido?.extrasDoRise?.emailsNf;
+  if (typeof daVenda === "string" && listaDeEmails(daVenda).validos.length) return listaDeEmails(daVenda).validos;
   const cliente = pedido?.cliente ?? {};
   const doRastreio = (cliente.emailsRastreio ?? []).filter(Boolean);
   const doComprador = [pedido?.emailDoComprador, cliente.email].map((email) => String(email ?? "").trim()).find((email) => EMAIL_VALIDO.test(email));

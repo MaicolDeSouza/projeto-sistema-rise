@@ -17,6 +17,7 @@ import { linkDoWhatsappDoEnvio } from "@/lib/frete/aviso";
 import { listarCaixas } from "@/lib/frete/caixas";
 import { lerConfigDeFrete } from "@/lib/frete/configuracao";
 import { cotacaoDaPropostaDoPedido, cotacaoParaATela, envioParaATela, lerEnvioDoPedido } from "@/lib/frete/envios";
+import { envialiParaATela } from "@/lib/frete/enviali";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { projetarPedido } from "@/lib/pedidos/projecao";
@@ -60,8 +61,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     baixarNF: acesso.pode("acao.pedidos.baixarNF", "executar"),
     cotarFrete: acesso.pode("acao.envios.cotarNoPedido", "executar"),
     reclamarNaLoja: acesso.pode("acao.posVenda.reclamacaoLoja", "executar"),
-    // O "Reenviar e-mail da nota" do rodape usa a acao da conferencia.
+    // O "Enviar NF ao cliente" e o "Emitir NF" do cartao Nota fiscal usam as acoes da conferencia.
     conferir: acesso.pode("acao.pedidos.conferir", "executar"),
+    emitirNF: acesso.pode("acao.pedidos.emitirNF", "executar"),
     // "Clonar venda" (23/12/2026): quem edita vendas abre um rascunho com o cliente e os itens desta.
     editarVenda: acesso.pode("acao.pedidos.editar", "executar"),
   };
@@ -112,6 +114,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   // A reclamacao da Loja 4hobby (a mais recente) vira o selo "Reclamacao N" no lugar do botao (so pedido do Bling e da LI).
   const reclamacaoLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA" ? await reclamacaoDoPedido(pedido.id) : null;
   // O envio pelo Rise (modulo de frete, fase 1): so no pedido do Bling (o ML usa o Mercado Envios e a LI o Enviali).
+  // A etiqueta da Loja Integrada sai pelo Enviali (24/12/2026): a tela so le o que ja existe; gerar e cancelar ficam
+  // atras da trava ENVIALI_ETIQUETA.
+  const enviali = pedido.origem === "LOJA_INTEGRADA" ? await envialiParaATela(bruto).catch(() => null) : null;
   const frete =
     pedido.origem === "BLING"
       ? await Promise.all([lerEnvioDoPedido(pedido.id), listarCaixas({ soAtivas: true }), cotacaoDaPropostaDoPedido(pedido), lerConfigDeFrete()]).then(
@@ -203,6 +208,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         edicao={edicao}
         edicaoNaTela={edicaoNaTela}
         trava={trava}
+        enviali={enviali}
       />
     </>
   );

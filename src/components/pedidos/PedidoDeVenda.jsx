@@ -5,10 +5,8 @@ import { useEffect, useState } from "react";
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import Card from "@/components/ui/Card";
 
-import AbaAnexos from "./AbaAnexos";
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
-import AbaNotaFiscal from "./AbaNotaFiscal";
 import AbaPecas from "./AbaPecas";
 import JanelaVincularCliente from "./JanelaVincularCliente";
 import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
@@ -21,9 +19,8 @@ const semErro = () => false;
  * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
  * o lucro (so para quem ve custo) abre pelo olho do cartao Totais.
  */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null, edicaoNaTela = null, trava = null }) {
+export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicao = null, edicaoNaTela = null, trava = null }) {
   const [vinculando, setVinculando] = useState(false);
-  const [quantosAnexos, setQuantosAnexos] = useState((pedido.anexos?.length ?? 0) + (pedido.proposta?.anexos?.length ?? 0));
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
@@ -33,10 +30,9 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
     // `?aba=itens|pagamento|envio` caem aqui (o `envio` rola ate o cartao Frete).
     { id: "geral", rotulo: "Geral" },
     mostrarPecas && { id: "pecas", rotulo: "Peças" },
-    { id: "nf", rotulo: "Nota fiscal" },
     { id: "historico", rotulo: "Histórico" },
-    // Anexos da venda (24/12/2026, em toda venda) e, na que veio de proposta, os da proposta (30/11/2026).
-    { id: "anexos", rotulo: `Anexos (${quantosAnexos})` },
+    // As abas "Nota fiscal" e "Anexos" sairam em 24/12/2026 (10 tarefas do dono): a nota tem cartao proprio na Geral e
+    // os anexos sao uma aba do ultimo cartao dela. Os links antigos `?aba=nf|anexos` caem na Geral.
     // A aba "Lucro" saiu em 24/12/2026 (pedido do dono): o lucro abre pelo olho do cartao Totais, na aba Geral.
   ]
     .filter(Boolean)
@@ -94,10 +90,9 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
             pedido={pedido}
             podeVincular={pode.vincularCliente}
             aoVincular={() => setVinculando(true)}
-            podeEditar={Boolean(pode.editar)}
-            podeEditarFrete={pode.editarCustoDoFrete}
+            pode={pode}
             frete={frete}
-            podeCotarFrete={Boolean(pode.cotarFrete)}
+            enviali={enviali}
             veCusto={Boolean(veCusto)}
             podeAceitar={Boolean(pode.aceitarDivergencia)}
             abrirLucro={abaInicial === "lucro"}
@@ -110,18 +105,12 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
             <AbaPecas pecas={pedido.pecas} />
           </Painel>
         )}
-        <Painel id="nf" aba={aba}>
-          <AbaNotaFiscal pedido={pedido} podeBaixar={pode.baixarNF} />
-        </Painel>
         <Painel id="historico" aba={aba}>
           <AbaHistorico historico={pedido.historico} />
         </Painel>
-        <Painel id="anexos" aba={aba}>
-          <AbaAnexos pedido={pedido} podeEditar={Boolean(pode.editarVenda)} aoMudar={(lista) => setQuantosAnexos(lista.length + (pedido.proposta?.anexos?.length ?? 0))} />
-        </Painel>
       </Card>
 
-      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} podeConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
+      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
 
       {vinculando && <JanelaVincularCliente pedido={pedido} aoFechar={() => setVinculando(false)} />}
     </>

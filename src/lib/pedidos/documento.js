@@ -129,7 +129,8 @@ export function conteudoDaVenda(pedido, empresa) {
       ["Prazo de entrega", pedido.temPrazoPorItem ? prazoDaFaixa(itens) : "—"],
       ["Método de envio", envioDaVenda(pedido)],
       ["Garantia", pedido.garantia || "—"],
-      ["Vendedor", "4hobby"],
+      // O vendedor da venda (24/12/2026); sem ele, o nome da loja, como sempre saiu.
+      ["Vendedor", pedido.vendedor || "4hobby"],
     ],
     colunas: COLUNAS.filter((c) => c.chave !== "marca" && (c.chave !== "desconto" || temDesconto) && (c.chave !== "prazo" || prazosVariam)),
     itens: itens.map((item, indice) => ({

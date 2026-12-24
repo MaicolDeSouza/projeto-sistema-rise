@@ -491,14 +491,14 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                       >
                         {!prazoComum && <option value="">Vários</option>}
                         <option value="pronta">Pronta entrega</option>
-                        <option value="dias">Dias úteis</option>
+                        <option value="dias">Dias corridos</option>
                       </select>
                       {prazoComum && !prazoComum.pronta && (
                         <input
                           inputMode="numeric"
                           value={prazoComum.dias}
                           onChange={(e) => prazoParaTodos(false, soDigitos(e.target.value, 4))}
-                          aria-label="Dias úteis de todos os itens"
+                          aria-label="Dias corridos de todos os itens"
                           className={`${celulaSolta} w-14 shrink-0 text-sm text-texto tabular-nums`}
                         />
                       )}
@@ -828,14 +828,14 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                           aria-label="Prazo"
                         >
                           <option value="pronta">Pronta entrega</option>
-                          <option value="dias">Dias úteis</option>
+                          <option value="dias">Dias corridos</option>
                         </select>
                         {!item.prontaEntrega && (
                           <input
                             inputMode="numeric"
                             value={item.prazoDiasUteis}
                             disabled={!editar}
-                            aria-label="Dias úteis"
+                            aria-label="Dias corridos"
                             aria-invalid={Boolean(erro("prazoDiasUteis"))}
                             onChange={(e) => mudarItem(indice, "prazoDiasUteis", soDigitos(e.target.value, 4))}
                             className={`${celulaSolta} w-14 shrink-0 tabular-nums`}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
-import { FileUp, Loader2, Paperclip, Trash2 } from "lucide-react";
+import { FileText, Loader2, Paperclip, Trash2 } from "lucide-react";
 
 import { anexarCotacaoAcao, conferirPedidoDeVendaAcao, excluirAnexoAcao } from "@/app/propostas/acoes";
 import Pergunta from "@/components/compras/Pergunta";
@@ -130,33 +130,42 @@ export function AnexosDaProposta({ numero, tipo = "GERAL", titulo, rotuloDoBotao
       aoAtualizar(resposta.proposta);
     });
 
+  // O mesmo desenho dos anexos da venda (pedido do dono em 24/12/2026: "usar mesmo estilo de anexos na proposta também"):
+  // uma caixa por grupo, com o nome e a contagem na faixa e o "Adicionar" a direita.
   return (
-    <div className="space-y-2">
-      <p className="text-xs font-medium text-suave">{titulo}</p>
-      {anexos.length === 0 && <p className="text-sm text-suave">Nenhum arquivo.</p>}
-      <ul className="space-y-1.5">
-        {anexos.map((a) => (
-          <li key={a.id} className="flex items-center gap-2 text-sm">
-            <Paperclip size={14} className="shrink-0 text-suave" />
-            <a href={`/api/propostas/anexos/${a.id}`} target="_blank" rel="noreferrer" className="min-w-0 truncate hover:text-acento hover:underline">
-              {a.nomeOriginal}
-            </a>
-            <span className="shrink-0 text-xs text-suave tabular-nums">{(a.tamanho / 1024).toFixed(0)} KB</span>
-            {editar && (
-              <button type="button" onClick={() => setExcluindo(a)} aria-label={`Excluir ${a.nomeOriginal}`} title="Excluir" className="rounded p-1 text-suave hover:bg-rose-50 hover:text-rose-600">
-                <Trash2 size={14} />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {editar && (
-        <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-borda px-3 py-2 text-sm hover:bg-fundo">
-          {ocupado ? <Loader2 size={15} className="animate-spin" /> : <FileUp size={15} />} {rotuloDoBotao}
-          <input ref={entrada} type="file" multiple accept={aceita} className="sr-only" onChange={(e) => e.target.files?.length && enviar([...e.target.files])} />
-        </label>
+    <div className="min-w-0 rounded-md border border-borda">
+      <div className="flex items-center justify-between gap-2 border-b border-borda bg-fundo px-3 py-1.5">
+        <span className="truncate text-xs font-semibold text-texto">
+          {titulo} <span className="font-normal text-suave tabular-nums">({anexos.length})</span>
+        </span>
+        {editar && (
+          <label title={rotuloDoBotao} className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md border border-acento px-2 py-1 text-xs font-medium text-acento transition-colors hover:bg-acento hover:text-white">
+            {ocupado ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Paperclip size={12} aria-hidden="true" />} Adicionar
+            <input ref={entrada} type="file" multiple accept={aceita} aria-label={`Adicionar em ${titulo}`} className="sr-only" onChange={(e) => e.target.files?.length && enviar([...e.target.files])} />
+          </label>
+        )}
+      </div>
+      {anexos.length === 0 ? (
+        <p className="px-3 py-2.5 text-xs text-suave">Nenhum arquivo.</p>
+      ) : (
+        <ul className="divide-y divide-borda">
+          {anexos.map((a) => (
+            <li key={a.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+              <FileText size={14} aria-hidden="true" className="shrink-0 text-suave" />
+              <a href={`/api/propostas/anexos/${a.id}`} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-acento hover:underline">
+                {a.nomeOriginal}
+              </a>
+              <span className="shrink-0 text-xs text-suave tabular-nums">{Math.max(1, Math.round(a.tamanho / 1024))} KB</span>
+              {editar && (
+                <button type="button" onClick={() => setExcluindo(a)} aria-label={`Excluir ${a.nomeOriginal}`} title="Excluir anexo" className="shrink-0 rounded p-1 text-suave transition-colors hover:bg-red-50 hover:text-red-600">
+                  <Trash2 size={14} aria-hidden="true" />
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
-      {erro && <p className="text-sm text-rose-600" role="alert">{erro}</p>}
+      {erro && <p className="px-3 py-2 text-sm text-rose-600" role="alert">{erro}</p>}
       {excluindo && (
         <Pergunta
           titulo="Excluir o anexo?"

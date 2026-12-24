@@ -246,6 +246,8 @@ export function comOsDadosDoRise(campos, venda) {
     ...campos,
     itens,
     garantia: venda?.garantia ?? null,
+    // O vendedor so mora no Rise: sem isto o Salvar da edicao gravaria um registro sem ele e a venda o perderia.
+    vendedor: venda?.vendedor ?? null,
     ocCliente: campos.ocCliente ?? venda?.ocDoCliente ?? null,
     ...(gratis ? { fretePorConta: "GRATIS", frete: Number(venda.freteDoRise.valor) || 0 } : {}),
   };
