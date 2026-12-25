@@ -766,6 +766,13 @@ Pedidos de 23 a 25/12/2026 estão obsoletas.** **Não vistos:** o quadro Contas 
 com conta), a tela na VPS (pede login) e, como antes, o Salvar e o Confirmar diretos clicados de verdade. `ENVIALI_ETIQUETA`
 segue fora do `.env`; a Inscrição estadual está vazia em Configurações › Empresa.
 
+**Deploy 25.12.2026.210 (commit `86e4e4ba`, a `main`, 25/12/2026):** "ajuste e suba" do dono; 393 s. Levou os commits de Vendas
+de 25/12 (topo fixo, conta lançada libera, Pago por parcela, Sem NF, um só Salvar, envio marcado à mão, popup em cada ícone) e a
+**baixa automática da Loja Integrada** do Financeiro (ramo `financeiro-baixa-li`, juntado na `main` sem conflito). Migrations
+`20261225c_pago_por_parcela` e `20261225d_conta_pagali`, com o backup de 784,5 MB antes. Antes, no PC: lint e 9 testes ok. Conferido
+na VPS: as 6 respostas de fora, o chat da loja, os 6 contêineres e a conta Pagali criada. As seções que dizem "SEM deploy" para
+esses itens estão obsoletas. A tela não foi vista na VPS (pede login).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
