@@ -66,7 +66,30 @@ do ML já inclui o frete do comprador (não somar de novo).
 
 Pedido do Bling "à vista" (uma parcela, vence no dia) também é conta a prazo: o dono dá baixa quando o Pix cai.
 
-### 4.1 Loja Integrada: de onde vem a informação (a MEDIR antes de construir)
+### 4.1 Loja Integrada: de onde vem a informação (MEDIDO em 25/12/2026)
+
+**Resultado da medição (25/12/2026, na VPS, só GET; os 25 pedidos da LI no Rise, de 04/11 a 16/12/2026): BATE.** O texto
+abaixo desta lista é o que se sabia antes de medir.
+
+- **Pix (Pagali):** `externalId` da transação = número do pedido da LI, e `id` da transação = `pagamentos[0].transacao_id` do
+  pedido na LI, nos 21 pedidos em Pix. Os 14 pagos têm transação `paid` com o mesmo valor e UM recebível `credit`/`paid`; os 7
+  cancelados estão `expired`, sem recebível.
+- **Líquido do Pix** = `amount` − `fee` do recebível. A taxa é 1% com os centavos cortados (R$45,90 paga R$0,45), então usa-se a
+  `fee` lida, nunca o cálculo. Nos 14: R$2.614,69 vendidos, R$2.588,61 líquidos.
+- **Data:** o dinheiro cai no mesmo dia. `paymentDate` é a meia-noite de São Paulo do dia do pagamento, ANTES da hora da venda:
+  procurar o recebível só pelo `transactionId`, sem `de` (com `de` = hora da transação volta vazio).
+- **Para onde vai:** cai no saldo do Pagali (`account: "tenant"`) e sai para o banco por `/v1/transfers` (`isAutoTransfer`; visto
+  um de R$1.000,00 em 07/12/2026), que aparece em `/v1/payables` como `debit`: filtrar `type = credit`.
+- **Cartão (Mercado Pago):** `GET /v1/payments/search?external_reference=<número do pedido>` com o token do ML acha o pagamento, e
+  o `id` = `transacao_id` da LI, nos 4 pedidos. Os 3 aprovados têm o mesmo valor, `net_received_amount` (tarifa de cerca de 4%) e
+  `money_release_date` 30 dias depois, já `released`. O cancelado está `rejected`, com líquido 0 e `money_release_status` `pending`.
+- **Separar os meios:** `forma_pagamento.codigo` `proxy-pagali-v2-pix` / `proxy-mercadopago-v1-cartao`; `pagamento_tipo`
+  `instantPayment` / `creditCard`.
+- **Não medido, por não haver caso:** boleto, cartão parcelado e venda paga e depois estornada (Pix ou cartão). A baixa automática
+  tem de deixar esses para conferência manual quando algo não casar.
+- **Defeito achado:** as Taxas de venda da LI são gravadas como `pix`/`cartao_credito`, e o pedido traz `instantPayment`/
+  `creditCard`: `taxaCobradaNaLI` e o prazo `repasseLI` nunca casam. Na VPS as taxas estão vazias, então a conta da LI nasce pelo
+  valor cheio e o lucro real da LI sai sem a taxa do pagamento.
 
 - **Cartão pelo Mercado Pago:** o Rise já lê o Mercado Pago com o token do ML (`mpGet`, `clienteML().mp`), mas só para
   pagamentos de pedidos do ML. Para a LI falta **medir** (só GET, na VPS, com o ok do dono) como achar o pagamento de um
@@ -90,7 +113,6 @@ Pedido do Bling "à vista" (uma parcela, vence no dia) também é conta a prazo:
   formato `chave.segredo`**; antes do ponto é a Chave e depois do ponto é o Segredo (os dois campos do cartão). O painel **não
   ofereceu chave só de leitura nem restrição por IP**: a chave em uso é a normal, que também saca. A proteção fica do lado do
   Rise (conector só GET, base fixa, segredo cifrado e fora dos logs).
-  **Não se sabe:** se o `externalId` da transação é o número do pedido da LI (senão, casar por valor, data e CPF/CNPJ).
   **Ordem no plano:** (1) cartão "Pagali" em Integrações, onde o dono cola a chave e o segredo (cifrados em `Conexao`,
   serviço novo `PAGALI`; nunca no chat nem no `.env`), com "Testar" = `GET /v1/balance`; (2) medição de 2 ou 3 transações
   reais, só GET, na VPS; (3) conector `src/lib/integracoes/pagali.js` (só GET, auditado em `LogIntegracao`) e a conta de
