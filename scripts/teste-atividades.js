@@ -88,6 +88,14 @@ const comMlb = atividadeDaChamadaMcp({
 });
 conferir("mcp: o codigo do anuncio do ML sobrevive no resumo, e o telefone e o CPF ao lado saem", comMlb?.resumo, "Pelo Claude: contas a receber: nova conta de MLB7933718444 (54) 9****-**08 ***.***.***-35 mlb5298650152 (criou)");
 conferir("mcp: o codigo do anuncio do ML sobrevive na mensagem", comMlb?.mensagem, "O anúncio MLB7933718444 já está no Rise; CPF ***.***.***-35, fone (54) 9****-**08, anúncio MLB7933718444.");
+const comEmail = atividadeDaChamadaMcp({
+  nome: "criarContaAReceber",
+  argumentos: { nome: "ana.mlb1234567890@zz.com.br mlb1234567890@zz.com.br MLB123456789", confirmo: true },
+  resultado: { ok: false, erro: "x" },
+  gravadora: true,
+  temConfirmo: true,
+});
+conferir("mcp: um e-mail com mlb no meio e mascarado inteiro", [/mlb1234567890|zz\.com/i.test(comEmail?.resumo ?? "x"), comEmail?.resumo?.includes("MLB123456789")], [false, true]);
 conferir("limitar: itemId e codigo", regras.limitar({ itemId: "MLB7933718444" }), { itemId: "MLB7933718444" });
 const deItens = atividadeDaChamadaMcp({
   nome: "montarPedidoDeCompra",
@@ -335,6 +343,9 @@ conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSal
   const semConta = await noNext(() => financeiro.receberContaAcao(null, null));
   conferir("financeiro: argumento torto e recusado, nao derruba", semConta.ok, false);
   conferir("financeiro: objeto no lugar do id tambem", (await noNext(() => financeiro.receberContaAcao({ contains: "" }, { valor: 1, data: HOJE, contaBancariaId: { x: 1 } }))).ok, false);
+
+  console.log("(a proxima linha de erro e do teste)");
+  conferir("financeiro: o que falha antes do lote comecar tambem volta como frase", await noNext(() => financeiro.receberContasAcao([Object.create(null)], { data: HOJE })).catch((erro) => erro.name), { ok: false, incerta: true, erro: "Não foi possível concluir. Confira a conta antes de tentar de novo." });
 
   await noNext(() => financeiro.salvarContaBancariaAcao({ nome: "ZZ AT Banco" }));
   const { config } = await lerConfig();

@@ -68,6 +68,24 @@ function semSegredos(texto, segredos) {
   return formas.reduce((limpo, forma) => limpo.replaceAll(forma, "***"), String(texto ?? ""));
 }
 
+/** "\u002B" -> "+": quem repete a chave escrita assim passaria pela comparacao com o valor dela. */
+const semEscapes = (texto) => texto.replace(/\\u([0-9a-f]{4})/gi, (_, codigo) => String.fromCharCode(parseInt(codigo, 16)));
+
+/**
+ * O corpo da resposta, ja sem os segredos. Serializado de novo depois de lido: e la que um escape do JSON volta a ser a chave,
+ * e e desse texto que saem o log e o que a chamada devolve.
+ */
+function lerCorpo(cru, segredos) {
+  const texto = semSegredos(cru, segredos);
+  if (!texto) return null;
+  try {
+    const dados = JSON.parse(texto);
+    return segredos.length ? JSON.parse(semSegredos(JSON.stringify(dados), segredos)) : dados;
+  } catch {
+    return { textoBruto: (segredos.length ? semSegredos(semEscapes(texto), segredos) : texto).slice(0, 1000) };
+  }
+}
+
 /** Grava o log sem nunca derrubar a chamada que o originou. */
 async function registrar(dados) {
   try {
@@ -188,15 +206,7 @@ export async function requisitar({
       clearTimeout(relogio);
       const duracaoMs = Date.now() - inicio;
 
-      const texto = semSegredos(await resposta.text(), segredos);
-      let dados = null;
-      if (texto) {
-        try {
-          dados = JSON.parse(texto);
-        } catch {
-          dados = { textoBruto: texto.slice(0, 1000) };
-        }
-      }
+      const dados = lerCorpo(await resposta.text(), segredos);
 
       await registrar({
         servico,

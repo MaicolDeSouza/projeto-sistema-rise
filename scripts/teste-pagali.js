@@ -248,6 +248,25 @@ try {
   conferir("fora do ar", await testarPagali(), { ok: false, erro: "Não foi possível falar com o Pagali. Tente de novo mais tarde." });
   process.env.PAGALI_URL = falso.url;
 
+  // --- eco com escape ------------------------------------------------------------------------------------------------
+  {
+    // A API pode devolver a chave escrita com escapes ("\\u002B"): lida como JSON ela volta a ser a chave, e iria ao log.
+    const { requisitar } = await import("../src/lib/integracoes/httpClient.js");
+    const comMais = "zzEco+do/Pagali==9876543210";
+    const escapado = comMais.replaceAll("+", "\\u002B").replaceAll("=", "\\u003d");
+    const eco = http.createServer((pedido, resposta) => {
+      resposta.writeHead(pedido.url === "/ruim" ? 401 : 200, { "Content-Type": "application/json" });
+      resposta.end(pedido.url === "/torto" ? `chave ${escapado} recusada` : `{"error":{"message":"key ${escapado} invalid"}}`);
+    });
+    await new Promise((pronto) => eco.listen(0, "127.0.0.1", pronto));
+    const respostas = [];
+    for (const caminho of ["/boa", "/ruim", "/torto"]) respostas.push((await requisitar({ servico: "PAGALI", url: `http://127.0.0.1:${eco.address().port}${caminho}`, tentativas: 1, segredos: [comMais] })).dados);
+    await new Promise((pronto) => eco.close(pronto));
+    const doEco = await prisma.logIntegracao.findMany({ where: { servico: "PAGALI", endpoint: { endsWith: "/boa" } } });
+    const tudo = JSON.stringify([respostas, await linhasDoLog()]);
+    conferir("eco da chave com escape: nem na resposta nem no log", [[comMais, escapado, JSON.stringify(escapado).slice(1, -1)].filter((s) => tudo.includes(s)), respostas[0]?.error?.message, doEco[0]?.responseResumo], [[], "key *** invalid", '{"error":{"message":"key *** invalid"}}']);
+  }
+
   // --- a credencial nao vaza -------------------------------------------------------------------------------------------
   const log = await linhasDoLog();
   const textoDoLog = JSON.stringify(log);

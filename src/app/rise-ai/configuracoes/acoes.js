@@ -141,7 +141,7 @@ export async function testarTelegramAcao() {
     if (!segredo?.token) throw new ErroDeUso("Cadastre o token do bot antes de testar.");
     const resposta = await criarClienteTelegram({ token: segredo.token }).getMe();
     const usuario = resposta.ok && resposta.dados?.username ? `@${resposta.dados.username}` : null;
-    await registrarTeste(SERVICO_TELEGRAM, { ok: resposta.ok, conta: usuario, erro: resposta.erro });
+    await registrarTeste(SERVICO_TELEGRAM, { ok: resposta.ok, conta: usuario ?? undefined, erro: resposta.erro });
     atualizarTelas();
     return { ok: resposta.ok, usuario, erro: resposta.ok ? null : resposta.erro };
   }));

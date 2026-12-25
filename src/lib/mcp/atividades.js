@@ -55,7 +55,8 @@ function contas(nome, argumentos, resultado) {
 }
 
 // O codigo do anuncio do ML tem 10 digitos depois do MLB, e um deles pode passar por telefone: "MLB(79) ****-**44".
-const CODIGO_DO_ML = /(MLB\d+)/i;
+// So o codigo inteiro e sozinho: partido no meio, um e-mail com "mlb12..." escaparia da mascara.
+const CODIGO_DO_ML = /((?<![\w.+-])MLB\d{9,12}(?![\w@]))/i;
 
 /** Mascara o dado pessoal de uma frase sem tocar nos codigos do ML (nos pedacos impares do `split` ficam os codigos). */
 const mascararFrase = (frase) =>
