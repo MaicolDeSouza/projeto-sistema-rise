@@ -161,6 +161,12 @@ try {
     ["ABERTA", "PARCIAL", "PARCIAL", "QUITADA", "QUITADA"],
   );
 
+  conferir(
+    "valor editavel",
+    [{}, { grupo: "LOJA_INTEGRADA" }, { temBaixaAutomatica: true }, { grupo: "MERCADO_LIVRE" }, { grupo: "MERCADO_LIVRE", aviso: { tipo: "vendaMudou" } }, { grupo: "MERCADO_LIVRE", aviso: { tipo: "estornoParcial" } }, { grupo: "MERCADO_LIVRE", aviso: { tipo: "estornoParcial" }, temBaixaAutomatica: true }, { status: "CANCELADA" }].map((mais) => R.valorEditavel(conta(mais))),
+    [true, true, false, false, false, true, false, false],
+  );
+
   const topo = R.totaisDoTopo(
     [
       conta({ valor: 10, vencimento: "2026-12-20" }),
@@ -925,6 +931,32 @@ try {
     await sincronizar(v.id);
     conferir("ML com mais a mao do que o creditado: nenhuma baixa, so o aviso", await fim(v), [["PARCIAL", 100, 95, [[95, false]], "2026-12-20", "vendaMudou"]]);
     await conferirParado("ML com mais a mao do que o creditado", v.id);
+
+    // Estorno parcial: o Rise nao sabe quanto sobrou, e so o dono corrige.
+    ({ v, c } = await doML());
+    const parcial = { mercadoPago: { ...mp(100, true).mercadoPago, estornado: true, estornoParcial: true } };
+    await mudarVenda(v.id, parcial);
+    await sincronizar(v.id);
+    conferir("ML com estorno parcial: o valor se edita", [R.valorEditavel(await B.lerConta(c.id)), (await B.editarConta(c.id, { valor: 70 }, QUEM)).ok], [true, true]);
+    await sincronizar(v.id);
+    await conferirParado("ML com estorno parcial corrigida", v.id);
+    conferir("ML com estorno parcial: a correcao fica, sem baixa automatica", await fim(v), [["ABERTA", 70, 0, [], "2026-12-20", "estornoParcial"]]);
+    await receber(c.id, 70);
+    await sincronizar(v.id);
+    conferir("ML com estorno parcial: recebe os 70 e quita", await fim(v), [["QUITADA", 70, 70, [[70, false]], "2026-12-20", "estornoParcial"]]);
+
+    ({ v, c } = await doML());
+    await receber(c.id, 70);
+    await mudarVenda(v.id, parcial);
+    await sincronizar(v.id);
+    conferir("ML com os 70 ja recebidos: corrigir o valor quita", (await B.editarConta(c.id, { valor: 70 }, QUEM)).conta?.status, "QUITADA");
+
+    ({ v, c } = await doML(100, true));
+    await mudarVenda(v.id, parcial);
+    await sincronizar(v.id);
+    const comAutomatica = await B.lerConta(c.id);
+    conferir("ML com estorno parcial e baixa automatica viva: nao se edita", [comAutomatica.aviso.tipo, R.valorEditavel(comAutomatica), await B.editarConta(c.id, { valor: 70 }, QUEM)], ["estornoParcial", false, RECUSA]);
+    conferir("a linha da lista leva a mesma resposta", (await B.listarContas({ pedidoId: v.id, situacao: "todas" }, hojeDoTeste)).contas.map(R.valorEditavel), [false]);
 
     c = await criarConta({ origem: "VENDA", grupo: "LOJA_INTEGRADA", valor: 50 });
     conferir("LI sem baixa automatica edita o valor", (await B.editarConta(c.id, { valor: 100 }, QUEM)).ok, true);

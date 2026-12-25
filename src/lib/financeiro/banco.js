@@ -15,6 +15,7 @@ import {
   statusPeloRecebido,
   totaisDoTopo,
   validarContaManual,
+  valorEditavel,
 } from "@/lib/financeiro/regras";
 import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
@@ -32,11 +33,11 @@ export const colunaDate = (dia) => (dia ? new Date(`${dia}T00:00:00Z`) : null);
 
 const CONTATO_INVALIDO = "Informe uma data válida para o próximo contato.";
 
-/** O que toda linha de conta mostra alem dela mesma. */
+/** O que toda linha de conta mostra alem dela mesma; as baixas contadas sao as automaticas vivas (`valorEditavel`). */
 export const INCLUDE_DA_CONTA = Object.freeze({
   pedido: { select: { id: true, numeroDaVenda: true } },
   cliente: { select: { id: true, nome: true } },
-  _count: { select: { anexos: true } },
+  _count: { select: { anexos: true, baixas: { where: { automatica: true, desfeitaEm: null } } } },
 });
 
 /**
@@ -46,7 +47,7 @@ export const INCLUDE_DA_CONTA = Object.freeze({
 export function comContaTravada(contaId, corpo) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "ContaFinanceira" WHERE id = ${contaId} FOR UPDATE`;
-    const conta = await tx.contaFinanceira.findUnique({ where: { id: contaId } });
+    const conta = await tx.contaFinanceira.findUnique({ where: { id: contaId }, include: INCLUDE_DA_CONTA });
     return conta ? corpo(tx, conta) : recusa("Conta não encontrada.");
   });
 }
@@ -232,9 +233,6 @@ export async function criarContasManuais(dados, quem) {
   return { ok: true, contas: contas.map(contaParaTela) };
 }
 
-/** O valor e o que o Mercado Pago credita: mudado a mao, a baixa automatica registraria dinheiro que nunca entrou. */
-const valorVemDoMercadoPago = async (tx, conta) => conta.grupo === "MERCADO_LIVRE" || (await tx.baixaDeConta.count({ where: { contaId: conta.id, automatica: true, desfeitaEm: null } })) > 0;
-
 /**
  * Muda so os campos presentes em `dados`; vazio limpa o texto. Valor ou vencimento que muda DE VERDADE numa conta de venda a
  * tira de sincronia com ela: a releitura para de sobrescrever, e a base do "a venda mudou" e refeita na proxima
@@ -263,7 +261,7 @@ export function editarConta(id, dados) {
     if (dados.valor !== undefined) {
       const erroNoValor = erroDoValor(dados.valor);
       if (erroNoValor) return recusa(erroNoValor);
-      if (centavos(dados.valor) !== centavos(conta.valor) && (await valorVemDoMercadoPago(tx, conta))) return recusa("O valor desta conta vem do Mercado Pago.");
+      if (centavos(dados.valor) !== centavos(conta.valor) && !valorEditavel(contaParaTela(conta))) return recusa("O valor desta conta vem do Mercado Pago.");
       if (centavos(dados.valor) < centavos(conta.valorBaixado)) return recusa(`O valor não pode ser menor que o já recebido (${emDinheiro(Number(conta.valorBaixado))}).`);
       mudar.valor = centavos(dados.valor) / 100;
     }

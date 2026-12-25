@@ -89,6 +89,16 @@ export function parcelasManuais({ valor, parcelas, primeiroVencimento }) {
   }));
 }
 
+/**
+ * O valor da conta pode ser mudado a mao? `conta` como `contaParaTela` a devolve. O do ML e o que o Mercado Pago credita: mudado
+ * a mao, a baixa automatica registraria dinheiro que nunca entrou. A excecao e o estorno parcial, em que o Rise nao sabe quanto
+ * sobrou nem da baixa sozinho. Com baixa automatica viva, nunca: ela ja e o valor.
+ */
+export function valorEditavel(conta) {
+  if (conta.status === "CANCELADA" || conta.temBaixaAutomatica) return false;
+  return conta.grupo !== "MERCADO_LIVRE" || conta.aviso?.tipo === "estornoParcial";
+}
+
 const MAXIMO_DE_PARCELAS = 60;
 const LIMITES = {
   nome: [160, "O nome tem"],
@@ -239,6 +249,7 @@ export function contaParaTela(conta) {
     aviso: conta.aviso ?? null,
     criadoPor: conta.criadoPor,
     criadoEm: instante(conta.criadoEm),
+    temBaixaAutomatica: (conta._count?.baixas ?? 0) > 0,
     temAnexo: (conta.anexos?.length ?? conta._count?.anexos ?? 0) > 0,
     ...(conta.baixas && { baixas: conta.baixas.map(baixaParaTela) }),
     ...(conta.anexos && { anexos: conta.anexos.map(anexoParaTela) }),
