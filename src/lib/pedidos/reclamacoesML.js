@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
+import { tentarSincronizarContas } from "@/lib/financeiro/doPedido";
 import { ondeEstaOPedidoML } from "./carrinhoML";
 
 import { GRUPOS, TEXTO_DA_CHEGADA, TEXTO_DA_NOTA, grupoDoMotivo, situacaoDaChegada, situacaoDaNota, textoDoMotivo } from "./reclamacoesTextos";
@@ -144,10 +145,14 @@ export async function marcarPedidosEmMediacao() {
   const aLigar = ids.length ? await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids }, emMediacao: false }, select: { id: true, avisos: true } }) : [];
   for (const pedido of aLigar) {
     await prisma.pedidoDeVenda.update({ where: { id: pedido.id }, data: { emMediacao: true, lucroFechado: false, avisos: [...new Set([...(pedido.avisos ?? []), "emMediacao"])] } });
+    // O Mercado Pago pode ter mostrado o dinheiro preso antes desta marca, e a conta saiu como estornada: aqui ela volta.
+    await tentarSincronizarContas(pedido.id);
   }
   const aDesligar = await prisma.pedidoDeVenda.findMany({ where: { emMediacao: true, id: { notIn: ids } }, select: { id: true, avisos: true } });
   for (const pedido of aDesligar) {
     await prisma.pedidoDeVenda.update({ where: { id: pedido.id }, data: { emMediacao: false, avisos: (pedido.avisos ?? []).filter((aviso) => aviso !== "emMediacao") } });
+    // Durante a mediacao a conta a receber fica parada; o pedido pode nao mudar mais no ML e nunca ser relido.
+    await tentarSincronizarContas(pedido.id);
   }
   return ids.length;
 }

@@ -11,7 +11,7 @@ import { diasEntre } from "../propostas/regras.js";
  */
 
 /** Dinheiro em centavos inteiros: somar ponto flutuante perde o centavo, e aqui ele decide se a conta esta quitada. */
-const centavos = (valor) => Math.round(Number(valor ?? 0) * 100);
+export const centavos = (valor) => Math.round(Number(valor ?? 0) * 100);
 
 /** "AAAA-MM-DD" de um texto ou Date; nulo quando nao e uma data de verdade ("2027-02-30" nao e). */
 function diaDe(data) {

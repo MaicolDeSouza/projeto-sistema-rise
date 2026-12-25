@@ -15,6 +15,7 @@ import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
 import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
+import { moverContasDoCarrinho, sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
 
 /**
  * O pedido de venda no banco (spec 5.8): aplicar uma leitura (ML, LI ou Bling) sem duplicar, a lista, a leitura de um
@@ -40,7 +41,11 @@ export function ehConflitoDeSerializacao(erro) {
   return erro?.code === "P2034" || erro?.cause?.originalCode === "40001" || erro?.cause?.kind === "TransactionWriteConflict";
 }
 
-/** Uma transacao serializavel; o conflito de serializacao e repetido uma vez. */
+/**
+ * Uma transacao serializavel; o conflito de serializacao e repetido uma vez. O P2002 tambem (25/12/2026): duas gravacoes
+ * que criam a mesma linha ao mesmo tempo (a conta a receber da mesma parcela, por exemplo) podem estourar no indice unico
+ * em vez do 40001, e a segunda tentativa ja encontra a linha da outra.
+ */
 async function transacao(corpo) {
   for (let tentativa = 0; ; tentativa += 1) {
     try {
@@ -48,7 +53,7 @@ async function transacao(corpo) {
       // leitura do ML e do Mercado Pago fica FORA daqui (em `leitura.js`), para a rede nunca segurar a transacao.
       return await prisma.$transaction(corpo, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
     } catch (erro) {
-      if (ehConflitoDeSerializacao(erro) && tentativa === 0) continue;
+      if ((ehConflitoDeSerializacao(erro) || erro?.code === "P2002") && tentativa === 0) continue;
       throw erro;
     }
   }
@@ -245,8 +250,8 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
  * A venda de um carrinho do ML (04/12/2026, spec 2026-12-04-carrinho-ml-uma-venda): antes dela os pedidos do carrinho eram
  * gravados um por um. Aqui as linhas antigas viram a venda do carrinho: a MAIS ANTIGA fica (o id, o `criadoEm` e o aviso
  * de nova venda ja enviado com ele) e passa a ter o numero do carrinho; as outras entregam itens (com o custo congelado),
- * envios do Rise, licencas, reclamacoes e conversas do atendimento a ela e saem. O lucro e refeito do zero, porque a
- * estimativa, o real e o aceite de divergencia eram de um pedido so.
+ * envios do Rise, licencas, reclamacoes, conversas do atendimento e contas a receber a ela e saem. O lucro e refeito do
+ * zero, porque a estimativa, o real, o resumo do Mercado Pago e o aceite de divergencia eram de um pedido so.
  */
 async function juntarCarrinhoNoBanco(tx, n) {
   const packId = String(n.idExterno);
@@ -268,6 +273,8 @@ async function juntarCarrinhoNoBanco(tx, n) {
     await tx.reclamacaoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
     await tx.reclamacaoLoja.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
     await tx.atendimentoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
+    // Antes do delete: a chave da conta e SetNull, e a conta de uma venda apagada ficaria sem venda para sempre.
+    await moverContasDoCarrinho(tx, ids, destino.id);
     await tx.pedidoDeVenda.deleteMany({ where: { id: para } });
   }
   const algum = (campo) => linhas.find((l) => l[campo])?.[campo] ?? null;
@@ -288,6 +295,7 @@ async function juntarCarrinhoNoBanco(tx, n) {
       lucroEstimado: null,
       lucroReal: null,
       lucroFechado: false,
+      mercadoPago: Prisma.DbNull,
       divergenciaAceita: Prisma.DbNull,
     },
   });
@@ -381,13 +389,16 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
     if (itens.length > 0) await tx.itemDoPedidoDeVenda.createMany({ data: itens });
 
     const pedido = await tx.pedidoDeVenda.findUnique({ where: { id: gravado.id }, include: { itens: { orderBy: { ordem: "asc" } } } });
+    const taxasDaVenda = taxas ?? (await taxasDoCanal(tx, n.origem));
     const resultado = await recalcular(tx, pedido, {
       normalizado: n,
-      taxas: taxas ?? (await taxasDoCanal(tx, n.origem)),
+      taxas: taxasDaVenda,
       agora,
       avisosDosItens: avisos,
       criado: !existente,
     });
+    // Contas a receber: dentro da transacao e sem captura, para a venda e as contas dela nunca ficarem diferentes.
+    await sincronizarContasDoPedido(gravado.id, tx, { agora, taxasLI: taxasDaVenda });
     const { statusDoEnvio: doEnvio, ...calculado } = resultado;
     return { id: gravado.id, criado: !existente, ...calculado, doEnvio, vendidoEm: cabecalho.dataDaVenda };
   });
@@ -1060,6 +1071,7 @@ export async function vincularCliente(id, clienteId) {
     where: { id },
     data: { clienteId: cliente.id, avisos: pedido.avisos.filter((aviso) => aviso !== "clienteSemDocumento") },
   });
+  await tentarSincronizarContas(id);
   return { ok: true };
 }
 
@@ -1085,7 +1097,7 @@ export async function buscarClientesParaVincular(texto) {
  * pedido, mesmo sem CPF/CNPJ, e o liga ao pedido. Recusa quando o pedido ja tem cliente.
  */
 export async function criarClienteDoPedido(id) {
-  return transacao(async (tx) => {
+  const resultado = await transacao(async (tx) => {
     const pedido = await tx.pedidoDeVenda.findUnique({ where: { id } });
     if (!pedido) return { ok: false, erro: "Pedido não encontrado." };
     if (pedido.clienteId) return { ok: false, erro: "Este pedido já tem cliente." };
@@ -1104,6 +1116,8 @@ export async function criarClienteDoPedido(id) {
     });
     return { ok: true, clienteId };
   });
+  if (resultado.ok) await tentarSincronizarContas(id);
+  return resultado;
 }
 
 /**

@@ -1,8 +1,12 @@
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/db";
+import { emDinheiro } from "@/lib/dinheiro";
+import { centavos } from "@/lib/financeiro/regras";
 import { pagoEmNoHistoricoDaLI } from "@/lib/pedidos/despacho";
 import { taxaCobradaNaLI } from "@/lib/pedidos/lucro";
 import { dinheiro, texto } from "@/lib/pedidos/normalizado";
 import { STATUS } from "@/lib/pedidos/status";
-import { dataISO, hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
+import { dataBR, dataISO, hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 
 /**
  * As contas a receber de uma venda (spec 2026-12-25-contas-a-receber-design.md, secoes 4 e 6).
@@ -26,6 +30,9 @@ export const SELECT_DO_PEDIDO = Object.freeze({
 // A lista de STATUS esta na ordem da vida do pedido: de "PAGO" em diante, todos ja foram pagos (cancelado e devolvido
 // saem antes, em `contasEsperadasDoPedido`).
 const PAGO_EM_DIANTE = new Set(STATUS.slice(STATUS.indexOf("PAGO")));
+
+/** Id semeado na migration. Pelo id, e nao pelo nome: o dono pode renomear a conta bancaria na tela. */
+const CONTA_DO_MERCADO_PAGO = "mercado-pago";
 
 const lista = (valor) => (Array.isArray(valor) ? valor : []);
 const diaEmSaoPaulo = (instante) => hojeEmSaoPaulo(new Date(instante));
@@ -55,14 +62,18 @@ function doMercadoLivre(pedido, diaDaVenda) {
   const semCredito = parcelas ? Number(parcelas.receita) - Number(parcelas.comissao ?? 0) - Number(parcelas.tarifaFixa ?? 0) - Number(parcelas.frete ?? 0) : pedido.total;
   const vencimento = credito?.liberacao ? diaEmSaoPaulo(credito.liberacao) : diaDaVenda;
   const pagamentos = lista(pedido.pagamento);
+  // O resumo marca "estornado" tambem no pagamento em mediacao, e ali o dinheiro so esta preso: a conta espera o fim dela.
+  const estornado = Boolean(mp?.estornado) && !pedido.emMediacao;
+  // Resumo gravado antes de 25/12/2026 nao tem o campo: vale como estorno total.
+  const parcial = mp?.estornoParcial === true;
   return {
     valor: Math.max(0, dinheiro(credito ? credito.liquido : semCredito)),
     vencimento,
     // O pedido traz tambem as tentativas recusadas de cartao.
     forma: texto((pagamentos.find((p) => p?.status === "approved") ?? pagamentos[0])?.forma),
-    quitar: credito?.liberado ? { data: vencimento, contaBancaria: "Mercado Pago" } : null,
-    // O resumo marca "estornado" tambem no pagamento em mediacao, e ali o dinheiro so esta preso: a conta espera o fim dela.
-    estornada: Boolean(mp?.estornado) && !pedido.emMediacao,
+    quitar: credito?.liberado ? { data: vencimento, contaBancariaId: CONTA_DO_MERCADO_PAGO } : null,
+    estornada: estornado && !parcial,
+    estornoParcial: estornado && parcial,
   };
 }
 
@@ -80,6 +91,8 @@ function daLojaIntegrada(pedido, diaDaVenda, { taxasLI, repasseLI }) {
   };
 }
 
+const descricaoDaVenda = (numeroDaVenda, oc) => `Venda ${numeroDaVenda}${oc ? ` · OC ${oc}` : ""}`;
+
 /**
  * As contas que uma venda deveria ter agora. Pura: quem compara com as gravadas e escreve e a sincronizacao.
  *
@@ -87,12 +100,13 @@ function daLojaIntegrada(pedido, diaDaVenda, { taxasLI, repasseLI }) {
  * compra do cliente: ela NAO e coluna do pedido, mora na proposta que o gerou (`PropostaParaCliente.ocCliente`, pelo
  * `pedidoDeVendaBlingId`). `taxasLI` e o `ConfigCanal.taxas` da Loja Integrada e `config` a linha de `ConfigFinanceira`.
  *
- * `gera: false` com `cancelar: false` quer dizer "nenhuma conta a criar" (nao paga, antes do corte, valor zero), e nao que
- * as gravadas devam sair. `estornada: true` pede o cancelamento da conta que existir, nunca a criacao de uma.
+ * `gera: false` com `cancelar: false` quer dizer "nao mexa em nada" (nao paga, antes do corte), e nao que as gravadas devam
+ * sair. `gera: true` sem contas e a venda que vale zero: a conta aberta que existir sobrou. `estornada: true` pede o
+ * cancelamento da conta que existir, nunca a criacao de uma; `estornoParcial: true` pede so o aviso.
  *
  * @returns {{ gera: boolean, cancelar: boolean, contas: { parcela: number, parcelas: number, grupo: string, valor: number,
- *   vencimento: string, forma: string|null, descricao: string, quitar: { data: string, contaBancaria: string }|null,
- *   estornada: boolean }[] }}
+ *   vencimento: string, forma: string|null, descricao: string, quitar: { data: string, contaBancariaId: string }|null,
+ *   estornada: boolean, estornoParcial: boolean }[] }}
  */
 export function contasEsperadasDoPedido(pedido, { taxasLI = null, config = null, oc = null } = {}) {
   const semConta = (cancelar = false) => ({ gera: false, cancelar, contas: [] });
@@ -114,11 +128,305 @@ export function contasEsperadasDoPedido(pedido, { taxasLI = null, config = null,
     else return semConta();
   }
 
-  const ordemDeCompra = texto(oc);
-  const descricao = `Venda ${pedido.numeroDaVenda}${ordemDeCompra ? ` · OC ${ordemDeCompra}` : ""}`;
+  const descricao = descricaoDaVenda(pedido.numeroDaVenda, texto(oc));
   const contas = esperadas
-    // Conta de zero nao se recebe; a estornada fica, porque e ela que manda cancelar a conta gravada.
-    .filter((conta) => conta.valor > 0 || conta.estornada)
-    .map(({ parcela = 1, parcelas = 1, valor, vencimento, forma, quitar = null, estornada = false }) => ({ parcela, parcelas, grupo, valor, vencimento, forma, descricao, quitar, estornada }));
-  return { gera: contas.length > 0, cancelar: false, contas };
+    // Conta de zero nao se recebe; a estornada fica, porque e ela que manda cancelar (ou avisar) a conta gravada.
+    .filter((conta) => conta.valor > 0 || conta.estornada || conta.estornoParcial)
+    .map(({ parcela = 1, parcelas = 1, valor, vencimento, forma, quitar = null, estornada = false, estornoParcial = false }) => ({
+      parcela, parcelas, grupo, valor, vencimento, forma, descricao, quitar, estornada, estornoParcial,
+    }));
+  return { gera: true, cancelar: false, contas };
+}
+
+// ---- Sincronizar com o banco (secao 6) ----
+
+const SEM_NOME = "Sem nome";
+const DO_SISTEMA = "sistema";
+
+// `carrinhoJuntado` so marca a conta que veio de outra venda; os demais nascem e somem conforme a venda e o Mercado Pago.
+const TEXTO_DO_AVISO = {
+  vendaCancelada: "Venda cancelada com valor recebido: devolver ao cliente",
+  estornado: "Estornado pelo Mercado Pago",
+  estornoParcial: "Estorno parcial no Mercado Pago: confira o valor",
+  carrinhoJuntado: "Recebida antes de os pedidos do carrinho virarem uma venda só",
+};
+
+const colunaDate = (dia) => new Date(`${dia}T00:00:00Z`);
+const temBaixa = (conta) => conta.baixas.length > 0;
+const somaDe = (linhas) => linhas.reduce((soma, linha) => soma + centavos(linha.valor), 0);
+
+const COMPARAR = {
+  valor: centavos,
+  valorBaixado: centavos,
+  vencimento: dataISO,
+  vencimentoOriginal: dataISO,
+  quitadaEm: (instante) => (instante ? new Date(instante).getTime() : null),
+  // Sem o `em`: o mesmo aviso a cada leitura nao e uma mudanca, e o que fica e a data do primeiro.
+  aviso: (aviso) => (aviso ? `${aviso.tipo}|${aviso.texto}` : null),
+};
+
+/** So os campos que mudam de verdade: sem diferenca nao ha `update`, e o `atualizadoEm` nao sobe a cada leitura. */
+function diferencas(conta, dados) {
+  return Object.fromEntries(
+    Object.entries(dados).filter(([campo, novo]) => {
+      const como = COMPARAR[campo] ?? ((valor) => valor ?? null);
+      return como(novo) !== como(conta[campo]);
+    }),
+  );
+}
+
+/** Quem paga: o cliente vinculado ou, sem ele, o nome que veio no pedido (como a lista de Vendas mostra). */
+function quemPaga(pedido, conta = null) {
+  // Cliente apagado do cadastro: o nome copiado na conta e tudo o que resta dele.
+  if (conta && !pedido.clienteId && conta.nomeDaPessoa !== SEM_NOME) return {};
+  return { clienteId: pedido.clienteId, nomeDaPessoa: pedido.cliente?.nome ?? texto(pedido.nomeDoComprador) ?? SEM_NOME };
+}
+
+/** O que a venda diz de diferente de uma conta que nao se mexe mais (recebida ou editada pelo dono); null = nada. */
+function oQueMudou(conta, esperada) {
+  if (centavos(conta.valor) !== centavos(esperada.valor)) return `A venda mudou: parcela de ${emDinheiro(Number(conta.valor))} para ${emDinheiro(esperada.valor)}`;
+  // Pelo vencimento ORIGINAL: o que o dono trocou nao e mudanca da venda. So na conta a prazo e ainda nao recebida: no ML e
+  // na LI a data e a do intermediario, e anda sozinha ate o dinheiro cair.
+  const antes = dataISO(conta.vencimentoOriginal);
+  if (conta.grupo !== "A_PRAZO" || conta.status === "QUITADA" || antes === esperada.vencimento) return null;
+  return `A venda mudou: vencimento de ${dataBR(antes)} para ${dataBR(esperada.vencimento)}`;
+}
+
+/** A OC mora na proposta que gerou o pedido do Bling ou no rascunho de venda (o da ultima edicao vale mais). */
+async function ordemDeCompraDaVenda(tx, pedido) {
+  if (pedido.origem !== "BLING") return null;
+  const rascunho = await tx.rascunhoDeVenda.findFirst({ where: { blingPedidoId: pedido.idExterno, desfeitoEm: null }, orderBy: { numero: "desc" }, select: { ocCliente: true } });
+  if (texto(rascunho?.ocCliente)) return texto(rascunho.ocCliente);
+  const proposta = await tx.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: pedido.idExterno }, select: { ocCliente: true } });
+  return texto(proposta?.ocCliente);
+}
+
+/**
+ * Decide, sem escrever, o que muda nas contas da venda. `mudancas` leva os campos novos de cada conta viva; `quitadas` as que
+ * o Mercado Pago ja pagou (conta viva ou esperada -> `quitar`); `desfeitas` as baixas automaticas que o estorno derruba.
+ */
+function planejar(pedido, contas, esperado, agora) {
+  const vivas = contas.filter((conta) => conta.status !== "CANCELADA");
+  const mudancas = new Map(vivas.map((conta) => [conta, quemPaga(pedido, conta)]));
+  const plano = { mudancas, criar: [], quitadas: new Map(), desfeitas: [] };
+  if (!esperado || (!esperado.gera && !esperado.cancelar)) return plano;
+
+  const mudar = (conta, dados) => Object.assign(mudancas.get(conta), dados);
+  const avisar = (conta, tipo, frase = TEXTO_DO_AVISO[tipo]) => mudar(conta, { aviso: { tipo, texto: frase, em: agora.toISOString() } });
+  const cancelar = (conta) => mudar(conta, { status: "CANCELADA", aviso: null });
+  const estornar = (conta) => {
+    const aMao = conta.baixas.filter((baixa) => !baixa.automatica);
+    plano.desfeitas.push(...conta.baixas.filter((baixa) => baixa.automatica).map((baixa) => baixa.id));
+    const recebido = somaDe(aMao);
+    // Com dinheiro anotado pelo dono a conta nao some: o aviso diz o que houve e ele decide.
+    if (recebido === 0) mudar(conta, { status: "CANCELADA", valorBaixado: 0, quitadaEm: null });
+    else if (recebido < centavos(conta.valor)) mudar(conta, { status: "PARCIAL", valorBaixado: recebido / 100, quitadaEm: null });
+    avisar(conta, "estornado");
+  };
+  const quitar = (conta, comoQuitar) => {
+    if (comoQuitar && conta.status !== "QUITADA") plano.quitadas.set(conta, comoQuitar);
+  };
+
+  if (esperado.cancelar) {
+    // Devolvida ou cancelada depois de o Mercado Pago tirar o dinheiro: nao ha o que devolver ao cliente.
+    const estornado = pedido.mercadoPago?.estornado && pedido.mercadoPago.estornoParcial !== true;
+    for (const conta of vivas) {
+      if (!temBaixa(conta)) cancelar(conta);
+      else if (estornado && conta.baixas.some((baixa) => baixa.automatica)) estornar(conta);
+      else avisar(conta, "vendaCancelada");
+    }
+    return plano;
+  }
+
+  // O ML tem UMA conta por venda, a parcela 1. As outras so existem por `moverContasDoCarrinho`: dinheiro que entrou antes de
+  // os pedidos do carrinho virarem uma venda so. O valor delas ja faz parte do credito do carrinho, entao sai da parcela 1.
+  const doCarrinho = pedido.origem === "MERCADO_LIVRE" ? vivas.filter((conta) => conta.parcela > 1 && temBaixa(conta)) : [];
+  const jaContado = somaDe(doCarrinho);
+  const tratadas = new Set(doCarrinho);
+  const canceladasAMao = new Set(contas.filter((conta) => conta.canceladaAMao && conta.status === "CANCELADA").map((conta) => conta.parcela));
+
+  for (const doPedido of esperado.contas) {
+    const esperada = { ...doPedido, valor: Math.max(0, centavos(doPedido.valor) - jaContado) / 100 };
+
+    for (const conta of doCarrinho) {
+      if (esperada.estornada) estornar(conta);
+      else if (esperada.estornoParcial) avisar(conta, "estornoParcial");
+      else {
+        if (conta.aviso) avisar(conta, "carrinhoJuntado");
+        quitar(conta, esperada.quitar);
+      }
+    }
+
+    const conta = vivas.find((viva) => viva.parcela === esperada.parcela);
+    if (!conta) {
+      if (esperada.valor === 0 || esperada.estornada || canceladasAMao.has(esperada.parcela)) continue;
+      plano.criar.push(esperada);
+      quitar(esperada, esperada.quitar);
+      continue;
+    }
+    tratadas.add(conta);
+    if (esperada.estornada) estornar(conta);
+    else if (esperada.estornoParcial) avisar(conta, "estornoParcial");
+    else if (esperada.valor === 0 && !temBaixa(conta)) cancelar(conta);
+    else {
+      if (temBaixa(conta) || conta.editadaAMao) {
+        const mudou = oQueMudou(conta, esperada);
+        if (mudou) avisar(conta, "vendaMudou", mudou);
+        else mudar(conta, { aviso: null });
+      } else {
+        const { valor, vencimento, forma, parcelas } = esperada;
+        mudar(conta, { valor, vencimento, vencimentoOriginal: vencimento, forma, parcelas, aviso: null });
+      }
+      if (esperada.valor > 0) quitar(conta, esperada.quitar);
+    }
+  }
+
+  for (const conta of vivas) {
+    if (tratadas.has(conta)) continue;
+    if (temBaixa(conta)) avisar(conta, "vendaMudou", "A venda mudou: esta parcela não existe mais");
+    else cancelar(conta);
+  }
+  return plano;
+}
+
+/** A baixa que o Mercado Pago deu: o que falta da conta, na conta bancaria dele. */
+const baixaAutomatica = ({ valor, forma }, { data, contaBancariaId }) => ({ valor, data: colunaDate(data), forma, contaBancariaId, automatica: true, criadoPor: DO_SISTEMA });
+
+const CAMPOS_DA_VENDA = ["valor", "vencimento", "vencimentoOriginal", "forma", "parcelas", "clienteId", "nomeDaPessoa"];
+
+async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI } = {}) {
+  const resultado = { criadas: 0, atualizadas: 0, canceladas: 0, quitadas: 0, avisos: 0 };
+  const pedido = await tx.pedidoDeVenda.findUnique({
+    where: { id: pedidoId },
+    select: {
+      ...SELECT_DO_PEDIDO,
+      id: true,
+      idExterno: true,
+      clienteId: true,
+      nomeDoComprador: true,
+      cliente: { select: { nome: true } },
+      contasFinanceiras: { where: { origem: "VENDA" }, orderBy: { numero: "asc" }, include: { baixas: { where: { desfeitaEm: null } } } },
+    },
+  });
+  if (!pedido) return resultado;
+
+  const contas = pedido.contasFinanceiras;
+  // Em mediacao o dinheiro esta so preso: a conta gravada espera o fim dela (so quem paga acompanha a venda).
+  const parada = pedido.emMediacao && contas.some((conta) => conta.status !== "CANCELADA");
+  let esperado = null;
+  if (!parada) {
+    // A venda a prazo nao usa nenhuma das duas, e e a maioria das leituras do Bling.
+    const daConfig = config !== undefined ? config : pedido.origem === "BLING" ? null : await tx.configFinanceira.findUnique({ where: { id: "financeiro" } });
+    const taxas = pedido.origem !== "LOJA_INTEGRADA" ? null : taxasLI !== undefined ? taxasLI : (await tx.configCanal.findUnique({ where: { canal: "LOJA_INTEGRADA" }, select: { taxas: true } }))?.taxas;
+    esperado = contasEsperadasDoPedido(pedido, { config: daConfig, taxasLI: taxas });
+  }
+  const plano = planejar(pedido, contas, esperado, agora);
+
+  if (plano.desfeitas.length > 0) {
+    await tx.baixaDeConta.updateMany({ where: { id: { in: plano.desfeitas } }, data: { desfeitaEm: agora, desfeitaPor: DO_SISTEMA } });
+  }
+
+  for (const [conta, dados] of plano.mudancas) {
+    const comoQuitar = plano.quitadas.get(conta);
+    const valor = dados.valor ?? Number(conta.valor);
+    const mudou = diferencas(conta, comoQuitar ? { ...dados, status: "QUITADA", valorBaixado: valor, quitadaEm: agora } : dados);
+    if (Object.keys(mudou).length === 0) continue;
+    if (mudou.status === "CANCELADA") resultado.canceladas += 1;
+    if (mudou.status === "QUITADA") resultado.quitadas += 1;
+    if (mudou.aviso) resultado.avisos += 1;
+    if (CAMPOS_DA_VENDA.some((campo) => campo in mudou)) resultado.atualizadas += 1;
+
+    const data = { ...mudou };
+    if (data.aviso === null) data.aviso = Prisma.DbNull;
+    for (const campo of ["vencimento", "vencimentoOriginal"]) if (data[campo]) data[campo] = colunaDate(data[campo]);
+    if (comoQuitar) {
+      const falta = (centavos(valor) - centavos(conta.valorBaixado)) / 100;
+      data.baixas = { create: baixaAutomatica({ valor: falta, forma: dados.forma ?? conta.forma }, comoQuitar) };
+    }
+    await tx.contaFinanceira.update({ where: { id: conta.id }, data });
+  }
+
+  // A OC so entra na descricao de conta nova: lida aqui, nao custa nada nas releituras.
+  const oc = plano.criar.length > 0 ? await ordemDeCompraDaVenda(tx, pedido) : null;
+  for (const esperada of plano.criar) {
+    const { parcela, parcelas, grupo, valor, forma } = esperada;
+    const vencimento = colunaDate(esperada.vencimento);
+    const comoQuitar = plano.quitadas.get(esperada);
+    await tx.contaFinanceira.create({
+      data: {
+        tipo: "RECEBER",
+        origem: "VENDA",
+        ...quemPaga(pedido),
+        pedidoId: pedido.id,
+        descricao: descricaoDaVenda(pedido.numeroDaVenda, oc),
+        parcela,
+        parcelas,
+        grupo,
+        valor,
+        forma,
+        vencimento,
+        vencimentoOriginal: vencimento,
+        ...(comoQuitar && { status: "QUITADA", valorBaixado: valor, quitadaEm: agora, baixas: { create: baixaAutomatica(esperada, comoQuitar) } }),
+        ...(esperada.estornoParcial && { aviso: { tipo: "estornoParcial", texto: TEXTO_DO_AVISO.estornoParcial, em: agora.toISOString() } }),
+      },
+    });
+    resultado.criadas += 1;
+    if (comoQuitar) resultado.quitadas += 1;
+    if (esperada.estornoParcial) resultado.avisos += 1;
+  }
+  return resultado;
+}
+
+/**
+ * Deixa as contas a receber iguais ao que a venda diz agora; repetir nao escreve nada. Nunca apaga conta nem baixa.
+ *
+ * Com `tx`, roda dentro da transacao SERIALIZAVEL de quem grava o pedido (o conflito com outra leitura ou com uma baixa volta
+ * como erro e a transacao se repete). Sem ele, abre a propria e trava a venda e depois as contas dela, a mesma ordem de quem
+ * grava o pedido: duas chamadas juntas viram uma depois da outra.
+ *
+ * `config` (linha de `ConfigFinanceira`) e `taxasLI` (`ConfigCanal.taxas` da LI) sao lidas do banco quando nao vem.
+ *
+ * @returns {Promise<{ criadas: number, atualizadas: number, canceladas: number, quitadas: number, avisos: number }>}
+ */
+export async function sincronizarContasDoPedido(pedidoId, tx = prisma, opcoes = {}) {
+  if (tx !== prisma) return sincronizar(tx, pedidoId, opcoes);
+  return prisma.$transaction(async (propria) => {
+    await propria.$queryRaw`SELECT id FROM "PedidoDeVenda" WHERE id = ${pedidoId} FOR UPDATE`;
+    await propria.$queryRaw`SELECT id FROM "ContaFinanceira" WHERE "pedidoId" = ${pedidoId} ORDER BY id FOR UPDATE`;
+    return sincronizar(propria, pedidoId, opcoes);
+  });
+}
+
+/** Para quem muda a venda fora da leitura dela: a falha vai ao log e nao desfaz o que o operador ou a rotina acabou de fazer. */
+export async function tentarSincronizarContas(pedidoId) {
+  try {
+    await sincronizarContasDoPedido(pedidoId);
+  } catch (erro) {
+    console.error(`[financeiro] contas da venda ${pedidoId}:`, erro?.message ?? erro);
+  }
+}
+
+/**
+ * As contas das vendas absorvidas por um carrinho do ML passam para a venda que fica, ANTES de as linhas absorvidas sairem.
+ * A conta sem recebimento e cancelada, porque a da venda que fica passa a valer o carrinho inteiro; a que ja recebeu fica
+ * viva, com aviso, e a sincronizacao desconta o valor dela. Todas ganham um numero de parcela livre, a partir do 2: o indice
+ * unico e por parcela, e uma cancelada a mao na parcela 1 impediria a conta do carrinho de nascer.
+ */
+export async function moverContasDoCarrinho(tx, deIds, paraId) {
+  const contas = await tx.contaFinanceira.findMany({
+    where: { pedidoId: { in: [...deIds, paraId] } },
+    orderBy: { numero: "asc" },
+    select: { id: true, pedidoId: true, parcela: true, status: true, baixas: { where: { desfeitaEm: null }, select: { id: true } } },
+  });
+  let parcela = Math.max(1, ...contas.filter((conta) => conta.pedidoId === paraId).map((conta) => conta.parcela));
+  for (const conta of contas) {
+    if (conta.pedidoId === paraId) continue;
+    parcela += 1;
+    const data = { pedidoId: paraId, parcela, parcelas: parcela };
+    if (conta.status !== "CANCELADA") {
+      if (temBaixa(conta)) data.aviso = { tipo: "carrinhoJuntado", texto: TEXTO_DO_AVISO.carrinhoJuntado, em: new Date().toISOString() };
+      else Object.assign(data, { status: "CANCELADA", aviso: Prisma.DbNull });
+    }
+    await tx.contaFinanceira.update({ where: { id: conta.id }, data });
+  }
 }

@@ -32,9 +32,11 @@ function grupoDaCobranca(nome) {
 }
 
 /**
- * O resumo para guardar no pedido: `{ liquido, freteDoComprador, cobrancas, liberacao, liberado, estornado, pagamentos, lidoEm }`.
+ * O resumo para guardar no pedido: `{ liquido, freteDoComprador, cobrancas, liberacao, liberado, estornado, estornoParcial,
+ * pagamentos, lidoEm }`.
  * `pagamentos` sao os da venda (`/v1/payments/{id}`) e `frete` os achados pelo id do envio. Sem pagamento da venda, null.
- * So os aprovados contam (o pedido traz tambem tentativas recusadas de cartao).
+ * So os aprovados contam (o pedido traz tambem tentativas recusadas de cartao). `estornoParcial` = houve estorno, mas um
+ * pagamento da venda (o do frete nao conta) segue aprovado: parte do dinheiro ficou na loja (Contas a receber).
  */
 export function resumoDoMercadoPago({ pagamentos = [], frete = [] } = {}, { agora = new Date() } = {}) {
   const daVenda = (Array.isArray(pagamentos) ? pagamentos : []).filter((p) => p?.id);
@@ -63,6 +65,7 @@ export function resumoDoMercadoPago({ pagamentos = [], frete = [] } = {}, { agor
     liberacao: liberacoes.length > 0 ? liberacoes[liberacoes.length - 1] : null,
     liberado: aprovados.length > 0 && aprovados.every((p) => p.money_release_status === "released"),
     estornado,
+    estornoParcial: estornado && daVenda.some((p) => p.status === "approved"),
     pagamentos: aprovados.length,
     lidoEm: new Date(agora).toISOString(),
   };
