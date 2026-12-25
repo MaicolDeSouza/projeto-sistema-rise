@@ -120,7 +120,7 @@ export default function TabelaDeContas({ contas, hoje, ordenar, direcao, acesso,
         <thead className="border-b border-borda bg-fundo text-left text-xs tracking-wide text-suave uppercase">
           <tr>
             {recebe && (
-              <th className="py-2.5 pl-3">
+              <th data-tour="marcar" className="py-2.5 pl-3">
                 <MarcarTodas todas={recebiveis} marcadas={marcadas} aoMarcar={aoMarcar} />
               </th>
             )}
@@ -145,6 +145,7 @@ export default function TabelaDeContas({ contas, hoje, ordenar, direcao, acesso,
             return (
               <tr
                 key={conta.id}
+                data-tour="conta"
                 onClick={(evento) => clicarNaLinha(evento, conta.id)}
                 className={`cursor-pointer transition-colors ${marcada ? "bg-sky-50" : "hover:bg-fundo"} ${cancelada ? "text-suave" : ""}`}
               >
@@ -208,6 +209,7 @@ export default function TabelaDeContas({ contas, hoje, ordenar, direcao, acesso,
                     {recebivel && (
                       <button
                         type="button"
+                        data-tour="receber"
                         onClick={() => aoReceber(conta)}
                         aria-label={`Receber a conta ${conta.codigo} de ${conta.nomeDaPessoa}`}
                         className="rounded-md border border-acento/50 bg-superficie px-2.5 py-1 text-sm font-medium text-acento transition-[background-color,color,scale] duration-150 hover:bg-acento hover:text-white active:scale-[0.96] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-acento"

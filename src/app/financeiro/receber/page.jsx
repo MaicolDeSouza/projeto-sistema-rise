@@ -10,12 +10,14 @@ import AvisoBanco from "@/components/ui/AvisoBanco";
 import EmptyState from "@/components/ui/EmptyState";
 import { LembrarLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
+import TourGuiado from "@/components/ui/TourGuiado";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { lerConfigFinanceira, listarContas, listarContasBancarias, resumoDasContas } from "@/lib/financeiro/banco";
 import { CAMINHO_DA_LISTA, GRUPOS_DA_LISTA, GRUPO_PADRAO, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/lista";
 import { diaDe } from "@/lib/financeiro/regras";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
+import { PASSOS_DAS_CONTAS } from "@/lib/tour/contasAReceber";
 
 export const metadata = { title: "Contas a receber | Sistema Rise" };
 export const dynamic = "force-dynamic";
@@ -102,7 +104,12 @@ export default async function ContasAReceberPage({ searchParams }) {
         voltarPara="/financeiro"
         voltarRotulo="Voltar ao Financeiro"
         somenteLeitura={podeEditar ? null : "Você pode ver as contas, mas não editar."}
-        acao={ajustes && <AcoesDaTela {...ajustes} editar={podeEditar} />}
+        acao={
+          <div className="flex items-center gap-2">
+            <TourGuiado passos={PASSOS_DAS_CONTAS} rotulo="Passo a passo de Contas a receber" />
+            {ajustes && <AcoesDaTela {...ajustes} editar={podeEditar} />}
+          </div>
+        }
       />
 
       {erro && <AvisoBanco erro={erro} />}

@@ -1,15 +1,18 @@
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
+import { situacaoDaConta } from "@/lib/financeiro/regras";
 import { listarPedidosDeVenda as listarDoBanco, lerPedidoDeVenda as lerDoBanco, lucroQueConta } from "@/lib/pedidos/banco";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
 import { TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO } from "@/lib/pedidos/status";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { RESTRITO } from "@/lib/riseAi/busca";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
 /**
  * Pedidos de venda pelo MCP (pedido do dono em 04/11/2026, Opcao 1: "relatorio + consulta de pedidos"). Tudo leitura,
- * com o acesso da tela Pedidos (`tela.pedidos`); lucro e custo so com `dado.custo`.
+ * com o acesso da tela Pedidos (`tela.pedidos`); lucro e custo so com `dado.custo`; as contas a receber da venda so para
+ * quem abre Financeiro > Contas a receber.
  *
  * Dado pessoal do comprador (documento, telefone, e-mail, endereco) NUNCA sai daqui, nem para quem pode ve-lo na tela:
  * a resposta vai para o Claude/ChatGPT da pessoa, fora do Rise, e o relatorio nao precisa dele. Fica o nome e a cidade.
@@ -208,6 +211,23 @@ export async function acharPedido(referencia) {
   return (achados.find((a) => a.numero.toLowerCase() === texto.toLowerCase()) ?? achados[0]).id;
 }
 
+/** As contas da venda, com os nomes das ferramentas do Financeiro; venda sem conta nao ganha o campo. */
+function contasAReceber(contas, pode) {
+  if (contas.length === 0) return {};
+  if (!pode("dado.financeiro", "ver") || !pode("tela.financeiro.receber", "ver")) return { contasAReceber: RESTRITO };
+  const hoje = hojeEmSaoPaulo();
+  return {
+    contasAReceber: contas.map((conta) => ({
+      conta: conta.codigo,
+      parcela: `${conta.parcela}/${conta.parcelas}`,
+      valor: conta.valor,
+      falta: conta.status === "CANCELADA" ? 0 : conta.falta,
+      vencimento: conta.vencimento,
+      situacao: situacaoDaConta(conta, hoje).texto,
+    })),
+  };
+}
+
 export async function lerPedidoDeVenda({ pedido }, { pode }) {
   exigirAcesso(pode);
   const veCusto = pode("dado.custo", "ver");
@@ -252,6 +272,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
     })),
     totais: { produtos: p.totalProdutos, desconto: p.desconto, frete: p.freteCobrado, total: p.total },
     pagamento: (Array.isArray(p.pagamento) ? p.pagamento : []).map((pg) => ({ forma: pg?.forma ?? null, parcelas: pg?.parcelas ?? 1, valor: numero(pg?.valor), status: pg?.status ?? null, aprovadoEm: pg?.aprovadoEm ?? null })),
+    ...contasAReceber(p.contas, pode),
     envio: {
       status: TEXTO_DO_STATUS_DO_ENVIO[p.statusDoEnvio] ?? p.statusDoEnvio,
       prazo: prazoDeEnvio(p),
@@ -306,7 +327,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "lerPedidoDeVenda",
-    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
+    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, as contas a receber da venda (contasAReceber: o código CR, a parcela, o valor, o que falta, o vencimento e a situação; para receber ou editar use as ferramentas de contas a receber), envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
     esquema: z.object({ pedido: z.string().trim().min(1).max(60).describe("O número do pedido (ex.: 2000019299804380, 5001, o número no Bling ou PV311, o código da folha de separação)") }),
     anotacoes: LEITURA,
     executar: lerPedidoDeVenda,

@@ -24,7 +24,7 @@ const semErro = () => false;
  * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
  * Lucro so para quem ve custo.
  */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null }) {
+export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, abaInicial = null, reclamacaoLoja = null, edicao = null, hoje }) {
   const [vinculando, setVinculando] = useState(false);
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
@@ -94,7 +94,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, aba
           <AbaGeral pedido={pedido} podeVincular={pode.vincularCliente} aoVincular={() => setVinculando(true)} podeEditar={Boolean(pode.editar)} />
         </Painel>
         <Painel id="pagamento" aba={aba}>
-          <AbaPagamento pedido={pedido} />
+          <AbaPagamento pedido={pedido} hoje={hoje} podeAbrirConta={Boolean(pode.abrirConta)} />
         </Painel>
         {mostrarPecas && (
           <Painel id="pecas" aba={aba}>

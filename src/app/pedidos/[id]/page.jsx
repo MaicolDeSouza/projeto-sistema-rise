@@ -19,6 +19,7 @@ import { projetarPedido } from "@/lib/pedidos/projecao";
 import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
 import { ultimaEdicaoDaVenda } from "@/lib/pedidos/rascunho/editar";
 import { reclamacaoDoPedido } from "@/lib/posVenda/reclamacoesLoja";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     conferir: acesso.pode("acao.pedidos.conferir", "executar"),
     // "Clonar venda" (23/12/2026): quem edita vendas abre um rascunho com o cliente e os itens desta.
     editarVenda: acesso.pode("acao.pedidos.editar", "executar"),
+    // O codigo da conta na aba Pagamento so vira link para quem abre Contas a receber.
+    abrirConta: acesso.pode("tela.financeiro.receber", "ver"),
   };
   // "Editar venda" (23/12/2026): so a venda do Bling e so para quem edita vendas; o motivo apaga o botao (nota, enviada,
   // cancelada). A ultima alteracao salva leva a tela dela, onde mora o Desfazer.
@@ -156,6 +159,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         abaInicial={typeof abaInicial === "string" ? abaInicial : null}
         reclamacaoLoja={reclamacaoLoja}
         edicao={edicao}
+        hoje={hojeEmSaoPaulo()}
       />
     </>
   );

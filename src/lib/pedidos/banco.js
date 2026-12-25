@@ -16,6 +16,7 @@ import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
 import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
 import { moverContasDoCarrinho, sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
+import { contasDaVenda } from "@/lib/financeiro/regras";
 
 /**
  * O pedido de venda no banco (spec 5.8): aplicar uma leitura (ML, LI ou Bling) sem duplicar, a lista, a leitura de um
@@ -875,9 +876,11 @@ export async function lerPedidoDeVenda(id) {
       // A conferencia de vendas: o selo "Conferida" (entrega 1), a embalagem com o peso (entrega 2) e os passos da venda
       // (entrega 3a: as colunas da nota, do Como vai e da etiqueta alimentam `dadosDosPassos`); null quando ninguem conferiu.
       conferencia: { include: { embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } } } },
+      contasFinanceiras: { where: { tipo: "RECEBER" }, orderBy: [{ parcela: "asc" }, { numero: "asc" }] },
     },
   });
   if (!p) return null;
+  const { contasFinanceiras, ...daVenda } = p;
   // Frete diluido da proposta (30/11/2026, pedido do dono no 18409 do SENAI): o cliente pagou o frete dentro do preco dos
   // itens, entao o Bling (e a NF) nao tem frete, e a aba Envio mostrava R$ 0,00 cobrado. A proposta que gerou o pedido diz
   // quanto foi; e so para a tela, o total e o lucro nao mudam (o valor ja esta nos itens).
@@ -898,7 +901,8 @@ export async function lerPedidoDeVenda(id) {
       : null;
   const freteNoPreco = proposta?.freteDiluido && numero(proposta.frete) > 0 ? { valor: numero(proposta.frete), proposta: proposta.numero } : null;
   return {
-    ...p,
+    ...daVenda,
+    contas: contasDaVenda(contasFinanceiras),
     freteNoPreco,
     proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
     totalProdutos: numero(p.totalProdutos),

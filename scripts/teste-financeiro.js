@@ -1,5 +1,6 @@
 import "dotenv/config";
-import { rm } from "node:fs/promises";
+import { readdirSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
 
 /**
@@ -434,6 +435,36 @@ try {
 
     await prisma.contaFinanceira.updateMany({ where: { pedidoId: v.id, parcela: 1, status: "ABERTA" }, data: { status: "CANCELADA", canceladaAMao: true } });
     await conferirParado("cancelada a mao nao renasce", v.id);
+  }
+
+  // A venda aberta (aba Pagamento): as contas dela, e quem pode ve-las.
+  {
+    const { lerPedidoDeVenda } = await import("../src/lib/pedidos/banco.js");
+    const { projetarPedido } = await import("../src/lib/pedidos/projecao.js");
+    const v = await criarVenda("BLING", { pagamento: parcelasBling(100, 100, 100), total: 300 });
+    conferir("venda sem conta: lista vazia", (await lerPedidoDeVenda(v.id)).contas, []);
+    await sincronizar(v.id);
+    const criadas = await contasDe(v.id);
+    await baixar(criadas[1], 40);
+    const lida = await lerPedidoDeVenda(v.id);
+    conferir(
+      "a venda traz as contas na ordem da parcela",
+      lida.contas,
+      criadas.map((c, i) => ({
+        id: c.id, codigo: `CR-${String(c.numero).padStart(4, "0")}`, grupo: "A_PRAZO", parcela: i + 1, parcelas: 3, valor: 100, valorBaixado: i === 1 ? 40 : 0, falta: i === 1 ? 60 : 100, vencimento: `2027-0${i + 1}-07`, status: i === 1 ? "PARCIAL" : "ABERTA",
+      })),
+    );
+    conferir("a linha do Prisma nao vai junto (Decimal nao chega ao navegador)", "contasFinanceiras" in lida, false);
+    const sem = (dado) => projetarPedido(lida, (id) => id !== dado);
+    conferir("sem dado.financeiro as contas nao saem do servidor", ["contas" in sem("dado.financeiro"), sem("dado.custo").contas.length], [false, 3]);
+
+    // A cancelada pela releitura fica no banco, mas a venda mostra a que vale; a cancelada pelo dono continua a vista.
+    await prisma.contaFinanceira.updateMany({ where: { id: criadas[0].id }, data: { status: "CANCELADA" } });
+    await prisma.contaFinanceira.updateMany({ where: { id: criadas[2].id }, data: { status: "CANCELADA", canceladaAMao: true } });
+    const parcelasDe = async () => (await lerPedidoDeVenda(v.id)).contas.map((c) => [c.parcela, c.status]);
+    conferir("a cancelada pela releitura some da venda", await parcelasDe(), [[2, "PARCIAL"], [3, "CANCELADA"]]);
+    await prisma.contaFinanceira.updateMany({ where: { id: criadas[1].id }, data: { status: "CANCELADA" } });
+    conferir("com todas canceladas, todas aparecem", await parcelasDe(), [[1, "CANCELADA"], [2, "CANCELADA"], [3, "CANCELADA"]]);
   }
 
   {
@@ -1336,6 +1367,19 @@ try {
     } finally {
       await gravarDesde(guardada.desde);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Passo a passo da tela
+  // -------------------------------------------------------------------------
+  {
+    const { PASSOS_DAS_CONTAS } = await import("../src/lib/tour/contasAReceber.js");
+    const PASTAS = ["src/components/financeiro", "src/app/financeiro/receber", "src/components/ui"];
+    const fontes = await Promise.all(PASTAS.flatMap((pasta) => readdirSync(pasta).filter((nome) => nome.endsWith(".jsx")).map((nome) => readFile(path.join(pasta, nome), "utf8"))));
+    const marcados = new Set([...fontes.join("\n").matchAll(/data-tour="([^"]+)"/g)].map(([, alvo]) => alvo));
+    // Alvo que mudou de nome nao da erro na tela: o passo some calado, ou o balao aparece solto no meio.
+    conferir("tour: todo alvo existe na tela", PASSOS_DAS_CONTAS.map((passo) => passo.alvo).filter((alvo) => alvo && !marcados.has(alvo)), []);
+    conferir("tour: o que depende de acesso ou de conta na lista e pulado", ["conta", "marcar", "receber", "nova-conta", "ajustes"].filter((alvo) => !PASSOS_DAS_CONTAS.find((passo) => passo.alvo === alvo)?.pularSemAlvo), []);
   }
 
   // -------------------------------------------------------------------------

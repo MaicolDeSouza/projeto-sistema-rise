@@ -262,3 +262,16 @@ export function contaParaTela(conta) {
     ...(conta.cobrancas && { cobrancas: conta.cobrancas.map(cobrancaParaTela) }),
   };
 }
+
+/**
+ * As contas que a tela da venda e o MCP mostram, so com o que eles usam. A cancelada pela releitura (a parcela que mudou, o
+ * carrinho juntado) e historia do Financeiro: so aparece quando nao sobrou nenhuma viva. A cancelada pelo dono fica a vista.
+ */
+export function contasDaVenda(contas) {
+  const viva = (conta) => conta.status !== "CANCELADA";
+  const temViva = contas.some(viva);
+  return contas
+    .filter((conta) => viva(conta) || conta.canceladaAMao || !temViva)
+    .map(contaParaTela)
+    .map(({ id, codigo, grupo, parcela, parcelas, valor, valorBaixado, falta: aReceber, vencimento, status }) => ({ id, codigo, grupo, parcela, parcelas, valor, valorBaixado, falta: aReceber, vencimento, status }));
+}

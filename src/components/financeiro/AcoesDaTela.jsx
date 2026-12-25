@@ -14,11 +14,11 @@ export default function AcoesDaTela({ contasBancarias, config, editar }) {
   const fechar = () => setAberta(null);
   return (
     <div className="flex items-center gap-2">
-      <button type="button" onClick={() => setAberta("ajustes")} aria-label="Contas bancárias e ajustes" title="Contas bancárias e ajustes" className={`${CLASSE_BOTAO} px-2.5! py-2! text-suave hover:text-texto`}>
+      <button type="button" data-tour="ajustes" onClick={() => setAberta("ajustes")} aria-label="Contas bancárias e ajustes" title="Contas bancárias e ajustes" className={`${CLASSE_BOTAO} px-2.5! py-2! text-suave hover:text-texto`}>
         <Settings size={16} aria-hidden="true" />
       </button>
       {editar && (
-        <button type="button" onClick={() => setAberta("nova")} className={CLASSE_BOTAO}>
+        <button type="button" data-tour="nova-conta" onClick={() => setAberta("nova")} className={CLASSE_BOTAO}>
           <Plus size={15} aria-hidden="true" />
           Nova conta
         </button>

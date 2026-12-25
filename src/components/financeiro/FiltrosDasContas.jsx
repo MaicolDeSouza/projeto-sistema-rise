@@ -44,7 +44,7 @@ export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, nave
   return (
     <div className="mb-3 space-y-2.5">
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <div role="group" aria-label="De onde vem a conta" className="flex flex-wrap items-center gap-1.5">
+        <div role="group" data-tour="grupos" aria-label="De onde vem a conta" className="flex flex-wrap items-center gap-1.5">
           {Object.entries(GRUPOS_DA_LISTA).map(([chave, { rotulo }]) => (
             <button
               key={chave}
@@ -57,7 +57,7 @@ export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, nave
             </button>
           ))}
         </div>
-        <label className="flex items-center gap-2 text-sm text-suave sm:ml-auto">
+        <label data-tour="situacao" className="flex items-center gap-2 text-sm text-suave sm:ml-auto">
           Situação
           <select value={situacao} onChange={(evento) => mudar("situacao", evento.target.value, SITUACAO_PADRAO)} className={CAMPO}>
             {Object.entries(SITUACOES_DA_LISTA).map(([chave, rotulo]) => (
@@ -70,8 +70,10 @@ export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, nave
       </div>
 
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <CampoBusca valorInicial={busca} rotulo="Buscar cliente, venda ou nº da conta" className="w-full sm:w-80" />
-        <div role="group" aria-label="Período do vencimento" className="flex flex-wrap items-center gap-1.5 text-sm text-suave">
+        <div data-tour="busca" className="w-full sm:w-80">
+          <CampoBusca valorInicial={busca} rotulo="Buscar cliente, venda ou nº da conta" className="" />
+        </div>
+        <div role="group" data-tour="periodo" aria-label="Período do vencimento" className="flex flex-wrap items-center gap-1.5 text-sm text-suave">
           <span>Vencimento de</span>
           <CampoDeData parametro="de" inicial={de} rotulo="Vencimento de" max={ate || undefined} />
           <span>até</span>

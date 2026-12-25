@@ -18,7 +18,7 @@ const NUMEROS = [
  */
 export default function TopoDasContas({ resumo, situacao, enderecoDe }) {
   return (
-    <nav aria-label="Resumo das contas" className="mb-4 grid grid-cols-2 gap-px overflow-clip rounded-lg border border-borda bg-borda sm:grid-cols-3 lg:grid-cols-5">
+    <nav data-tour="topo" aria-label="Resumo das contas" className="mb-4 grid grid-cols-2 gap-px overflow-clip rounded-lg border border-borda bg-borda sm:grid-cols-3 lg:grid-cols-5">
       {NUMEROS.map(({ chave, situacao: destino, rotulo, cor = "", semContagem }) => {
         const { valor, n } = resumo[chave];
         const ativo = situacao === destino;

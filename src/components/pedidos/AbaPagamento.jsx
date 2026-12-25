@@ -1,3 +1,9 @@
+import Link from "next/link";
+
+import SituacaoDaConta from "@/components/financeiro/SituacaoDaConta";
+import { CAMINHO_DA_LISTA } from "@/lib/financeiro/lista";
+import { dataBR } from "@/lib/propostas/regras";
+
 import { abreviarPagamento, dataCompleta, moeda } from "./formato";
 
 const SITUACAO = {
@@ -27,15 +33,77 @@ function Campo({ rotulo, children }) {
   );
 }
 
+/** As contas a receber da venda, uma linha por parcela: aqui se ve se o dinheiro entrou; receber e editar e na conta. */
+function ContasAReceber({ contas, hoje, podeAbrir }) {
+  return (
+    <section aria-label="Contas a receber" className="max-w-4xl overflow-clip rounded-lg border border-borda">
+      <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Contas a receber</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-fundo text-left text-xs tracking-wide text-suave uppercase">
+            <tr>
+              <th className="px-4 py-2 font-medium">Conta</th>
+              <th className="px-3 py-2 font-medium">Parcela</th>
+              <th className="px-3 py-2 font-medium">Vencimento</th>
+              <th className="px-3 py-2 text-right font-medium">Valor</th>
+              <th className="px-3 py-2 text-right font-medium">Falta</th>
+              <th className="py-2 pr-4 pl-8 font-medium">Situação</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-borda">
+            {contas.map((conta) => (
+              <tr key={conta.id} className={conta.status === "CANCELADA" ? "text-suave" : ""}>
+                <td className="px-4 py-2 whitespace-nowrap tabular-nums">
+                  {podeAbrir ? (
+                    // "Todas": a conta do ML ou da LI tambem aparece na lista que fica atras da janela.
+                    <Link href={`${CAMINHO_DA_LISTA}?grupo=todas&conta=${conta.id}`} className="rounded text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento">
+                      {conta.codigo}
+                    </Link>
+                  ) : (
+                    conta.codigo
+                  )}
+                </td>
+                <td className="px-3 py-2 tabular-nums">
+                  {conta.parcela}/{conta.parcelas}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap tabular-nums">{dataBR(conta.vencimento)}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{moeda.format(conta.valor)}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                  {conta.status === "CANCELADA" || conta.falta === 0 ? <span className="text-suave">—</span> : <span className="font-medium">{moeda.format(conta.falta)}</span>}
+                </td>
+                <td className="py-2 pr-4 pl-8">
+                  <SituacaoDaConta conta={conta} hoje={hoje} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 /**
  * Aba Pagamento, no visual do cartao Pagamento da proposta (pedido do dono em 23/12/2026; ate ali era uma lista de
  * linhas que se repetia inteira a cada parcela): Condicao, Forma, Parcelas e Total lado a lado, a linha de resumo
  * embaixo e, com mais de um pagamento (as parcelas do Bling, ou dois meios no ML), uma tabela com uma linha por parcela.
  * So mostra o que o canal informou. Aqui e somente leitura: o pagamento vem do canal.
+ *
+ * Embaixo, para quem ve o Financeiro (`pedido.contas` ja vem cortado do servidor), as contas a receber da venda. Quando elas
+ * dizem o mesmo que as parcelas do Bling, a tabela das parcelas sai: seriam duas iguais, uma em cima da outra.
  */
-export default function AbaPagamento({ pedido }) {
+export default function AbaPagamento({ pedido, hoje, podeAbrirConta }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
-  if (pagamentos.length === 0) return <p className="p-5 text-sm text-suave">O canal não informou o pagamento.</p>;
+  const contas = pedido.contas ?? [];
+  const asContas = contas.length > 0 && <ContasAReceber contas={contas} hoje={hoje} podeAbrir={podeAbrirConta} />;
+  if (pagamentos.length === 0) {
+    return (
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-suave">O canal não informou o pagamento.</p>
+        {asContas}
+      </div>
+    );
+  }
 
   const total = pagamentos.reduce((soma, pg) => soma + valorDe(pg), 0);
   const formas = [...new Set(pagamentos.map((pg) => abreviarPagamento(pg) ?? "Pagamento"))];
@@ -52,6 +120,11 @@ export default function AbaPagamento({ pedido }) {
   const vencimentos = pagamentos.map(vencimentoDe).filter(Boolean);
   const resumo = [condicao, formas.join(" + "), textoDasParcelas, vencimentos.length > 0 ? `vence ${vencimentos.join(", ")}` : null].filter(Boolean).join(" · ");
 
+  const asContasDizemOMesmo =
+    emParcelasDoBling &&
+    formas.length === 1 &&
+    pagamentos.every((pg, indice) => contas.some((conta) => conta.parcela === (pg.parcela ?? indice + 1) && conta.valor === valorDe(pg) && conta.vencimento === pg.vencimento));
+
   // A tabela so com mais de um pagamento; cada coluna so quando algum pagamento tem o dado.
   const tem = (leitor) => pagamentos.some((pg) => leitor(pg));
   const colunas = {
@@ -62,7 +135,7 @@ export default function AbaPagamento({ pedido }) {
   };
 
   return (
-    <div className="p-4">
+    <div className="space-y-4 p-4">
       <section aria-label="Pagamento" className="max-w-4xl overflow-clip rounded-lg border border-borda">
         <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Pagamento</h3>
         <dl className="grid gap-x-8 gap-y-4 px-4 py-3.5 sm:grid-cols-2 lg:grid-cols-4">
@@ -72,7 +145,7 @@ export default function AbaPagamento({ pedido }) {
             {unico?.forma && unico.forma !== formas[0] && <span className="ml-2 font-normal text-suave">{unico.forma}</span>}
           </Campo>
           <Campo rotulo="Parcelas">{textoDasParcelas}</Campo>
-          <Campo rotulo="Total pago">
+          <Campo rotulo={emParcelasDoBling ? "Total" : "Total pago"}>
             <span className="tabular-nums">{moeda.format(total)}</span>
           </Campo>
           {unico && (
@@ -84,7 +157,7 @@ export default function AbaPagamento({ pedido }) {
           )}
         </dl>
         {resumo && <p className="mx-4 mb-3.5 rounded-md bg-fundo px-3 py-2 text-sm text-suave">{resumo}</p>}
-        {!unico && (
+        {!unico && !asContasDizemOMesmo && (
           <table className="w-full border-t border-borda text-sm">
             <thead className="bg-fundo text-left text-xs tracking-wide text-suave uppercase">
               <tr>
@@ -116,6 +189,7 @@ export default function AbaPagamento({ pedido }) {
           </table>
         )}
       </section>
+      {asContas}
     </div>
   );
 }
