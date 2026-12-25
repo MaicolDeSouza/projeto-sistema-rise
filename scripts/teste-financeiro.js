@@ -145,6 +145,119 @@ try {
   );
 
   // -------------------------------------------------------------------------
+  // Contas esperadas de uma venda (pura; o pedido tem a forma da linha do banco: Decimal e Date)
+  // -------------------------------------------------------------------------
+  const { SELECT_DO_PEDIDO, contasEsperadasDoPedido } = await import("../src/lib/financeiro/doPedido.js");
+  const CONFIG = { desde: new Date("2026-12-01T00:00:00Z"), repasseLI: { pix: 2 } };
+  const TAXAS_LI = { pagamento: [{ tipo: "pix", percentual: 0.01, fixa: 0 }], padrao: { percentual: 0, fixa: 0, frete: 0 } };
+  const esperadas = (pedido, mais = {}) => contasEsperadasDoPedido(pedido, { taxasLI: TAXAS_LI, config: CONFIG, ...mais });
+  const venda = (origem, mais = {}) => ({
+    origem,
+    status: "PAGO",
+    dataDaVenda: new Date("2026-12-10T15:00:00Z"),
+    total: new Prisma.Decimal("100.00"),
+    numeroDaVenda: 311,
+    pagamento: [],
+    historico: [],
+    mercadoPago: null,
+    real: null,
+    estimativa: null,
+    emMediacao: false,
+    ...mais,
+  });
+  const NADA = { gera: false, cancelar: false, contas: [] };
+
+  const doBling = esperadas(
+    venda("BLING", {
+      status: "AGUARDANDO_PAGAMENTO",
+      pagamento: [
+        { forma: "Boleto", tipo: null, parcelas: 3, parcela: 1, vencimento: "2027-01-07", valor: 33.33 },
+        { forma: "Boleto", tipo: null, parcelas: 3, parcela: 2, vencimento: null, valor: 33.33 },
+        { forma: null, tipo: null, parcelas: 3, parcela: 3, vencimento: "2027-03-04", valor: 33.34 },
+      ],
+    }),
+  );
+  const parcelaDoBling = (parcela, valor, vencimento, forma = "Boleto") => ({
+    parcela, parcelas: 3, grupo: "A_PRAZO", valor, vencimento, forma, descricao: "Venda 311", quitar: null, estornada: false,
+  });
+  conferir("Bling 3 parcelas", doBling, {
+    gera: true,
+    cancelar: false,
+    contas: [parcelaDoBling(1, 33.33, "2027-01-07"), parcelaDoBling(2, 33.33, "2026-12-10"), parcelaDoBling(3, 33.34, "2027-03-04", null)],
+  });
+  conferir("Bling sem pagamento", esperadas(venda("BLING")).contas.map((c) => [c.parcela, c.parcelas, c.valor, c.vencimento, c.forma]), [[1, 1, 100, "2026-12-10", null]]);
+  conferir("Bling: parcela sem valor nao vira conta e nao muda a posicao das outras",
+    esperadas(venda("BLING", { pagamento: [{ valor: 0, vencimento: "2027-01-01" }, { valor: 100, vencimento: "2027-02-01" }] })).contas.map((c) => [c.parcela, c.parcelas, c.valor]), [[2, 2, 100]]);
+  conferir("Bling de total zero", esperadas(venda("BLING", { total: 0 })), NADA);
+  conferir("Bling antes do corte gera", esperadas(venda("BLING", { dataDaVenda: new Date("2026-11-05T15:00:00Z") })).gera, true);
+  conferir("Bling sem corte gera", esperadas(venda("BLING"), { config: { desde: null, repasseLI: {} } }).gera, true);
+  conferir("descricao com OC", esperadas(venda("BLING"), { oc: " 2822 " }).contas[0].descricao, "Venda 311 · OC 2822");
+  // 23h30 de 10/12 em Sao Paulo = 02h30 do dia 11 no UTC.
+  conferir("venda as 23h30 vence no dia de SP", esperadas(venda("BLING", { dataDaVenda: new Date("2026-12-11T02:30:00Z") })).contas[0].vencimento, "2026-12-10");
+
+  const liberadoNoMP = { liquido: 41.3, liberacao: "2026-12-20T03:00:00Z", liberado: true, estornado: false };
+  const doML = (mais) => esperadas(venda("MERCADO_LIVRE", mais));
+  conferir("ML liberado", doML({ pagamento: [{ forma: "master", status: "rejected" }, { forma: "pix", status: "approved" }], mercadoPago: liberadoNoMP }), {
+    gera: true,
+    cancelar: false,
+    contas: [
+      { parcela: 1, parcelas: 1, grupo: "MERCADO_LIVRE", valor: 41.3, vencimento: "2026-12-20", forma: "pix", descricao: "Venda 311", quitar: { data: "2026-12-20", contaBancaria: "Mercado Pago" }, estornada: false },
+    ],
+  });
+  const resumoDoML = (mais) => doML(mais).contas.map((c) => [c.valor, c.vencimento, c.quitar, c.estornada]);
+  conferir("ML liberacao de madrugada no UTC = dia de SP", resumoDoML({ mercadoPago: { ...liberadoNoMP, liberacao: "2026-12-20T02:00:00Z", liberado: false } }), [[41.3, "2026-12-19", null, false]]);
+  // O `total` leva o frete do comprador; o Mercado Pago credita receita - comissao - tarifa - frete (o que a conferencia bate).
+  const REAL = { receita: 90, comissao: 12.5, tarifaFixa: 1, frete: 8.23, imposto: 5.4, custo: 30, lucro: 32.87 };
+  conferir("ML sem Mercado Pago: pelo real", resumoDoML({ real: REAL }), [[68.27, "2026-12-10", null, false]]);
+  conferir("ML sem Mercado Pago nem real: pela estimativa", resumoDoML({ estimativa: { ...REAL, frete: 10 } }), [[66.5, "2026-12-10", null, false]]);
+  conferir("ML sem conta nenhuma: o total", resumoDoML({ estimativa: { receita: 0, origem: null } }), [[100, "2026-12-10", null, false]]);
+  conferir("ML liquido ainda nulo: pelo real", resumoDoML({ real: REAL, mercadoPago: { liquido: null, liberacao: null, liberado: false, estornado: false } }), [[68.27, "2026-12-10", null, false]]);
+  conferir("ML de liquido zero ou negativo", [doML({ mercadoPago: { ...liberadoNoMP, liquido: 0 } }), doML({ mercadoPago: { ...liberadoNoMP, liquido: -3 } })], [NADA, NADA]);
+  conferir("ML aguardando pagamento", doML({ status: "AGUARDANDO_PAGAMENTO" }), NADA);
+  conferir("ML de pago em diante", ["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO", "ENVIADO", "ENTREGUE", "FINALIZADO"].map((status) => doML({ status }).gera), Array(6).fill(true));
+  // Estornado: so o pagamento do frete continua aprovado, e o "liquido" dele (R$8) nao e o da venda.
+  const estornadoNoMP = { liquido: 8, liberacao: "2026-12-20T03:00:00Z", liberado: true, estornado: true };
+  conferir("ML estornado nunca quita", resumoDoML({ real: REAL, mercadoPago: estornadoNoMP }), [[68.27, "2026-12-10", null, true]]);
+  conferir("ML estornado de valor zero ainda chega para cancelar", resumoDoML({ total: 0, mercadoPago: estornadoNoMP }), [[0, "2026-12-10", null, true]]);
+  conferir("ML em mediacao: dinheiro preso nao e estorno", resumoDoML({ real: REAL, mercadoPago: estornadoNoMP, emMediacao: true }), [[68.27, "2026-12-10", null, false]]);
+  conferir("ML em mediacao com o dinheiro liberado segue quitada", resumoDoML({ mercadoPago: liberadoNoMP, emMediacao: true })[0][2], { data: "2026-12-20", contaBancaria: "Mercado Pago" });
+
+  // 30/11 as 23h30 de SP ja e 01/12 no UTC: o corte e pelo dia de SP.
+  const noCorte = (dataDaVenda, origem = "MERCADO_LIVRE") => esperadas(venda(origem, { dataDaVenda: new Date(dataDaVenda) })).gera;
+  conferir("corte do ML e da LI", [noCorte("2026-12-01T02:30:00Z"), noCorte("2026-12-01T03:00:00Z"), noCorte("2026-12-01T02:30:00Z", "LOJA_INTEGRADA"), noCorte("2026-12-01T03:00:00Z", "LOJA_INTEGRADA")], [false, true, false, true]);
+  conferir("sem corte configurado, ML e LI nao geram", ["MERCADO_LIVRE", "LOJA_INTEGRADA"].map((origem) => esperadas(venda(origem), { config: { desde: null, repasseLI: {} } })), [NADA, NADA]);
+
+  const daLI = (mais, opcoes) => esperadas(venda("LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "pix", parcelas: 1, valor: 100, valorPago: 100 }], ...mais }), opcoes);
+  const PAGO_EM = [
+    { em: "2026-12-10T15:00:00.000Z", statusDaOrigem: "aguardando_pagamento" },
+    { em: "2026-12-13T02:30:00.000Z", statusDaOrigem: "pedido_pago" },
+  ];
+  conferir("LI Pix: taxa e repasse a partir do pagamento", daLI({ historico: PAGO_EM }), {
+    gera: true,
+    cancelar: false,
+    contas: [{ parcela: 1, parcelas: 1, grupo: "LOJA_INTEGRADA", valor: 99, vencimento: "2026-12-14", forma: "Pix", descricao: "Venda 311", quitar: null, estornada: false }],
+  });
+  const resumoDaLI = (mais, opcoes) => daLI(mais, opcoes).contas.map((c) => [c.valor, c.vencimento]);
+  conferir("LI sem o pagamento no historico: dia da venda", resumoDaLI({}), [[99, "2026-12-12"]]);
+  conferir("LI sem taxa nem repasse da forma", resumoDaLI({ pagamento: [{ forma: "Boleto", tipo: "boleto" }] }), [[100, "2026-12-10"]]);
+  conferir("LI sem taxas cadastradas", resumoDaLI({}, { taxasLI: null }), [[100, "2026-12-12"]]);
+  conferir("LI: taxa fixa maior que a venda", daLI({ total: 1 }, { taxasLI: { pagamento: [{ tipo: "pix", percentual: 0, fixa: 2 }] } }), NADA);
+  conferir("LI aguardando pagamento", daLI({ status: "AGUARDANDO_PAGAMENTO" }), NADA);
+
+  conferir(
+    "cancelada ou devolvida",
+    ["BLING", "MERCADO_LIVRE", "LOJA_INTEGRADA"].flatMap((origem) => ["CANCELADO", "DEVOLVIDO"].map((status) => esperadas(venda(origem, { status })))),
+    Array(6).fill({ gera: false, cancelar: true, contas: [] }),
+  );
+  conferir("canal sem regra", esperadas(venda("SHOPEE")), NADA);
+  // A lista e o contrato com quem le a linha: campo que a regra usa e o select esquece viraria valor errado em silencio.
+  const lidos = new Set();
+  const espiao = (pedido) => new Proxy(pedido, { get: (alvo, campo) => (lidos.add(campo), alvo[campo]) });
+  for (const origem of ["BLING", "MERCADO_LIVRE", "LOJA_INTEGRADA"]) esperadas(espiao(venda(origem)));
+  conferir("SELECT_DO_PEDIDO cobre tudo o que a regra le", [...lidos].filter((campo) => !SELECT_DO_PEDIDO[campo]), []);
+  conferir("SELECT_DO_PEDIDO existe na tabela", await prisma.pedidoDeVenda.findFirst({ select: SELECT_DO_PEDIDO }).then(() => true, (erro) => erro.message), true);
+
+  // -------------------------------------------------------------------------
   // Banco e acessos
   // -------------------------------------------------------------------------
   const TABELAS = ["ContaFinanceira", "BaixaDeConta", "AnexoDeConta", "CobrancaDeConta", "ContaBancaria", "ConfigFinanceira"];
