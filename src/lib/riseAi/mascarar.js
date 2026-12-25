@@ -21,30 +21,37 @@ const TELEFONE = /(?<!\d)(?:\+?55[\s.-]?)?\(?\d{2}\)?[\s.-]?\d{4,5}[\s.-]?\d{4}(
 
 const finais = (digitos) => digitos.slice(-2);
 
-/** Cada tipo: onde procurar, se o trecho achado é mesmo dado pessoal, e como fica depois de mascarado. */
+/**
+ * Cada tipo: onde procurar, se o trecho achado é mesmo dado pessoal, como fica depois de mascarado e como reconhecer o
+ * resultado (`escondido`, sem a flag `g`): mudou a máscara, muda o reconhecimento ao lado.
+ */
 const TIPOS = [
   {
     nome: "email",
     padrao: EMAIL,
     vale: () => true,
     mascara: (trecho) => `${trecho[0]}***@***`,
+    escondido: /\*\*\*@\*\*\*/,
   },
   {
     nome: "documento",
     padrao: CNPJ,
     vale: validarCnpj,
     mascara: (trecho) => `**.***.***/****-${finais(trecho.replace(/\D/g, ""))}`,
+    escondido: /\*\*\.\*\*\*\.\*\*\*\/\*\*\*\*-\d{2}/,
   },
   {
     nome: "documento",
     padrao: CPF,
     vale: validarCpf,
     mascara: (trecho) => `***.***.***-${finais(trecho.replace(/\D/g, ""))}`,
+    escondido: /\*\*\*\.\*\*\*\.\*\*\*-\d{2}/,
   },
   {
     nome: "telefone",
     padrao: TELEFONE,
     vale: telefoneValido,
+    escondido: /\(\d{2}\) 9?\*{4}-\*\*\d{2}/,
     mascara: (trecho) => {
       const digitos = digitosDoTelefone(trecho);
       const numero = digitos.slice(2);
@@ -54,6 +61,9 @@ const TIPOS = [
     },
   },
 ];
+
+/** O texto traz o resultado de uma máscara daqui? Quem grava o que um assistente leu mascarado confere antes. */
+export const temDadoEscondido = (texto) => TIPOS.some((tipo) => tipo.escondido.test(String(texto ?? "")));
 
 /**
  * @param {string} texto

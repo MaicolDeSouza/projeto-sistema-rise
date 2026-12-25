@@ -25,7 +25,7 @@ import {
 import { centavos, contaParaTela, diaDe, falta, numeroDaConta, numeroDigitado, parcelasManuais, situacaoDaConta, statusPeloRecebido, validarBaixa, validarContaManual } from "@/lib/financeiro/regras";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
-import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
+import { mascararDadosPessoais, temDadoEscondido } from "@/lib/riseAi/mascarar";
 
 import { CONFIRMO, ESCRITA, LEITURA, acharCliente, exigir, exigirOk, previa } from "./doisPassos.js";
 import { acharPedido } from "./pedidosDeVenda.js";
@@ -42,6 +42,13 @@ import { acharPedido } from "./pedidosDeVenda.js";
 
 const TEXTO = (maximo) => z.string().trim().max(maximo);
 const livre = (texto) => (texto ? mascararDadosPessoais(texto).texto : (texto ?? null));
+/*
+ * O assistente le as anotacoes mascaradas; regravar uma delas apagaria o telefone de verdade, e a previa (mascarada dos dois
+ * lados) nao mostraria a diferenca. So o texto que CHEGA e conferido: mudar outro campo nao toca na anotacao.
+ */
+function recusarEscondido(...textos) {
+  if (textos.some(temDadoEscondido)) throw new ErroDeFerramenta("O texto traz um dado escondido (telefone, e-mail ou CPF). Escreva o texto completo ou edite na tela do Rise.");
+}
 /** O que se diz junto de "o valor que falta mudou": sem isso o assistente so refaz a previa e confirma por cima. */
 const MUDOU = " Peça a prévia de novo. Confira os recebimentos com lerContaAReceber e mostre a nova prévia à pessoa antes de confirmar.";
 const CONTA = TEXTO(40).min(1).describe("A conta: CR-0012, 12 ou o id");
@@ -175,6 +182,7 @@ export async function lerContaAReceber({ conta }, { pode }) {
 
 export async function criarContaAReceber({ cliente, nome, confirmo, ...dados }, { pode, usuario }) {
   exigirNivel(pode, "editar", "criar contas a receber");
+  recusarEscondido(nome, dados.descricao, dados.forma, dados.observacoes);
   if (cliente && nome) throw new ErroDeFerramenta("Informe o cliente cadastrado ou o nome, não os dois.");
   const cadastrado = cliente ? await clienteDaConta(cliente, pode) : null;
   const conta = { ...dados, nome, clienteId: cadastrado?.id };
@@ -215,6 +223,7 @@ function efeitoDoValor(antes, depois, hoje) {
 
 export async function editarContaAReceber({ conta, confirmo, ...dados }, { pode }) {
   exigirNivel(pode, "editar", "editar contas a receber");
+  recusarEscondido(dados.descricao, dados.forma, dados.observacoes);
   const atual = await acharConta(conta);
   if (!EDITAVEIS.some((campo) => dados[campo] !== undefined)) throw new ErroDeFerramenta("Nada a mudar: informe vencimento, valor, descrição, forma, documento, observações ou próximo contato.");
   const { mudar } = exigirOk(mudancasDaEdicao(atual, dados));
@@ -242,6 +251,7 @@ async function acharContaBancaria(nome) {
 
 export async function receberConta({ conta, valor, data, forma, contaBancaria, observacao, faltaVista, confirmo }, { pode, usuario }) {
   exigirBaixa(pode);
+  recusarEscondido(forma, observacao);
   const atual = await acharConta(conta);
   const antes = contaParaTela(atual);
   const banco = await acharContaBancaria(contaBancaria);
@@ -294,6 +304,7 @@ const somar = (itens) => itens.reduce((soma, { valor }) => soma + centavos(valor
 
 export async function receberContas({ contas, data, forma, contaBancaria, observacao, faltasVistas, confirmo }, { pode, usuario }) {
   exigirBaixa(pode);
+  recusarEscondido(forma, observacao);
   const banco = await acharContaBancaria(contaBancaria);
   const hoje = hojeEmSaoPaulo();
   const comum = { data: data ?? hoje, forma, contaBancariaId: banco?.id, observacao };
@@ -461,6 +472,7 @@ export async function desfazerRecebimento({ recebimento, confirmo }, { pode, usu
 
 export async function cancelarContaAReceber({ conta, motivo, confirmo }, { pode }) {
   exigirNivel(pode, "excluir", "cancelar contas a receber");
+  recusarEscondido(motivo);
   const atual = await acharConta(conta);
   const vivas = await prisma.baixaDeConta.count({ where: { contaId: atual.id, desfeitaEm: null } });
   const erro = erroDoCancelamento(atual, vivas, motivo);
@@ -474,6 +486,7 @@ export async function cancelarContaAReceber({ conta, motivo, confirmo }, { pode 
 
 export async function anotarCobranca({ conta, texto, proximoContato, confirmo }, { pode, usuario }) {
   exigirNivel(pode, "editar", "anotar cobranças");
+  recusarEscondido(texto);
   const antes = contaParaTela(await acharConta(conta));
   const { conversa, dia } = exigirOk(conferirCobranca({ texto, proximoContato }));
   const resumo = { ...identificacao(antes), texto: livre(conversa), proximoContato: dia };

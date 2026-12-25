@@ -2448,6 +2448,35 @@ try {
     conferir("nenhuma resposta leva telefone, e-mail ou CPF do texto livre", [respostas.filter(([, pessoal]) => pessoal).map(([nome]) => nome), respostas.filter(([, , erro]) => erro).map(([nome]) => nome)], [[], []]);
     conferir("o texto continua gravado como foi digitado", [contaTexto.observacoes, contaTexto.cobrancas[0]?.texto, contaTexto.baixas[0]?.observacao], [PESSOAL, PESSOAL, PESSOAL]);
 
+    // ---- O texto mascarado nao volta para o banco: o assistente le a mascara e a regravaria por cima do dado
+    const { mascararDadosPessoais } = await import("../src/lib/riseAi/mascarar.js");
+    const [crNota] = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Nota", observacoes: PESSOAL, valor: 50, primeiroVencimento: "2027-05-10", confirmo: true })).codigos ?? [];
+    const notaNoBanco = () => prisma.contaFinanceira.findFirst({ where: { nomeDaPessoa: "ZZ-MCP Nota" }, include: { baixas: true, cobrancas: true } });
+    const lida = lerJson(await chamar("lerContaAReceber", { conta: crNota })).observacoes;
+    const escondidos = [lida, ...["(54) 98899-0008", "(54) 3333-4444", "fulano@exemplo.com", "529.982.247-25", "11.222.333/0001-81"].map((dado) => `falar ${mascararDadosPessoais(dado).texto} amanha`)];
+    const tentativas = [
+      ...escondidos.map((texto) => ["editarContaAReceber", { conta: crNota, observacoes: texto }]),
+      ["editarContaAReceber", { conta: crNota, descricao: lida }],
+      ["criarContaAReceber", { nome: "ZZ-MCP Nota", observacoes: lida, valor: 1, primeiroVencimento: "2027-05-10" }],
+      ["criarContaAReceber", { nome: "ZZ-MCP Nota", descricao: lida, valor: 1, primeiroVencimento: "2027-05-10" }],
+      ["receberConta", { conta: crNota, observacao: lida, faltaVista: 50 }],
+      ["receberContas", { contas: [crNota], observacao: lida, faltasVistas: [{ conta: crNota, valor: 50 }] }],
+      ["anotarCobranca", { conta: crNota, texto: lida }],
+      ["cancelarContaAReceber", { conta: crNota, motivo: lida }],
+    ];
+    const aceitas = [];
+    for (const [nome, argumentos] of tentativas) {
+      for (const confirmo of [false, true]) {
+        if (!/O texto traz um dado escondido/.test(erroDe(await chamar(nome, { ...argumentos, confirmo })) ?? "")) aceitas.push([nome, confirmo]);
+      }
+    }
+    conferir("texto com dado escondido e recusado na previa e na confirmacao", aceitas, []);
+    let nota = await notaNoBanco();
+    conferir("a nota original continua intacta e nada entrou", [nota.observacoes, nota.descricao, nota.status, nota.baixas.length, nota.cobrancas.length, await prisma.contaFinanceira.count({ where: { nomeDaPessoa: "ZZ-MCP Nota" } })], [PESSOAL, null, "ABERTA", 0, 0, 1]);
+    const outroCampo = lerJson(await chamar("editarContaAReceber", { conta: crNota, vencimento: "2027-06-10", confirmo: true }));
+    nota = await notaNoBanco();
+    conferir("editar outro campo da conta com telefone na nota funciona e nao toca nela", [outroCampo.gravado, nota.vencimento.toISOString().slice(0, 10), nota.observacoes], [true, "2027-06-10", PESSOAL]);
+
     // ---- Descricao e forma: so na conta digitada
     const [crEdita] = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Edita", descricao: "antes", valor: 50, primeiroVencimento: "2027-05-10", confirmo: true })).codigos ?? [];
     const editadaTexto = lerJson(await chamar("editarContaAReceber", { conta: crEdita, descricao: "depois", forma: "Pix", confirmo: true }));
