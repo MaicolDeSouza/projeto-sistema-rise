@@ -1237,6 +1237,82 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Carga
+  // -------------------------------------------------------------------------
+  {
+    const { cargaInicial, relerVendasAntigas } = await import("../src/lib/financeiro/cargaInicial.js");
+    const PREFIXO = "ZZ-FIN-CARGA-";
+    const guardada = await prisma.configFinanceira.findUnique({ where: { id: "financeiro" } });
+    const gravarDesde = (desde) => prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { desde } });
+    const desdeNoBanco = async () => diaDe((await prisma.configFinanceira.findUnique({ where: { id: "financeiro" } })).desde);
+    // So as vendas deste bloco: as outras do banco (as do dono, no PC) nunca entram.
+    const carregar = (mais = {}) => cargaInicial({ agora: AGORA, prefixo: PREFIXO, ...mais });
+    const daCarga = { pedido: { numero: { startsWith: PREFIXO } } };
+    const quantas = () => prisma.contaFinanceira.count({ where: daCarga });
+    const nova = (nome, origem, mais) => criarVenda(origem, { numero: `${PREFIXO}${nome}`, idExterno: `${PREFIXO}${nome}`, ...mais });
+    const recusaDe = async (promessa) => promessa.then(() => null, (erro) => erro.message);
+    try {
+      await gravarDesde(null);
+      // A primeira da fila e a que falha (o valor nao cabe na coluna): as outras tem de entrar assim mesmo.
+      const falha = await nova("FALHA", "BLING", { pagamento: [{ forma: "Boleto", valor: 1e12, vencimento: "2027-01-07" }] });
+      const aPrazo = await nova("PRAZO", "BLING", { dataDaVenda: new Date("2026-11-20T15:00:00Z"), pagamento: [{ forma: "Boleto", valor: 100, vencimento: "2026-12-20" }, { forma: "Boleto", valor: 200, vencimento: "2027-01-07" }] });
+      const semVencimento = await nova("SEMVENC", "BLING", { dataDaVenda: new Date("2026-11-10T15:00:00Z"), pagamento: [{ forma: "Boleto", valor: 50 }] });
+      // Lida depois da correcao: o Bling e que nao deu a data, e reler nao mudaria nada.
+      const semDataNoBling = await nova("NULO", "BLING", { pagamento: [{ forma: "Pix", valor: 10, vencimento: null }] });
+      await nova("CANCELADA", "BLING", { status: "CANCELADO", pagamento: [{ valor: 70 }] });
+      const liberada = await nova("ML", "MERCADO_LIVRE", { mercadoPago: liberadoNoMP });
+      await nova("MLANTIGA", "MERCADO_LIVRE", { dataDaVenda: new Date("2026-12-01T02:59:00Z"), mercadoPago: { ...liberadoNoMP, estornado: true } });
+      const estornada = await nova("MLESTORNO", "MERCADO_LIVRE", { mercadoPago: { ...liberadoNoMP, estornado: true } });
+      await nova("MLESTORNONOVO", "MERCADO_LIVRE", { mercadoPago: { ...liberadoNoMP, estornado: true, estornoParcial: false, emMediacao: false } });
+      await nova("LI", "LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "pix" }] });
+      await nova("LINAOPAGA", "LOJA_INTEGRADA", { status: "AGUARDANDO_PAGAMENTO" });
+
+      const simulada = await carregar();
+      conferir("simular nao deixa conta, baixa nem corte", [await quantas(), await prisma.baixaDeConta.count({ where: { conta: daCarga } }), await desdeNoBanco()], [0, 0, null]);
+      conferir("vendas vistas e contas novas", [simulada.pedidos, simulada.criadas, simulada.quitadas], [10, 6, 1]);
+      conferir("a prazo", simulada.porGrupo.A_PRAZO, { contas: 4, novas: 4, total: 360, aReceber: 360, recebido: 0, atrasadas: { valor: 160, n: 3 } });
+      conferir("ML liberado nasce recebido", simulada.porGrupo.MERCADO_LIVRE, { contas: 1, novas: 1, total: 41.3, aReceber: 0, recebido: 41.3, atrasadas: { valor: 0, n: 0 } });
+      conferir("LI", [simulada.porGrupo.LOJA_INTEGRADA.contas, simulada.porGrupo.LOJA_INTEGRADA.recebido], [1, 0]);
+      conferir("corte padrao", simulada.desde, { dia: "2026-12-01", jaGravado: false });
+      conferir("vendas a reler e as contas que dependem delas", simulada.antigas, { semVencimento: { vendas: 1, contas: 1 }, estorno: { vendas: 1, contas: 1 } });
+      conferir("a falha traz o numero da venda, sem nome nem quebra de linha", simulada.falhas.map((f) => [f.pedidoId, f.numeroDaVenda, /\n|ZZ FIN/.test(f.erro), f.erro.length > 0]), [[falha.id, falha.numeroDaVenda, false, true]]);
+      conferir("corte escolhido na simulacao", (await carregar({ desde: "2026-12-11" })).porGrupo.MERCADO_LIVRE.contas, 0);
+      conferir("corte que nao e data ou esta no futuro", [await recusaDe(carregar({ desde: "2026-02-30" })), await recusaDe(carregar({ desde: "2026-12-26" }))], ["A data do corte precisa ser um dia no formato AAAA-MM-DD.", "A data do corte não pode ser no futuro."]);
+
+      const confirmada = await carregar({ confirmar: true });
+      conferir("confirmar grava o que a simulacao mostrou", confirmada, simulada);
+      conferir("e o corte", [await quantas(), await desdeNoBanco()], [6, "2026-12-01"]);
+      conferir("ML liberado quitada, a prazo vencida aberta", [await resumoDe(liberada.id), await resumoDe(aPrazo.id)], [[[1, 41.3, "QUITADA", null]], [[1, 100, "ABERTA", null], [2, 200, "ABERTA", null]]]);
+
+      const deNovo = await carregar({ confirmar: true, desde: "2026-12-15" });
+      conferir("de novo cria zero, e o corte gravado vale mais que o pedido", [deNovo.criadas, await quantas(), deNovo.desde, await desdeNoBanco()], [0, 6, { dia: "2026-12-01", jaGravado: true }, "2026-12-01"]);
+      conferir("de novo mostra as mesmas contas, nenhuma nova", deNovo.porGrupo.A_PRAZO, { ...simulada.porGrupo.A_PRAZO, novas: 0 });
+      // Interrompida no meio: rodar de novo cria so o que faltou.
+      await prisma.contaFinanceira.deleteMany({ where: { pedidoId: aPrazo.id } });
+      conferir("continua de onde parou", [(await carregar({ confirmar: true })).criadas, await quantas()], [2, 6]);
+
+      // Reler: so as duas antigas, por uma leitura falsa (SEM rede).
+      const lidas = [];
+      const comoLida = (pedido, mais) => ({ ...vazio(), origem: pedido.origem, canal: pedido.origem, idExterno: pedido.idExterno, numero: pedido.numero, dataDaVenda: pedido.dataDaVenda, atualizadoNaOrigemEm: AGORA, comprador: { nome: "ZZ FIN Comprador", documento: null, email: null, telefone: null }, statusDaOrigem: "paid", totais: { totalProdutos: 100, desconto: 0, freteCobrado: 0, total: 100 }, ...mais });
+      const reler = (ler, mais = {}) => relerVendasAntigas({ agora: AGORA, prefixo: PREFIXO, ler: async (origem, idExterno) => { lidas.push(idExterno); return ler(origem); }, ...mais });
+      const semLeitura = await reler((origem) => { if (origem === "BLING") throw new Error("GET /pedidos/vendas respondeu 500\ndetalhe"); return comoLida(estornada, { mercadoPagoErro: "HTTP 503" }); });
+      conferir("reler: uma falha nao para as outras", [semLeitura.vendas, semLeitura.relidas, semLeitura.falhas.map((f) => [f.numeroDaVenda, f.erro])], [2, 0, [[semVencimento.numeroDaVenda, "GET /pedidos/vendas respondeu 500 detalhe"], [estornada.numeroDaVenda, "Mercado Pago: HTTP 503"]]]);
+      conferir("reler: a venda que a origem nao devolve e falha", (await reler(() => null)).falhas.map((f) => f.erro), Array(2).fill("a origem não devolveu a venda"));
+      conferir("a que falhou continua contada", (await carregar()).antigas, { semVencimento: { vendas: 1, contas: 1 }, estorno: { vendas: 1, contas: 1 } });
+      lidas.length = 0;
+      const progresso = [];
+      const relida = await reler((origem) => (origem === "BLING" ? comoLida(semVencimento, { pagamento: [{ forma: "Boleto", valor: 50, vencimento: "2027-01-09" }] }) : comoLida(estornada, { mercadoPago: { ...liberadoNoMP, estornoParcial: false, emMediacao: false } })), { aoProgredir: (linha) => progresso.push(linha) });
+      conferir("reler: so as antigas", [relida, lidas, progresso], [{ vendas: 2, relidas: 2, falhas: [] }, [semVencimento.idExterno, estornada.idExterno], ["2 de 2 venda(s)"]]);
+      const depois = await carregar();
+      conferir("nao sobra nenhuma, e reler de novo nao le nada", [depois.antigas, (await reler(() => null)).vendas], [{ semVencimento: { vendas: 0, contas: 0 }, estorno: { vendas: 0, contas: 0 } }, 0]);
+      conferir("a conta ganhou o vencimento de verdade e a do ML nasceu", [diaDe((await contasDe(semVencimento.id))[0].vencimento), await resumoDe(estornada.id)], ["2027-01-09", [[1, 41.3, "QUITADA", null]]]);
+      conferir("a parcela sem data no Bling fica no dia da venda", diaDe((await contasDe(semDataNoBling.id))[0].vencimento), "2026-12-10");
+    } finally {
+      await gravarDesde(guardada.desde);
+    }
+  }
+
+  // -------------------------------------------------------------------------
   // Banco e acessos
   // -------------------------------------------------------------------------
   const TABELAS = ["ContaFinanceira", "BaixaDeConta", "AnexoDeConta", "CobrancaDeConta", "ContaBancaria", "ConfigFinanceira"];
