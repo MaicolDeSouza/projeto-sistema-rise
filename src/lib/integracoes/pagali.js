@@ -4,7 +4,7 @@ import { limitar, requisitar } from "./httpClient";
 
 /**
  * Pagali: o Pix e o boleto da Loja Integrada (Contas a receber, spec 2026-12-25-contas-a-receber-design.md). Documentacao
- * publica lida em 25/12/2026 (docs.pagali.com.br, OpenAPI "InfraPSP"); NENHUMA resposta real foi vista ainda:
+ * publica lida em 25/12/2026 (docs.pagali.com.br, OpenAPI "InfraPSP"); o Pix foi medido na VPS no mesmo dia (spec, 4.1), o boleto não:
  *  - `Authorization: Bearer {apiKey}.{apiSecret}`. O lojista cria o par no painel do Pagali, e o segredo so aparece na
  *    criacao. Valores em centavos, datas em UTC, periodo de no maximo 365 dias (sem uma das pontas, a API usa "agora - 1
  *    ano" e "agora"), listas sem total (o Rise deduz que ha mais pela pagina cheia).

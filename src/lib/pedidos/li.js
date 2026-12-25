@@ -67,6 +67,9 @@ export function normalizarPedidoLI({ pedido, historico = [], etiquetas = [], nf 
   p.pagamento = (pedido.pagamentos ?? []).map((pg) => ({
     forma: texto(pg.forma_pagamento?.nome) ?? texto(pg.forma_pagamento?.codigo),
     tipo: texto(pg.pagamento_tipo) ?? texto(pg.forma_pagamento?.codigo),
+    // Quem recebeu ("proxy-pagali-v2-pix", "proxy-mercadopago-v1-cartao") e a transacao la: `pagamentoLI.js` acha o dinheiro por eles.
+    codigo: texto(pg.forma_pagamento?.codigo),
+    transacaoId: pg.transacao_id === undefined || pg.transacao_id === null ? null : texto(String(pg.transacao_id)),
     parcelas: Number(pg.parcelamento?.numero_parcelas ?? 1),
     valor: dinheiro(pg.valor),
     valorPago: dinheiro(pg.valor_pago ?? pg.valor),

@@ -185,6 +185,8 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     fechado = false;
   } else if (!fechado) {
     real = parcelasDoReal({
+      // Loja Integrada: a taxa lida agora ou, quando a leitura nao trouxe (falha), a guardada.
+      taxaCobrada: origem === "LOJA_INTEGRADA" ? ((n.mercadoPago ?? pedido.mercadoPago)?.taxa ?? null) : null,
       origem,
       itens,
       totais: n.totais,
@@ -235,7 +237,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
   // fica, mesmo que o dono desbloqueie o cliente depois.
   if (pedido.avisos?.includes("clienteBloqueado") || avisosDosItens.includes("clienteBloqueado")) avisos.add("clienteBloqueado");
 
-  // O Mercado Pago (so ML, 09/11/2026; lib/pedidos/mercadoPago.js): o lido agora ou, quando a leitura nao trouxe (falha, ou
+  // O Mercado Pago (ML, 09/11/2026, lib/pedidos/mercadoPago.js; LI, com o Pagali, 25/12/2026, pagamentoLI.js): o lido agora ou, quando a leitura nao trouxe (falha, ou
   // cliente sem `mp`), o guardado. Bate com o Real: o lucro sai sem "~"; diverge: fica com "~" e liga o "!".
   const { conferencia: _conferenciaAntiga, ...guardadoMP } = pedido.mercadoPago ?? {};
   const resumoMP = n.mercadoPago ?? (pedido.mercadoPago ? guardadoMP : null);
@@ -1417,12 +1419,14 @@ const ESPERA_O_ESTORNO = Prisma.sql`"mercadoPago" IS NOT NULL AND EXISTS (
   SELECT 1 FROM "ContaFinanceira" c WHERE c."pedidoId" = "PedidoDeVenda".id AND c.status <> 'CANCELADA' AND c.aviso->>'tipo' = 'devolvidaML')`;
 
 /**
- * Pedidos do ML para reler o Mercado Pago (09/11/2026): os que ainda nao tem o que o Mercado Pago creditou e os de dinheiro
+ * Pedidos do ML e da LI para reler o Mercado Pago ou o Pagali (09/11/2026): os que ainda nao tem o que o Mercado Pago creditou e os de dinheiro
  * ainda nao liberado (um estorno ou ajuste de frete muda o valor ate la). A rotina so le o que mudou no ML, e a liberacao do
  * dinheiro nao muda o pedido. Os mais antigos primeiro, um pedido no maximo a cada 6 h (`mercadoPago.lidoEm`).
  *
  * O resumo lido em mediacao (25/12/2026) entra mesmo cancelado ou com `liberado` (que ali e so o do frete), a cada 6 h e por
  * 180 dias da venda em vez de 60: a conta a receber fica parada enquanto ele disser isso, e so uma leitura nova a solta.
+ *
+ * Loja Integrada (25/12/2026): a venda paga entra pela mesma regra, com o Pix lido no Pagali e o cartao no Mercado Pago.
  *
  * A venda cancelada ou devolvida com a conta esperando o estorno (aviso `devolvidaML`) tambem entra, mesmo ja liberada: so a
  * leitura do estorno tira o aviso e a baixa automatica.
@@ -1438,7 +1442,7 @@ export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = ne
   return prisma.$queryRaw`
     SELECT id, origem::text AS origem, "idExterno"
     FROM "PedidoDeVenda"
-    WHERE origem = 'MERCADO_LIVRE'
+    WHERE (origem = 'MERCADO_LIVRE' OR (origem = 'LOJA_INTEGRADA' AND status <> 'AGUARDANDO_PAGAMENTO'))
       AND (status <> 'CANCELADO' OR "mercadoPago"->>'emMediacao' = 'true' OR (${ESPERA_O_ESTORNO}))
       AND ("dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
         OR ("mercadoPago"->>'emMediacao' = 'true' AND "dataDaVenda" >= ${new Date(instante - JANELA_DA_MEDIACAO_MS)}))

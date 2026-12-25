@@ -114,5 +114,7 @@ export function mercadoPagoParaTela(mercadoPago) {
     freteDoComprador: mercadoPago.freteDoComprador ?? 0,
     liberacao: mercadoPago.liberacao ?? null,
     liberado: Boolean(mercadoPago.liberado),
+    // So a Loja Integrada tem: quem recebeu ("PAGALI" ou "MERCADO_PAGO").
+    ...(mercadoPago.origem && { origem: mercadoPago.origem }),
   };
 }

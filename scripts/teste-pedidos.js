@@ -364,6 +364,7 @@ try {
     conferir("LI: cliente e endereco", [li1.comprador.documento, li1.enderecoDeEntrega.cep, li1.statusDaOrigem, li1.envio.situacaoDoPedido], ["12345678909", "95090970", "pedido_pago", "pedido_pago"]);
     conferir("LI: etiqueta postada vale postage.price", [li1.envio.custoDoVendedor, li1.envio.fonteDoCusto, li1.envio.rastreio], [18.12, "etiqueta", "AB123456789BR"]);
     conferir("LI: totais, item e pagamento", [li1.totais, li1.itens[0].quantidade, li1.itens[0].precoUnitario, li1.pagamento[0].forma], [{ totalProdutos: 119.8, desconto: 0, freteCobrado: 18.12, total: 137.92 }, 2, 59.9, "Pix"]);
+    conferir("LI: transacao e codigo da forma", [li1.pagamento[0].transacaoId, li1.pagamento[0].codigo], ["PIX-000001", "pix"]);
     conferir("LI: historico e data de Sao Paulo", [li1.historico.map((h) => h.statusDaOrigem), li1.dataDaVenda.toISOString()], [["pedido_efetuado", "pedido_pago"], "2026-11-02T17:30:00.123Z"]);
     conferir("etiqueta cancelada e refeita: vale a nova", escolherEtiquetaEnviali([{ postage: { id: 1, status: "cancelled", date_time: "2026-11-02T10:00:00" } }, { postage: { id: 2, status: "created", date_time: "2026-11-02T11:00:00" } }]).postage.id, 2);
     conferir("so canceladas = sem etiqueta", escolherEtiquetaEnviali([{ postage: { id: 1, status: "cancelled", date_time: "2026-11-02T10:00:00" } }]), null);
@@ -531,6 +532,9 @@ try {
     conferir("divergente acima da tolerancia", [lucroDivergente(43.9, 63.88), lucroDivergente(43.9, 44.8), lucroDivergente(10, 11.2), lucroDivergente(null, 5)], [true, false, true, false]);
     conferir("LI sem taxa cadastrada = comissao estimada", parcelasDoReal({ origem: "LOJA_INTEGRADA", itens: [{ quantidade: 1, precoUnitario: 50, total: 50, custoUnitarioCongelado: 20 }], totais: { total: 60 }, envio: { custoDoVendedor: null, fonteDoCusto: "estimado" }, pagamento: [{ tipo: "pix" }], taxas: null, estimativa: { comissao: 0, frete: 0 } }).fontes, { comissao: "estimado", frete: "estimado" });
     conferir("LI com taxa e etiqueta", parcelasDoReal({ origem: "LOJA_INTEGRADA", itens: [{ quantidade: 1, precoUnitario: 50, total: 50, custoUnitarioCongelado: 20 }], totais: { total: 60 }, envio: { custoDoVendedor: 18.12, fonteDoCusto: "etiqueta" }, pagamento: [{ tipo: "pix" }], taxas: { pagamento: [{ tipo: "pix", percentual: 0.0099, fixa: 0 }] }, estimativa: {} }).comissao, 0.59);
+    // A taxa que o Pagali ou o Mercado Pago cobrou de verdade vence a cadastrada e deixa o lucro fechar (25/12/2026).
+    const daTaxa = (mais) => { const r = parcelasDoReal({ origem: "LOJA_INTEGRADA", itens: [{ quantidade: 1, precoUnitario: 50, total: 50, custoUnitarioCongelado: 20 }], totais: { total: 60 }, envio: { custoDoVendedor: 18.12, fonteDoCusto: "etiqueta" }, pagamento: [{ tipo: "instantPayment" }], taxas: { pagamento: [{ tipo: "pix", percentual: 0.0099, fixa: 0 }] }, estimativa: {}, ...mais }); return [r.comissao, r.fontes.comissao]; };
+    conferir("LI: instantPayment usa a taxa do Pix, e a cobrada vence", [daTaxa({}), daTaxa({ taxaCobrada: 0.45 }), daTaxa({ taxaCobrada: 0 }), daTaxa({ taxaCobrada: null })], [[0.59, "config"], [0.45, "cobrada"], [0, "cobrada"], [0.59, "config"]]);
     conferir("Bling frete manual", parcelasDoReal({ origem: "BLING", itens: [], totais: { total: 100 }, envio: {}, pagamento: [], custoDoFreteManual: 25, estimativa: {} }).fontes.frete, "manual");
     conferir("devolvido", devolvido(22.5), { receita: 0, comissao: 0, tarifaFixa: 0, frete: 22.5, imposto: 0, custo: 0, lucro: -22.5, fontes: { frete: "envio" } });
     conferir("fechado so entregue sem estimado", [lucroFechado({ status: "ENTREGUE", real: { fontes: { frete: "envio" } } }), lucroFechado({ status: "ENTREGUE", real: { fontes: { frete: "estimado" } } }), lucroFechado({ status: "ENVIADO", real: { fontes: {} } })], [true, false, false]);
@@ -855,6 +859,65 @@ try {
       await envelhecerMP(ap1.id);
       conferir("MP: liberado sai da fila", (await pedidosParaConferirNoMercadoPago({ agora: new Date(), idsExternos: ["2000000097"] })).length, 0);
       await prisma.pedidoDeVenda.delete({ where: { id: ap1.id } });
+    }
+    // O dinheiro da Loja Integrada (25/12/2026): Pix no Pagali, cartao no Mercado Pago; so le venda paga, e a falha nunca derruba.
+    {
+      const pago = (numero, codigo, tipo, transacao) => ({ ...fx("li-pedido"), numero, pagamentos: [{ ...fx("li-pedido").pagamentos[0], forma_pagamento: { codigo, nome: "ZZ" }, pagamento_tipo: tipo, transacao_id: transacao }] });
+      const doHistorico = (numero) => fx("li-historico").objects.map((h) => ({ ...h, numero }));
+      const numeros = [5091, 5092, 5093, 5094, 5095];
+      const liLI = criarLojaIntegradaFalsa({
+        pedidos: [pago(5091, "proxy-pagali-v2-pix", "instantPayment", "tx91"), pago(5092, "proxy-mercadopago-v1-cartao", "creditCard", "92"), { ...pago(5093, "proxy-pagali-v2-pix", "instantPayment", "tx93"), situacao: { codigo: "pedido_efetuado", nome: "Pedido Efetuado" } }, pago(5095, "proxy-pagali-v2-pix", "instantPayment", "tx95"), pago(5094, "proxy-pagali-v2-boleto", "boleto", "tx94")],
+        historicos: [...doHistorico(5091), ...doHistorico(5092), ...doHistorico(5094)],
+      });
+      const total = 137.92;
+      const pagaliLI = {
+        chamadas: [], fora: null,
+        async lerTransacoesPagali({ externalId }) { this.chamadas.push(externalId); if (this.fora) throw new Error(this.fora); return { itens: [{ id: `tx${externalId.slice(2)}`, externalId, status: "paid", metodo: "pix", valor: total, valorEstornado: 0 }], temMais: false }; },
+        async lerRecebiveisPagali({ transactionId }) { return { itens: [{ id: "r", transacaoId: transactionId, status: "paid", tipo: "credit", valor: total, taxa: 1.37, taxaDeAntecipacao: 0, pagamentoEm: "2026-11-02T03:00:00.000Z" }], temMais: false }; },
+      };
+      const mlLI = criarMLFalso({ pagamentosMP: [{ id: 92, status: "approved", external_reference: "5092", transaction_amount: total, transaction_details: { net_received_amount: 132.4 }, fee_details: [{ type: "mercadopago_fee", amount: 5.52, fee_payer: "collector" }], money_release_status: "pending", money_release_date: "2026-12-02T10:00:00.000-04:00" }] });
+      const clientes = { li: liLI, ml: mlLI, pagali: pagaliLI };
+      const ler = (numero) => lerPedidoDaOrigemRC("LOJA_INTEGRADA", String(numero), clientes);
+      const credito = (n) => [n.mercadoPago?.origem ?? null, n.mercadoPago?.liquido ?? null, n.mercadoPago?.taxa ?? null, n.mercadoPago?.liberado ?? null, n.mercadoPagoErro ?? null];
+      conferir("LI: Pix pago le o Pagali", credito(await ler(5091)), ["PAGALI", 136.55, 1.37, true, null]);
+      conferir("LI: cartao le o Mercado Pago", credito(await ler(5092)), ["MERCADO_PAGO", 132.4, 5.52, false, null]);
+      pagaliLI.chamadas.length = 0;
+      conferir("LI: Pix nao pago nao pergunta ao Pagali", [credito(await ler(5093)), pagaliLI.chamadas], [[null, null, null, null, null], []]);
+      const boleto = await ler(5094);
+      conferir("LI: boleto fica para conferir a mao", [boleto.mercadoPago.liquido, boleto.mercadoPago.motivo, pagaliLI.chamadas], [null, "Forma de pagamento que o Rise ainda não confere sozinho", []]);
+
+      const aplicarLI = async (numero) => aplicarPedidoLido(await ler(numero), { cliente: mlLI, agora: new Date() });
+      const doBancoLI = (numero) => prisma.pedidoDeVenda.findUnique({ where: { origem_idExterno: { origem: "LOJA_INTEGRADA", idExterno: String(numero) } } });
+      const recentes = () => prisma.pedidoDeVenda.updateMany({ where: { origem: "LOJA_INTEGRADA", idExterno: { in: numeros.map(String) } }, data: { dataDaVenda: new Date() } });
+      const filaLI = async () => (await pedidosParaConferirNoMercadoPago({ agora: new Date(), idsExternos: numeros.map(String) })).map((p) => p.idExterno).sort();
+      pagaliLI.fora = "Pagali fora do ar";
+      conferir("LI: Pagali fora do ar nao derruba o pedido", [(await ler(5091)).mercadoPago, (await ler(5091)).mercadoPagoErro], [null, "Pagali fora do ar"]);
+      for (const numero of [5091, 5092, 5093]) await aplicarLI(numero);
+      await recentes();
+      conferir("LI: sem leitura entra na fila; nao pago e lido agora, nao", await filaLI(), ["5091"]);
+      const falhou = await conferirMercadoPagoPendentes({ ...clientes, agora: new Date(), idsExternos: ["5091"] });
+      conferir("LI: a falha vai ao log e espera 6 h", [falhou.falhas, falhou.erros, await filaLI()], [1, ["5091: Pagali fora do ar"], []]);
+      // Paga na situacao, mas sem o passo no historico: marcada, para nao voltar a cada volta na frente das outras.
+      await aplicarLI(5095);
+      await recentes();
+      const semHistorico = await conferirMercadoPagoPendentes({ ...clientes, agora: new Date(), idsExternos: ["5095"] });
+      conferir("LI: paga sem o passo no historico espera 6 h", [semHistorico.falhas, await filaLI()], [0, []]);
+      const envelhecer = () => prisma.$executeRaw`UPDATE "PedidoDeVenda" SET "mercadoPago" = "mercadoPago" || jsonb_build_object('lidoEm', '2026-01-01T00:00:00.000Z'::text) WHERE origem = 'LOJA_INTEGRADA' AND "idExterno" IN ('5091', '5092') AND "mercadoPago" IS NOT NULL`;
+      await envelhecer();
+      pagaliLI.fora = null;
+      mlLI.pagamentosMP.get("92").money_release_status = "released";
+      const volta = await conferirMercadoPagoPendentes({ ...clientes, agora: new Date(), idsExternos: numeros.map(String) });
+      const [pix, cartao] = [await doBancoLI(5091), await doBancoLI(5092)];
+      conferir("LI: a rotina rele o Pix e o cartao liberado", [volta.conferidos, volta.falhas, pix.mercadoPago.liberado, cartao.mercadoPago.liberado], [2, 0, true, true]);
+      conferir("LI: o lucro usa a taxa cobrada", [pix.real.comissao, pix.real.fontes.comissao, cartao.real.comissao], [1.37, "cobrada", 5.52]);
+      await envelhecer();
+      await recentes();
+      conferir("LI: liberado sai da fila", await filaLI(), []);
+      pagaliLI.fora = "Pagali fora do ar";
+      await aplicarLI(5091);
+      conferir("LI: leitura que falha mantem o credito e a taxa", [(await doBancoLI(5091)).mercadoPago.liquido, (await doBancoLI(5091)).real.comissao], [136.55, 1.37]);
+      await prisma.contaFinanceira.deleteMany({ where: { pedido: { origem: "LOJA_INTEGRADA", idExterno: { in: numeros.map(String) } } } });
+      await prisma.pedidoDeVenda.deleteMany({ where: { origem: "LOJA_INTEGRADA", idExterno: { in: numeros.map(String) } } });
     }
     const semDoc = await aplicarPedidoLido({ ...nbling, idExterno: "ZZ-PED-105", numero: "ZZ-PED-105", comprador: { ...nbling.comprador, documento: null } }, { agora });
     const criado = await criarClienteDoPedido(semDoc.id);

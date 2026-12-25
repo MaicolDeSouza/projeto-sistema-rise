@@ -53,6 +53,48 @@ const { desconectar, lerConexao, lerSegredo, listarConexoes, registrarTeste, sal
 const { conectores, obterConector } = await import("../src/lib/integracoes/registro.js");
 const { prisma } = await import("../src/lib/db.js");
 
+// O dinheiro da venda da Loja Integrada (T4, 25/12/2026): regra pura, sem banco. So casa o que foi medido na VPS; o resto fica
+// para a conferencia a mao, com o motivo.
+{
+  const { formaDoPagamentoLI, intermediarioDaLI, resumoDoCartaoLI, resumoDoPagali } = await import("../src/lib/pedidos/pagamentoLI.js");
+  const agora = new Date("2026-12-25T12:00:00Z");
+  conferir("LI: forma do pagamento nas chaves das Taxas", ["instantPayment", "creditCard", "debitCard", "bankSlip", "pix", "CARTAO_CREDITO", "xyz", null].map((tipo) => formaDoPagamentoLI(tipo)), ["pix", "cartao_credito", "cartao_debito", "boleto", "pix", "cartao_credito", null, null]);
+  const doPedido = (mais = {}) => ({ numero: "1420", total: 129.9, pagamento: [{ tipo: "instantPayment", codigo: "proxy-pagali-v2-pix", transacaoId: "tx1" }], ...mais });
+  const cartao = { tipo: "creditCard", codigo: "proxy-mercadopago-v1-cartao", transacaoId: "99" };
+  conferir("LI: quem recebeu", [
+    intermediarioDaLI(doPedido().pagamento).origem,
+    intermediarioDaLI([cartao]).origem,
+    intermediarioDaLI([{ tipo: "boleto", codigo: "proxy-pagali-v2-boleto", transacaoId: "t" }]),
+    intermediarioDaLI([{ ...cartao, transacaoId: null }]),
+    intermediarioDaLI([cartao, cartao]).origem,
+    intermediarioDaLI([]).origem,
+  ], ["PAGALI", "MERCADO_PAGO", { origem: null, motivo: "Forma de pagamento que o Rise ainda não confere sozinho" }, { origem: null, motivo: "O pagamento veio sem o número da transação" }, null, null]);
+
+  const transacao = { id: "tx1", externalId: "1420", status: "paid", metodo: "pix", valor: 129.9, valorEstornado: 0 };
+  const recebivel = { id: "r1", transacaoId: "tx1", status: "paid", tipo: "credit", metodo: "pix", valor: 129.9, taxa: 1.29, taxaDeAntecipacao: 0, pagamentoEm: "2026-12-20T03:00:00.000Z" };
+  const pagali = (t = {}, r = {}, pedido = {}) => resumoDoPagali({ ...doPedido(pedido), transacoes: [{ ...transacao, ...t }], recebiveis: [{ ...recebivel, ...r }] }, { agora });
+  conferir("Pagali: Pix pago", pagali(), { origem: "PAGALI", liquido: 128.61, taxa: 1.29, liberacao: "2026-12-20T03:00:00.000Z", liberado: true, estornado: false, estornoParcial: false, emMediacao: false, motivo: null, lidoEm: "2026-12-25T12:00:00.000Z" });
+  conferir("Pagali: ainda a cair nao esta liberado", [pagali({}, { status: "waiting_funds" }).liquido, pagali({}, { status: "waiting_funds" }).liberado], [128.61, false]);
+  const semCasar = (resumo) => [resumo.liquido, resumo.taxa, resumo.liberado, Boolean(resumo.motivo)];
+  const NADA = [null, null, false, true];
+  conferir("Pagali: o que nao casa fica sem credito", [
+    pagali({ externalId: "1421" }), pagali({ id: "outra" }), pagali({ valor: 129.8 }), pagali({ status: "expired" }), pagali({ metodo: "boleto" }),
+    pagali({}, { valor: 100 }), pagali({}, { tipo: "debit" }), pagali({}, { status: "canceled" }), pagali({}, { transacaoId: "tx9" }), pagali({}, { taxa: null }), pagali({}, { pagamentoEm: null }), pagali({}, { taxa: 200 }),
+    resumoDoPagali({ ...doPedido(), transacoes: [], recebiveis: [] }, { agora }),
+    resumoDoPagali({ ...doPedido(), transacoes: [transacao], recebiveis: [] }, { agora }),
+    resumoDoPagali({ ...doPedido(), transacoes: [transacao], recebiveis: [recebivel, { ...recebivel, id: "r2" }] }, { agora }),
+  ].map(semCasar), Array(15).fill(NADA));
+  conferir("Pagali: estorno total e parcial nunca liberam", [pagali({ status: "refunded", valorEstornado: 129.9 }), pagali({ valorEstornado: 10 })].map((r) => [r.estornado, r.estornoParcial, r.liquido, r.liberado]), [[true, false, null, false], [true, true, null, false]]);
+
+  const pagamento = { id: 99, status: "approved", external_reference: "1427", transaction_amount: 100, transaction_amount_refunded: 0, transaction_details: { net_received_amount: 96.02 }, fee_details: [{ type: "mercadopago_fee", amount: 3.98, fee_payer: "collector" }, { type: "financing_fee", amount: 7, fee_payer: "payer" }], money_release_date: "2027-01-10T10:00:00.000-04:00", money_release_status: "released" };
+  const mp = (p = {}) => resumoDoCartaoLI({ numero: "1427", total: 100, pagamento: [cartao], pagamentoMP: p === null ? null : { ...pagamento, ...p } }, { agora });
+  conferir("cartao: liberado", mp(), { origem: "MERCADO_PAGO", liquido: 96.02, taxa: 3.98, liberacao: "2027-01-10T10:00:00.000-04:00", liberado: true, estornado: false, estornoParcial: false, emMediacao: false, motivo: null, lidoEm: "2026-12-25T12:00:00.000Z" });
+  conferir("cartao: a liberar", [mp({ money_release_status: "pending" }).liquido, mp({ money_release_status: "pending" }).liberado], [96.02, false]);
+  conferir("cartao: o que nao casa fica sem credito", [mp(null), mp({ id: 98 }), mp({ external_reference: "1428" }), mp({ transaction_amount: 99 }), mp({ status: "rejected" }), mp({ status: "cancelled" }), mp({ fee_details: [] }), mp({ transaction_details: {} }), mp({ money_release_date: null })].map(semCasar), Array(9).fill(NADA));
+  conferir("cartao: recusado nao e estorno", [mp({ status: "rejected" }).estornado, mp({ status: "cancelled" }).estornado], [false, false]);
+  conferir("cartao: estorno, contestacao e mediacao", [mp({ status: "refunded", transaction_amount_refunded: 100 }), mp({ transaction_amount_refunded: 20 }), mp({ status: "charged_back" }), mp({ status: "in_mediation" })].map((r) => [r.estornado, r.estornoParcial, r.emMediacao, r.liquido, r.liberado]), [[true, false, false, null, false], [true, true, false, null, false], [true, false, false, null, false], [true, false, true, null, false]]);
+}
+
 const conexaoDoDono = await prisma.conexao.findUnique({ where: { servico: "PAGALI" } });
 const inicio = new Date();
 const linhasDoLog = () => prisma.logIntegracao.findMany({ where: { servico: "PAGALI", criadoEm: { gte: inicio } }, orderBy: { criadoEm: "asc" } });

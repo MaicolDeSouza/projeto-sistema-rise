@@ -1,5 +1,6 @@
 import { IMPOSTO_PADRAO, lucroLiquido } from "@/lib/margem";
 import { custosDoAnuncio } from "@/lib/canaisDeVenda/ml/custos";
+import { formaDoPagamentoLI } from "@/lib/pedidos/pagamentoLI";
 
 /**
  * Lucro estimado, lucro real e a devolucao de um pedido (spec 5.6). Puro: quem le o banco e o ML e a Tarefa 8/10.
@@ -164,9 +165,12 @@ export function estimativaValida(estimativa, itens, { freteDaProposta = null, se
   return !temKit || estimativa.porKit === true;
 }
 
-/** A taxa de uma forma de pagamento nas Taxas do canal (lista `[{ tipo, percentual, fixa }]` ou objeto por tipo). */
+/**
+ * A taxa de uma forma de pagamento nas Taxas do canal (lista `[{ tipo, percentual, fixa }]` ou objeto por tipo). A LI manda
+ * `instantPayment` onde o cadastro diz "pix".
+ */
 function taxaDoPagamento(taxas, tipo) {
-  const chave = String(tipo ?? "").toLowerCase();
+  const chave = formaDoPagamentoLI(tipo) ?? String(tipo ?? "").toLowerCase();
   if (!chave) return null;
   const pagamento = taxas?.pagamento;
   if (Array.isArray(pagamento)) return pagamento.find((t) => String(t?.tipo ?? "").toLowerCase() === chave) ?? null;
@@ -184,11 +188,11 @@ export function taxaCobradaNaLI(taxas, tipo, pago) {
 }
 
 /**
- * O lucro real com o que a origem ja contou: comissao do pedido (ML) ou da taxa cadastrada (LI), frete do envio, da
+ * O lucro real com o que a origem ja contou: comissao do pedido (ML), da taxa cobrada ou, sem ela, da cadastrada (LI), frete do envio, da
  * etiqueta ou digitado (Bling). Parcela que a origem ainda nao deu fica "estimado", com o valor da estimativa, e o
  * lucro nao fecha enquanto houver uma.
  */
-export function parcelasDoReal({ origem, itens, totais, envio = {}, pagamento = [], custoDoFreteManual = null, custoDaEtiqueta = null, taxas = null, estimativa = {}, semNf = false }) {
+export function parcelasDoReal({ origem, itens, totais, envio = {}, pagamento = [], custoDoFreteManual = null, custoDaEtiqueta = null, taxas = null, taxaCobrada = null, estimativa = {}, semNf = false }) {
   const linhas = lista(itens);
   const receita = receitaDe(linhas, totais);
   const custo = custoDe(linhas);
@@ -212,7 +216,12 @@ export function parcelasDoReal({ origem, itens, totais, envio = {}, pagamento = 
   } else if (origem === "LOJA_INTEGRADA") {
     const tipo = lista(pagamento)[0]?.tipo ?? lista(pagamento)[0]?.forma ?? null;
     const taxa = taxaCobradaNaLI(taxas, tipo, totais?.total ?? receita);
-    if (taxa !== null) {
+    // O que o Pagali ou o Mercado Pago cobrou de verdade vence a taxa cadastrada.
+    const cobrada = numeroOuNulo(taxaCobrada);
+    if (cobrada !== null) {
+      comissao = dinheiro(cobrada);
+      fontes.comissao = "cobrada";
+    } else if (taxa !== null) {
       comissao = taxa;
       fontes.comissao = "config";
     } else {

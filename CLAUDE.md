@@ -7337,6 +7337,15 @@ pagamento; venda da LI em cartão cai no Mercado Pago (a mesma conta do ML) e a 
   (nenhum anexo enviado).
 - **MCP** (`src/lib/mcp/financeiro.js`, 12 ferramentas, dois passos): só os anexos ficam de fora. Texto livre sai com telefone,
   e-mail e CPF mascarados, e texto com a máscara é recusado na gravação (senão ela apagaria o dado de verdade).
+- **Baixa automática da Loja Integrada (25/12/2026, ramo `financeiro-baixa-li`, SEM deploy; migration `20261225d_conta_pagali`):**
+  na leitura da venda PAGA, `lerDinheiroDaLI` (`pedidos/leitura.js`) lê, só com GET, o Pix no Pagali e o cartão no Mercado Pago;
+  as regras puras estão em `src/lib/pedidos/pagamentoLI.js` e o resumo mora em `PedidoDeVenda.mercadoPago` com `origem` e
+  `taxa`. Tudo tem de casar (número da venda, transação, valor); o que não casa, e o boleto, fica com a baixa manual.
+  Liberado = conta recebida pelo líquido, no dia do pagamento, na conta bancária `pagali` ou `mercado-pago`. A taxa cobrada
+  vence a cadastrada no lucro real (`fontes.comissao = "cobrada"`). A releitura usa a fila do Mercado Pago (60 dias, a cada 6 h
+  até liberar). **Falha de leitura nunca apaga o crédito guardado.** **Estorno na LI só avisa**, nunca desfaz nem cancela
+  (não foi medido). O pedido da LI traz `instantPayment`/`creditCard` e as taxas usam `pix`/`cartao_credito`: comparar
+  sempre por `formaDoPagamentoLI`.
 - **Pagali** (`src/lib/integracoes/pagali.js`): só GET, base fixa, sem seguir redirecionamento. **A chave normal também saca
   dinheiro:** o dono cria uma só de leitura e só para o IP da VPS, e a cola no cartão, nunca no chat. **Colada na VPS em 25/12/2026, com o
   "Salvar e testar" ok.** O painel do Pagali mostra **um código só, `chave.segredo`**: o que vem antes do ponto vai no campo

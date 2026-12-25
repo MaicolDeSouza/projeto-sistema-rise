@@ -2,7 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
 import {
-  CONTA_DO_MERCADO_PAGO,
+  porQueNaoDesativa,
   centavos,
   cobrancaParaTela,
   contaParaTela,
@@ -369,7 +369,7 @@ export async function conferirContaBancaria({ id, nome, ativa } = {}) {
     if (outra) return recusa(BANCARIA_REPETIDA);
   }
   if (ativa !== undefined) dados.ativa = Boolean(ativa);
-  if (id === CONTA_DO_MERCADO_PAGO && dados.ativa === false) return recusa("Esta conta recebe as baixas automáticas do Mercado Pago e não pode ser desativada.");
+  if (dados.ativa === false && porQueNaoDesativa(id)) return recusa(porQueNaoDesativa(id));
   return { ok: true, dados };
 }
 

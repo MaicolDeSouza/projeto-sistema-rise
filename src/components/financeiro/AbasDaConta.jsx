@@ -142,7 +142,7 @@ export function AbaRecebimentos({ baixas, desfazer, ocupado, aoDesfazer }) {
                 {desfeita && `. Desfeito por ${baixa.desfeitaPor} em ${diaEHora(baixa.desfeitaEm)}`}
               </p>
             </div>
-            {!desfeita && baixa.automatica && <BolhaDeAjuda variante="inline-direita" texto="Baixa automática do Mercado Pago não se desfaz à mão." />}
+            {!desfeita && baixa.automatica && <BolhaDeAjuda variante="inline-direita" texto="Baixa automática não se desfaz à mão." />}
             {!desfeita && !baixa.automatica && desfazer && (
               <button type="button" onClick={() => aoDesfazer(baixa)} disabled={ocupado} className={`${CLASSE_BOTAO} shrink-0`}>
                 <Undo2 size={14} aria-hidden="true" />

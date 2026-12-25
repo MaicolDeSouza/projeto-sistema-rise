@@ -8,7 +8,7 @@ import { salvarConfigFinanceiraAcao, salvarContaBancariaAcao } from "@/app/finan
 import Janela from "@/components/ferramentas/licencas/Janela";
 import { CLASSE_BOTAO, CLASSE_PRINCIPAL } from "@/components/ferramentas/licencas/formato";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
-import { CONTA_DO_MERCADO_PAGO } from "@/lib/financeiro/regras";
+import { porQueNaoDesativa } from "@/lib/financeiro/regras";
 
 import { CAMPO } from "./Campos";
 import { chamar } from "./formato";
@@ -19,7 +19,6 @@ const FORMAS_DA_LOJA = [
   ["boleto", "Boleto"],
   ["cartao_credito", "Cartão de crédito"],
 ];
-const MOTIVO_DO_MERCADO_PAGO = "Recebe as baixas automáticas do Mercado Pago e não pode ser desativada.";
 
 const soDigitos = (texto) => texto.replace(/\D/g, "").slice(0, 2);
 const prazosDa = (config) => Object.fromEntries(FORMAS_DA_LOJA.map(([forma]) => [forma, config.repasseLI[forma] == null ? "" : String(config.repasseLI[forma])]));
@@ -124,7 +123,7 @@ export default function JanelaContasBancarias({ contasBancarias, config: inicial
             </h3>
             <ul className="space-y-2">
               {linhas.map((linha) => {
-                const doMercadoPago = linha.id === CONTA_DO_MERCADO_PAGO;
+                const motivo = porQueNaoDesativa(linha.id);
                 return (
                   <li key={linha.chave}>
                     <div className="flex items-center gap-3">
@@ -137,8 +136,8 @@ export default function JanelaContasBancarias({ contasBancarias, config: inicial
                         aria-invalid={Boolean(erros[linha.chave])}
                         className={`${CAMPO} min-w-0 flex-1 ${linha.ativa ? "" : "text-suave"}`}
                       />
-                      <label title={doMercadoPago ? MOTIVO_DO_MERCADO_PAGO : undefined} className={`flex shrink-0 items-center gap-2 py-1.5 text-sm ${doMercadoPago ? "cursor-not-allowed text-suave" : "cursor-pointer"}`}>
-                        <input type="checkbox" checked={linha.ativa} disabled={doMercadoPago} onChange={(evento) => mudarLinha(linha.chave, { ativa: evento.target.checked })} className="h-4 w-4 accent-acento" />
+                      <label title={motivo ?? undefined} className={`flex shrink-0 items-center gap-2 py-1.5 text-sm ${motivo ? "cursor-not-allowed text-suave" : "cursor-pointer"}`}>
+                        <input type="checkbox" checked={linha.ativa} disabled={Boolean(motivo)} onChange={(evento) => mudarLinha(linha.chave, { ativa: evento.target.checked })} className="h-4 w-4 accent-acento" />
                         Ativa
                       </label>
                     </div>

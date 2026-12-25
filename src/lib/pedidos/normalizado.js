@@ -42,7 +42,7 @@ export function vazio() {
     statusDaOrigemDetalhe: null,
     tags: [],
     pagamento: [],
-    // O que o Mercado Pago creditou (so ML, 09/11/2026; ver mercadoPago.js).
+    // O que o Mercado Pago creditou (ML, 09/11/2026, ver mercadoPago.js; LI, com o Pagali, ver pagamentoLI.js).
     mercadoPago: null,
     mercadoPagoErro: null,
     envio: {
