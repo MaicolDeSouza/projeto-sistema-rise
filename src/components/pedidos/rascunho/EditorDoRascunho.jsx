@@ -130,7 +130,7 @@ function entradaDo(formulario) {
  * e o "Salvar", sempre a vista no topo, so acende depois de alguma mudanca. Os cartoes entram na aba Geral da venda, sem a
  * moldura e sem os Anexos (que moram na aba Anexos da venda); `extra` sao os cartoes da venda que vem depois deles.
  */
-export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [], naVenda = null, venda = null, aoAlterar = null }) {
+export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [], naVenda = null, venda = null }) {
   const router = useRouter();
   const bloqueado = !rascunho.aberto;
   // As mudancas que ficam so no Rise (vendedor, e-mails da nota, Sem NF, custo do frete) e as contas; nulo na venda nova.
@@ -232,13 +232,12 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       if (naVenda) {
         // Nada vai ao servidor a cada tecla: so o registro de trabalho nasce agora (e avisa cedo se a venda mudou no Bling).
         setMudou(true);
-        aoAlterar?.();
         garantirNumero();
         return;
       }
       relogio.current = setTimeout(salvarAgora, ESPERA_MS);
     },
-    [salvarAgora, naVenda, garantirNumero, aoAlterar],
+    [salvarAgora, naVenda, garantirNumero],
   );
 
   // Sair da tela (ou fechar a aba) com algo por gravar: grava na hora, sem esperar o relogio.
@@ -646,6 +645,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 podeCotar={Boolean(venda?.pode?.cotarFrete)}
                 podeEditarFrete={Boolean(venda?.pode?.editarCustoDoFrete)}
                 semTransporte={!["CIF", "FOB", "GRATIS"].includes(formulario.fretePorConta) || Boolean(venda?.pedido?.soServico)}
+                podeMarcar={Boolean(venda?.pode?.editarVenda)}
+                porSalvar={mudouAlgo}
               />
             }
             formulario={formulario}

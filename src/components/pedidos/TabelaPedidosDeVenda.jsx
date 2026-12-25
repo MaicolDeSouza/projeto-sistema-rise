@@ -130,6 +130,18 @@ function ItemDaVenda({ item, maisQuantos = 0 }) {
   );
 }
 
+/** Os quatro icones e os tres pontinhos; sem `acoesDaLinha` (a aba Pedidos do cliente) os icones so informam. */
+function CelulaDeAcoes({ linha, acoesDaLinha, menuDaLinha }) {
+  if (!acoesDaLinha) return <IconesDaVenda linha={linha} />;
+  const acoes = acoesDaLinha(linha);
+  return (
+    <span className="flex items-center justify-between gap-1">
+      <IconesDaVenda linha={linha} acoes={acoes} />
+      {menuDaLinha(linha, acoes)}
+    </span>
+  );
+}
+
 /**
  * A lista de Vendas, na ordem do dono (04/11/2026): Foto, Qtd. ("2x"), Descrição, Código, Local, Total, Lucro, Status,
  * Data, Pedido (abreviado; abre o pedido no canal, e o "Bling N" no Bling) e Canal. Desde 08/11/2026 (pedido do dono,
@@ -143,13 +155,14 @@ function ItemDaVenda({ item, maisQuantos = 0 }) {
  * `ordenavel={false}` deixa os cabecalhos parados e sem filtro (a aba Pedidos do cadastro do cliente).
  *
  * Desde 24/12/2026 (pedido do dono): a coluna Venda e a 1a depois do quadradinho, a coluna Pedido saiu (o numero do
- * pedido fica na dica do icone do canal, que abre a venda no canal) e a coluna Canal traz quatro icones (`IconesDaVenda`).
+ * pedido fica na dica do icone do canal) e a ultima coluna, "Ações" desde 25/12/2026, traz quatro icones (`IconesDaVenda`): na
+ * lista de Vendas cada um abre o popup dele, com as mesmas acoes dos tres pontinhos (`acoesDaLinha`).
  *
  * Folha de separacao (05/12/2026): a coluna Venda (o numero da venda no Rise, o das barras da folha) antes de Pedido;
  * com `selecao` ({ marcadas, aoAlternar, aoAlternarTodas }), a 1a coluna traz o quadradinho nas vendas que podem ir na
  * folha; e a linha que traz `itens` (o filtro "Enviar hoje") mostra todos os produtos da venda, um por linha.
  */
-export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null, selecao = null, menuDaLinha = null }) {
+export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null, selecao = null, acoesDaLinha = null, menuDaLinha = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -216,7 +229,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           <col style={{ width: "10.25rem" }} />
           {/* Data em cima e hora embaixo (09/11/2026). */}
           <col style={{ width: "4rem" }} />
-          {/* Canal: quatro icones (canal, nota, contas a receber e frete); a coluna Pedido saiu em 24/12/2026. */}
+          {/* Acoes (o nome era Canal ate 25/12/2026): quatro icones (canal, nota, contas a receber e frete); a coluna Pedido saiu em 24/12/2026. */}
           {/* Com os tres pontinhos no fim (24/12/2026) a coluna ganha 1.75rem. */}
           <col style={{ width: menuDaLinha ? "8.5rem" : "6.75rem" }} />
         </colgroup>
@@ -239,7 +252,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 />
               </th>
             )}
-            {fixo(<span className="sr-only">Foto</span>, "w-px")}
+            {fixo("Imagem", "w-px px-1.5! text-[11px]! tracking-normal!")}
             {cabecalho("venda", "Venda", "w-px whitespace-nowrap")}
             {comCliente && fixo("Cliente")}
             {fixo("Qtd.", "w-px whitespace-nowrap text-right")}
@@ -256,7 +269,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
               fixo("Status", "w-px whitespace-nowrap")
             )}
             {cabecalho("data", "Data", "w-px whitespace-nowrap")}
-            {fixo("Canal", "w-px")}
+            {fixo("Ações", "w-px")}
           </tr>
         </thead>
         <tbody className="divide-y divide-borda">
@@ -340,13 +353,13 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                     linha.conferida && <span className="block text-[11px] font-medium text-emerald-700">Conferida</span>
                   )}
                 </td>
-                {/* O cliente abre o pedido na aba Dados do cliente (pedido do dono em 09/11/2026). */}
+                {/* O nome abre a venda, como a linha inteira. Sem sublinhado, cor nem dica de link (pedido do dono em 25/12/2026:
+                    "da a impressao que vai abrir dados do cliente"). */}
                 {comCliente && (
                   <td className="max-w-0 px-2 py-2">
                     <Link
                       href={`${href}?aba=geral`}
-                      title="Abrir o pedido na aba Dados do cliente"
-                      className="block truncate hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento"
+                      className="block truncate focus-visible:outline-2 focus-visible:outline-acento"
                     >
                       {linha.cliente?.nome ?? linha.nomeDoComprador ?? "—"}
                     </Link>
@@ -432,14 +445,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                   {horaDaVendaConhecida(linha) && <span className="block text-xs text-suave">{hora(linha.dataDaVenda)}</span>}
                 </td>
                 <td className="px-2 py-2">
-                  {menuDaLinha ? (
-                    <span className="flex items-center justify-between gap-1">
-                      <IconesDaVenda linha={linha} />
-                      {menuDaLinha(linha)}
-                    </span>
-                  ) : (
-                    <IconesDaVenda linha={linha} />
-                  )}
+                  <CelulaDeAcoes linha={linha} acoesDaLinha={acoesDaLinha} menuDaLinha={menuDaLinha} />
                 </td>
               </tr>
             );

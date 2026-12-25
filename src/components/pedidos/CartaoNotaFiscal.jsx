@@ -6,7 +6,6 @@ import { Download, FileText, Loader2, Mail, Printer } from "lucide-react";
 
 import { emitirNotaAcao, reenviarEmailDaNotaAcao } from "@/app/pedidos/conferencia/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
-import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
 import { avisoDoEmail } from "@/lib/conferencia/telaDosPassos";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 import { listaDeEmails } from "@/lib/pedidos/extras";
@@ -15,21 +14,12 @@ import { Travado } from "./ExtrasDaVenda";
 import { dataCompleta, NOME_DO_CANAL } from "./formato";
 import { JanelaCancelarNota } from "./JanelasDaLinha";
 import PassosEmLinha from "./PassosEmLinha";
+import { destinatariosDaNota, estadoDaNota, motivoDeNaoBaixar, motivoDeNaoEnviarNota } from "./regrasDaNota";
 import { PERIGOSO, PRINCIPAL, SECUNDARIO } from "./StatusDoEnvio";
 import { useCampoDaVenda, useVendaAberta } from "./VendaAberta";
 
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2.5 py-1.5 text-sm outline-none transition-colors focus:border-acento disabled:bg-fundo disabled:text-suave";
 const ROTULO = "mb-1 block text-xs font-medium text-suave";
-const estadoDaNota = (nf) => {
-  const status = String(nf?.status ?? "").toLowerCase();
-  if (!nf) return "sem";
-  if (/cancel/.test(status)) return "cancelada";
-  if (/reje|rejected|deneg/.test(status)) return "rejeitada";
-  // O Bling chama a autorizada de "emitida_danfe" depois que o DANFE sai (25/12/2026: ela aparecia so como Emitida).
-  if (NOTA_AUTORIZADA.has(status)) return "autorizada";
-  return "emitida";
-};
-const temArquivo = (nf, tipo) => (tipo === "pdf" ? Boolean(nf?.urlPdf) : Boolean(nf?.urlXml) || /^https?:\/\//i.test(String(nf?.xml ?? "")));
 
 /** Os e-mails que recebem o XML e o DANFE: pre-preenchidos pelo cadastro, o digitado vale so para esta venda. */
 function EmailsDaNota({ pedido, podeEditar }) {
@@ -139,22 +129,8 @@ export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = 
             ? "Venda não conferida: passe pelo Conferir vendas antes de emitir a nota."
             : null;
 
-  const destinatarios = listaDeEmails(pedido?.emailsDaNota?.texto ?? "").validos;
-  const motivoDeNaoEnviar = !pedido
-    ? "Disponível depois de confirmar a venda"
-    : canal === "MERCADO_LIVRE"
-      ? "O Mercado Livre envia a nota ao comprador."
-      : estado !== "autorizada"
-        ? "Disponível depois da nota autorizada"
-        : !conferida
-          ? "Venda não conferida: o envio da nota usa a conferência da venda."
-          : !pode.conferir
-            ? "Sem permissão para enviar a nota (conferir vendas)"
-            : emailPendente
-              ? "Salve os e-mails antes de enviar"
-              : destinatarios.length === 0
-                ? "Informe ao menos um e-mail"
-                : null;
+  const destinatarios = destinatariosDaNota(pedido);
+  const motivoDeNaoEnviar = motivoDeNaoEnviarNota(pedido, pode, { emailPendente });
 
   function agir(acao, depois = () => {}) {
     setErro(null);
@@ -232,7 +208,7 @@ export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = 
               ["xml", "Baixar XML", Download],
               ["pdf", "Imprimir DANFE", Printer],
             ].map(([tipo, rotulo, Icone]) => {
-              const motivo = !pode.baixarNF ? "Sem permissão para baixar NF e XML." : !temArquivo(nf, tipo) ? "Este canal não deu o arquivo." : null;
+              const motivo = motivoDeNaoBaixar(nf, tipo, pode);
               const classe = tipo === "pdf" && estado === "autorizada" ? PRINCIPAL : SECUNDARIO;
               return motivo ? (
                 <button key={tipo} type="button" disabled title={motivo} className={classe}>

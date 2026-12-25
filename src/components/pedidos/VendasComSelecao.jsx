@@ -152,31 +152,41 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
     </button>
   ) : null;
 
-  /** Os tres pontinhos da linha: cada acao so para aquela venda; o que nao pode fica apagado com o motivo. */
-  function menuDaLinha(linha) {
+  /**
+   * As acoes de UMA venda, as mesmas nos tres pontinhos e nos popups dos icones (25/12/2026); o que nao pode fica apagado com o
+   * motivo.
+   */
+  function acoesDaLinha(linha) {
     const nota = estadoDaNota(linha.nf).estado;
     const semNota = !pode.emitirNF ? "Sem permissão para emitir nota fiscal" : null;
-    const itens = [
-      { rotulo: "Imprimir folha de separação", icone: Printer, href: `/api/pedidos/folha?ids=${linha.id}`, aoClicar: () => imprimir([linha.id], false), motivo: pode.imprimir ? null : "Sem permissão para marcar separação" },
-      { rotulo: "Emitir NF", icone: FileText, aoClicar: () => setJanela({ tipo: "notas", ids: [linha.id] }), motivo: semNota ?? (nota === "lancada" ? `Já tem a nota fiscal ${linha.nf?.numero ?? ""}`.trim() : null) },
-      { rotulo: "Emitir etiqueta de envio", icone: Tag, aoClicar: () => setJanela({ tipo: "etiquetas", ids: [linha.id] }), motivo: pode.etiqueta ? null : "Sem permissão para comprar etiqueta" },
-      { rotulo: "Clonar venda", icone: Copy, aoClicar: () => clonar(linha.id), motivo: pode.editar ? null : "Sem permissão para editar vendas", dica: "Copia o cliente e os itens para uma venda nova; esta não muda" },
-    ];
-    // "Cancelar NF" so existe na venda com nota autorizada.
-    if (nota === "lancada")
-      itens.push({
-        rotulo: "Cancelar NF",
-        icone: FileX2,
-        aoClicar: () => setJanela({ tipo: "cancelarNota", linha }),
-        motivo: semNota ?? (linha.origem === "MERCADO_LIVRE" ? "Nota do Mercado Livre: o cancelamento é feito no emissor do ML" : !linha.nf?.noBling ? "Nota emitida fora do Bling: cancele onde ela foi emitida" : null),
-      });
-    itens.push({
-      rotulo: "Excluir venda",
-      icone: Trash2,
-      perigo: true,
-      aoClicar: () => setJanela({ tipo: "excluir", linha }),
-      motivo: !pode.editar ? "Sem permissão para editar vendas" : motivoParaNaoExcluir({ origem: linha.origem, canal: linha.canal, nf: linha.nf, conferida: linha.conferida }),
-    });
+    return {
+      folha: { rotulo: "Imprimir folha de separação", icone: Printer, href: `/api/pedidos/folha?ids=${linha.id}`, aoClicar: () => imprimir([linha.id], false), motivo: pode.imprimir ? null : "Sem permissão para marcar separação" },
+      emitirNota: { rotulo: "Emitir NF", icone: FileText, aoClicar: () => setJanela({ tipo: "notas", ids: [linha.id] }), motivo: semNota ?? (nota === "lancada" ? `Já tem a nota fiscal ${linha.nf?.numero ?? ""}`.trim() : null) },
+      // "Cancelar NF" so existe na venda com nota autorizada.
+      cancelarNota:
+        nota === "lancada"
+          ? {
+              rotulo: "Cancelar NF",
+              icone: FileX2,
+              aoClicar: () => setJanela({ tipo: "cancelarNota", linha }),
+              motivo: semNota ?? (linha.origem === "MERCADO_LIVRE" ? "Nota do Mercado Livre: o cancelamento é feito no emissor do ML" : !linha.nf?.noBling ? "Nota emitida fora do Bling: cancele onde ela foi emitida" : null),
+            }
+          : null,
+      etiqueta: { rotulo: "Emitir etiqueta de envio", icone: Tag, aoClicar: () => setJanela({ tipo: "etiquetas", ids: [linha.id] }), motivo: pode.etiqueta ? null : "Sem permissão para comprar etiqueta" },
+      clonar: { rotulo: "Clonar venda", icone: Copy, aoClicar: () => clonar(linha.id), motivo: pode.editar ? null : "Sem permissão para editar vendas", dica: "Copia o cliente e os itens para uma venda nova; esta não muda" },
+      excluir: {
+        rotulo: "Excluir venda",
+        icone: Trash2,
+        perigo: true,
+        aoClicar: () => setJanela({ tipo: "excluir", linha }),
+        motivo: !pode.editar ? "Sem permissão para editar vendas" : motivoParaNaoExcluir({ origem: linha.origem, canal: linha.canal, nf: linha.nf, conferida: linha.conferida }),
+      },
+    };
+  }
+
+  /** Os tres pontinhos: Cancelar NF logo abaixo do Emitir NF (pedido do dono em 25/12/2026) e Excluir por ultimo. */
+  function menuDaLinha(linha, acoes) {
+    const itens = [acoes.folha, acoes.emitirNota, acoes.cancelarNota, acoes.etiqueta, acoes.clonar, acoes.excluir].filter(Boolean);
     return <MenuDaVenda rotulo={`Mais ações da venda ${linha.numeroDaVenda}`} itens={itens} />;
   }
 
@@ -211,7 +221,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
         </p>
       )}
 
-      {tabela && <TabelaPedidosDeVenda {...tabela} selecao={podeMarcar ? { marcadas, aoAlternar, aoAlternarTodas } : null} menuDaLinha={menuDaLinha} />}
+      {tabela && <TabelaPedidosDeVenda {...tabela} selecao={podeMarcar ? { marcadas, aoAlternar, aoAlternarTodas } : null} acoesDaLinha={acoesDaLinha} menuDaLinha={menuDaLinha} />}
       {children}
     </>
   );

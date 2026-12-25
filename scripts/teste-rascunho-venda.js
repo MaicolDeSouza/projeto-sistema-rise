@@ -517,6 +517,60 @@ try {
   conferir("entrega: ligada com o ok do dono (25/12/2026)", ENTREGA_LIGADA, true);
 
   // -------------------------------------------------------------------------
+  console.log("\nEnvio marcado à mão (25/12/2026)");
+  {
+    const { marcarEnvioAMao, lerParaEnvioAMao } = await import("../src/lib/pedidos/envioAMao.js");
+    const regrasDoEnvio = await import("../src/lib/pedidos/envioAMaoRegras.js");
+    const { retratoDoEnvio } = await import("../src/lib/pedidos/retratoDoEnvio.js");
+    const { lerPedidoDeVenda: lerAVenda, listarPedidosDeVenda: listarVendas } = await import("../src/lib/pedidos/banco.js");
+    const falsoEnvio = falsoDaEdicao();
+    const noEnvio = { bling: falsoEnvio, quem: "zz-rv" };
+    const doEnvio = async () => {
+      const lida = await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true, statusDoEnvio: true, dataDaVenda: true, extrasDoRise: true } });
+      return { ...lida, marca: lida.extrasDoRise?.envioAMao ?? null };
+    };
+    const reler = async () => aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoEnvio }));
+    const inicio = await doEnvio();
+    const diaDaVenda = inicio.dataDaVenda.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+    const diaAntes = new Date(Date.parse(`${diaDaVenda}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
+    const recusaDoEnvio = async (id, dados) => (await marcarEnvioAMao(id, dados, noEnvio)).ok;
+    conferir("envio: canal, passo inválido, data futura, inválida e antes da venda são recusados", [await recusaDoEnvio(venda.id, { passo: "POSTADO" }), await recusaDoEnvio(vendaDoBling.id, { passo: "OUTRO" }), await recusaDoEnvio(vendaDoBling.id, { passo: "POSTADO", dia: "2099-01-01" }), await recusaDoEnvio(vendaDoBling.id, { passo: "POSTADO", dia: "2026-02-31" }), await recusaDoEnvio(vendaDoBling.id, { passo: "POSTADO", dia: diaAntes }), await recusaDoEnvio(vendaDoBling.id, { passo: "POSTADO", desfazer: true })], [false, false, false, false, false, false]);
+    const postou = await marcarEnvioAMao(vendaDoBling.id, { passo: "POSTADO", dia: diaDaVenda, rastreio: " ZZ123 " }, noEnvio);
+    const postada = await doEnvio();
+    conferir("envio: Postado só no Rise, com data, quem e rastreio", [postou.ok, postada.status, postada.statusDoEnvio, postada.marca?.rastreio, postada.marca?.postado?.por, patches(falsoEnvio)], [true, "ENVIADO", "POSTADO", "ZZ123", "zz-rv", []]);
+    await reler();
+    const relidaDoEnvio = await doEnvio();
+    conferir("envio: a releitura do Bling não apaga a marca", [relidaDoEnvio.status, relidaDoEnvio.statusDoEnvio, relidaDoEnvio.marca], ["ENVIADO", "POSTADO", postada.marca]);
+    const naTela = await lerAVenda(vendaDoBling.id);
+    const retratoAMao = retratoDoEnvio(naTela);
+    conferir("envio: a tela da venda mostra 2 passos, o rastreio e a data", [retratoAMao.nivel, retratoAMao.rastreio, Boolean(retratoAMao.datas[1]), retratoAMao.aMao], [2, "ZZ123", true, [false, true, false, false]]);
+    const daLista = (await listarVendas({ busca: `PV${naTela.numeroDaVenda}` })).linhas ?? [];
+    conferir("envio: a linha da lista acompanha", [daLista[0]?.statusDoEnvio, daLista[0]?.envio?.rastreio], ["POSTADO", "ZZ123"]);
+    const { salvarNoRise: salvarExtras } = await import("../src/lib/pedidos/salvarNoRise.js");
+    const salvouExtras = await salvarExtras(vendaDoBling.id, { garantia: "1 ano" }, { quem: "zz-rv", pode: () => true });
+    conferir("envio: o Salvar do que fica só no Rise mantém a marca", [salvouExtras.ok, (await doEnvio()).marca], [true, postada.marca]);
+    await marcarEnvioAMao(vendaDoBling.id, { passo: "EM_TRANSITO" }, noEnvio);
+    conferir("envio: Em trânsito, sem voltar para o Postado", [(await doEnvio()).statusDoEnvio, await recusaDoEnvio(vendaDoBling.id, { passo: "POSTADO" }), await recusaDoEnvio(vendaDoBling.id, { passo: "POSTADO", desfazer: true })], ["EM_TRANSITO", false, false]);
+    const chegou = await marcarEnvioAMao(vendaDoBling.id, { passo: "ENTREGUE" }, noEnvio);
+    const entregueAMao = await doEnvio();
+    conferir("envio: Entregue passa o Bling para Atendido", [chegou.ok, entregueAMao.status, entregueAMao.statusDoEnvio, patches(falsoEnvio)], [true, "ENTREGUE", "ENTREGUE", ["9"]]);
+    const passosDesfeitos = [];
+    for (const passo of ["ENTREGUE", "EM_TRANSITO", "POSTADO"]) {
+      const desfeito = await marcarEnvioAMao(vendaDoBling.id, { passo, desfazer: true }, noEnvio);
+      const agora = await doEnvio();
+      passosDesfeitos.push([desfeito.ok, agora.status, agora.statusDoEnvio]);
+    }
+    conferir("envio: desfaz um passo por vez até voltar ao começo", [passosDesfeitos, (await doEnvio()).marca], [[[true, "ENVIADO", "EM_TRANSITO"], [true, "ENVIADO", "POSTADO"], [true, inicio.status, inicio.statusDoEnvio]], null]);
+    await marcarEnvioAMao(vendaDoBling.id, { passo: "ENTREGUE", dia: diaDaVenda, rastreio: "ZZ9" }, noEnvio);
+    const pulou = await doEnvio();
+    conferir("envio: direto para Entregue, com a data escolhida e sem inventar as dos passos pulados", [pulou.status, pulou.extrasDoRise.entregue.em.slice(0, 10), pulou.marca?.postado ?? null, pulou.marca?.transito ?? null, pulou.marca?.rastreio], ["ENTREGUE", diaDaVenda, null, null, "ZZ9"]);
+    await marcarEnvioAMao(vendaDoBling.id, { passo: "ENTREGUE", desfazer: true }, noEnvio);
+    conferir("envio: desfazer o Entregue direto leva o rastreio junto", [(await doEnvio()).status, (await doEnvio()).marca], [inicio.status, null]);
+    const comEtiqueta = regrasDoEnvio.ofertaDoEnvioAMao(await lerParaEnvioAMao(vendaDoBling.id), { temEtiqueta: true });
+    conferir("envio: com etiqueta comprada pelo Rise nada se marca", Boolean(regrasDoEnvio.motivoDoPasso("POSTADO", comEtiqueta)), true);
+  }
+
+  // -------------------------------------------------------------------------
   console.log("\nPDF do pedido de venda, filas de nota e etiqueta e Excluir venda (24/12/2026)");
   const { conteudoDaVenda, pdfDaVenda } = await import("../src/lib/pedidos/documento.js");
   const { lerPedidoDeVenda } = await import("../src/lib/pedidos/banco.js");

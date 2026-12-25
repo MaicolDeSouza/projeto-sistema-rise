@@ -16,8 +16,9 @@ import { etiquetaDoRise, PASSOS_DO_ENVIO, retratoDoEnvio } from "@/lib/pedidos/r
 
 import EtiquetaDoEnviali from "./EtiquetaDoEnviali";
 import { dataCompleta, linkDoRastreio, moeda } from "./formato";
+import PassosDoEnvio from "./PassosDoEnvio";
 import PassosEmLinha from "./PassosEmLinha";
-import { useCampoDaVenda } from "./VendaAberta";
+import { useCampoDaVenda, useVendaAberta } from "./VendaAberta";
 
 export const BOTAO_DO_CARTAO = "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100";
 export const PRINCIPAL = `${BOTAO_DO_CARTAO} bg-acento text-white hover:bg-acento/90`;
@@ -91,8 +92,9 @@ function CampoDoFreteManual({ pedido, podeEditar }) {
  * etiqueta do ML; Loja Integrada usa o Enviali (`EtiquetaDoEnviali`, atras de trava). `pedido` nulo = a venda nova, que
  * ainda nao existe: tudo apagado com o motivo. `semTransporte` = cliente retira ou a combinar.
  */
-export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar = false, podeEditarFrete = false, semTransporte = false, enviali = null }) {
+export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar = false, podeEditarFrete = false, semTransporte = false, enviali = null, podeMarcar = false, porSalvar = false }) {
   const router = useRouter();
+  const aberta = useVendaAberta();
   const [inicial, setInicial] = useState(null);
   const [janela, setJanela] = useState(null); // compra | cancelar
   const [querComprar, setQuerComprar] = useState(false);
@@ -123,11 +125,10 @@ export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar =
   const etiqueta = etiquetaDoRise(envio);
   const retrato = retratoDoEnvio(pedido, envio);
   const link = retrato.link ?? (etiqueta ? null : linkDoRastreio(pedido));
-  const passos = PASSOS_DO_ENVIO.map((rotulo, indice) => {
-    const ultimo = indice === retrato.nivel - 1;
-    const vermelho = Boolean(retrato.falha) && ultimo;
-    return { rotulo: vermelho ? retrato.falha : rotulo, feito: indice < retrato.nivel, vermelho, detalhe: diaEHora(retrato.datas[indice]) };
-  });
+  // Marcar um passo a mao rele a venda: com mudanca por salvar, o digitado se perderia.
+  const motivoDosPassos = !podeMarcar ? "Sem permissão para editar vendas" : porSalvar || aberta?.mudou ? "Salve ou cancele as mudanças antes" : null;
+  const passos = <PassosDoEnvio pedido={pedido} envioDoRise={envio} motivo={motivoDosPassos} aoMudar={() => router.refresh()} />;
+  const marcadoAMao = !etiqueta && Boolean(pedido.envioAMao?.postado || pedido.envioAMao?.transito || (pedido.entregueAMao && retrato.nivel === 4));
   // Envio cancelado antes de qualquer passo: nao ha bolinha para pintar, a falha vira uma linha.
   const falhaSolta = retrato.falha && retrato.nivel === 0 ? retrato.falha : null;
   const previsao =
@@ -142,6 +143,8 @@ export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar =
       <div className="space-y-2">
         {titulo}
         <p className="text-sm text-suave">Sem envio: o cliente retira ou o frete ainda está a combinar.</p>
+        {/* A venda que o cliente retira tambem precisa poder ser marcada como entregue. */}
+        {pedido.origem === "BLING" && !pedido.soServico && passos}
       </div>
     );
   }
@@ -160,7 +163,9 @@ export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar =
         ? "Sem permissão para cotar o frete"
         : !compravel.ok
           ? compravel.motivo
-          : null;
+          : marcadoAMao
+            ? "Envio marcado à mão: desfaça a marca antes de comprar a etiqueta"
+            : null;
 
   function abrirCotacao() {
     setErro(null);
@@ -258,7 +263,7 @@ export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar =
         {titulo}
         {retrato.servico && <span className="text-xs text-suave">{retrato.servico}</span>}
       </div>
-      <PassosEmLinha rotulo="Status do envio" passos={passos} />
+      {passos}
       {falhaSolta && (
         <p className="flex items-center gap-1.5 text-sm font-medium text-red-700">
           <X size={14} aria-hidden="true" /> {falhaSolta}

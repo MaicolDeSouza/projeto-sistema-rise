@@ -2,7 +2,8 @@ import { CircleDollarSign, FileText, FileX2, Truck } from "lucide-react";
 
 import { abrirNoCanal, linkNoCanal, moeda } from "./formato";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
-import { TEXTO_DO_STATUS_DO_ENVIO } from "./textos";
+import IconeComPopup from "./PopupsDaVenda";
+import { TEXTO_DO_STATUS_DO_ENVIO, textoDosAvisos } from "./textos";
 
 const SEM_COR = "text-zinc-300";
 
@@ -33,8 +34,8 @@ export function estadoDaNota(nf) {
 }
 
 /**
- * A coluna Canal da lista de Vendas (pedido do dono em 24/12/2026): quatro icones lado a lado. O do CANAL abre a venda
- * no canal dela, em outra aba (a coluna "Pedido", que fazia isso, saiu; o numero do pedido fica na dica). O da NOTA:
+ * A coluna Acoes da lista de Vendas (pedido do dono em 24/12/2026): quatro icones lado a lado. Com `acoes` (a lista de Vendas,
+ * 25/12/2026) cada um abre o popup dele (`PopupsDaVenda`); sem, o do CANAL abre a venda no canal e os outros so informam. O da NOTA:
  * verde = lancada, "x" vermelho = cancelada, sem cor = sem nota. O das CONTAS A RECEBER (25/12/2026): verde = tudo pago,
  * ambar = falta receber, vermelho = parcela vencida, sem cor = sem conta (ou sem acesso ao Financeiro). O do FRETE mostra o status do
  * envio pela cor. Cor = estado, e o texto do estado vai no `title` e no `aria-label` (padrao dos icones de Produtos).
@@ -54,10 +55,24 @@ const Erro = () => (
   </span>
 );
 
-export default function IconesDaVenda({ linha }) {
+function Icone({ tipo, dica, linha, acoes, className, children }) {
+  if (acoes)
+    return (
+      <IconeComPopup tipo={tipo} dica={dica} linha={linha} acoes={acoes} className={className}>
+        {children}
+      </IconeComPopup>
+    );
+  return (
+    <span title={dica} aria-label={dica.replace(/\n/g, ". ")} role="img" className={`relative shrink-0 ${className}`}>
+      {children}
+    </span>
+  );
+}
+
+export default function IconesDaVenda({ linha, acoes = null }) {
   const noCanal = linkNoCanal(linha);
   const dicaDoCanal = [
-    noCanal ? `${abrirNoCanal(linha.origem)}: pedido ${linha.numero}` : `Pedido ${linha.numero}`,
+    noCanal && !acoes ? `${abrirNoCanal(linha.origem)}: pedido ${linha.numero}` : `Pedido ${linha.numero}`,
     // Carrinho do ML (04/12/2026): uma venda com N pedidos do ML, um envio e uma etiqueta.
     linha.pedidosNoCarrinho > 1 ? `Carrinho do Mercado Livre: ${linha.pedidosNoCarrinho} pedidos, um envio` : null,
     linha.origem !== "BLING" && linha.blingNumero ? `No Bling: ${linha.blingNumero}` : null,
@@ -78,24 +93,28 @@ export default function IconesDaVenda({ linha }) {
 
   return (
     <span className="flex items-center gap-1.5">
-      {noCanal ? (
+      {acoes ? (
+        <Icone tipo="canal" dica={[`Venda ${linha.numeroDaVenda}`, dicaDoCanal, textoDosAvisos(linha.avisos)].filter(Boolean).join("\n")} linha={linha} acoes={acoes} className="leading-none">
+          {canal}
+        </Icone>
+      ) : noCanal ? (
         <a href={noCanal} target="_blank" rel="noreferrer" onClick={(evento) => evento.stopPropagation()} className="rounded focus-visible:outline-2 focus-visible:outline-acento">
           {canal}
         </a>
       ) : (
         canal
       )}
-      <span title={nota.texto} aria-label={nota.texto} role="img" className={`relative shrink-0 ${nota.estado === "lancada" ? "text-emerald-600" : nota.estado === "cancelada" || nota.estado === "erro" ? "text-red-600" : SEM_COR}`}>
+      <Icone tipo="nota" dica={nota.texto} linha={linha} acoes={acoes} className={nota.estado === "lancada" ? "text-emerald-600" : nota.estado === "cancelada" || nota.estado === "erro" ? "text-red-600" : SEM_COR}>
         {nota.estado === "cancelada" ? <FileX2 size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
         {nota.estado === "erro" && <Erro />}
-      </span>
-      <span title={dicaDasContas} aria-label={dicaDasContas} role="img" className={`shrink-0 ${contas?.cor ?? SEM_COR}`}>
+      </Icone>
+      <Icone tipo="contas" dica={dicaDasContas} linha={linha} acoes={acoes} className={contas?.cor ?? SEM_COR}>
         <CircleDollarSign size={16} aria-hidden="true" />
-      </span>
-      <span title={dicaDoFrete} aria-label={dicaDoFrete.replace(/\n/g, ". ")} role="img" className={`relative shrink-0 ${linha.soServico ? SEM_COR : (COR_DO_ENVIO[linha.statusDoEnvio] ?? SEM_COR)}`}>
+      </Icone>
+      <Icone tipo="frete" dica={dicaDoFrete} linha={linha} acoes={acoes} className={linha.soServico ? SEM_COR : (COR_DO_ENVIO[linha.statusDoEnvio] ?? SEM_COR)}>
         <Truck size={16} aria-hidden="true" />
         {!linha.soServico && ENVIO_COM_ERRO.has(linha.statusDoEnvio) && <Erro />}
-      </span>
+      </Icone>
     </span>
   );
 }

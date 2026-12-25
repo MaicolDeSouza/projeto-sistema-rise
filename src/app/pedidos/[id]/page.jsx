@@ -19,6 +19,7 @@ import { cotacaoDaPropostaDoPedido, cotacaoParaATela, envioParaATela, lerEnvioDo
 import { envialiParaATela } from "@/lib/frete/enviali";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
+import { permissoesDaVenda } from "@/lib/pedidos/permissoes";
 import { projetarPedido } from "@/lib/pedidos/projecao";
 import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
 import { vendaEditavelParaATela } from "@/lib/pedidos/rascunho/editar";
@@ -50,26 +51,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   const verPropostas = acesso.pode("tela.propostas", "ver");
   if (pedido.proposta && !verPropostas) pedido.proposta = { ...pedido.proposta, anexos: [] };
 
-  const pode = {
-    // Quem edita Vendas escreve as Observacoes da venda (05/12/2026); as outras acoes tem recurso proprio.
-    editar: acesso.pode("tela.pedidos", "editar"),
-    marcarSeparacao: acesso.pode("acao.pedidos.marcarSeparacao", "executar"),
-    editarCustoDoFrete: acesso.pode("acao.pedidos.editarCustoDoFrete", "executar"),
-    vincularCliente: acesso.pode("acao.pedidos.vincularCliente", "executar"),
-    aceitarDivergencia: acesso.pode("acao.pedidos.aceitarDivergencia", "executar"),
-    baixarNF: acesso.pode("acao.pedidos.baixarNF", "executar"),
-    cotarFrete: acesso.pode("acao.envios.cotarNoPedido", "executar"),
-    reclamarNaLoja: acesso.pode("acao.posVenda.reclamacaoLoja", "executar"),
-    // O "Enviar NF ao cliente" e o "Emitir NF" do cartao Nota fiscal usam as acoes da conferencia.
-    conferir: acesso.pode("acao.pedidos.conferir", "executar"),
-    emitirNF: acesso.pode("acao.pedidos.emitirNF", "executar"),
-    // "Clonar venda" (23/12/2026): quem edita vendas abre um rascunho com o cliente e os itens desta.
-    editarVenda: acesso.pode("acao.pedidos.editar", "executar"),
-    // O Pago de cada parcela recebe a conta dela: o mesmo acesso do Receber do Financeiro.
-    receberConta: acesso.pode("dado.financeiro", "ver") && acesso.pode("acao.financeiro.baixar", "executar"),
-    // O nome da parcela so vira link para quem abre Contas a receber.
-    abrirConta: acesso.pode("tela.financeiro.receber", "ver"),
-  };
+  const pode = permissoesDaVenda(acesso.pode);
   // A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026): o pedido e
   // lido ao vivo no Bling (so leitura; nada e gravado ao abrir) e vira o formulario da aba Geral. A que nao pode ser
   // editada (nota, enviada, cancelada, venda de loja) abre so leitura com o motivo (`trava`).

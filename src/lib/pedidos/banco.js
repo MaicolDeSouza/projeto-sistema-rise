@@ -12,6 +12,7 @@ import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
+import { comEnvioAMao, envioComAMao } from "@/lib/pedidos/envioAMaoRegras";
 import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA, vendaSemNf } from "@/lib/pedidos/extras";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
@@ -212,15 +213,18 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     contaLancada: await vendaLiberadaPelaConta(tx, pedido),
     agora,
   });
-  let status = decisao.status;
+  const envioDoCanal = statusDoEnvio({ origem, envio: n.envio ?? {}, devolucao });
+  // Os passos marcados a mao na venda do Bling (25/12/2026) valem por cima da leitura, antes das pecas: o que ja saiu nao espera peca.
+  const marcas = origem === "BLING" ? extrasGuardados(pedido.extrasDoRise) : null;
+  const comMarca = comEnvioAMao({ status: decisao.status, statusDoEnvio: envioDoCanal }, { envioAMao: marcas?.envioAMao, entregueAMao: marcas?.entregue });
+  let status = comMarca.status;
+  const envio = comMarca.statusDoEnvio;
   if (decisao.desconhecido) avisos.add("statusDesconhecido");
   let pecas = null;
   if (STATUS_COM_PECAS.has(status)) {
     pecas = await calcularPecas(tx, { ...pedido, itens, status });
     if (pecas.falta) status = "AGUARDANDO_PECAS";
   }
-  const envio = statusDoEnvio({ origem, envio: n.envio ?? {}, devolucao });
-
   if (!devolucao && !fechado) fechado = lucroFechado({ status, real });
 
   if ((n.tags ?? []).includes("fraud_risk_detected")) avisos.add("fraude");
@@ -271,7 +275,8 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     historico: unirHistorico(pedido.historico, n.historico),
   };
   await tx.pedidoDeVenda.update({ where: { id: pedido.id }, data: dados });
-  return { status, avisos: dados.avisos, statusDoEnvio: envio };
+  // Para a baixa dos insumos vale o envio do canal: a marca a mao nao gasta etiqueta 10x15 da loja.
+  return { status, avisos: dados.avisos, statusDoEnvio: envioDoCanal };
 }
 
 
@@ -625,6 +630,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
   const hoje = hojeEmSaoPaulo();
   const linhas = pedidos.map((p) => {
     const primeiro = p.itens[0] ?? null;
+    // O rastreio digitado a mao (25/12/2026) aparece como o do canal.
+    const envio = p.origem === "BLING" ? envioComAMao(p.envio, extrasGuardados(p.extrasDoRise)?.envioAMao) : p.envio;
     return {
       id: p.id,
       numeroDaVenda: p.numeroDaVenda,
@@ -650,7 +657,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       emSeparacao: p.emSeparacao,
       // So o que a linha mostra: a forma e as parcelas do 1o pagamento, o tipo e o rastreio do envio, as pecas em falta.
       pagamento: (Array.isArray(p.pagamento) ? p.pagamento : []).slice(0, 1).map((pg) => ({ forma: pg?.forma ?? null, tipo: pg?.tipo ?? null, parcelas: pg?.parcelas ?? 1 })),
-      envio: { tipo: p.envio?.tipo ?? null, servico: p.envio?.servico ?? null, transportadora: p.envio?.transportadora ?? null, rastreio: p.envio?.rastreio ?? null },
+      envio: { tipo: envio?.tipo ?? null, servico: envio?.servico ?? null, transportadora: envio?.transportadora ?? null, rastreio: envio?.rastreio ?? null },
       faltas: (p.pecas?.pecas ?? []).filter((peca) => peca.falta > 0).map((peca) => ({ sku: peca.sku, falta: peca.falta, previsao: peca.previsao ?? null })),
       total: numero(p.total),
       // A coluna Total mostra o valor do anuncio (os produtos) e, embaixo, o total com o frete que o cliente pagou.
@@ -996,6 +1003,9 @@ export async function lerPedidoDeVenda(id) {
     semNf: p.origem === "BLING" && daVenda?.semNf === true,
     condicaoDePagamento: daVenda?.pagamento?.condicaoNome ?? null,
     entregueAMao: daVenda?.entregue ? { em: daVenda.entregue.em, por: daVenda.entregue.por } : null,
+    // Os passos do envio marcados a mao (25/12/2026): o rastreio e a data de postagem ja entram no `envio`.
+    envioAMao: p.origem === "BLING" ? (daVenda?.envioAMao ?? null) : null,
+    ...(p.origem === "BLING" && daVenda?.envioAMao ? { envio: envioComAMao(p.envio, daVenda.envioAMao) } : {}),
     emailsDaNota: emailsDaNotaDaVenda({ extras: daVenda, cliente: p.cliente, emailDoComprador: p.emailDoComprador }),
     // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
     freteDoRise: doRise ? { porConta: doRise.fretePorConta, valor: numero(doRise.frete) } : null,
@@ -1206,6 +1216,9 @@ export async function salvarExtrasDaVenda(id, mudanca) {
   const entregue = extrasGuardados(anterior)?.entregue ?? null;
   if (entregue) novo = { ...(novo ?? {}), entregue };
   else if (novo) delete novo.entregue;
+  const envioAMao = extrasGuardados(anterior)?.envioAMao ?? null;
+  if (envioAMao) novo = { ...(novo ?? {}), envioAMao };
+  else if (novo) delete novo.envioAMao;
   // A condicao de pagamento tambem nao: so o Confirmar e o Salvar da venda a trocam.
   const pagamento = extrasGuardados(anterior)?.pagamento ?? null;
   if (pagamento) novo = { ...(novo ?? {}), pagamento };

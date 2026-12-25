@@ -18,7 +18,7 @@ import {
   resumoDosCanais,
   vincularCliente,
 } from "@/lib/pedidos/banco";
-import { marcarVendaComoEntregue } from "@/lib/pedidos/entrega";
+import { marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
 import { marcarParcela } from "@/lib/pedidos/parcelas";
 import { desfazerNoRise, salvarNoRise } from "@/lib/pedidos/salvarNoRise";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
@@ -100,12 +100,12 @@ export async function desfazerNoRiseAcao(id, anterior) {
   return protegendo(async () => revalidar(id, await desfazerNoRise(id, anterior)));
 }
 
-/** "Marcar como entregue" / "Desfazer entrega" do topo da venda do Bling (25/12/2026): escreve a situacao no Bling. */
-export async function marcarVendaComoEntregueAcao(id, entregue) {
+/** Marca ou desfaz um passo do envio a mao (25/12/2026): Postado e Em transito so no Rise; Entregue escreve a situacao no Bling. */
+export async function marcarEnvioAMaoAcao(id, { passo, dia, rastreio, desfazer } = {}) {
   const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
   if (negado) return negado;
   if (!ehId(id)) return INVALIDO;
-  return protegendo(async () => revalidar(id, await marcarVendaComoEntregue(id, Boolean(entregue), { quem: (await sessaoDeAcessos()).login ?? "pc" })));
+  return protegendo(async () => revalidar(id, await marcarEnvioAMao(id, { passo, dia, rastreio, desfazer: desfazer === true }, { quem: (await sessaoDeAcessos()).login ?? "pc" })));
 }
 
 export async function marcarEmSeparacaoAcao(id, ligado) {

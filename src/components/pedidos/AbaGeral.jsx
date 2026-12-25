@@ -68,7 +68,7 @@ export function totaisDaVenda(pedido) {
  * nota abre editavel (`EditorDoRascunho`, que desenha os mesmos cartoes com o formulario); as demais, so leitura, com o
  * que fica so no Rise (vendedor, observacao e prazo do item, e-mails da nota, observacoes, anexos, garantia) editavel.
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, aoAlterar = null, trava = null, hoje = null }) {
+export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null, hoje = null }) {
   const podeEditar = Boolean(pode.editar);
   const aberta = useVendaAberta();
   const totais = totaisDaVenda(pedido);
@@ -89,7 +89,6 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           caixas={edicaoNaTela.caixas}
           naVenda={{ pedidoId: pedido.id, assinatura: edicaoNaTela.assinatura }}
           venda={{ pedido, pode, frete, hoje }}
-          aoAlterar={aoAlterar}
         />
       </div>
     );
@@ -132,7 +131,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
         <AbaPagamento pedido={pedido} pode={pode} hoje={hoje} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}
         {!pedido.soServico && (
-          <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} motivoDaTrava={motivoDaTrava} />
+          <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} podeMarcar={Boolean(pode.editarVenda)} motivoDaTrava={motivoDaTrava} />
         )}
       </div>
       {/* Nota fiscal e as abas do fim lado a lado, como Pagamento e Frete (pedido do dono em 24/12/2026). */}

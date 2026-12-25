@@ -15,7 +15,7 @@ const POR_CONTA = { CIF: "CIF (a loja despacha, o cliente paga)", FOB: "FOB (o c
  * "Travado"; abaixo de uma linha, o "Status do envio" com os botoes da etiqueta do canal. Na venda editavel a parte de
  * cima e o `CartaoFrete` do formulario, com o mesmo `StatusDoEnvio` embaixo. O endereco esta no cartao Cliente.
  */
-export default function FreteDaVenda({ pedido, frete = null, cobrado: valorCobrado = 0, podeCotar = false, podeEditarFrete = false, enviali = null, motivoDaTrava = null }) {
+export default function FreteDaVenda({ pedido, frete = null, cobrado: valorCobrado = 0, podeCotar = false, podeEditarFrete = false, enviali = null, podeMarcar = false, motivoDaTrava = null }) {
   const envio = pedido.envio ?? {};
   const etiqueta = frete?.envio && frete.envio.status !== "RASCUNHO" ? frete.envio : null;
   const porConta = pedido.freteDoRise?.porConta ?? null;
@@ -33,7 +33,7 @@ export default function FreteDaVenda({ pedido, frete = null, cobrado: valorCobra
           </Dado>
         </dl>
         <div className="mt-4 border-t border-borda pt-3.5">
-          <StatusDoEnvio pedido={pedido} frete={frete} podeCotar={podeCotar} podeEditarFrete={podeEditarFrete} semTransporte={semTransporte} enviali={enviali} />
+          <StatusDoEnvio pedido={pedido} frete={frete} podeCotar={podeCotar} podeEditarFrete={podeEditarFrete} semTransporte={semTransporte} enviali={enviali} podeMarcar={podeMarcar} />
         </div>
       </SecaoDoAnuncio>
     </div>

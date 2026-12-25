@@ -35,9 +35,6 @@ export default function PedidoDeVenda(tela) {
 
 function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicaoNaTela = null, trava = null, hoje = null }) {
   const [vinculando, setVinculando] = useState(false);
-  // Com mudanca por salvar, a barra nao deixa marcar a entrega: a venda entregue trava e o digitado se perderia.
-  const [editorMudou, setEditorMudou] = useState(false);
-  const porSalvar = useVendaAberta().mudou || editorMudou;
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
@@ -119,7 +116,6 @@ function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaI
             podeAceitar={Boolean(pode.aceitarDivergencia)}
             abrirLucro={abaInicial === "lucro"}
             edicaoNaTela={edicaoNaTela}
-            aoAlterar={() => setEditorMudou(true)}
             trava={trava}
           />
         </Painel>
@@ -133,7 +129,7 @@ function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaI
         </Painel>
       </Card>
 
-      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeEditar={Boolean(pode.editarVenda)} porSalvar={porSalvar} />
+      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeEditar={Boolean(pode.editarVenda)} />
 
       {/* O Vendedor no topo, na linha logo abaixo dos botoes e alinhado com eles (pedido do dono em 25/12/2026). */}
       {(pode.editar || pedido.vendedor) && (

@@ -18,7 +18,7 @@ export function etiquetaDoRise(envioDoRise) {
 
 /**
  * @returns {{ nivel: number, falha: string|null, rastreio: string|null, link: string|null, prazo: number|string|null,
- *   prazoEmDiasUteis: boolean, custo: number|null, fonteDoCusto: string|null, servico: string|null, datas: Array }}
+ *   prazoEmDiasUteis: boolean, custo: number|null, fonteDoCusto: string|null, servico: string|null, datas: Array, aMao: boolean[] }}
  *   `nivel` = quantos dos 4 passos ja foram (0 = nenhum); `falha` pinta de vermelho o ultimo passo alcancado.
  */
 export function retratoDoEnvio(pedido, envioDoRise = null) {
@@ -38,6 +38,7 @@ export function retratoDoEnvio(pedido, envioDoRise = null) {
       fonteDoCusto: "da etiqueta do Melhor Envio",
       servico: [etiqueta.transportadoraNome, etiqueta.servicoNome].filter(Boolean).join(" ") || null,
       datas: [],
+      aMao: [],
     };
   }
   const envio = pedido?.envio ?? {};
@@ -60,6 +61,8 @@ export function retratoDoEnvio(pedido, envioDoRise = null) {
     custo: custo === null || custo === undefined ? null : Number(custo),
     fonteDoCusto: doBling ? "informado à mão" : (FONTE_DO_CUSTO[envio.fonteDoCusto] ?? envio.fonteDoCusto ?? null),
     servico: envio.servico ?? envio.transportadora ?? null,
-    datas: [historico.prontoEm ?? null, historico.postadoEm ?? null, null, historico.entregueEm ?? null],
+    datas: [historico.prontoEm ?? null, historico.postadoEm ?? null, pedido?.envioAMao?.transito?.em ?? null, historico.entregueEm ?? null],
+    // Passo marcado a mao guarda o dia, e nao a hora: a tela mostra so a data dele.
+    aMao: [false, Boolean(pedido?.envioAMao?.postado), Boolean(pedido?.envioAMao?.transito), Boolean(aMao)],
   };
 }

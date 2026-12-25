@@ -2,8 +2,8 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { lerPedidoDeVenda, marcarEmSeparacao, salvarExtrasDaVenda, vincularCliente } from "@/lib/pedidos/banco";
-import { marcarVendaComoEntregue } from "@/lib/pedidos/entrega";
-import { ENTREGA_LIGADA, MOTIVO_DESLIGADA, acaoDeEntrega } from "@/lib/pedidos/entregaRegras";
+import { lerParaEnvioAMao, marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
+import { NOME_DO_PASSO, motivoDoPasso } from "@/lib/pedidos/envioAMaoRegras";
 import { extrasGuardados } from "@/lib/pedidos/extras";
 import { marcarParcela } from "@/lib/pedidos/parcelas";
 import { marcarNotaDeDevolucao } from "@/lib/pedidos/reclamacoesML";
@@ -16,8 +16,8 @@ import { acharPedido } from "./pedidosDeVenda.js";
 
 /**
  * Pedidos de venda pelo MCP, a escrita (26/11/2026, grupo "Pedidos de venda"): as acoes da tela do pedido que a
- * conversa pede (em separacao, entregue, o Pago de uma parcela, Sem NF, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
- * `lib/pedidos` e com o acesso de cada uma (`acao.pedidos.*` em executar). So a de entregue (25/12/2026) escreve fora do
+ * conversa pede (em separacao, os passos do envio a mao, o Pago de uma parcela, Sem NF, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
+ * `lib/pedidos` e com o acesso de cada uma (`acao.pedidos.*` em executar). So o passo Entregue (25/12/2026) escreve fora do
  * Rise: muda a situacao do pedido no Bling, com a trava por codigo de la.
  */
 
@@ -44,17 +44,25 @@ export async function marcarPedidoEmSeparacao({ pedido, ligado = true, confirmo 
   return { gravado: true, ...resumo, statusNovo: status(feito.status) };
 }
 
-/** A entrega marcada a mao (25/12/2026), so na venda do Bling: a mesma funcao do botao da tela. ESCREVE no Bling. */
-export async function marcarPedidoComoEntregue({ pedido, entregue = true, confirmo }, { pode, usuario }) {
+/** Os passos do envio marcados a mao (25/12/2026), so na venda do Bling sem etiqueta do Rise: a mesma funcao da tela. Entregue ESCREVE no Bling. */
+export async function marcarEnvioDoPedido({ pedido, passo, desfazer = false, data, rastreio, confirmo }, { pode, usuario }) {
   exigir(pode, "acao.pedidos.editar", "executar", "editar vendas");
-  if (!ENTREGA_LIGADA) throw new ErroDeFerramenta(`${MOTIVO_DESLIGADA}.`);
-  const atual = await lerResumo(await acharPedido(pedido));
-  const oferta = acaoDeEntrega({ ...atual, entregueAMao: extrasGuardados(atual.extrasDoRise)?.entregue ?? null });
-  if (oferta.motivo) throw new ErroDeFerramenta(`${oferta.motivo}.`);
-  if ((oferta.acao === "marcar") !== Boolean(entregue)) throw new ErroDeFerramenta(`O pedido ${atual.numero} ${entregue ? "já está" : "não está"} marcado como entregue.`);
-  const resumo = { pedido: atual.numero, statusAtual: status(atual.status), entrega: entregue ? "marcar como entregue hoje e passar para Atendido no Bling" : "desfazer e devolver o pedido no Bling à situação de antes" };
+  const atual = await lerParaEnvioAMao(await acharPedido(pedido));
+  const { oferta } = atual;
+  const motivo = desfazer ? (oferta.motivo ?? (oferta.desfazer === passo ? null : oferta.desfazer ? `O passo atual é ${NOME_DO_PASSO[oferta.desfazer]}: desfaça esse primeiro` : "Nenhum passo foi marcado à mão nesta venda")) : motivoDoPasso(passo, oferta);
+  if (motivo) throw new ErroDeFerramenta(`${motivo}.`);
+  if (!desfazer && data && data > hojeEmSaoPaulo()) throw new ErroDeFerramenta("A data não pode ser futura.");
+  const noBling = passo !== "ENTREGUE" ? "não muda" : desfazer ? "volta à situação de antes" : "passa para Atendido";
+  const resumo = {
+    pedido: atual.numero,
+    statusAtual: status(atual.status),
+    passo: NOME_DO_PASSO[passo],
+    acao: desfazer ? "desfazer" : "marcar",
+    ...(desfazer ? {} : { data: data ?? hojeEmSaoPaulo(), ...(rastreio === undefined ? {} : { rastreio: rastreio || null }) }),
+    noBling,
+  };
   if (!confirmo) return previa(resumo);
-  exigirOk(await marcarVendaComoEntregue(atual.id, Boolean(entregue), { quem: usuario ?? null }));
+  exigirOk(await marcarEnvioAMao(atual.id, { passo, dia: data ?? null, rastreio, desfazer }, { quem: usuario ?? null }));
   const depois = await lerResumo(atual.id);
   return { gravado: true, ...resumo, statusNovo: status(depois.status) };
 }
@@ -134,12 +142,19 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA_ESCRITA = [
     executar: marcarPedidoEmSeparacao,
   },
   {
-    nome: "marcarPedidoComoEntregue",
+    nome: "marcarEnvioDoPedido",
     descricao:
-      "Marca à mão como entregue (ou desfaz, com entregue: false) uma venda do Bling, como o botão da tela da venda: grava a data de hoje no Rise e passa o pedido para Atendido no Bling (o estoque não muda); desfazer devolve o pedido à situação de antes. Venda do Mercado Livre e da Loja Integrada não entra: a entrega vem do canal. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
-    esquema: z.object({ pedido: PEDIDO, entregue: z.boolean().optional().describe("Padrão true; false desfaz"), confirmo: CONFIRMO }),
+      "Marca à mão um passo do envio de uma venda do Bling (POSTADO, EM_TRANSITO ou ENTREGUE), com a data e o rastreio, como os passos do cartão Frete; desfazer: true tira o passo atual, um por vez. Para a transportadora sem etiqueta pelo Rise: venda com etiqueta comprada pelo Rise, do Mercado Livre ou da Loja Integrada não entra. Pode pular passo. Postado e Em trânsito ficam só no Rise; ENTREGUE passa o pedido para Atendido no Bling (o estoque não muda) e o desfazer devolve a situação de antes. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
+    esquema: z.object({
+      pedido: PEDIDO,
+      passo: z.enum(["POSTADO", "EM_TRANSITO", "ENTREGUE"]),
+      desfazer: z.boolean().optional().describe("true tira o passo (padrão false)"),
+      data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("O dia em que aconteceu (AAAA-MM-DD), nunca futuro; sem ele, hoje"),
+      rastreio: TEXTO(60).optional().describe("O código de rastreio da transportadora; vazio apaga o digitado"),
+      confirmo: CONFIRMO,
+    }),
     anotacoes: ESCRITA_FORA,
-    executar: marcarPedidoComoEntregue,
+    executar: marcarEnvioDoPedido,
   },
   {
     nome: "marcarParcelaPaga",

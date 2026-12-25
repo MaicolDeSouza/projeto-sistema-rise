@@ -29,6 +29,17 @@ function Campo({ rotulo, children }) {
   );
 }
 
+/** As parcelas da venda do Bling, para o `ParcelasDaVenda`; nos outros canais, nenhuma (la aparecem as contas). */
+export function linhasDasParcelas(pedido) {
+  if (pedido.origem !== "BLING") return [];
+  const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
+  let numero = 0;
+  // Sem parcela informada, a venda do Bling ainda tem a conta do total: ela aparece como a parcela unica.
+  return pagamentos.length
+    ? pagamentos.map((pg) => ({ rotulo: /^\s*entrada/i.test(pg.observacao ?? "") ? "Entrada" : `Parcela ${(numero += 1)}`, vencimento: pg.vencimento ?? null, valor: valorDe(pg) }))
+    : contasVivas(pedido.contas).map((conta) => ({ rotulo: `Parcela ${conta.parcela}`, vencimento: conta.vencimento, valor: conta.valor }));
+}
+
 /**
  * O cartao Pagamento da venda que nao se edita, no visual do cartao da proposta (pedidos do dono em 23 e 24/12/2026): Condicao,
  * Forma, Parcelas e Total e, embaixo, as parcelas (`ParcelasDaVenda`, 25/12/2026). Na venda do Bling cada parcela e a conta a
@@ -38,13 +49,7 @@ function Campo({ rotulo, children }) {
 export default function AbaPagamento({ pedido, pode = {}, hoje = null }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
   const doBling = pedido.origem === "BLING";
-  let numero = 0;
-  // Sem parcela informada, a venda do Bling ainda tem a conta do total: ela aparece como a parcela unica.
-  const linhas = !doBling
-    ? []
-    : pagamentos.length
-      ? pagamentos.map((pg) => ({ rotulo: /^\s*entrada/i.test(pg.observacao ?? "") ? "Entrada" : `Parcela ${(numero += 1)}`, vencimento: pg.vencimento ?? null, valor: valorDe(pg) }))
-      : contasVivas(pedido.contas).map((conta) => ({ rotulo: `Parcela ${conta.parcela}`, vencimento: conta.vencimento, valor: conta.valor }));
+  const linhas = linhasDasParcelas(pedido);
   const parcelasDaVenda = <ParcelasDaVenda linhas={linhas} origem={pedido.origem} hoje={hoje} pode={pode} />;
   if (pagamentos.length === 0)
     return (

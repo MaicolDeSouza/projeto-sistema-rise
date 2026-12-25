@@ -8,7 +8,10 @@
  *   (vale o da proposta, ou os e-mails do cadastro do cliente).
  * - `semNf` (25/12/2026): a venda sai sem nota fiscal e o imposto nao entra no lucro. So grava `true`.
  * - `pagamento` (25/12/2026): a condicao que o dono escolheu, porque o Bling so guarda as parcelas (`pagamentoGuardado.js`).
+ * - `envioAMao` (25/12/2026): os passos do envio marcados a mao e o rastreio digitado (`envioAMaoRegras.js`).
  */
+
+import { envioAMaoGuardado } from "./envioAMaoRegras";
 
 export const GARANTIA_PADRAO_DA_VENDA = "90 dias";
 export const MAXIMO_DE_EMAILS_DA_NOTA = 10;
@@ -31,6 +34,7 @@ export function extrasGuardados(bruto) {
     ...(bruto.semNf === true ? { semNf: true } : {}),
     ...(bruto.pagamento && typeof bruto.pagamento === "object" ? { pagamento: bruto.pagamento } : {}),
     ...(entregaGuardada(bruto.entregue) ? { entregue: entregaGuardada(bruto.entregue) } : {}),
+    ...(envioAMaoGuardado(bruto.envioAMao) ? { envioAMao: envioAMaoGuardado(bruto.envioAMao) } : {}),
   };
 }
 
@@ -44,7 +48,7 @@ export function entregaGuardada(entregue) {
   return { em: entregue.em, por: typeof entregue.por === "string" ? entregue.por : null, situacaoAntes: Number(entregue.situacaoAntes) || null };
 }
 
-/** O que continua na venda depois do Salvar que manda tudo ao Bling (vendedor, e-mails, Sem NF, condicao, entrega); null sem nada. */
+/** O que continua na venda depois do Salvar que manda tudo ao Bling (vendedor, e-mails, Sem NF, condicao, entrega, envio a mao); null sem nada. */
 export function extrasQueFicam(bruto) {
   const guardados = extrasGuardados(bruto);
   if (!guardados) return null;
@@ -52,6 +56,7 @@ export function extrasQueFicam(bruto) {
   if (typeof guardados.vendedor === "string") fica.vendedor = guardados.vendedor;
   if (typeof guardados.emailsNf === "string") fica.emailsNf = guardados.emailsNf;
   if (guardados.entregue) fica.entregue = guardados.entregue;
+  if (guardados.envioAMao) fica.envioAMao = guardados.envioAMao;
   if (guardados.semNf) fica.semNf = true;
   if (guardados.pagamento) fica.pagamento = guardados.pagamento;
   return Object.keys(fica).length ? fica : null;

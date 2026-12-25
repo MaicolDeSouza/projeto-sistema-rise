@@ -1,12 +1,11 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, Copy, ExternalLink, FileDown, Link2, MessageSquareWarning, PackageCheck, Printer, Undo2, X } from "lucide-react";
+import { Check, Copy, ExternalLink, FileDown, Link2, MessageSquareWarning, Printer, X } from "lucide-react";
 
-import { desfazerFolhaAcao, imprimirFolhaAcao, linkPublicoDaVendaAcao, marcarVendaComoEntregueAcao } from "@/app/pedidos/acoes";
+import { desfazerFolhaAcao, imprimirFolhaAcao, linkPublicoDaVendaAcao } from "@/app/pedidos/acoes";
 import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamacaoLoja";
 import NoTopo from "@/components/ui/AcoesNoTopo";
-import { ENTREGA_LIGADA, MOTIVO_DESLIGADA, acaoDeEntrega } from "@/lib/pedidos/entregaRegras";
 
 import { BOTAO_DO_TOPO } from "./estilosDoTopo";
 import { abrirNoCanal, linkNoBling, linkNoCanal } from "./formato";
@@ -14,28 +13,24 @@ import { BotaoClonarVenda } from "./rascunho/BotoesDoRascunho";
 
 /**
  * Os botoes da venda pronta, na linha logo abaixo de Salvar e Cancelar (pedido do dono em 25/12/2026: "os 3 pontinhos devem
- * sumir. mostrar todas as opcoes" e "os botoes devem ter o mesmo padrao"): folha de separacao, entrega, PDF, link
+ * sumir. mostrar todas as opcoes" e "os botoes devem ter o mesmo padrao"): folha de separacao, PDF, link
  * publico, abrir no canal, clonar e reclamacao, todos com o mesmo desenho. O que nao pode fica apagado com o motivo.
  *
  * "Marcar em separacao" saiu daqui: imprimir a folha ja coloca a venda paga em separacao, como na lista. WhatsApp e
- * "Ultima alteracao" tambem sairam. "Marcar como entregue" so na venda do Bling: nas outras a entrega vem do canal.
+ * "Ultima alteracao" tambem sairam. A entrega se marca nos passos do cartao Frete.
  * "Abrir reclamacao" (Pos-venda, 04/12/2026) so na venda do Bling e da Loja Integrada: a do ML nasce no ML. Com uma ja
  * aberta, no lugar do botao fica o selo que leva a ela.
  */
-export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = false, reclamacaoLoja = null, podeReclamar = false, porSalvar = false }) {
+export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = false, reclamacaoLoja = null, podeReclamar = false }) {
   const [erro, setErro] = useState(null);
   const [reclamando, setReclamando] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [emSeparacao, setEmSeparacao] = useState(false);
   const [criandoLink, iniciarLink] = useTransition();
   const [imprimindo, iniciarFolha] = useTransition();
-  const [entregando, iniciarEntrega] = useTransition();
   const daLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA";
   const noCanal = linkNoCanal(pedido);
   const noBling = pedido.origem !== "BLING" ? linkNoBling(pedido) : null;
-
-  const entrega = acaoDeEntrega(pedido);
-  const motivoDaEntrega = !podeEditar ? "Sem permissão para editar vendas" : (entrega.motivo ?? (!ENTREGA_LIGADA ? MOTIVO_DESLIGADA : porSalvar ? "Salve ou cancele as mudanças antes" : null));
 
   // Sem `preventDefault`: o link abre o PDF em outra aba; aqui so a marcacao, a mesma da lista de Vendas.
   const imprimirFolha = () =>
@@ -51,12 +46,6 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
       const resposta = await desfazerFolhaAcao([pedido.id]);
       if (resposta?.ok) setEmSeparacao(false);
       else setErro(resposta?.erro ?? "Não foi possível desfazer.");
-    });
-  const alternarEntrega = () =>
-    iniciarEntrega(async () => {
-      setErro(null);
-      const resposta = await marcarVendaComoEntregueAcao(pedido.id, entrega.acao === "marcar");
-      if (!resposta?.ok) setErro(resposta?.erro ?? "Não foi possível mudar a entrega.");
     });
   // O link publico (24/12/2026) e criado no 1o clique e nunca muda.
   const copiarLink = () =>
@@ -83,18 +72,6 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
         ) : (
           <button type="button" disabled title="Sem permissão para marcar separação" className={BOTAO_DO_TOPO}>
             <Printer size={15} aria-hidden="true" /> Imprimir folha de separação
-          </button>
-        )}
-        {pedido.origem === "BLING" && (
-          <button
-            type="button"
-            onClick={alternarEntrega}
-            disabled={Boolean(motivoDaEntrega) || entregando}
-            title={motivoDaEntrega ?? (entrega.acao === "marcar" ? "Grava a entrega de hoje e passa o pedido para “Atendido” no Bling" : "Tira a entrega e devolve o pedido no Bling à situação de antes")}
-            className={BOTAO_DO_TOPO}
-          >
-            {entrega.acao === "marcar" ? <PackageCheck size={15} aria-hidden="true" /> : <Undo2 size={15} aria-hidden="true" />}
-            {entregando ? "Salvando…" : entrega.acao === "marcar" ? "Marcar como entregue" : "Desfazer entrega"}
           </button>
         )}
         <a href={`/api/pedidos/${pedido.id}/pdf`} target="_blank" rel="noopener" title="Abrir o PDF do pedido de venda" className={BOTAO_DO_TOPO}>
