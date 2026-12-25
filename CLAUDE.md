@@ -752,6 +752,20 @@ Integrada), que **não está no ar** e vai no próximo deploy da `main`. Antes, 
 componentes. Conferido: as 6 respostas de fora, o chat da loja respondendo e os 6 contêineres de pé. A tela não foi vista na VPS
 (pede login); foi conferida no PC com lotes de teste (apagados depois).
 
+**Deploy 25.12.2026.209 (commit `f472b98e`, a `main`, 25/12/2026):** "subir para VPS" do dono; 374 s. Levou os 11 commits de
+Vendas que estavam só no PC (venda sem rascunho, venda do Bling editável ao abrir, cartões Frete e Nota fiscal, anexos, PDF e
+link público do pedido de venda, filas de nota e etiqueta, Excluir venda, chave Pago, Salvar e Confirmar sem janela, IE no PDF)
+e o fim das Correções da descrição, **juntados** com o Financeiro que já estava no ar (207): a `main` do PC e a do GitHub tinham
+divergido (11 × 45 commits) e o merge `f472b98e` ficou com o desenho novo da venda; as contas a receber da venda viraram o quadro
+`ContasDaVenda` na aba Geral (a aba Pagamento não existe mais) e os `data-tour` do passo a passo foram recolocados (passo a passo
+da nova venda sem "Salva sozinha" nem "Excluir rascunho"). Seis migrations (`20261224_frete_gratis` a `20261224f_venda_paga`),
+aplicadas DEPOIS das `20261225*` sem reclamação de ordem. Antes, no PC: lint limpo e `teste:rascunhos`, `pedidos`, `propostas`,
+`financeiro`, `pagali`, `conferencia`, `mcp`, `acessos` e `navegacao` ok; tela conferida a 1366 px (lista, Venda 36900, venda nova
+com o "?"). Conferido na VPS: as 6 respostas de fora, o chat da loja e os 6 contêineres. **As menções a "SEM deploy" da linha
+Pedidos de 23 a 25/12/2026 estão obsoletas.** **Não vistos:** o quadro Contas a receber dentro de uma venda (o PC não tem venda
+com conta), a tela na VPS (pede login) e, como antes, o Salvar e o Confirmar diretos clicados de verdade. `ENVIALI_ETIQUETA`
+segue fora do `.env`; a Inscrição estadual está vazia em Configurações › Empresa.
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
