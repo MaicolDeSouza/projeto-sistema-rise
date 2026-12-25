@@ -12,8 +12,7 @@ import AbaAnexos from "@/components/pedidos/AbaAnexos";
 import AbasDoFimDaVenda from "@/components/pedidos/AbasDoFimDaVenda";
 import AnexosDaVenda from "@/components/pedidos/AnexosDaVenda";
 import CartaoNotaFiscal from "@/components/pedidos/CartaoNotaFiscal";
-import { CampoDoVendedor, VendedorDaVenda } from "@/components/pedidos/ExtrasDaVenda";
-import ObservacoesDaVenda from "@/components/pedidos/ObservacoesDaVenda";
+import { CampoDoVendedor } from "@/components/pedidos/ExtrasDaVenda";
 import StatusDoEnvio from "@/components/pedidos/StatusDoEnvio";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { moeda } from "@/components/pedidos/formato";
@@ -75,6 +74,7 @@ function formularioDo(rascunho) {
     observacoesInternas: rascunho.observacoesInternas ?? "",
     garantia: rascunho.garantia ?? "",
     vendedor: rascunho.vendedor ?? "",
+    pago: Boolean(rascunho.pago),
   };
 }
 
@@ -445,14 +445,6 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               aoVincular={null}
               aoTrocar={bloqueado ? null : () => setTrocandoCliente(true)}
               semCliente="Venda sem cliente."
-              // Na venda que ja existe o vendedor e salvo na hora (so no Rise); na venda nova vai com o Confirmar.
-              vendedor={
-                venda ? (
-                  <VendedorDaVenda pedidoId={venda.pedido.id} vendedor={venda.pedido.vendedor} podeEditar={Boolean(venda.pode?.editar)} />
-                ) : (
-                  <CampoDoVendedor valor={formulario.vendedor} desabilitado={bloqueado} aoMudar={(vendedor) => mudar({ vendedor: vendedor.slice(0, 120) })} />
-                )
-              }
             />
           )}
           <ItensDoRascunho numero={numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
@@ -495,6 +487,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             semCondicao={edicao ? "Manter a do Bling" : "Sem condição da lista"}
             semForma={edicao ? "Manter a do Bling" : "Não informada"}
             lancarContas
+            pago={{ ligado: formulario.pago, editar: !bloqueado, aoMudar: (pago) => mudar({ pago }) }}
             ajuda={
               edicao
                 ? "Sem forma, sem condição, sem entrada e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo algum deles, elas são refeitas como a lista abaixo."
@@ -537,11 +530,10 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           {/* Nota fiscal em cartao proprio (desenho aprovado pelo dono em 24/12/2026): em cima o que vai na nota (a OC e a
               proposta de origem escrevem a sua linha nas observacoes dela) e os e-mails; embaixo o Status da nota. */}
           <CartaoNotaFiscal
-            className="lg:col-span-2"
             pedido={venda?.pedido ?? null}
             pode={venda?.pode ?? {}}
             campos={
-              <div className="grid gap-3 lg:grid-cols-2">
+              <div className="grid gap-3">
                 <div>
                   <label htmlFor="oc-do-cliente" className={ROTULO}>
                     OC do cliente
@@ -568,7 +560,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                     </div>
                   </div>
                 ) : null}
-                <label className="lg:col-span-2">
+                <label>
                   <span className={ROTULO}>Observações da nota fiscal</span>
                   <textarea rows={3} maxLength={2000} {...campo("observacoesNf")} className={CAMPO} />
                 </label>
@@ -582,15 +574,13 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             quantosAnexos={venda ? (venda.pedido.anexos?.length ?? 0) + (venda.pedido.proposta?.anexos?.length ?? 0) : (rascunho.anexos ?? []).length}
             observacoes={
               venda ? (
-                <div className="space-y-3">
-                  <ObservacoesDaVenda pedidoId={venda.pedido.id} doCliente={venda.pedido.observacaoDoCliente} doRise={venda.pedido.observacoes} podeEditar={Boolean(venda.pode?.editar)} />
-                  <div className="border-t border-borda pt-3">
-                    <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
-                      Observações internas do pedido no Bling <span className="font-normal">· vão no Salvar</span>
-                    </label>
-                    <textarea id="observacoes-internas-da-venda" rows={2} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
-                  </div>
-                </div>
+                // So a caixa do pedido (pedido do dono em 24/12/2026: o "Recado para quem separa" nao existe mais).
+                <>
+                  <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
+                    Observações internas <span className="font-normal">· ficam no pedido no Bling, só para a loja; vão no Salvar</span>
+                  </label>
+                  <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+                </>
               ) : (
                 <>
                   <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
@@ -636,6 +626,13 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           propostas", com o Gerar PDF e, por ultimo, os tres pontinhos). Link, WhatsApp e PDF so existem depois de
           confirmar. Na venda editada na propria tela a barra e a da venda; aqui entram so o Salvar e o Descartar, e so
           depois de alguma mudanca. */}
+      {/* O Vendedor no canto direito do topo (pedido do dono em 24/12/2026). Na venda que ja existe quem o desenha e a
+          propria venda (salva na hora, so no Rise); aqui, na venda nova, ele vai com o Confirmar. */}
+      {!venda && (
+        <NoTopo onde="fim">
+          <CampoDoVendedor emLinha valor={formulario.vendedor} desabilitado={bloqueado} aoMudar={(vendedor) => mudar({ vendedor: vendedor.slice(0, 120) })} />
+        </NoTopo>
+      )}
       {naVenda ? (
         <NoTopo onde="principal">
           {estado === "erro" && (

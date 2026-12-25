@@ -101,12 +101,16 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
   return (
     <div className={FUNDO} {...propsDoFundo(enviando ? nada : aoFechar)}>
       <div role="dialog" aria-modal="true" aria-labelledby="titulo-confirmar-venda" className={`${JANELA} max-w-xl`}>
-        <Cabecalho id="titulo-confirmar-venda" titulo={edicao ? `Salvar a Venda ${conferencia?.resumo?.venda ?? ""} no Bling` : "Confirmar a venda"} aoFechar={enviando ? nada : aoFechar} />
+        <Cabecalho id="titulo-confirmar-venda" titulo={edicao ? `Salvar a Venda ${conferencia?.resumo?.venda ?? ""}${conferencia?.soNoRise ? "" : " no Bling"}` : "Confirmar a venda"} aoFechar={enviando ? nada : aoFechar} />
         <div className="space-y-3 overflow-y-auto px-5 py-4 text-sm">
           {!conferencia && !erro && <p className="text-suave">Conferindo…</p>}
           {conferencia && (
             <>
-              {edicao ? (
+              {edicao && conferencia.soNoRise ? (
+                <p>
+                  Esta alteração fica <strong>só no Rise</strong> (observação e prazo dos itens, garantia); o pedido no Bling não muda.
+                </p>
+              ) : edicao ? (
                 <p>
                   Altera o pedido de venda no <strong>Bling</strong> de <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>: ele fica com os itens abaixo.{" "}
                   {conferencia.resumo.pagamento === "novo" ? "As parcelas são refeitas pelo pagamento escolhido." : "As parcelas do Bling são mantidas, ajustadas ao total."} Dá para desfazer depois.
@@ -114,6 +118,11 @@ export function JanelaConfirmarVenda({ numero, antesDeAbrir, aoConfirmar, aoFech
               ) : (
                 <p>
                   Cria o pedido de venda no <strong>Bling</strong> para <strong>{conferencia.resumo.cliente ?? "(sem cliente)"}</strong>. Depois disso a venda aparece em Vendas.
+                </p>
+              )}
+              {edicao && conferencia.resumo.pago && (
+                <p>
+                  {conferencia.resumo.pago === "marca" ? "O pedido passa para “Em andamento” no Bling e a venda aparece como Paga." : "O pedido volta para “Em aberto” no Bling e a venda volta a Aguardando pagamento."}
                 </p>
               )}
               <ListaDeItens itens={conferencia.resumo.itens} />

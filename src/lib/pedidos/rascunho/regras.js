@@ -150,6 +150,7 @@ export function validarRascunho(entrada = {}) {
       observacoesInternas: texto(entrada.observacoesInternas, 2000),
       garantia: texto(entrada.garantia, 120),
       vendedor: texto(entrada.vendedor, 120),
+      pago: entrada.pago === true,
     },
   };
 }

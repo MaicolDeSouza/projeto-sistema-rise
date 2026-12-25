@@ -2,11 +2,12 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, FileText, FileX2, Printer, ScanBarcode, Tag, Trash2, X } from "lucide-react";
+import { CircleDollarSign, Copy, FileText, FileX2, Printer, ScanBarcode, Tag, Trash2, X } from "lucide-react";
 
 import { desfazerFolhaAcao, imprimirFolhaAcao } from "@/app/pedidos/acoes";
 import { clonarVendaAcao } from "@/app/pedidos/rascunhos/acoes";
 import { motivoParaNaoExcluir } from "@/lib/pedidos/excluirRegras";
+import { acaoDePagamento } from "@/lib/pedidos/pagoRegras";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 
 import FiltrosDePedidos from "./FiltrosDePedidos";
@@ -14,7 +15,7 @@ import { estadoDaNota } from "./IconesDaVenda";
 import JanelaConferencia from "./JanelaConferencia";
 import JanelaEmitirEtiquetas from "./JanelaEmitirEtiquetas";
 import JanelaEmitirNotas from "./JanelaEmitirNotas";
-import { JanelaCancelarNota, JanelaExcluirVenda } from "./JanelasDaLinha";
+import { JanelaCancelarNota, JanelaExcluirVenda, JanelaMarcarPago } from "./JanelasDaLinha";
 import MenuDaVenda from "./MenuDaVenda";
 import TabelaPedidosDeVenda from "./TabelaPedidosDeVenda";
 
@@ -160,6 +161,15 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
       { rotulo: "Emitir etiqueta de envio", icone: Tag, aoClicar: () => setJanela({ tipo: "etiquetas", ids: [linha.id] }), motivo: pode.etiqueta ? null : "Sem permissão para comprar etiqueta" },
       { rotulo: "Clonar venda", icone: Copy, aoClicar: () => clonar(linha.id), motivo: pode.editar ? null : "Sem permissão para editar vendas", dica: "Copia o cliente e os itens para uma venda nova; esta não muda" },
     ];
+    // "Marcar como pago" (24/12/2026): so a venda do Bling; ja paga, o item vira o "Desmarcar pago" (o desfazer dele).
+    const pagamento = acaoDePagamento(linha);
+    itens.push({
+      rotulo: pagamento.acao === "desmarcar" ? "Desmarcar pago" : "Marcar como pago",
+      icone: CircleDollarSign,
+      aoClicar: () => setJanela({ tipo: "pago", linha, pago: pagamento.acao === "marcar" }),
+      motivo: !pode.editar ? "Sem permissão para editar vendas" : pagamento.motivo,
+      dica: "Muda a situação do pedido no Bling",
+    });
     // "Cancelar NF" so existe na venda com nota autorizada.
     if (nota === "lancada")
       itens.push({
@@ -185,6 +195,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
       {janela?.tipo === "notas" && <JanelaEmitirNotas ids={janela.ids} aoFechar={fecharJanela} />}
       {janela?.tipo === "etiquetas" && <JanelaEmitirEtiquetas ids={janela.ids} aoFechar={fecharJanela} />}
       {janela?.tipo === "cancelarNota" && <JanelaCancelarNota linha={janela.linha} aoFechar={() => setJanela(null)} />}
+      {janela?.tipo === "pago" && <JanelaMarcarPago linha={janela.linha} pago={janela.pago} aoFechar={() => setJanela(null)} aoMarcar={fecharJanela} />}
       {janela?.tipo === "excluir" && <JanelaExcluirVenda linha={janela.linha} aoFechar={() => setJanela(null)} aoExcluir={fecharJanela} />}
 
       {aviso && (

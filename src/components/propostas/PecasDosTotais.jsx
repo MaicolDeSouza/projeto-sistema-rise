@@ -33,6 +33,25 @@ export function RealOuPercentual({ tipo, aoMudar, editar = true, rotulo, classNa
 }
 
 /**
+ * O simbolo fixo dentro do campo (pedido do dono em 24/12/2026: "se eu marcar porcentagem deve mostrar % no final do
+ * valor"): "R$" na frente quando o botao esta em R$, "%" no fim quando esta em %. O campo de dentro leva a classe de
+ * `espacoDoSimbolo(tipo)`, para o numero nao ficar embaixo do simbolo.
+ */
+export function ComSimbolo({ tipo, className = "", children }) {
+  const reais = tipo === "VALOR";
+  return (
+    <span className={`relative block ${className}`}>
+      {children}
+      <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 flex items-center text-xs text-suave ${reais ? "left-2" : "right-2"}`}>
+        {reais ? "R$" : "%"}
+      </span>
+    </span>
+  );
+}
+
+export const espacoDoSimbolo = (tipo) => (tipo === "VALOR" ? "pl-7" : "pr-6");
+
+/**
  * O lado esquerdo do cartao Totais. `linhas` = [[rotulo, texto]] da faixa (Subtotal, Desconto, Frete); `children` = o que
  * a tela quiser mostrar abaixo da faixa (prazo e lucro da proposta).
  */
@@ -45,18 +64,20 @@ export function QuadroDosTotais({ tipo, valor, aoMudarTipo, aoMudarValor, aoSair
         </label>
         <span className="flex items-center gap-1.5">
           <RealOuPercentual tipo={tipo} aoMudar={aoMudarTipo} editar={editar} rotulo="Desconto geral em" />
-          <input
-            id={idDoCampo}
-            inputMode="decimal"
-            value={valor}
-            disabled={!editar}
-            placeholder={tipo === "PERCENTUAL" ? "0" : "0,00"}
-            aria-invalid={Boolean(erro)}
-            title={erro ?? undefined}
-            onChange={(evento) => aoMudarValor(evento.target.value.replace(/[^\d.,]/g, "").slice(0, 12))}
-            onBlur={aoSair}
-            className={`${CAMPO} w-24 text-right tabular-nums ${erro ? "border-rose-400" : ""}`}
-          />
+          <ComSimbolo tipo={tipo} className="w-28">
+            <input
+              id={idDoCampo}
+              inputMode="decimal"
+              value={valor}
+              disabled={!editar}
+              placeholder={tipo === "PERCENTUAL" ? "0" : "0,00"}
+              aria-invalid={Boolean(erro)}
+              title={erro ?? undefined}
+              onChange={(evento) => aoMudarValor(evento.target.value.replace(/[^\d.,]/g, "").slice(0, 12))}
+              onBlur={aoSair}
+              className={`${CAMPO} ${espacoDoSimbolo(tipo)} text-right tabular-nums ${erro ? "border-rose-400" : ""}`}
+            />
+          </ComSimbolo>
         </span>
       </div>
       {erro && <p className="text-right text-xs text-rose-600">{erro}</p>}

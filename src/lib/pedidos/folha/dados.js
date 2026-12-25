@@ -129,11 +129,13 @@ export function prazoDaFolha(despacharAte, agora = new Date()) {
   return { texto: `enviar até ${limite.toLocaleDateString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit" })}`, atrasado: false };
 }
 
-/** As observacoes do bloco: a do cliente primeiro (marcada "Cliente:"), depois a do Rise. Vazia nao entra. */
-export function observacoesDaFolha({ observacaoDoCliente = null, observacoes = null } = {}) {
+/**
+ * As observacoes do bloco: so a do cliente (marcada "Cliente:"). A do Rise saiu da folha em 24/12/2026 (pedido do dono:
+ * o "recado para quem separa" nao existe mais; ela virou a observacao interna da venda). Vazia nao entra.
+ */
+export function observacoesDaFolha({ observacaoDoCliente = null } = {}) {
   const doCliente = texto(observacaoDoCliente);
-  const doRise = texto(observacoes);
-  return [doCliente ? `Cliente: ${doCliente}` : null, doRise].filter(Boolean);
+  return doCliente ? [`Cliente: ${doCliente}`] : [];
 }
 
 /**

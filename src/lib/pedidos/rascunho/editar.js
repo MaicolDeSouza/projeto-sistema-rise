@@ -9,10 +9,14 @@ import { diferencaDasParcelasManuais } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { extrasQueFicam } from "@/lib/pedidos/extras";
+import { trocarSituacaoDePagamento } from "@/lib/pedidos/pago";
+import { situacaoEPaga } from "@/lib/pedidos/pagoRegras";
 import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
 import {
   assinaturaDoPedido,
+  blingDisseIdentico,
   comOsDadosDoRise,
+  edicaoMudaOBling,
   corpoDaEdicao,
   corpoParaDesfazer,
   impedimentosDeEditar,
@@ -183,13 +187,25 @@ export async function vendaEditavelParaATela(pedido, { bling = clienteBling(), d
  * O contato que vai no PUT: o do pedido enquanto o cliente do rascunho for o de quando a edicao abriu (o cliente da venda
  * no Rise, ou o do Rise ligado aquele contato); trocado, o cliente novo vai ao Bling como no Confirmar venda.
  */
+/** O cliente da edicao ainda e o do pedido no Bling? (sem cliente escolhido conta como o do pedido.) */
+async function clienteContinua(rascunho, original, clienteDaVenda, db) {
+  const doPedido = Number(original?.contato?.id) || null;
+  if (!rascunho.clienteId) return true;
+  if (!doPedido) return false;
+  if (rascunho.clienteId === clienteDaVenda) return true;
+  const ligado = await db.cliente.findFirst({ where: { blingContatoId: String(doPedido) }, select: { id: true } });
+  return rascunho.clienteId === ligado?.id;
+}
+
+/** A alteracao so mexe no que fica no Rise (observacao e prazo do item, garantia)? Entao o Bling nem e chamado. */
+async function soMudaORise(rascunho, original, clienteDaVenda, db) {
+  return !edicaoMudaOBling(original, rascunho) && (await clienteContinua(rascunho, original, clienteDaVenda, db));
+}
+
 async function contatoDaEdicao(rascunho, original, clienteDaVenda, { bling, db }) {
   const doPedido = Number(original?.contato?.id) || null;
   if (!rascunho.clienteId) return { ok: true, contatoId: doPedido };
-  if (doPedido) {
-    const ligado = await db.cliente.findFirst({ where: { blingContatoId: String(doPedido) }, select: { id: true } });
-    if (rascunho.clienteId === clienteDaVenda || rascunho.clienteId === ligado?.id) return { ok: true, contatoId: doPedido };
-  }
+  if (await clienteContinua(rascunho, original, clienteDaVenda, db)) return { ok: true, contatoId: doPedido };
   const enviado = await enviarClienteAoBling(rascunho.clienteId, { bling, db, exigirEscrita: () => {} });
   return enviado.ok ? { ok: true, contatoId: enviado.blingContatoId } : enviado;
 }
@@ -213,6 +229,8 @@ export async function conferirEdicao(numero, { db = prisma } = {}) {
     ok: true,
     impedimentos: rascunho.aberto ? [...(venda ? impedimentosDeEditar(venda) : []), ...impedimentosDeSalvarEdicao(rascunho, original, produtosNoBling)] : [],
     jaSalva: rascunho.edicao.salva,
+    // So o que fica no Rise mudou: a janela avisa que o pedido no Bling nao muda (24/12/2026).
+    soNoRise: rascunho.aberto && Boolean(rascunho.pago) === situacaoEPaga(original?.situacao?.id) ? await soMudaORise(rascunho, original, venda?.clienteId ?? null, db) : false,
     resumo: {
       venda: rascunho.edicao.venda,
       cliente: rascunho.cliente?.nome ?? original.contato?.nome ?? null,
@@ -220,6 +238,8 @@ export async function conferirEdicao(numero, { db = prisma } = {}) {
       total: totalDaEdicao(original, rascunho),
       totalAntes: Number(original.total) || 0,
       pagamento: pagamentoFoiEscolhido(rascunho) ? "novo" : "mantido",
+      // A chave "Pago" mudou: a janela diz para que situacao o pedido vai no Bling.
+      pago: Boolean(rascunho.pago) !== situacaoEPaga(original?.situacao?.id) ? (rascunho.pago ? "marca" : "desmarca") : null,
     },
   };
 }
@@ -247,6 +267,25 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
     return { ok: false, erro };
   };
 
+  // Guarda no Rise o que so ele tem (prazo, observacao do item, garantia) e fecha o registro como salvo.
+  const fecharNoRise = async () => {
+    await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { blingPedidoId: rascunho.edicao.blingId, pedidoId: rascunho.edicao.pedidoId, confirmandoEm: agora } });
+    // Prazo, observacao do item e garantia desta alteracao passam a valer: o que a venda guardava de uma edicao feita na
+    // propria tela (`extrasDoRise`) ja veio no formulario e sai, senao passaria na frente do que acabou de ser salvo.
+    // O vendedor e os e-mails da nota (24/12/2026) nao passam pelo formulario: continuam na venda.
+    const antes = await db.pedidoDeVenda.findUnique({ where: { id: rascunho.edicao.pedidoId }, select: { extrasDoRise: true } }).catch(() => null);
+    await db.pedidoDeVenda.updateMany({ where: { id: rascunho.edicao.pedidoId }, data: { extrasDoRise: extrasQueFicam(antes?.extrasDoRise) ?? Prisma.DbNull } }).catch(() => null);
+  };
+
+  // So mudou o que fica no Rise (24/12/2026): grava aqui e nao chama o Bling, que recusaria o pedido "identico".
+  // A chave "Pago" (24/12/2026) muda a SITUACAO do pedido, por um PATCH proprio, depois do PUT (ou sozinho).
+  const soRise = await soMudaORise(rascunho, original, venda?.clienteId ?? null, db);
+  const mudouPago = Boolean(rascunho.pago) !== situacaoEPaga(original?.situacao?.id);
+  if (soRise && !mudouPago) {
+    await fecharNoRise();
+    return { ok: true, pedidoId: rascunho.edicao.pedidoId, total: totalDaEdicao(original, rascunho), soNoRise: true };
+  }
+
   try {
     const codigos = new Set([...rascunho.itens.map((item) => item.sku), ...(original.itens ?? []).map((item) => item.codigo)].filter(Boolean));
     for (const codigo of codigos) (exigirEscrita ?? ((c) => bling.exigirEscrita(c)))(codigo);
@@ -262,6 +301,8 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
     return recusar("A venda mudou no Bling depois que esta edição começou. Descarte a edição e clique em Editar venda de novo.");
   }
 
+  // O PUT do pedido; nulo = entrou (ou o Bling ja estava igual). Pulado quando so a chave "Pago" mudou.
+  const enviarOPedido = async () => {
   const contato = await contatoDaEdicao(rascunho, original, venda?.clienteId ?? null, { bling, db });
   if (!contato.ok) return recusar(contato.erro);
   if (!contato.contatoId) return recusar("Escolha o cliente.");
@@ -286,19 +327,29 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
   } catch (erro) {
     return { ok: false, erro: `Falha ao salvar no Bling: ${erro?.message ?? erro}. A alteração pode ter entrado: confira a venda no Bling antes de tentar de novo.` };
   }
-  if (!resposta?.ok) {
+  // "Informacoes identicas a ultima venda salva": o pedido no Bling ja esta como a tela quer. Conta como salvo, e a parte
+  // do Rise e gravada do mesmo jeito (antes o erro derrubava tudo).
+  const identico = !resposta?.ok && blingDisseIdentico(resposta, detalheDoBling(resposta));
+  if (!resposta?.ok && !identico) {
     if ((resposta?.status ?? 0) < 500) await soltar();
     const detalhe = detalheDoBling(resposta);
     return { ok: false, erro: `O Bling recusou a alteração (HTTP ${resposta?.status ?? "?"}${detalhe ? `: ${detalhe}` : ""}).` };
   }
-  await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { blingPedidoId: rascunho.edicao.blingId, pedidoId: rascunho.edicao.pedidoId, confirmandoEm: agora } });
-  // Prazo, observacao do item e garantia desta alteracao passam a valer: o que a venda guardava de uma edicao feita na
-  // propria tela (`extrasDoRise`) ja veio no formulario e sai, senao passaria na frente do que acabou de ser salvo.
-  // O vendedor e os e-mails da nota (24/12/2026) nao passam pelo formulario: continuam na venda.
-  const antes = await db.pedidoDeVenda.findUnique({ where: { id: rascunho.edicao.pedidoId }, select: { extrasDoRise: true } }).catch(() => null);
-  await db.pedidoDeVenda.updateMany({ where: { id: rascunho.edicao.pedidoId }, data: { extrasDoRise: extrasQueFicam(antes?.extrasDoRise) ?? Prisma.DbNull } }).catch(() => null);
+  return null;
+  };
+  const falha = soRise ? null : await enviarOPedido();
+  if (falha) return falha;
+
+  let avisoDoPago = null;
+  if (mudouPago) {
+    const trocada = await trocarSituacaoDePagamento(bling, rascunho.edicao.blingId, Boolean(rascunho.pago));
+    if (!trocada.ok && soRise) return trocada.semResposta ? { ok: false, erro: trocada.erro } : recusar(trocada.erro);
+    if (!trocada.ok) avisoDoPago = `As outras mudanças foram salvas no Bling, mas a situação do pedido não mudou. ${trocada.erro}`;
+  }
+  await fecharNoRise();
   await relerAVenda(rascunho.edicao.blingId, { bling, agora });
-  return { ok: true, pedidoId: rascunho.edicao.pedidoId, total };
+  if (avisoDoPago) return { ok: false, erro: avisoDoPago };
+  return { ok: true, pedidoId: rascunho.edicao.pedidoId, total: totalDaEdicao(original, rascunho) };
 }
 
 /**
@@ -339,10 +390,16 @@ export async function desfazerEdicao(numero, { bling = clienteBling(), db = pris
   } catch (erro) {
     return { ok: false, erro: `Falha ao desfazer no Bling: ${erro?.message ?? erro}. Confira a venda no Bling.` };
   }
-  if (!resposta?.ok) {
+  // A alteracao que so mexeu no Rise deixou o pedido do Bling igual: o "identico" dele conta como desfeito.
+  if (!resposta?.ok && !blingDisseIdentico(resposta, detalheDoBling(resposta))) {
     const detalhe = detalheDoBling(resposta);
     const erro = `O Bling recusou o desfazer (HTTP ${resposta?.status ?? "?"}${detalhe ? `: ${detalhe}` : ""}).`;
     return (resposta?.status ?? 0) < 500 ? recusar(erro) : { ok: false, erro };
+  }
+  // A alteracao trocou a chave "Pago": a situacao do pedido volta a de antes (24/12/2026). Falha aqui so e registrada.
+  if (situacaoEPaga(agoraNoBling.pedido?.situacao?.id) !== situacaoEPaga(original?.situacao?.id)) {
+    const voltou = await trocarSituacaoDePagamento(bling, rascunho.edicao.blingId, situacaoEPaga(original?.situacao?.id));
+    if (!voltou.ok) console.error(`[edição de venda] desfazer do pedido ${rascunho.edicao.blingId}: a situação não voltou:`, voltou.erro);
   }
   await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId };

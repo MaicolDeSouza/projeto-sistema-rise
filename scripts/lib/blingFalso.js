@@ -532,6 +532,19 @@ export function criarBlingFalso(opcoes = {}) {
         return pedido ? resposta(200, { data: copia(pedido) }) : naoEncontrado();
       },
     ],
+    // PATCH da situacao do pedido de venda (chave "Pago", 24/12/2026). Medido no Bling real com o ZZ-TESTE-BLING: 204
+    // sem corpo; repetir a mesma situacao devolve 400 "A venda possui a mesma situação".
+    [
+      "PATCH",
+      /^\/pedidos\/vendas\/(\d+)\/situacoes\/(\d+)$/,
+      ([, id, situacao]) => {
+        const pedido = pedidosDeVenda.get(Number(id));
+        if (!pedido) return naoEncontrado();
+        if (Number(pedido.situacao?.id) === Number(situacao)) return resposta(400, { error: { type: "VALIDATION_ERROR", message: "Não foi possível alterar a situação da venda", fields: [{ code: 50, msg: "A venda possui a mesma situação" }] } });
+        pedido.situacao = { id: Number(situacao), valor: Number(situacao) === 15 ? 3 : 0 };
+        return resposta(204, null);
+      },
+    ],
     // DELETE do pedido de venda ("Excluir venda", 24/12/2026). NUNCA medido no Bling real: o falso responde 204 sem
     // corpo, como os outros DELETE medidos, e 404 para o que nao existe.
     [

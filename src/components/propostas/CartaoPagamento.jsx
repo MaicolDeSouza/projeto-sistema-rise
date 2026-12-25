@@ -18,6 +18,7 @@ import {
 } from "@/lib/propostas/regras";
 import { campo, Rotulo } from "./CartaoCliente";
 import { doTexto, moeda, paraTexto, soDecimal, soDigitos } from "./formato";
+import { ComSimbolo, espacoDoSimbolo } from "./PecasDosTotais";
 
 /** O valor que a opcao "Personalizado" tem no seletor de condicao (nunca e gravado: grava-se `parcelasManuais`). */
 const PERSONALIZADO = "__personalizado";
@@ -59,6 +60,7 @@ export default function CartaoPagamento({
   semCondicao = "Sem condição da lista",
   semForma = "—",
   lancarContas = false,
+  pago = null,
   children = null,
 }) {
   const hoje = hojeEmSaoPaulo();
@@ -178,16 +180,18 @@ export default function CartaoPagamento({
               </span>
             </div>
             <span className="flex items-center gap-2">
-              <input
-                inputMode="decimal"
-                value={emReais ? formulario.entradaValor : formulario.entradaPercentual}
-                disabled={!editar}
-                aria-label={emReais ? "Entrada em R$" : "Entrada em %"}
-                placeholder={emReais ? "0,00" : "0"}
-                aria-invalid={Boolean(erros.entradaPercentual)}
-                onChange={(e) => aoMudar(emReais ? "entradaValor" : "entradaPercentual", soDecimal(e.target.value))}
-                className={`${campo} tabular-nums`}
-              />
+              <ComSimbolo tipo={emReais ? "VALOR" : "PERCENTUAL"} className="min-w-0 flex-1">
+                <input
+                  inputMode="decimal"
+                  value={emReais ? formulario.entradaValor : formulario.entradaPercentual}
+                  disabled={!editar}
+                  aria-label={emReais ? "Entrada em R$" : "Entrada em %"}
+                  placeholder={emReais ? "0,00" : "0"}
+                  aria-invalid={Boolean(erros.entradaPercentual)}
+                  onChange={(e) => aoMudar(emReais ? "entradaValor" : "entradaPercentual", soDecimal(e.target.value))}
+                  className={`${campo} ${espacoDoSimbolo(emReais ? "VALOR" : "PERCENTUAL")} tabular-nums`}
+                />
+              </ComSimbolo>
               {valores && valores.entrada > 0 && (
                 <span className="shrink-0 text-sm text-suave tabular-nums" title={emReais ? "A entrada em % do total" : "Valor da entrada"}>
                   ({emReais ? `${String(Math.round((valores.entrada / total) * 1000) / 10).replace(".", ",")}%` : moeda.format(valores.entrada)})
@@ -264,12 +268,35 @@ export default function CartaoPagamento({
       {/* So na venda (pedido do dono em 24/12/2026): a chave que vai lancar uma conta a receber por parcela no Confirmar
           venda. O Financeiro > Contas a receber ainda nao existe, entao ela nasce apagada e desligada, com o motivo;
           quando o modulo chegar, ligada nao mostra frase, so o link "Contas a receber". */}
-      {lancarContas && (
-        <div className="mt-3 flex items-center gap-2 border-t border-borda pt-3 text-sm" title="Disponível com o Financeiro › Contas a receber">
-          <button type="button" role="switch" aria-checked={false} aria-label="Lançar contas a receber" disabled className="relative h-6 w-11 shrink-0 cursor-not-allowed rounded-full bg-slate-300 opacity-50">
-            <span className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm" />
-          </button>
-          <span className="text-suave">Lançar contas a receber</span>
+      {/* A chave "Pago" (pedido do dono em 24/12/2026), na mesma linha: `pago` = { ligado, aoMudar, editar }. Ligada, o
+          Salvar (ou o Confirmar venda) passa o pedido para "Em andamento" no Bling e o Rise mostra "Pago"; desligada,
+          volta para "Em aberto". As duas chaves nao ficam ligadas juntas: com a conta lancada o status vira das baixas. */}
+      {(lancarContas || pago) && (
+        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-borda pt-3 text-sm">
+          {pago && (
+            <span className="flex items-center gap-2" title={pago.editar ? "Ligada, o pedido vai para “Em andamento” no Bling e a venda aparece como Paga; vale no Salvar" : undefined}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={Boolean(pago.ligado)}
+                aria-label="Pago"
+                disabled={!pago.editar}
+                onClick={() => pago.aoMudar(!pago.ligado)}
+                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${pago.ligado ? "bg-emerald-600" : "bg-slate-300"}`}
+              >
+                <span className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${pago.ligado ? "translate-x-5" : ""}`} />
+              </button>
+              <span className={pago.ligado ? "font-medium text-emerald-700" : ""}>Pago</span>
+            </span>
+          )}
+          {lancarContas && (
+            <span className="flex items-center gap-2" title="Disponível com o Financeiro › Contas a receber">
+              <button type="button" role="switch" aria-checked={false} aria-label="Lançar contas a receber" disabled className="relative h-6 w-11 shrink-0 cursor-not-allowed rounded-full bg-slate-300 opacity-50">
+                <span className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm" />
+              </button>
+              <span className="text-suave">Lançar contas a receber</span>
+            </span>
+          )}
         </div>
       )}
 

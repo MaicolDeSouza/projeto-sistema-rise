@@ -10,7 +10,9 @@ const AVISAR_A_PARTIR_DE = 400;
 
 /**
  * As observacoes da venda na aba Dados do cliente (05/12/2026): a do cliente (o que ele escreveu ao comprar na Loja
- * Integrada), so para ler, e a do Rise, que quem edita Vendas escreve. As duas saem na folha de separacao. Salvar
+ * Integrada), so para ler, e a do Rise, que quem edita Vendas escreve. Desde 24/12/2026 (pedido do dono: "esse campo
+ * nao existe mais") a do Rise nao e mais o "recado para quem separa": e a observacao interna da venda que nao se edita
+ * (ML, LI, Bling com nota), fica so no Rise e NAO sai na folha de separacao; a do cliente continua saindo. Salvar
  * devolve o texto de antes, e o Desfazer o regrava. Quem nao edita le o texto; sem nenhuma, nao desenha nada.
  */
 export default function ObservacoesDaVenda({ pedidoId, doCliente = null, doRise = null, podeEditar = false }) {
@@ -73,7 +75,7 @@ export default function ObservacoesDaVenda({ pedidoId, doCliente = null, doRise 
         rows={2}
         maxLength={MAXIMO}
         aria-label="Observações da venda"
-        placeholder="Recado para quem separa"
+        placeholder="Observações internas"
         className="block w-full resize-y rounded-md border border-borda bg-superficie px-3 py-2 text-sm transition-[border-color,box-shadow] duration-150 outline-none placeholder:text-suave focus:border-acento focus:ring-2 focus:ring-acento/20"
       />
       <div className="flex min-h-8 items-center gap-3 text-sm">

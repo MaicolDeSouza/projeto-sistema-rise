@@ -3207,6 +3207,8 @@ model RascunhoDeVenda {
   garantia   String?
   /// Vendedor da venda, como o da proposta (24/12/2026): so no Rise, sai no PDF e no link publico.
   vendedor   String?
+  /// Chave "Pago" do cartao Pagamento (24/12/2026): ligada, o pedido vai para "Em andamento" no Bling e o Rise mostra "Pago".
+  pago       Boolean  @default(false)
   /// Fim dos rascunhos (24/12/2026): a venda nova e a edicao sao registros de TRABALHO, apagados ao sair sem confirmar. Os
   /// que ficaram para tras (aba fechada) saem sozinhos depois de 24 h. Falso = rascunho antigo, que so o dono manda apagar.
   temporario Boolean @default(false)

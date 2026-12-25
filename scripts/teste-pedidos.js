@@ -2007,9 +2007,10 @@ try {
     conferir("prazo inválido não quebra", prazoDaFolha("isto não é data", agora), { texto: "", atrasado: false });
 
     conferir("observação: nenhuma", observacoesDaFolha({}), []);
-    conferir("observação: só a do Rise", observacoesDaFolha({ observacoes: "Frágil" }), ["Frágil"]);
+    // Desde 24/12/2026 (pedido do dono) a observacao interna do Rise nao sai mais na folha: so a do cliente.
+    conferir("observação: a do Rise não sai na folha", observacoesDaFolha({ observacoes: "Frágil" }), []);
     conferir("observação: só a do cliente", observacoesDaFolha({ observacaoDoCliente: "Entregar na portaria." }), ["Cliente: Entregar na portaria."]);
-    conferir("observação: as duas, a do cliente primeiro", observacoesDaFolha({ observacaoDoCliente: "Entregar na portaria.", observacoes: "Frágil" }), ["Cliente: Entregar na portaria.", "Frágil"]);
+    conferir("observação: as duas, só a do cliente sai", observacoesDaFolha({ observacaoDoCliente: "Entregar na portaria.", observacoes: "Frágil" }), ["Cliente: Entregar na portaria."]);
     conferir("observação só de espaços não entra", observacoesDaFolha({ observacaoDoCliente: "   ", observacoes: "\n" }), []);
 
     const endereco = { nome: "Thiago Souza", endereco: "Rua das Flores", numero: "120", complemento: "ap 32", bairro: "Centro", cidade: "Curitiba", uf: "PR", cep: "80010000", referencia: null };
@@ -2025,7 +2026,7 @@ try {
     conferir("folha: total e a hora da impressão", [folha.total, folha.impressaEm.toISOString()], [4, agora.toISOString()]);
     conferir("bloco: barras, data sem hora, destinatário e CEP", [ml.codigoDeBarras, ml.dataDaVenda, ml.destinatario, ml.cep], ["PV311", "05/12/2026", "Thiago Souza", "80010-000"]);
     conferir("endereço numa linha", ml.endereco, "Rua das Flores, 120, ap 32 · Centro · Curitiba/PR");
-    conferir("bloco: canal, envio, prazo, linhas com a falta e observações", [ml.canal, ml.envio, ml.prazo, ml.linhas.map((l) => [l.codigo, l.quantidade, l.falta]), li.observacoes, bling15.observacoes], ["MERCADO_LIVRE", "Levar à agência", { texto: "até hoje 19:30", atrasado: false }, [["900112", 10, 3]], ["Cliente: Entregar na portaria."], ["Frágil"]]);
+    conferir("bloco: canal, envio, prazo, linhas com a falta e observações", [ml.canal, ml.envio, ml.prazo, ml.linhas.map((l) => [l.codigo, l.quantidade, l.falta]), li.observacoes, bling15.observacoes], ["MERCADO_LIVRE", "Levar à agência", { texto: "até hoje 19:30", atrasado: false }, [["900112", 10, 3]], ["Cliente: Entregar na portaria."], []]);
     conferir("bloco do Bling usa o serviço da etiqueta do Rise", [bling8.envio, bling15.envio], ["SEDEX", "Envio não informado"]);
     conferir("mesmo cliente com duas vendas na folha", [bling8.outrasVendasDoCliente, bling15.outrasVendasDoCliente, ml.outrasVendasDoCliente], [[bling15.numeroDaVenda], [bling8.numeroDaVenda], []]);
     const porDocumento = montarFolha([venda("d1", 1, "BLING", "08:00", { documentoDoComprador: "123.456.789-09" }), venda("d2", 2, "MERCADO_LIVRE", "09:00", { documentoDoComprador: "12345678909" }), venda("d3", 3, "MERCADO_LIVRE", "10:00")], produtos, { agora });
@@ -2207,7 +2208,7 @@ try {
     conferir("sem dado.localizacao, nenhum item da linha leva a localização", projetarLinhaDaLista(comLocal, semLocalizacao).itens.map((i) => i.localizacao), [null, null]);
     conferir("com dado.localizacao a lista de itens vai inteira", projetarLinhaDaLista(comLocal, () => true).itens.map((i) => i.localizacao), ["A1", "A1"]);
 
-    // As observacoes do Rise (a caixa da tela da venda), que saem na folha.
+    // As observacoes internas do Rise (a caixa da tela da venda); fora da folha desde 24/12/2026.
     const v = enviada;
     conferir("salva aparado e devolve o anterior", [await bancoF.salvarObservacoes(v.id, "  Frágil  "), (await lerPedidoDeVenda(v.id)).observacoes], [{ ok: true, anterior: null }, "Frágil"]);
     conferir("vazio apaga", [(await bancoF.salvarObservacoes(v.id, "   ")).anterior, (await lerPedidoDeVenda(v.id)).observacoes], ["Frágil", null]);

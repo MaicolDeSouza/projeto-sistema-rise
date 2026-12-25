@@ -8,7 +8,7 @@ import { buscarProdutosDoRascunhoAcao, enviarFotoDoItemAcao } from "@/app/pedido
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { moeda } from "@/components/pedidos/formato";
 import { doTexto, paraTexto, soDecimal, soDigitos } from "@/components/propostas/formato";
-import { RealOuPercentual } from "@/components/propostas/PecasDosTotais";
+import { ComSimbolo, espacoDoSimbolo, RealOuPercentual } from "@/components/propostas/PecasDosTotais";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { totalDoItem } from "@/lib/pedidos/rascunho/regras";
 
@@ -456,7 +456,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                       )}
                       {!bloqueado && !verObs && !emBranco(item) && (
                         <button type="button" onClick={() => setObsAberta(item.chave)} title="Observação deste item: fica só no Rise e sai no PDF e no link" className="mt-1 block text-xs font-medium text-acento hover:underline">
-                          + Adicionar OBS
+                          + Adicionar Observações
                         </button>
                       )}
                     </td>
@@ -504,6 +504,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                     <td className={td}>
                       {/* R$ ou % (pedido do dono em 24/12/2026, como a Entrada do Pagamento): em R$ o valor sai da linha
                           inteira. Trocar o tipo comeca o campo vazio. */}
+                      <ComSimbolo tipo={item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL"}>
                       <input
                         inputMode="decimal"
                         value={item.descontoTipo === "VALOR" ? item.descontoValor : item.descontoPercentual}
@@ -511,8 +512,9 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                         placeholder={item.descontoTipo === "VALOR" ? "0,00" : "0"}
                         onChange={(evento) => mudarItem(item.chave, item.descontoTipo === "VALOR" ? { descontoValor: soDecimal(evento.target.value).slice(0, 12) } : { descontoPercentual: soDecimal(evento.target.value).slice(0, 6) })}
                         aria-label={`Desconto em ${item.descontoTipo === "VALOR" ? "R$" : "%"} de ${nome}`}
-                        className={`${CELULA} tabular-nums`}
+                        className={`${CELULA} ${espacoDoSimbolo(item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL")} tabular-nums`}
                       />
+                      </ComSimbolo>
                       <RealOuPercentual
                         className="mt-1"
                         tipo={item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL"}

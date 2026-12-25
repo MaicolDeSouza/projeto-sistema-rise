@@ -17,7 +17,7 @@ export default function AbasDoFimDaVenda({ observacoes, anexos, quantosAnexos = 
     { id: "garantia", rotulo: "Garantia", conteudo: garantia },
   ];
   return (
-    <section aria-label="Observações internas, anexos e garantia" className="rounded-lg border border-borda bg-superficie lg:col-span-2">
+    <section aria-label="Observações internas, anexos e garantia" className="min-w-0 rounded-lg border border-borda bg-superficie">
       <div role="tablist" aria-label="Observações internas, anexos e garantia" className="flex gap-1 rounded-t-lg border-b border-borda bg-fundo/70 px-2">
         {abas.map((item) => (
           <button

@@ -9,7 +9,10 @@ import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
 import AbaPecas from "./AbaPecas";
 import JanelaVincularCliente from "./JanelaVincularCliente";
+import NoTopo from "@/components/ui/AcoesNoTopo";
+
 import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
+import { VendedorDaVenda } from "./ExtrasDaVenda";
 import { ABA_DO_AVISO, AVISOS_GRAVES, TEXTO_DO_AVISO } from "./textos";
 
 const semErro = () => false;
@@ -111,6 +114,13 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
       </Card>
 
       <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
+
+      {/* O Vendedor no canto direito do topo, numa linha (pedido do dono em 24/12/2026); ate ali ficava no cartao Cliente. */}
+      {(pode.editar || pedido.vendedor) && (
+        <NoTopo onde="fim">
+          <VendedorDaVenda pedidoId={pedido.id} vendedor={pedido.vendedor} podeEditar={Boolean(pode.editar)} emLinha />
+        </NoTopo>
+      )}
 
       {vinculando && <JanelaVincularCliente pedido={pedido} aoFechar={() => setVinculando(false)} />}
     </>

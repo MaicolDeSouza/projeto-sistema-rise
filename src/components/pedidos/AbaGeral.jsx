@@ -11,7 +11,7 @@ import AbaItens, { descontoDaLinha } from "./AbaItens";
 import AbaPagamento from "./AbaPagamento";
 import CartaoDoCliente from "./CartaoDoCliente";
 import CartaoNotaFiscal from "./CartaoNotaFiscal";
-import { GarantiaDaVenda, Travado, VendedorDaVenda } from "./ExtrasDaVenda";
+import { GarantiaDaVenda, Travado } from "./ExtrasDaVenda";
 import FreteDaVenda from "./FreteDaVenda";
 import EditorDoRascunho from "./rascunho/EditorDoRascunho";
 import ObservacoesDaVenda from "./ObservacoesDaVenda";
@@ -118,7 +118,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           />
         </p>
       )}
-      <CartaoDoCliente pedido={pedido} podeVincular={podeVincular} aoVincular={aoVincular} vendedor={podeEditar || pedido.vendedor ? <VendedorDaVenda pedidoId={pedido.id} vendedor={pedido.vendedor} podeEditar={podeEditar} /> : null} />
+      <CartaoDoCliente pedido={pedido} podeVincular={podeVincular} aoVincular={aoVincular} />
       <SecaoDoAnuncio titulo={`Itens (${pedido.itens?.length ?? 0})`} acao={trava ? <Travado motivo={trava.motivo} /> : null}>
         <div className="-m-4">
           <AbaItens pedido={pedido} podeEditarExtras={podeEditar} />
@@ -132,13 +132,15 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} motivoDaTrava={motivoDaTrava} />
         )}
       </div>
+      {/* Nota fiscal e as abas do fim lado a lado, como Pagamento e Frete (pedido do dono em 24/12/2026). */}
+      <div className="grid items-start gap-4 lg:grid-cols-2">
       <CartaoNotaFiscal
         pedido={pedido}
         pode={pode}
         travaDosCampos={temDadosDaNota ? motivoDaTrava : null}
         campos={
           temDadosDaNota ? (
-            <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-3">
+            <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-2">
               <Dado rotulo="OC do cliente">{oc}</Dado>
               {pedido.proposta && <Dado rotulo="Proposta de origem">Proposta {pedido.proposta.numero}</Dado>}
               {pedido.temPrazoPorItem && <Dado rotulo="Prazo de entrega">{prazoGeral(pedido.itens)}</Dado>}
@@ -157,6 +159,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           </div>
         }
       />
+      </div>
     </div>
   );
 }

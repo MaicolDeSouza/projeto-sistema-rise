@@ -121,7 +121,8 @@ export default function AnexosDaVenda({ dono, iniciais = [], podeEditar = true, 
 
   return (
     <>
-      <div className="grid gap-3 lg:grid-cols-3">
+      {/* Um grupo por linha: o cartao das abas tem meia largura (24/12/2026) e tres lado a lado cortariam os titulos. */}
+      <div className="grid gap-2.5">
         {GRUPOS.map((grupo) => (
           <Grupo key={grupo.id} grupo={grupo} anexos={anexos.filter((anexo) => (GRUPOS.some((g) => g.id === anexo.grupo) ? anexo.grupo : "DIVERSOS") === grupo.id)} podeEditar={podeEditar} ocupado={ocupado === grupo.id} aoAnexar={anexar} aoPedirExclusao={setExcluindo} />
         ))}

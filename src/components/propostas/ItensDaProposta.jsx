@@ -10,7 +10,7 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { UNIDADES_DA_PROPOSTA, UNIDADE_POR_EXTENSO, itensComFreteDiluido, markupDoItem, totalDoItem } from "@/lib/propostas/regras";
 import { doTexto, itemDoFormulario, moeda, moedaUnitaria, paraTexto, soDecimal, soDigitos } from "./formato";
-import { RealOuPercentual } from "./PecasDosTotais";
+import { ComSimbolo, espacoDoSimbolo, RealOuPercentual } from "./PecasDosTotais";
 
 // `celulaSolta`: sem o w-full, para a caixa que tem largura propria (fator, marca, modelo, custo, dias): as duas classes
 // de largura juntas brigam e a w-full vencia.
@@ -783,6 +783,7 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                     <td className={td}>
                       {/* Desconto do item em R$ ou % (pedido do dono em 24/12/2026, "assim como tem na entrada em
                           pagamentos"): em R$ o valor sai da linha inteira. Trocar o tipo comeca o campo vazio. */}
+                      <ComSimbolo tipo={item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL"}>
                       <input
                         inputMode="decimal"
                         value={item.descontoTipo === "VALOR" ? item.descontoValor : item.descontoPercentual}
@@ -792,8 +793,9 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                         aria-invalid={Boolean(erro("descontoPercentual"))}
                         title={erro("descontoPercentual")}
                         onChange={(e) => mudarItem(indice, item.descontoTipo === "VALOR" ? "descontoValor" : "descontoPercentual", soDecimal(e.target.value))}
-                        className={`${celula} tabular-nums`}
+                        className={`${celula} ${espacoDoSimbolo(item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL")} tabular-nums`}
                       />
+                      </ComSimbolo>
                       <RealOuPercentual
                         className="mt-1"
                         tipo={item.descontoTipo === "VALOR" ? "VALOR" : "PERCENTUAL"}

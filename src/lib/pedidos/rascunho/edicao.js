@@ -8,6 +8,8 @@
  * vai e sempre o preco cheio; item com o `id` e mantido; as parcelas tem de somar o total.
  */
 
+import { situacaoEPaga } from "@/lib/pedidos/pagoRegras";
+
 import { totaisDoRascunho } from "./regras";
 
 const centavos = (valor) => Math.round((Number(valor) || 0) * 100);
@@ -116,6 +118,8 @@ export function rascunhoDoPedidoDoBling(pedidoDoBling, produtos = []) {
     ocCliente: texto(pedidoDoBling?.numeroPedidoCompra),
     observacoesNf: texto(pedidoDoBling?.observacoes),
     observacoesInternas: texto(pedidoDoBling?.observacoesInternas),
+    // A chave "Pago" (24/12/2026) nasce da situacao do pedido: "Em andamento" e "Verificado" sao o Pago do Rise.
+    pago: situacaoEPaga(pedidoDoBling?.situacao?.id),
   };
 }
 
@@ -251,6 +255,39 @@ export function comOsDadosDoRise(campos, venda) {
     ocCliente: campos.ocCliente ?? venda?.ocDoCliente ?? null,
     ...(gratis ? { fretePorConta: "GRATIS", frete: Number(venda.freteDoRise.valor) || 0 } : {}),
   };
+}
+
+/**
+ * A edicao muda alguma coisa que mora no Bling? (24/12/2026: o dono mudou so a observacao de um item, o Salvar mandou o
+ * pedido inteiro e o Bling recusou com "Informacoes identicas a ultima venda salva"; a observacao nao foi gravada.)
+ * Falso = so mudou o que fica no Rise (observacao e prazo do item, garantia, vendedor): o Salvar grava no Rise e nem
+ * chama o Bling. O cliente trocado e conferido por quem chama (precisa do banco). Na duvida, devolve verdadeiro.
+ */
+export function edicaoMudaOBling(original, rascunho) {
+  if (pagamentoFoiEscolhido(rascunho)) return true;
+  const antes = rascunhoDoPedidoDoBling(original, []);
+  const itens = rascunho?.itens ?? [];
+  if (itens.length !== antes.itens.length) return true;
+  const mudouItem = itens.some((item, indice) => {
+    const era = antes.itens[indice];
+    if (String(item.idNoBling ?? "") !== String(era.idNoBling ?? "")) return true;
+    if (Number(item.quantidade) !== Number(era.quantidade) || quatroCasas(item.precoUnitario) !== quatroCasas(era.precoUnitario)) return true;
+    if (item.descontoTipo === "VALOR" ? centavos(item.descontoValor) !== 0 || Number(era.descontoPercentual) !== 0 : centavos(item.descontoPercentual) !== centavos(era.descontoPercentual)) return true;
+    return texto(item.titulo) !== texto(era.titulo);
+  });
+  if (mudouItem) return true;
+  const totais = totaisDoRascunho(rascunho);
+  if (centavos(totais.desconto) + centavos(totais.descontoEmReaisDosItens) !== centavos(antes.descontoGeral)) return true;
+  // O frete gratis que so o Rise lembra (o Bling devolve "a combinar" sem valor) nao e mudanca no pedido.
+  const gratisDoRise = rascunho.fretePorConta === "GRATIS" && antes.fretePorConta === "A_COMBINAR";
+  if (!gratisDoRise && (antes.fretePorConta !== rascunho.fretePorConta || centavos(antes.frete) !== centavos(rascunho.frete))) return true;
+  if (COM_TRANSPORTADORA.has(rascunho.fretePorConta) && texto(rascunho.transportadoraNome) !== antes.transportadoraNome) return true;
+  return texto(rascunho.ocCliente) !== antes.ocCliente || texto(rascunho.observacoesNf) !== antes.observacoesNf || texto(rascunho.observacoesInternas) !== antes.observacoesInternas;
+}
+
+/** A resposta do Bling ao PUT de um pedido igual ao que ele ja tem (HTTP 400, medida em 24/12/2026 na Venda 36900). */
+export function blingDisseIdentico(resposta, detalhe = "") {
+  return Number(resposta?.status) === 400 && /id[eê]ntic/i.test(`${detalhe} ${JSON.stringify(resposta?.dados ?? resposta?.data ?? resposta?.corpo ?? "")}`);
 }
 
 /**

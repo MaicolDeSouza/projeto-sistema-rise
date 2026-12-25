@@ -79,7 +79,7 @@ export function ExtrasDoItem({ pedidoId, indice, item, podeEditar = false }) {
           <>
             {/* "Adicionar OBS" embaixo do nome, como na proposta (pedido do dono em 24/12/2026); o prazo abre o mesmo quadro. */}
             <button type="button" onClick={abrir} title="Observação deste item: fica só no Rise (venda, PDF e link) e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
-              {item.observacaoDoItem ? "Editar OBS" : "+ Adicionar OBS"}
+              {item.observacaoDoItem ? "Editar Observações" : "+ Adicionar Observações"}
             </button>
             <button type="button" onClick={abrir} title="Prazo deste item, em dias corridos: fica só no Rise e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
               Alterar prazo
@@ -148,7 +148,20 @@ export function GarantiaDaVenda({ pedidoId, garantia = null, podeEditar = false 
  * O campo Vendedor, igual ao da proposta (pedido do dono em 24/12/2026): a mesma lista, e da para digitar outro nome.
  * So o campo: na venda nova ele e do formulario; na venda que ja existe, o `VendedorDaVenda` salva na hora.
  */
-export function CampoDoVendedor({ valor, aoMudar, desabilitado = false, id = "vendedor-da-venda" }) {
+export function CampoDoVendedor({ valor, aoMudar, desabilitado = false, id = "vendedor-da-venda", emLinha = false }) {
+  // No topo da venda o campo fica numa linha so, com o rotulo ao lado (pedido do dono em 24/12/2026).
+  if (emLinha) {
+    return (
+      <span className="flex items-center gap-2">
+        <label htmlFor={id} className="text-sm whitespace-nowrap text-suave">
+          Vendedor
+        </label>
+        <span className="block w-60">
+          <CampoDoVendedor valor={valor} aoMudar={aoMudar} desabilitado={desabilitado} id={id} />
+        </span>
+      </span>
+    );
+  }
   return (
     <>
       <input id={id} list={`${id}-opcoes`} value={valor} maxLength={120} disabled={desabilitado} onChange={(evento) => aoMudar(evento.target.value)} placeholder="Escolha ou digite o vendedor" aria-label="Vendedor" className={`${CAMPO} max-w-56 disabled:bg-fundo disabled:text-suave`} />
@@ -162,14 +175,21 @@ export function CampoDoVendedor({ valor, aoMudar, desabilitado = false, id = "ve
 }
 
 /** O vendedor da venda que ja existe: so no Rise (PDF e link), em qualquer canal e depois da nota; Salvar e Desfazer. */
-export function VendedorDaVenda({ pedidoId, vendedor = null, podeEditar = false }) {
+export function VendedorDaVenda({ pedidoId, vendedor = null, podeEditar = false, emLinha = false }) {
   const [texto, setTexto] = useState(vendedor ?? "");
   const gravacao = useGravarExtras(pedidoId);
-  if (!podeEditar) return vendedor;
+  if (!podeEditar) {
+    if (!emLinha || !vendedor) return vendedor;
+    return (
+      <span className="text-sm whitespace-nowrap">
+        <span className="text-suave">Vendedor</span> {vendedor}
+      </span>
+    );
+  }
   const mudou = texto.trim() !== (vendedor ?? "");
   return (
     <span className="flex flex-wrap items-center gap-2">
-      <CampoDoVendedor valor={texto} aoMudar={setTexto} />
+      <CampoDoVendedor valor={texto} aoMudar={setTexto} emLinha={emLinha} />
       {mudou && (
         <button type="button" onClick={() => gravacao.gravar({ vendedor: texto })} disabled={gravacao.ocupado} className={`${BOTAO} border-acento text-acento`}>
           {gravacao.ocupado ? "Salvando…" : "Salvar"}

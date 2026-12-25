@@ -5,6 +5,7 @@ import { formaDoBlingPara, montarCorpoDoPedido } from "@/lib/propostas/pedidoDeV
 import { passarAnexosParaAVenda } from "@/lib/pedidos/anexos";
 import { aplicarPedidoLido } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
+import { trocarSituacaoDePagamento } from "@/lib/pedidos/pago";
 import { lerRascunho } from "./banco";
 import { comoPropostaParaOBling, impedimentosDeConfirmar } from "./regras";
 
@@ -83,6 +84,13 @@ export async function confirmarVenda(numero, { bling = clienteBling(), db = pris
   const id = String(resposta.dados?.data?.id ?? "");
   if (!/^\d+$/.test(id)) return { ok: false, erro: "O Bling aceitou o pedido mas não devolveu o id. Confira no Bling." };
   await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { blingPedidoId: id, confirmandoEm: agora } });
+
+  // Chave "Pago" ligada (24/12/2026): o pedido recem-criado ja vai para "Em andamento". Se o Bling recusar, a venda
+  // existe do mesmo jeito (fica "Aguardando pagamento") e a chave pode ser ligada de novo na tela dela.
+  if (rascunho.pago) {
+    const trocada = await trocarSituacaoDePagamento(bling, id, true);
+    if (!trocada.ok) console.error(`[rascunho de venda] pedido ${id} criado, mas não foi marcado como pago:`, trocada.erro);
+  }
 
   let pedidoId = null;
   try {

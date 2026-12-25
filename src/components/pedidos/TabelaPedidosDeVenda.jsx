@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Package } from "lucide-react";
+import { Eye, Package } from "lucide-react";
 
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
@@ -32,10 +32,15 @@ function textoDasFaltas(faltas) {
   return (faltas ?? []).map((peca) => `falta ${peca.falta}× ${peca.sku ?? "peça"}${peca.previsao ? ` (previsão ${peca.previsao})` : ""}`).join("\n");
 }
 
-function CelulaDoLucro({ linha }) {
+/**
+ * O lucro da venda para a lista. Desde 24/12/2026 (pedido do dono: "tirar essa coluna e colocar um olho no valor de
+ * venda") a coluna Lucro saiu: o olho ao lado do Total abre a bolha com o lucro, a margem e as explicacoes de antes, e
+ * o Total fica vermelho na venda com prejuizo. Nulo = sem lucro a mostrar (cancelada, ou sem real nem estimado).
+ */
+function lucroDaLinha(linha) {
   // Venda cancelada nao tem lucro; a devolvida ja tem o real (so o frete de retorno, como prejuizo), e o estimado
   // mostraria um lucro que nao existe mais.
-  if (linha.status === "CANCELADO") return <span className="text-suave" title="Venda cancelada">—</span>;
+  if (linha.status === "CANCELADO") return null;
   // Sem "~" e sempre o lucro REAL (pedido do dono em 09/11/2026, Opcao 1): a comissao e o frete que o ML informou; o estimado
   // so quando o real ainda nao existe (item sem custo). Divergencia (do estimado ou do Mercado Pago): o "!" ao lado.
   const mp = linha.mercadoPago ?? null;
@@ -43,7 +48,7 @@ function CelulaDoLucro({ linha }) {
   const temReal = linha.lucroReal !== null && linha.lucroReal !== undefined;
   const valor = temReal ? linha.lucroReal : linha.lucroEstimado;
   const divergente = linha.avisos?.includes("lucroDivergente") || linha.avisos?.includes("lucroDiferenteDoMercadoPago");
-  if (valor === null || valor === undefined) return <span className="text-suave">—</span>;
+  if (valor === null || valor === undefined) return null;
   const negativo = valor < 0;
   const titulo =
     linha.status === "DEVOLVIDO"
@@ -55,7 +60,6 @@ function CelulaDoLucro({ linha }) {
           : linha.lucroFechado
             ? "Lucro real (fechado)"
             : `Lucro real até agora${linha.lucroEstimado !== null && linha.lucroEstimado !== undefined ? `; estimado: ${moeda.format(linha.lucroEstimado)}` : ""}`;
-  // A explicacao abre ao passar o mouse ou clicar no lucro (BolhaDeAjuda com o valor como gatilho), nunca fixa na tela.
   const dica = [titulo, linha.avisos?.includes("lucroDivergente") ? "O real está diferente do estimado." : null, ...linhasDoMercadoPago(mp)].filter(Boolean);
   const cor = negativo ? "text-red-600" : valor > 0 ? "text-emerald-700" : "text-suave";
   // O % embaixo (pedido do dono em 05/11/2026) e a MARGEM: lucro ÷ receita dos produtos (desde 23/12/2026, pedido do dono:
@@ -63,24 +67,34 @@ function CelulaDoLucro({ linha }) {
   const receita = linha.totalProdutos ?? linha.total;
   const custoTotal = receita - valor;
   const percentual = linha.status !== "DEVOLVIDO" && receita > 0 && custoTotal > 0 ? (valor / receita) * 100 : null;
+  return { valor, percentual, dica, cor, negativo, divergente };
+}
+
+/** O olho ao lado do Total: passar o mouse (ou clicar) abre o lucro, a margem e as explicacoes; o "!" e a divergencia. */
+function OlhoDoLucro({ lucro }) {
+  const texto = (
+    <>
+      <span className={`block font-semibold tabular-nums ${lucro.cor}`}>
+        Lucro {moedaComSinal(lucro.valor)}
+        {lucro.percentual !== null && ` · margem ${lucro.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
+      </span>
+      {lucro.dica.map((linhaDaDica) => (
+        <span key={linhaDaDica} className="block">
+          {linhaDaDica}
+        </span>
+      ))}
+    </>
+  );
   return (
-    <BolhaDeAjuda variante="inline" texto={dica.map((linhaDaDica) => <span key={linhaDaDica} className="block">{linhaDaDica}</span>)}>
-    <span className="inline-flex flex-col items-start">
-      <span className="inline-flex items-center gap-1">
-        {divergente && (
-          <span aria-hidden="true" className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-400 text-[9px] leading-none font-bold text-amber-950">
+    <BolhaDeAjuda variante="inline" largura="max-w-72" texto={texto}>
+      <span className="relative inline-flex text-suave transition-colors hover:text-texto" aria-label="Ver o lucro da venda">
+        <Eye size={15} aria-hidden="true" />
+        {lucro.divergente && (
+          <span aria-hidden="true" className="absolute -top-1.5 -right-1.5 flex h-3 w-3 items-center justify-center rounded-full bg-amber-400 text-[8px] leading-none font-bold text-amber-950">
             !
           </span>
         )}
-        {/* Verde quando deu lucro, vermelho quando deu prejuizo (pedido do dono em 04/11/2026); sem "~" desde 09/11/2026. */}
-        <span className={`font-medium ${cor}`}>
-          {moedaComSinal(valor)}
-        </span>
       </span>
-      {percentual !== null && (
-        <span className={`text-xs ${cor}`}>{percentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</span>
-      )}
-    </span>
     </BolhaDeAjuda>
   );
 }
@@ -199,7 +213,6 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           <col />
           {/* Total com 8rem: cabe ate "R$ 1.234,56 c/ frete" (05/11/2026); o que passar corta e abre ao passar o mouse. */}
           <col style={{ width: "8rem" }} />
-          {veLucro && <col style={{ width: "5.75rem" }} />}
           {/* Status unico com o prazo embaixo (08/11/2026): cabe "Aguardando pagamento" e "Atrasado: era sex 07/11 até 16:30". */}
           <col style={{ width: "10.25rem" }} />
           {/* Data em cima e hora embaixo (09/11/2026). */}
@@ -233,7 +246,6 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
             {fixo("Qtd.", "w-px whitespace-nowrap text-right")}
             {fixo("Descrição")}
             {cabecalho("total", "Total", "w-px whitespace-nowrap")}
-            {veLucro && cabecalho("lucro", "Lucro", "w-px whitespace-nowrap")}
             {filtravel ? (
               <FiltroDaColuna
                 rotulo="Status"
@@ -267,6 +279,8 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
               .filter(Boolean)
               .join("\n");
             const pagamento = abreviarPagamento(linha.pagamento);
+            // So para quem ve custo: sem `veLucro` nem o olho nem o vermelho aparecem.
+            const lucro = veLucro ? lucroDaLinha(linha) : null;
             // "Enviar hoje": todos os produtos da venda, um por linha, cada um com 2,5rem para a Qtd. ficar ao lado do seu.
             const itens = Array.isArray(linha.itens) && linha.itens.length > 1 ? linha.itens : null;
             const marcada = selecao?.marcadas.has(linha.id) ?? false;
@@ -384,15 +398,15 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 )}
                 {/* Em cima o valor do anuncio (os produtos); embaixo, so quando o cliente pagou frete, o total com o frete
                     (pedido do dono em 04/11/2026). A forma de pagamento fica na dica (tem aba propria no pedido). */}
-                <td className="whitespace-nowrap px-2 py-2 text-left tabular-nums" title={pagamento ? `Pagamento: ${pagamento}` : undefined}>
-                  {moeda.format(linha.totalProdutos ?? linha.total ?? 0)}
+                <td className="whitespace-nowrap px-2 py-2 text-left tabular-nums">
+                  <span className="flex items-center gap-1.5">
+                    <span className={lucro?.negativo ? "font-semibold text-red-600" : ""} title={pagamento ? `Pagamento: ${pagamento}` : undefined}>
+                      {moeda.format(linha.totalProdutos ?? linha.total ?? 0)}
+                    </span>
+                    {lucro && <OlhoDoLucro lucro={lucro} />}
+                  </span>
                   {Number(linha.freteCobrado) > 0 && <span className="block truncate text-xs text-suave">{moeda.format(linha.total ?? 0)} c/ frete</span>}
                 </td>
-                {veLucro && (
-                  <td className="whitespace-nowrap px-2 py-2 text-left tabular-nums">
-                    <CelulaDoLucro linha={linha} />
-                  </td>
-                )}
                 {/* Status: UM status (pedido do dono em 08/11/2026: "em vendas o status tem 02 informacoes. Quero apenas 1",
                     Opcao 1) e, embaixo, o prazo de envio de cada canal ("com relacao ao prazo quero que mostre [na coluna]
                     de status"). O resto vai para a dica. */}

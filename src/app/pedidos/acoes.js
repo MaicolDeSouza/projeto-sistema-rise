@@ -19,6 +19,7 @@ import {
   salvarObservacoes,
   vincularCliente,
 } from "@/lib/pedidos/banco";
+import { marcarVendaComoPaga } from "@/lib/pedidos/pago";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
 import { MAXIMO_DA_FOLHA } from "@/lib/pedidos/folha/banco";
 import { conferirPeriodo } from "@/lib/pedidos/periodoDasMetricas";
@@ -59,6 +60,17 @@ export async function salvarRascunhoDoEnvioAcao(id, dados) {
     const resultado = await salvarRascunhoDoPedido(id, { pacote: dados?.pacote, servico: dados?.servico, cotadoEm: dados?.cotadoEm }, login);
     return revalidar(id, resultado.ok ? { ok: true } : resultado);
   });
+}
+
+/**
+ * "Marcar como pago" / "Desmarcar pago" dos tres pontinhos da lista (24/12/2026): muda a situacao do pedido no Bling
+ * ("Em andamento" / "Em aberto"); as duas travas do Bling passam la dentro, antes do envio.
+ */
+export async function marcarVendaComoPagaAcao(id, pago) {
+  const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
+  if (negado) return negado;
+  if (!ehId(id)) return INVALIDO;
+  return protegendo(async () => revalidar(id, await marcarVendaComoPaga(id, Boolean(pago))));
 }
 
 export async function marcarEmSeparacaoAcao(id, ligado) {

@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
-const ID = { principal: "acoes-principais-do-topo", barra: "acoes-do-topo" };
+const ID = { principal: "acoes-principais-do-topo", barra: "acoes-do-topo", fim: "fim-das-acoes-do-topo" };
 const semAviso = () => () => {};
 const noServidor = () => null;
 
@@ -15,9 +15,15 @@ const noServidor = () => null;
  */
 export function LugarDasAcoesNoTopo() {
   return (
-    <div className="flex max-w-full flex-wrap items-center justify-end gap-1.5">
-      <div id={ID.principal} className="contents" />
-      <div id={ID.barra} className="contents" />
+    // Os botoes a esquerda e o `fim` (o Vendedor da venda, pedido do dono em 24/12/2026) encostado na direita, na mesma linha.
+    <div className="flex max-w-full min-w-0 grow flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div id={ID.principal} className="contents" />
+        <div id={ID.barra} className="contents" />
+      </div>
+      {/* `ml-auto`: quando a barra nao cabe e o Vendedor desce de linha (1366 px, botao "Abrir no Mercado Livre"),
+          ele continua encostado na direita, como o dono pediu. */}
+      <div id={ID.fim} className="ml-auto flex items-center" />
     </div>
   );
 }

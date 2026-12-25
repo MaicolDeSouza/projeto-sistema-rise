@@ -196,7 +196,9 @@ try {
   console.log("\nConfirmar venda");
   const { confirmarVenda, conferirConfirmacao } = await import("../src/lib/pedidos/rascunho/confirmar.js");
   const novoFalso = (opcoes = {}) => {
-    const falso = criarBlingFalso({ contatos: [{ id: 17000000901, nome: "ZZ RV Cliente", numeroDocumento: "", tipo: "F", tiposContato: [{ descricao: "Cliente" }] }], ...opcoes });
+    // As situacoes de Vendas com os ids da conta de verdade (lidos em 24/12/2026): o status do Rise sai do nome delas.
+    const situacoesDeVenda = { modulos: [{ id: 1, nome: "Vendas" }], situacoes: { 1: [{ id: 6, nome: "Em aberto" }, { id: 9, nome: "Atendido" }, { id: 12, nome: "Cancelado" }, { id: 15, nome: "Em andamento" }, { id: 24, nome: "Verificado" }] } };
+    const falso = criarBlingFalso({ contatos: [{ id: 17000000901, nome: "ZZ RV Cliente", numeroDocumento: "", tipo: "F", tiposContato: [{ descricao: "Cliente" }] }], situacoesDeVenda, ...opcoes });
     falso.estado.produtos.set(15000009101, { id: 15000009101, codigo: "ZZ-RV-A", nome: "A", preco: 12, situacao: "A", formato: "S", tipo: "P" });
     falso.estado.produtos.set(15000009102, { id: 15000009102, codigo: "ZZ-RV-B", nome: "B", preco: 30, situacao: "A", formato: "S", tipo: "P" });
     return falso;
@@ -408,8 +410,72 @@ try {
   conferir("Editar venda com nota autorizada no Bling: recusa", /nota fiscal no Bling/.test((await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: comNota(5) })).erro ?? ""), true);
   const falsoCancelada = comNota(2);
   const comCancelada = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoCancelada });
+  // Uma mudanca de verdade (a quantidade), senao o Salvar fica so no Rise e nem chama o Bling (24/12/2026).
+  if (comCancelada.ok) {
+    const rc = paraSalvar(await banco.lerRascunho(comCancelada.numero));
+    rc.itens[0].quantidade += 1;
+    await banco.salvarRascunho(comCancelada.numero, rc);
+  }
   const salvaCancelada = comCancelada.ok ? await salvarEdicaoNoBling(comCancelada.numero, { bling: falsoCancelada }) : comCancelada;
   conferir("Editar venda com nota CANCELADA no Bling: abre e salva", [comCancelada.ok, salvaCancelada.ok, puts(falsoCancelada)], [true, true, 1]);
+
+  // -------------------------------------------------------------------------
+  console.log("\nSalvar só no Rise, Bling \"idêntico\" e a chave Pago (24/12/2026)");
+  const patches = (falso) => falso.chamadas.filter((c) => c.metodo === "PATCH" && /\/situacoes\//.test(c.caminho)).map((c) => c.caminho.split("/").pop());
+  const situacaoNoFalso = (falso) => falso.estado.pedidosDeVenda.get(ID).situacao?.id;
+  const abrirNova = async (falso) => {
+    const a = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falso });
+    return { numero: a.numero, lido: await banco.lerRascunho(a.numero) };
+  };
+
+  // So a observacao do item mudou: fica no Rise, sem PUT e sem exigir a trava do Bling.
+  const falsoRise = falsoDaEdicao({ codigosLiberados: ["OUTRO"] });
+  const soRise = await abrirNova(falsoRise);
+  const comObs = paraSalvar(soRise.lido);
+  comObs.itens[0].observacao = "Conferir a cor";
+  await banco.salvarRascunho(soRise.numero, comObs);
+  const janelaRise = await conferirEdicao(soRise.numero, { bling: falsoRise });
+  const salvaRise = await salvarEdicaoNoBling(soRise.numero, { bling: falsoRise });
+  conferir("só a observação do item: a janela avisa, salva no Rise e o Bling não é chamado (nem a trava)", [janelaRise.soNoRise, salvaRise.ok, salvaRise.soNoRise, puts(falsoRise), patches(falsoRise), (await banco.lerRascunho(soRise.numero)).aberto], [true, true, true, 0, [], false]);
+
+  // O Bling responde "informacoes identicas" (HTTP 400): conta como salvo.
+  const falsoIgual = falsoDaEdicao({ falhas: [{ metodo: "PUT", caminho: `/pedidos/vendas/${ID}`, status: 400, mensagem: "Informações idênticas a última venda salva" }] });
+  const igual = await abrirNova(falsoIgual);
+  const mudaPouco = paraSalvar(igual.lido);
+  mudaPouco.observacoesNf = "Outra obs";
+  await banco.salvarRascunho(igual.numero, mudaPouco);
+  const salvaIgual = await salvarEdicaoNoBling(igual.numero, { bling: falsoIgual });
+  conferir("Bling diz \"informações idênticas\": conta como salvo e a edição fecha", [salvaIgual.ok, (await banco.lerRascunho(igual.numero)).aberto], [true, false]);
+
+  // A chave Pago: so ela mudou = um PATCH para "Em andamento" (15), sem PUT; desligar volta para "Em aberto" (6).
+  const falsoPago = falsoDaEdicao();
+  const pagoA = await abrirNova(falsoPago);
+  conferir("a chave nasce desligada no pedido em aberto", pagoA.lido.pago, false);
+  await banco.salvarRascunho(pagoA.numero, paraSalvar(pagoA.lido, { pago: true }));
+  const janelaPago = await conferirEdicao(pagoA.numero, { bling: falsoPago });
+  const salvaPago = await salvarEdicaoNoBling(pagoA.numero, { bling: falsoPago });
+  conferir("ligar Pago: janela diz, um PATCH para Em andamento, nenhum PUT", [janelaPago.resumo.pago, janelaPago.soNoRise, salvaPago.ok, patches(falsoPago), puts(falsoPago), situacaoNoFalso(falsoPago)], ["marca", false, true, ["15"], 0, 15]);
+  conferir("a venda do Rise virou Pago", (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status, "PAGO");
+  const pagoB = await abrirNova(falsoPago);
+  conferir("reaberta, a chave vem ligada pela situação do Bling", pagoB.lido.pago, true);
+  await banco.salvarRascunho(pagoB.numero, paraSalvar(pagoB.lido, { pago: false }));
+  const salvaNaoPago = await salvarEdicaoNoBling(pagoB.numero, { bling: falsoPago });
+  conferir("desligar Pago: PATCH para Em aberto e a venda volta a Aguardando pagamento", [salvaNaoPago.ok, patches(falsoPago), situacaoNoFalso(falsoPago), (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status], [true, ["15", "6"], 6, "AGUARDANDO_PAGAMENTO"]);
+  const desfazPago = await desfazerEdicao(pagoB.numero, { bling: falsoPago });
+  conferir("Desfazer devolve a situação de antes (Em andamento)", [desfazPago.ok, situacaoNoFalso(falsoPago)], [true, 15]);
+
+  // "Marcar como pago" dos tres pontinhos da lista.
+  const { marcarVendaComoPaga } = await import("../src/lib/pedidos/pago.js");
+  const { acaoDePagamento } = await import("../src/lib/pedidos/pagoRegras.js");
+  conferir("regras: venda de canal não marca; em aberto marca; paga desmarca; enviada não", [acaoDePagamento({ origem: "MERCADO_LIVRE", status: "AGUARDANDO_PAGAMENTO" }).motivo !== null, acaoDePagamento({ origem: "BLING", status: "AGUARDANDO_PAGAMENTO" }), acaoDePagamento({ origem: "BLING", status: "PAGO" }).acao, acaoDePagamento({ origem: "BLING", status: "ENVIADO" }).motivo], [true, { acao: "marcar", motivo: null }, "desmarcar", "Venda já enviada"]);
+  const falsoLista = falsoDaEdicao();
+  await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoLista }));
+  conferir("lista: trava por código fechada recusa sem PATCH", [(await marcarVendaComoPaga(vendaDoBling.id, true, { bling: falsoDaEdicao({ codigosLiberados: ["OUTRO"] }) })).ok, patches(falsoLista)], [false, []]);
+  const marcada = await marcarVendaComoPaga(vendaDoBling.id, true, { bling: falsoLista });
+  conferir("lista: marcar como pago muda o Bling e o Rise", [marcada.ok, situacaoNoFalso(falsoLista), (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status], [true, 15, "PAGO"]);
+  conferir("lista: marcar de novo não chama o Bling", [(await marcarVendaComoPaga(vendaDoBling.id, true, { bling: falsoLista })).jaEstava, patches(falsoLista).length], [true, 1]);
+  conferir("lista: desmarcar volta para Em aberto", [(await marcarVendaComoPaga(vendaDoBling.id, false, { bling: falsoLista })).ok, situacaoNoFalso(falsoLista)], [true, 6]);
+  conferir("lista: venda de canal é recusada", (await marcarVendaComoPaga(venda.id, true, { bling: falsoLista })).ok, false);
 
   // -------------------------------------------------------------------------
   console.log("\nPDF do pedido de venda, filas de nota e etiqueta e Excluir venda (24/12/2026)");
