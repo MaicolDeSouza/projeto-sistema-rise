@@ -37,8 +37,8 @@ as decisões que a sessão tomou sozinha (R1 a R29) e as pendências, copiadas d
 
 ## Para o dono decidir
 
-- **Backup externo:** `deploy/backup-externo.sh` copia só `dados/produtos` e `dados/coleta`. Os boletos e comprovantes de
-  `dados/financeiro` (e os arquivos de `dados/compras` e `dados/propostas`) ficam só no disco da VPS.
+- **Backup externo (RESOLVIDO em 25/12/2026, "Pode fazer o item 1"):** `deploy/backup-externo.sh` passou a copiar
+  `dados/financeiro`. Continuam só no disco da VPS: `dados/compras`, `dados/propostas`, `dados/clientes` e `dados/notas`.
 - **Venda cancelada com dinheiro a devolver** sai da lista "Em aberto" (senão cobraria o cliente); o "!" vermelho fica em
   "Recebidas", em "Todas" e na venda. Se ele quiser, um número "A devolver" no topo.
 - **Bling com parcelas mudadas:** 100 + 100 com a parcela 2 paga, reduzida a uma parcela de 100: a parcela 1 continua em aberto, e

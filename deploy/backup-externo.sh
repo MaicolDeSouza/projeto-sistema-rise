@@ -2,7 +2,7 @@
 # Camada 2 do backup na VPS: copia para fora (Cloudflare R2), cron as 03:30, depois do backup das 03:00.
 #   - o dump do dia vai para banco/diario (guarda 30 dias) e, uma vez por MES, tambem para banco/mensal (12
 #     meses): o historico das fotos mensais de preco sobrevive a um disco perdido;
-#   - dados/produtos e dados/coleta sao espelhados; o que foi apagado ou trocado aqui vai para apagados/<data>
+#   - dados/produtos, dados/coleta e dados/financeiro (boletos e comprovantes das contas) sao espelhados; o que foi apagado ou trocado aqui vai para apagados/<data>
 #     no R2 e fica 30 dias, para uma exclusao por engano nao sumir tambem da copia.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -43,6 +43,10 @@ HOJE="$(TZ=America/Sao_Paulo date +%Y%m%d)"
 for PASTA in produtos coleta; do
   rclone sync "dados/${PASTA}" "${REMOTO}/${PASTA}" --backup-dir "${REMOTO}/apagados/${HOJE}/${PASTA}"
 done
+# dados/financeiro so nasce no primeiro anexo: sem ela, o sync falharia e a copia inteira daria erro todo dia.
+if [ -d dados/financeiro ]; then
+  rclone sync dados/financeiro "${REMOTO}/financeiro" --backup-dir "${REMOTO}/apagados/${HOJE}/financeiro"
+fi
 
 # apagados/<AAAAMMDD>: cada pasta guarda o que foi apagado ou trocado AQUI naquele dia. Sai quando a PASTA tem mais
 # de 30 dias, e NAO por `--min-age`: o --backup-dir preserva a data de modificacao do ARQUIVO (a de quando ele foi
