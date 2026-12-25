@@ -347,7 +347,7 @@ conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSal
   const barradas = {};
   for (const [nome, acao] of Object.entries(financeiro)) barradas[nome] = await noNext(() => acao(segunda.id, { nome: "ZZ AT Barrada", valor: 1, texto: "x" }));
   delete process.env.RISE_SIMULAR_LOGIN;
-  conferir("financeiro: sem acesso, as 12 acoes recusam", Object.values(barradas).map((r) => [r.ok, r.erro.startsWith("Sem permissão")]), Array(12).fill([false, true]));
+  conferir("financeiro: sem acesso, as 13 acoes recusam", Object.values(barradas).map((r) => [r.ok, r.erro.startsWith("Sem permissão")]), Array(13).fill([false, true]));
 
   // Com acesso pela metade: cada nivel libera so o dele, e sem o dado financeiro nada passa.
   const comAcesso = async (permissoes, trabalho) => {
@@ -380,7 +380,7 @@ conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSal
       return respostas;
     }),
   );
-  conferir("financeiro: tudo menos o dado financeiro, as 12 recusam", semODado.map((r) => r.erro?.startsWith("Sem permissão") ?? r), Array(12).fill(true));
+  conferir("financeiro: tudo menos o dado financeiro, as 13 recusam", semODado.map((r) => r.erro?.startsWith("Sem permissão") ?? r), Array(13).fill(true));
 
   async function lerConfig() {
     const { lerConfigFinanceira } = await import("../src/lib/financeiro/banco.js");

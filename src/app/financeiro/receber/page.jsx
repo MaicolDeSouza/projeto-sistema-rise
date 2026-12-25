@@ -1,7 +1,8 @@
 import { HandCoins } from "lucide-react";
 
+import AcoesDaTela from "@/components/financeiro/AcoesDaTela";
+import ContasComJanelas from "@/components/financeiro/ContasComJanelas";
 import FiltrosDasContas from "@/components/financeiro/FiltrosDasContas";
-import TabelaDeContas from "@/components/financeiro/TabelaDeContas";
 import TopoDasContas from "@/components/financeiro/TopoDasContas";
 import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
 import Paginacao from "@/components/mercados/Paginacao";
@@ -10,7 +11,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import { LembrarLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
-import { listarContas, resumoDasContas } from "@/lib/financeiro/banco";
+import { lerConfigFinanceira, listarContas, listarContasBancarias, resumoDasContas } from "@/lib/financeiro/banco";
 import { CAMINHO_DA_LISTA, GRUPOS_DA_LISTA, GRUPO_PADRAO, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/lista";
 import { diaDe } from "@/lib/financeiro/regras";
 import { porPaginaDaUrl } from "@/lib/porPagina";
@@ -20,6 +21,9 @@ export const metadata = { title: "Contas a receber | Sistema Rise" };
 export const dynamic = "force-dynamic";
 
 const ORDENACOES = ["vencimento", "cliente", "descricao", "parcela", "valor", "falta", "situacao"];
+
+// Mais que isto nao e pagina de verdade, e o numero gigante numa URL derrubaria a consulta.
+const PAGINA_MAXIMA = 100_000;
 
 const umDe = (valor) => String((Array.isArray(valor) ? valor[0] : valor) ?? "").trim();
 const daLista = (opcoes, valor, padrao) => (Object.hasOwn(opcoes, valor) ? valor : padrao);
@@ -42,16 +46,23 @@ export default async function ContasAReceberPage({ searchParams }) {
   const ordenar = ORDENACOES.includes(umDe(params.ordenar)) ? umDe(params.ordenar) : "vencimento";
   const direcao = umDe(params.direcao) === "desc" ? "desc" : "asc";
   const porPagina = porPaginaDaUrl(umDe(params.por));
-  const paginaPedida = Math.max(1, Number.parseInt(umDe(params.pagina), 10) || 1);
+  const paginaPedida = Math.min(PAGINA_MAXIMA, Math.max(1, Number.parseInt(umDe(params.pagina), 10) || 1));
 
   const hoje = hojeEmSaoPaulo();
   const grupos = GRUPOS_DA_LISTA[grupo].grupos;
   let resumo = null;
   let lidas = { contas: [], total: 0 };
+  let ajustes = null;
   let erro = null;
   try {
     const filtro = { grupo: grupos, situacao, busca, de, ate, ordenar, direcao, porPagina };
-    [resumo, lidas] = await Promise.all([resumoDasContas({ grupo: grupos }, { hoje }), listarContas({ ...filtro, pagina: paginaPedida }, { hoje })]);
+    const [doTopo, daLista, contasBancarias, config] = await Promise.all([
+      resumoDasContas({ grupo: grupos }, { hoje }),
+      listarContas({ ...filtro, pagina: paginaPedida }, { hoje }),
+      listarContasBancarias(),
+      lerConfigFinanceira(),
+    ]);
+    [resumo, lidas, ajustes] = [doTopo, daLista, { contasBancarias, config }];
     // Pagina alem do fim (link antigo, ou a ultima conta da pagina recebida): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(lidas.total / porPagina));
     if (paginaPedida > ultima) lidas = await listarContas({ ...filtro, pagina: ultima }, { hoje });
@@ -63,6 +74,15 @@ export default async function ContasAReceberPage({ searchParams }) {
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const pagina = Math.min(paginaPedida, totalPaginas);
   const filtrando = Boolean(busca || de || ate || situacao !== SITUACAO_PADRAO);
+
+  const podeEditar = acesso.pode("tela.financeiro.receber", "editar");
+  const naTela = {
+    editar: podeEditar,
+    excluir: acesso.pode("tela.financeiro.receber", "excluir"),
+    receber: acesso.pode("acao.financeiro.baixar", "executar"),
+    verVenda: acesso.pode("tela.pedidos", "ver"),
+    verCliente: acesso.pode("tela.cadastros.clientes", "ver"),
+  };
 
   // Os numeros nao olham a busca nem o periodo: o link deles tambem nao os leva.
   const enderecoDe = (destino) => {
@@ -81,7 +101,8 @@ export default async function ContasAReceberPage({ searchParams }) {
         descricao={erro ? null : total === 1 ? "1 conta." : `${total} contas.`}
         voltarPara="/financeiro"
         voltarRotulo="Voltar ao Financeiro"
-        somenteLeitura={acesso.pode("tela.financeiro.receber", "editar") ? null : "Você pode ver as contas, mas não editar."}
+        somenteLeitura={podeEditar ? null : "Você pode ver as contas, mas não editar."}
+        acao={ajustes && <AcoesDaTela {...ajustes} editar={podeEditar} />}
       />
 
       {erro && <AvisoBanco erro={erro} />}
@@ -96,23 +117,14 @@ export default async function ContasAReceberPage({ searchParams }) {
         navegacao={<NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />}
       />
 
-      {contas.length > 0 ? (
-        <TabelaDeContas
-          contas={contas}
-          hoje={hoje}
-          ordenar={ordenar}
-          direcao={direcao}
-          podeVerVenda={acesso.pode("tela.pedidos", "ver")}
-          podeVerCliente={acesso.pode("tela.cadastros.clientes", "ver")}
-        />
-      ) : (
-        !erro && (
+      {ajustes && (
+        <ContasComJanelas contas={contas} contasBancarias={ajustes.contasBancarias} acesso={naTela} hoje={hoje} ordenar={ordenar} direcao={direcao}>
           <EmptyState
             icone={HandCoins}
             titulo={filtrando ? "Nenhuma conta com esses filtros." : "Nada a receber aqui."}
             descricao={filtrando ? "Mude a situação, o período ou a busca." : "Cada venda vira conta sozinha, uma por parcela."}
           />
-        )
+        </ContasComJanelas>
       )}
 
       {totalPaginas > 1 && (

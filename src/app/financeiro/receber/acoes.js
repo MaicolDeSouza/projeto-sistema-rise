@@ -17,6 +17,8 @@ import {
 } from "@/lib/financeiro/atividades";
 import { MAXIMO_DO_LOTE, desfazerBaixa, receberConta, receberContas } from "@/lib/financeiro/baixa";
 import { anotarCobranca, cancelarConta, criarContasManuais, editarConta, lerConta, salvarConfigFinanceira, salvarContaBancaria } from "@/lib/financeiro/banco";
+import { buscarClientesParaVincular } from "@/lib/pedidos/banco";
+import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
 
 /**
  * As acoes de Contas a receber (spec 2026-12-25-contas-a-receber-design.md, secoes 7, 8 e 10). As regras moram em
@@ -57,6 +59,14 @@ export async function lerContaAcao(id) {
   if (negado) return negado;
   const conta = await lerConta(comoId(id));
   return conta ? { ok: true, conta } : { ok: false, erro: "Conta não encontrada." };
+}
+
+/** Os clientes do Rise para a conta criada a mao, pelo nome ou CPF/CNPJ. Sem ir ao Bling: aqui so se liga a um cadastro. */
+export async function buscarClientesAcao(texto) {
+  const negado = await negarSemAcessos(...EDITAR);
+  if (negado) return { ...negado, clientes: [] };
+  const { pode } = await sessaoDeAcessos();
+  return { ok: true, clientes: projetarClientesDaBusca(await buscarClientesParaVincular(String(texto ?? "").slice(0, 80)), pode) };
 }
 
 /** `dados.faltaVista`: o que faltava na tela. Mudou entre abrir e confirmar, a recusa volta com `mudou: true`. */
