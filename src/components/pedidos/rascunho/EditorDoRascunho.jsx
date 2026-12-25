@@ -324,6 +324,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
         </div>
 
         <div role="tabpanel" hidden={aba !== "geral"} className="space-y-4 p-4">
+          <div data-tour="cliente">
           {!bloqueado && (!rascunho.cliente || trocandoCliente) ? (
             <BuscaDoCliente aoEscolher={escolherCliente} aoCancelar={rascunho.cliente ? () => setTrocandoCliente(false) : null} />
           ) : (
@@ -335,9 +336,13 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               semCliente="Venda sem cliente."
             />
           )}
+          </div>
+          <div data-tour="itens">
           <ItensDoRascunho numero={rascunho.numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
+          </div>
           {/* Totais no molde da proposta (pedido do dono em 23/12/2026): o desconto geral a esquerda, com as linhas do
               subtotal, e o total em destaque a direita. O desconto aceita "5%": vira o valor em reais ao sair do campo. */}
+          <div data-tour="totais">
           <SecaoDoAnuncio titulo="Totais" ajuda="Desconto geral: digite o valor em reais (50) ou em percentual (5%), que vira o valor em reais ao sair do campo. O frete soma no total só no CIF.">
             <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
               <div className="space-y-2 text-sm">
@@ -378,9 +383,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               </div>
             </div>
           </SecaoDoAnuncio>
+          </div>
         </div>
 
         <div hidden={aba !== "geral"} className="grid gap-4 px-4 pb-4 lg:grid-cols-2">
+          <div data-tour="pagamento">
           <CartaoPagamento
             formulario={{ ...formulario, condicaoPagamentoId: formulario.condicaoNome }}
             condicoes={[...new Set([...condicoes, formulario.condicaoNome].filter(Boolean))].map((nome) => ({ id: nome, nome }))}
@@ -399,7 +406,9 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 : "As parcelas abaixo são as que vão para o pedido no Bling. A entrada vence hoje; as demais contam de hoje. Em Personalizado você digita cada parcela."
             }
           />
+          </div>
 
+          <div data-tour="frete">
           <CartaoFrete
             formulario={formulario}
             transportadoras={transportadoras}
@@ -419,10 +428,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             }
             tituloDoLivre="Nome digitado: fica só nesta venda, sem entrar no cadastro de transportadoras."
           />
+          </div>
 
           {/* Dados para a NF (pedido do dono em 23/12/2026): a OC saiu do Pagamento e mora aqui, junto da proposta de
               origem; cada uma tem o botao que escreve a sua linha nas observacoes da nota. */}
-          <section aria-label="Dados para a NF" className="rounded-lg border border-borda">
+          <section data-tour="nf" aria-label="Dados para a NF" className="rounded-lg border border-borda">
             <h3 className="flex items-center gap-1.5 border-b border-borda px-4 py-2.5 text-sm font-semibold">
               Dados para a NF
               <BolhaDeAjuda variante="inline" texto="As observações saem na nota fiscal. Os botões escrevem nelas a OC do cliente e a proposta que gerou a venda." />
@@ -460,7 +470,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               </label>
             </div>
           </section>
-          <label>
+          <label data-tour="internas">
             <span className={ROTULO}>Observações internas</span>
             <textarea rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
           </label>
@@ -470,7 +480,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
 
       {!bloqueado && (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={() => setJanela("excluir")} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-suave transition-colors hover:bg-red-50 hover:text-red-600">
+          <button type="button" data-tour="excluir" onClick={() => setJanela("excluir")} className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-suave transition-colors hover:bg-red-50 hover:text-red-600">
             <Trash2 size={14} aria-hidden="true" /> {edicao ? "Descartar edição" : "Excluir rascunho"}
           </button>
           <div className="flex flex-wrap items-center gap-3">
@@ -479,13 +489,14 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 Não salvo: {erro}
               </span>
             ) : (
-              <span aria-live="polite" className="inline-flex items-center gap-1 text-sm text-suave">
+              <span data-tour="salvo" aria-live="polite" className="inline-flex items-center gap-1 text-sm text-suave">
                 {estado === "salvo" && <Check size={14} aria-hidden="true" className="text-emerald-600" />}
                 {estado === "salvo" ? "Salvo" : "Salvando…"}
               </span>
             )}
             <button
               type="button"
+              data-tour="confirmar"
               onClick={() => setJanela("confirmar")}
               className="inline-flex items-center gap-1.5 rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-[background-color,transform] duration-150 hover:bg-acento/90 active:scale-[0.97]"
             >

@@ -385,7 +385,7 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
   `TourGuiado` (`src/components/ui/`), que recebe a lista de passos (`{ alvo, titulo, texto, pularSemAlvo }`) e acende o
   elemento com `data-tour="<alvo>"` (a tela escurece, balão com Voltar, Avançar, Pular; setas do teclado e Esc). Passo cujo
   alvo não está na tela (sem acesso, botão que só aparece em certa hora) é pulado com `pularSemAlvo`; sem a marca, aparece no
-  meio. Primeira tela: Vendas (`src/lib/tour/vendas.js`, 16 passos). **Tela nova com tour:** uma lista em `src/lib/tour/`,
+  meio. Primeira tela: Vendas (`src/lib/tour/vendas.js`, 16 passos); depois o rascunho de venda, Nova venda (`src/lib/tour/novaVenda.js`, 15 passos, 25/12/2026, SEM deploy; não visto na tela, que precisa do banco). **Tela nova com tour:** uma lista em `src/lib/tour/`,
   os `data-tour` nos elementos e o `<TourGuiado>` no cabeçalho; botão mudou de lugar ou de nome = mudar o texto da lista.
   Conferido numa página de teste com botões falsos (a tela de Vendas real precisa do banco).
 

@@ -4,12 +4,14 @@ import EditorDoRascunho from "@/components/pedidos/rascunho/EditorDoRascunho";
 import { dataCompleta } from "@/components/pedidos/formato";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
+import TourGuiado from "@/components/ui/TourGuiado";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
 import { prisma } from "@/lib/db";
 import { listarCaixas } from "@/lib/frete/caixas";
 import { lerRascunho } from "@/lib/pedidos/rascunho/banco";
 import { FORMAS_DE_PAGAMENTO } from "@/lib/propostas/regras";
+import { PASSOS_DA_NOVA_VENDA } from "@/lib/tour/novaVenda";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +53,7 @@ export default async function RascunhoDeVendaPage({ params }) {
     <>
       <PageHeader
         voltar={<SetaParaLista caminho="/pedidos" rotulo="Voltar às vendas" />}
+        acao={<TourGuiado passos={PASSOS_DA_NOVA_VENDA} rotulo="Passo a passo da nova venda" />}
         titulo={<span className="tabular-nums">{rascunho.edicao ? `Edição da Venda ${rascunho.edicao.venda ?? ""}` : `Rascunho de venda ${rascunho.numero}`}</span>}
         descricao={
           <span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1">

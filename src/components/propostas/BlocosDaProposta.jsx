@@ -243,6 +243,7 @@ export function CartaoFrete({
                 {podeCotar && (
                   <button
                     type="button"
+                    data-tour="simular-frete"
                     onClick={() => aoCotar(false)}
                     disabled={!editar}
                     title={editar ? "Cotar no Melhor Envio com a caixa sugerida pelos itens" : "Só para leitura"}
