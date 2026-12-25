@@ -76,6 +76,9 @@ enum Servico {
   CERTIFICADO_DIGITAL
   /// Frete pelo Melhor Envio (spec 2026-11-18-modulo-de-frete-design.md): OAuth por aplicativo, token de 30 dias.
   MELHOR_ENVIO
+  /// Pagali (Pix e boleto da Loja Integrada; spec 2026-12-25-contas-a-receber-design.md): a chave e o segredo da API,
+  /// cifrados na Conexao. O Rise so LE (GET); cada leitura e uma linha de LogIntegracao, nunca com a credencial.
+  PAGALI
 }
 
 enum TipoPessoa {
