@@ -13,8 +13,10 @@ import { validarBaixa } from "@/lib/financeiro/regras";
 import { FORMAS_DE_PAGAMENTO, dataBR, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { CAMPO, Campo, CampoDeDinheiro } from "./Campos";
+import { valorDepoisDaMudanca } from "./contasDaJanela";
 import { ACEITA_NO_ANEXO, PALAVRAS, chamar, enviarAnexo, erroDoArquivo, podeSerRecebida, quantasContas, resumoDaConta, somaDoQueFalta, valorDoCampo, valorParaCampo } from "./formato";
 
+const ROTULO_DO_ANDAMENTO = { recebendo: "Recebendo…", enviando: "Enviando o comprovante…" };
 const FORMAS = FORMAS_DE_PAGAMENTO.filter((forma) => forma !== "A combinar").map((nome) => ({ id: nome, nome }));
 
 /**
@@ -25,7 +27,7 @@ const FORMAS = FORMAS_DE_PAGAMENTO.filter((forma) => forma !== "A combinar").map
  * em vez de receber de novo.
  *
  * @param {{ contas: object[], contasBancarias: object[], podeAnexar?: boolean, tipo?: string, aoFechar: () => void,
- *   aoReceber?: (recusadas: string[]) => void, aoVerAnexos: (contaId: string) => void }} props
+ *   aoReceber?: (quitadas: string[]) => void, aoVerAnexos: (contaId: string) => void }} props
  */
 export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeAnexar = false, tipo = "RECEBER", aoFechar, aoReceber, aoVerAnexos }) {
   const palavras = PALAVRAS[tipo];
@@ -44,7 +46,8 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
   const [arquivo, setArquivo] = useState(null);
   const [recusas, setRecusas] = useState({});
   const [erro, setErro] = useState(null);
-  const [ocupado, setOcupado] = useState(false);
+  // null, "recebendo" ou "enviando" (o comprovante, com o recebimento ja gravado).
+  const [ocupado, setOcupado] = useState(null);
   const [feito, setFeito] = useState(null);
   const entrada = useRef(null);
 
@@ -54,17 +57,18 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
   };
 
   const [conta] = contas;
+  const recebiveis = contas.filter(podeSerRecebida);
   const valor = valorDoCampo(campos.valor);
   const motivo = porQueNao();
-  const falta = emLote ? somaDoQueFalta(contas.filter(podeSerRecebida)) : emDinheiro(conta.falta);
+  const falta = emLote ? somaDoQueFalta(recebiveis) : emDinheiro(conta.falta);
   const parcial = !emLote && !motivo && valor < conta.falta;
 
   function porQueNao() {
     if (emLote) {
-      const receber = contas.filter(podeSerRecebida);
-      return receber.length === 0 ? "Nenhuma destas contas tem valor a receber." : validarBaixa({ valor: receber[0].falta, data: campos.data }, receber[0], hoje).erro;
+      return recebiveis.length === 0 ? "Nenhuma destas contas tem valor a receber." : validarBaixa({ valor: recebiveis[0].falta, data: campos.data }, recebiveis[0], hoje).erro;
     }
     if (conta.status === "QUITADA") return "Esta conta já está recebida.";
+    if (valor === null && campos.valor.trim()) return "Não entendi o valor. Escreva como 1.234,56.";
     return validarBaixa({ valor, data: campos.data }, conta, hoje).erro;
   }
 
@@ -85,33 +89,40 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
       setErro(resposta.erro);
       if (resposta.mudou) {
         const { [conta.id]: agora } = await reler([conta.id]);
-        if (agora) setCampos((atuais) => ({ ...atuais, valor: valorParaCampo(agora.falta) }));
+        if (agora) {
+          const novo = valorDepoisDaMudanca(campos.valor, conta.falta, agora.falta);
+          setCampos((atuais) => ({ ...atuais, valor: novo }));
+          if (!novo) setErro(`${resposta.erro} Veja em Recebimentos se este já entrou antes de digitar o valor de novo.`);
+        }
       }
       return;
     }
     // Primeiro o recebimento, depois o arquivo: o comprovante que nao sobe nao pode desfazer dinheiro que entrou.
+    if (arquivo) setOcupado("enviando");
     const anexo = arquivo ? await enviarAnexo(conta.id, "COMPROVANTE", arquivo) : null;
     setFeito({
       titulo: `${palavras.feito} ${emDinheiro(resposta.baixa.valor)} ${palavras.preposicao} ${conta.nomeDaPessoa}`,
       mensagem: resposta.conta.falta > 0 ? `Ainda falta ${emDinheiro(resposta.conta.falta)}.` : "Conta recebida por inteiro.",
       semAnexo: anexo && !anexo.ok ? anexo.erro : null,
+      quitadas: resposta.conta.falta > 0 ? [] : [conta.id],
     });
   }
 
   async function receberVarias() {
-    const receber = contas.filter(podeSerRecebida);
     const { valor: _valor, ...dados } = campos;
-    const resposta = await chamar(() => receberContasAcao(receber.map(({ id }) => id), { ...dados, faltaVista: Object.fromEntries(receber.map(({ id, falta: vista }) => [id, vista])) }));
+    const resposta = await chamar(() => receberContasAcao(recebiveis.map(({ id }) => id), { ...dados, faltaVista: Object.fromEntries(recebiveis.map(({ id, falta: vista }) => [id, vista])) }));
     const recusadas = resposta.recusadas ?? [];
     if (!resposta.ok) {
       setErro(recusadas.length > 0 ? "Nenhuma conta foi recebida." : resposta.erro);
       setRecusas(Object.fromEntries(recusadas.map(({ id, erro: porque }) => [id, porque])));
-      await reler(recusadas.filter(({ mudou }) => mudou).map(({ id }) => id));
+      // Toda recusada: tambem a que foi cancelada enquanto a janela estava aberta. Sem resposta nao ha lista, e nada e relido.
+      await reler(recusadas.map(({ id }) => id));
       return;
     }
     setFeito({
       titulo: `${palavras.feito}: ${quantasContas(resposta.recebidas.length)}, ${emDinheiro(resposta.total)}`,
       recusadas: recusadas.map(({ id, erro: porque }) => ({ id, conta: contas.find((uma) => uma.id === id), porque })),
+      quitadas: resposta.recebidas.map(({ id }) => id),
     });
   }
 
@@ -120,9 +131,9 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
     if (ocupado || motivo) return;
     setErro(null);
     setRecusas({});
-    setOcupado(true);
+    setOcupado("recebendo");
     await (emLote ? receberVarias() : receberUma());
-    setOcupado(false);
+    setOcupado(null);
   }
 
   function escolherArquivo(evento) {
@@ -137,7 +148,7 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
   }
 
   function concluir() {
-    aoReceber?.((feito.recusadas ?? []).map(({ id }) => id));
+    aoReceber?.(feito.quitadas);
     aoFechar();
   }
 
@@ -150,17 +161,20 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
           feito.recusadas?.length > 0 ? (
             <>
               <strong className="font-semibold">Não {feito.recusadas.length === 1 ? "recebida" : "recebidas"}:</strong>
-              {feito.recusadas.map(({ id, conta: recusada, porque }) => (
-                <span key={id} className="mt-1 block">
-                  {recusada.nomeDaPessoa} ({resumoDaConta(recusada)}): {porque}
-                </span>
-              ))}
+              <span className="block max-h-[40vh] overflow-y-auto">
+                {feito.recusadas.map(({ id, conta: recusada, porque }) => (
+                  <span key={id} className="mt-1 block">
+                    {recusada.nomeDaPessoa} ({resumoDaConta(recusada)}): {porque}
+                  </span>
+                ))}
+              </span>
             </>
           ) : feito.semAnexo ? (
             <>
               O recebimento foi registrado, mas o comprovante não foi anexado: {feito.semAnexo}{" "}
               <button
                 type="button"
+                data-enter-proprio
                 onClick={() => {
                   concluir();
                   aoVerAnexos(conta.id);
@@ -179,7 +193,7 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
 
   return (
     <Janela
-      titulo={emLote ? `${palavras.verbo} ${quantasContas(contas.length)}` : `${palavras.verbo} ${palavras.preposicao} ${conta.nomeDaPessoa}`}
+      titulo={emLote ? `${palavras.verbo} ${recebiveis.length > 0 ? quantasContas(recebiveis.length) : "contas"}` : `${palavras.verbo} ${palavras.preposicao} ${conta.nomeDaPessoa}`}
       subtitulo={emLote ? null : `${conta.codigo} · ${resumoDaConta(conta)} · vencimento ${dataBR(conta.vencimento)}`}
       alterado={mexeu && !ocupado}
       aoFechar={ocupado ? () => {} : aoFechar}
@@ -189,11 +203,11 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
           <p role="status" className="min-w-0 flex-1 text-xs text-pretty text-suave">
             {motivo}
           </p>
-          <button type="button" onClick={pedirFechar} disabled={ocupado} className={CLASSE_BOTAO}>
+          <button type="button" onClick={pedirFechar} disabled={Boolean(ocupado)} className={CLASSE_BOTAO}>
             Cancelar
           </button>
-          <button type="submit" form="form-da-baixa" disabled={ocupado || Boolean(motivo)} title={motivo ?? undefined} className={`${CLASSE_PRINCIPAL} tabular-nums`}>
-            {ocupado ? "Recebendo…" : `${palavras.verbo} ${emLote ? falta : valor === null ? "" : emDinheiro(valor)}`}
+          <button type="submit" form="form-da-baixa" disabled={Boolean(ocupado || motivo)} title={motivo ?? undefined} className={`${CLASSE_PRINCIPAL} tabular-nums`}>
+            {ocupado ? ROTULO_DO_ANDAMENTO[ocupado] : `${palavras.verbo} ${emLote ? falta : valor === null ? "" : emDinheiro(valor)}`}
           </button>
         </>
       )}
@@ -208,7 +222,7 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
                     <span className="block min-w-0 flex-1 truncate font-medium">{uma.nomeDaPessoa}</span>
                     <span className="block truncate text-xs text-suave sm:max-w-40">{resumoDaConta(uma)}</span>
                   </span>
-                  <span className="w-24 shrink-0 text-right tabular-nums">{emDinheiro(uma.falta)}</span>
+                  <span className="w-24 shrink-0 text-right tabular-nums">{podeSerRecebida(uma) ? emDinheiro(uma.falta) : "—"}</span>
                 </div>
                 {recusas[uma.id] && <p className="mt-0.5 text-xs text-amber-800">{recusas[uma.id]}</p>}
               </li>
@@ -222,59 +236,61 @@ export default function JanelaDeBaixa({ contas: iniciais, contasBancarias, podeA
       )}
 
       <form id="form-da-baixa" onSubmit={receber} className="grid grid-cols-2 gap-x-4 gap-y-3.5">
-        {!emLote && (
-          <Campo rotulo="Valor recebido" nota={parcial ? `Parcial: continua faltando ${emDinheiro(conta.falta - valor)}` : `Falta ${falta}`}>
-            <CampoDeDinheiro autoFocus valor={campos.valor} aoMudar={(texto) => mudar("valor", texto)} aria-invalid={valor !== null && valor > conta.falta} />
+        <fieldset disabled={Boolean(ocupado)} className="contents">
+          {!emLote && (
+            <Campo rotulo="Valor recebido" nota={parcial ? `Parcial: continua faltando ${emDinheiro(conta.falta - valor)}` : `Falta ${falta}`}>
+              <CampoDeDinheiro autoFocus valor={campos.valor} aoMudar={(texto) => mudar("valor", texto)} aria-invalid={valor === null ? campos.valor.trim() !== "" : valor > conta.falta} />
+            </Campo>
+          )}
+          <Campo rotulo="Data em que entrou">
+            <input type="date" required max={hoje} value={campos.data} onChange={(evento) => mudar("data", evento.target.value)} className={`${CAMPO} tabular-nums`} />
           </Campo>
-        )}
-        <Campo rotulo="Data em que entrou">
-          <input type="date" required max={hoje} value={campos.data} onChange={(evento) => mudar("data", evento.target.value)} className={`${CAMPO} tabular-nums`} />
-        </Campo>
-        <Campo rotulo="Forma" solto>
-          <CampoComLista
-            opcoes={FORMAS}
-            id={campos.forma}
-            texto={campos.forma}
-            editar
-            aoMudar={({ texto }) => mudar("forma", texto.slice(0, 60))}
-            placeholder={emLote ? "A de cada conta" : "Ex.: Boleto"}
-            rotuloDaSeta="Ver as formas"
-            className={CAMPO}
-          />
-        </Campo>
-        <Campo rotulo="Conta bancária" className={emLote ? "col-span-2" : ""}>
-          <select value={campos.contaBancariaId} onChange={(evento) => mudar("contaBancariaId", evento.target.value)} className={CAMPO}>
-            <option value="">Não informar</option>
-            {contasBancarias
-              .filter(({ ativa }) => ativa)
-              .map(({ id, nome }) => (
-                <option key={id} value={id}>
-                  {nome}
-                </option>
-              ))}
-          </select>
-        </Campo>
-        <Campo rotulo="Observação" className="col-span-2">
-          <input maxLength={500} value={campos.observacao} onChange={(evento) => mudar("observacao", evento.target.value)} className={CAMPO} />
-        </Campo>
+          <Campo rotulo="Forma" solto>
+            <CampoComLista
+              opcoes={FORMAS}
+              id={campos.forma}
+              texto={campos.forma}
+              editar
+              aoMudar={({ texto }) => mudar("forma", texto.slice(0, 60))}
+              placeholder={emLote ? "A de cada conta" : "Ex.: Boleto"}
+              rotuloDaSeta="Ver as formas"
+              className={CAMPO}
+            />
+          </Campo>
+          <Campo rotulo="Conta bancária" className={emLote ? "col-span-2" : ""}>
+            <select value={campos.contaBancariaId} onChange={(evento) => mudar("contaBancariaId", evento.target.value)} className={CAMPO}>
+              <option value="">Não informar</option>
+              {contasBancarias
+                .filter(({ ativa }) => ativa)
+                .map(({ id, nome }) => (
+                  <option key={id} value={id}>
+                    {nome}
+                  </option>
+                ))}
+            </select>
+          </Campo>
+          <Campo rotulo="Observação" className="col-span-2">
+            <input maxLength={500} value={campos.observacao} onChange={(evento) => mudar("observacao", evento.target.value)} className={CAMPO} />
+          </Campo>
 
-        {!emLote && podeAnexar && (
-          <div className="col-span-2 flex min-w-0 items-center gap-2 text-sm">
-            <input ref={entrada} type="file" accept={ACEITA_NO_ANEXO} onChange={escolherArquivo} className="hidden" />
-            <button type="button" onClick={() => entrada.current?.click()} title="PDF, JPG ou PNG, até 20 MB" className={`${CLASSE_BOTAO} shrink-0`}>
-              <Paperclip size={14} aria-hidden="true" />
-              {arquivo ? "Trocar comprovante" : "Anexar comprovante"}
-            </button>
-            {arquivo && (
-              <>
-                <span className="min-w-0 truncate">{arquivo.name}</span>
-                <button type="button" onClick={() => setArquivo(null)} aria-label={`Tirar ${arquivo.name}`} className="shrink-0 rounded p-1.5 text-suave hover:bg-fundo hover:text-texto">
-                  <X size={15} aria-hidden="true" />
-                </button>
-              </>
-            )}
-          </div>
-        )}
+          {!emLote && podeAnexar && (
+            <div className="col-span-2 flex min-w-0 items-center gap-2 text-sm">
+              <input ref={entrada} type="file" accept={ACEITA_NO_ANEXO} onChange={escolherArquivo} className="hidden" />
+              <button type="button" onClick={() => entrada.current?.click()} title="PDF, JPG ou PNG, até 20 MB" className={`${CLASSE_BOTAO} shrink-0`}>
+                <Paperclip size={14} aria-hidden="true" />
+                {arquivo ? "Trocar comprovante" : "Anexar comprovante"}
+              </button>
+              {arquivo && (
+                <>
+                  <span className="min-w-0 truncate">{arquivo.name}</span>
+                  <button type="button" onClick={() => setArquivo(null)} aria-label={`Tirar ${arquivo.name}`} className="shrink-0 rounded p-1.5 text-suave hover:bg-fundo hover:text-texto">
+                    <X size={15} aria-hidden="true" />
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+        </fieldset>
       </form>
 
       {erro && (

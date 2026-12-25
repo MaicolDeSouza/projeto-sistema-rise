@@ -29,13 +29,13 @@ const METADE = "col-span-2 sm:col-span-3";
 const UM_TERCO = "sm:col-span-2";
 
 /** Na conta de venda, cliente, descricao e forma vem dela: a releitura da venda desfaria a edicao. */
-export function AbaDados({ conta, campos, editar, acesso, aoMudar }) {
+export function AbaDados({ conta, campos, editar, ocupado, acesso, aoMudar }) {
   const daVenda = conta.origem === "VENDA";
   const mudaValor = editar && valorEditavel(conta);
   const comOriginal = conta.vencimentoOriginal !== campos.vencimento;
 
   return (
-    <div className="grid grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-6">
+    <fieldset disabled={ocupado} className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-6">
       <Dado rotulo="Cliente" className={METADE}>
         {acesso.verCliente && conta.clienteId ? (
           <Link href={`/cadastros/clientes/${conta.clienteId}`} className="text-acento hover:underline">
@@ -116,7 +116,7 @@ export function AbaDados({ conta, campos, editar, acesso, aoMudar }) {
           )}
         </>
       )}
-    </div>
+    </fieldset>
   );
 }
 
@@ -214,7 +214,7 @@ export function AbaCobrancas({ cobrancas, nova, hoje, editar, ocupado, anotando,
   return (
     <>
       {editar && (
-        <div className="mb-4 space-y-3">
+        <fieldset disabled={ocupado} className="mb-4 min-w-0 space-y-3">
           <Campo rotulo="O que foi falado">
             <textarea rows={2} maxLength={1000} value={nova.texto} onChange={(evento) => aoMudar({ ...nova, texto: evento.target.value })} className={`${CAMPO} resize-y`} />
           </Campo>
@@ -227,11 +227,11 @@ export function AbaCobrancas({ cobrancas, nova, hoje, editar, ocupado, anotando,
                 +{dias} dias
               </button>
             ))}
-            <button type="button" onClick={aoAnotar} disabled={vazia || ocupado} title={vazia ? "Escreva o que foi falado." : undefined} className={`${CLASSE_BOTAO} ml-auto`}>
+            <button type="button" onClick={aoAnotar} disabled={vazia} title={vazia ? "Escreva o que foi falado." : undefined} className={`${CLASSE_BOTAO} ml-auto`}>
               {anotando ? "Anotando…" : "Anotar cobrança"}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
       <Lista
         itens={cobrancas}

@@ -80,6 +80,22 @@ try {
     ],
   );
 
+  // -------------------------------------------------------------------------
+  // O que as janelas calculam antes de mandar (components/financeiro/contasDaJanela.js)
+  // -------------------------------------------------------------------------
+  {
+    const J = await import("../src/components/financeiro/contasDaJanela.js");
+    const ler = (...textos) => textos.map(J.valorDoCampo);
+    conferir("campo de dinheiro: jeito brasileiro", ler("1.260,00", "1260,5", "100", "1.234", "0,05"), [1260, 1260.5, 100, 1234, 0.05]);
+    conferir("campo de dinheiro: vazio e ilegivel", ler("", null, undefined, "abc", "1,2,3"), [null, null, null, null, null]);
+    conferir("campo de dinheiro: virgula antes do ponto nao vira centavos", ler("1,234.56", "1,234,567.89", "12,3.4"), [null, null, null]);
+    conferir("mudou: quem ia receber tudo recebe o que sobrou", [J.valorDepoisDaMudanca("500,00", 500, 320), J.valorDepoisDaMudanca("500", 500, 0)], ["320,00", "0,00"]);
+    conferir("mudou: o valor parcial sai do campo, nunca vira o resto", [J.valorDepoisDaMudanca("100,00", 500, 400), J.valorDepoisDaMudanca("400", 500, 400), J.valorDepoisDaMudanca("", 500, 400)], ["", "", ""]);
+    conferir("receber uma conta nao desmarca as outras", [J.marcadasDepoisDeReceber(["a", "b", "c"], ["b"]), J.marcadasDepoisDeReceber(["a", "b"], []), J.marcadasDepoisDeReceber(["a", "b", "c"], ["a", "c"])], [["a", "c"], ["a", "b"], ["b"]]);
+    const situacoes = [["ABERTA", 10], ["PARCIAL", 1], ["QUITADA", 0], ["CANCELADA", 10], ["ABERTA", 0]];
+    conferir("so aberta ou parcial com falta se recebe", situacoes.map(([status, falta]) => J.podeSerRecebida({ status, falta })), [true, true, false, false, false]);
+  }
+
   const HOJE = "2026-12-25";
   const conta = (mais = {}) => ({ valor: 100, valorBaixado: 0, vencimento: HOJE, status: "ABERTA", grupo: "A_PRAZO", ...mais });
   const situacao = (mais, hoje = HOJE) => R.situacaoDaConta(conta(mais), hoje);

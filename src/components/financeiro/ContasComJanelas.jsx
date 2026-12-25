@@ -8,6 +8,7 @@ import { CLASSE_PRINCIPAL } from "@/components/ferramentas/licencas/formato";
 import JanelaDaConta from "./JanelaDaConta";
 import JanelaDeBaixa from "./JanelaDeBaixa";
 import TabelaDeContas from "./TabelaDeContas";
+import { marcadasDepoisDeReceber } from "./contasDaJanela";
 import { PALAVRAS, podeSerRecebida, quantasContas, somaDoQueFalta } from "./formato";
 
 const NENHUMA = [];
@@ -81,7 +82,7 @@ export default function ContasComJanelas({ contas, contasBancarias, acesso, tipo
           podeAnexar={acesso.editar}
           tipo={tipo}
           aoFechar={() => setRecebendo(null)}
-          aoReceber={marcar}
+          aoReceber={(quitadas) => setSelecao((atual) => ({ ...atual, ids: marcadasDepoisDeReceber(atual.ids, quitadas) }))}
           aoVerAnexos={(id) => abrir(id, "anexos")}
         />
       )}

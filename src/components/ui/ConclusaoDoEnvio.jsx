@@ -29,6 +29,8 @@ export default function ConclusaoDoEnvio({ titulo, mensagem = null, linhas = [],
   useEffect(() => {
     function aoTeclar(evento) {
       if (evento.key !== "Escape" && evento.key !== "Enter") return;
+      // `data-enter-proprio`: um botao dentro do aviso que faz outra coisa; o Enter nele aperta ele, e nao o OK.
+      if (evento.key === "Enter" && evento.target.closest?.("[data-enter-proprio]")) return;
       evento.stopPropagation();
       evento.preventDefault();
       aoFechar();

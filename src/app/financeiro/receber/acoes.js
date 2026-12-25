@@ -49,7 +49,7 @@ async function concluir(acao) {
     return resultado;
   } catch (erro) {
     console.error("[financeiro]", erro);
-    return { ok: false, erro: "Não foi possível concluir. Confira a conta antes de tentar de novo." };
+    return { ok: false, incerta: true, erro: "Não foi possível concluir. Confira a conta antes de tentar de novo." };
   }
 }
 

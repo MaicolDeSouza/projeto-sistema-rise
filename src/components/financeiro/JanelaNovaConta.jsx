@@ -108,6 +108,7 @@ function CampoDoCliente({ nome, clienteId, aoMudar }) {
   );
 }
 
+const CONFIRA = "Confira a lista antes de criar de novo.";
 const VAZIA = { nome: "", clienteId: null, descricao: "", valor: "", primeiroVencimento: "", parcelas: "1", forma: "", observacoes: "" };
 
 /** Conta digitada (aluguel, conserto): N parcelas mensais, mostradas antes de criar. O nome dos campos e o de `validarContaManual`. */
@@ -117,12 +118,15 @@ export default function JanelaNovaConta({ aoFechar }) {
   const [erros, setErros] = useState({});
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
+  // A resposta se perdeu: as contas podem ter sido criadas, e outro Criar faria todas de novo.
+  const [naDuvida, setNaDuvida] = useState(false);
   const [criadas, setCriadas] = useState(null);
 
   const mudar = (novos) => {
     setMexeu(true);
     setErros({});
     setErro(null);
+    setNaDuvida(false);
     setCampos((atuais) => ({ ...atuais, ...novos }));
   };
 
@@ -132,17 +136,19 @@ export default function JanelaNovaConta({ aoFechar }) {
 
   async function criar(evento) {
     evento.preventDefault();
-    if (ocupado) return;
+    if (ocupado || naDuvida) return;
     const { ok, erros: achados } = validarContaManual(dados);
     if (!ok) {
       setErros(achados);
       return;
     }
+    setErro(null);
     setOcupado(true);
     const resposta = await chamar(() => criarContasAcao(dados));
     setOcupado(false);
     if (resposta.ok) setCriadas(resposta.contas);
     else if (resposta.erros) setErros(resposta.erros);
+    else if (resposta.incerta) setNaDuvida(true);
     else setErro(resposta.erro);
   }
 
@@ -168,71 +174,86 @@ export default function JanelaNovaConta({ aoFechar }) {
           <button type="button" onClick={pedirFechar} disabled={ocupado} className={`${CLASSE_BOTAO} ml-auto`}>
             Cancelar
           </button>
-          <button type="submit" form="form-nova-conta" disabled={ocupado} className={CLASSE_PRINCIPAL}>
+          <button type="submit" form="form-nova-conta" disabled={ocupado || naDuvida} title={naDuvida ? CONFIRA : undefined} className={CLASSE_PRINCIPAL}>
             {ocupado ? "Criando…" : parcelas.length > 1 ? `Criar ${quantasContas(parcelas.length)}` : "Criar conta"}
           </button>
         </>
       )}
     >
-      <form id="form-nova-conta" onSubmit={criar} noValidate className="grid grid-cols-6 gap-x-4 gap-y-3.5">
-        <Campo rotulo="Cliente" erro={erros.nome} nota={campos.clienteId ? "Ligado ao cadastro do cliente" : null} className="col-span-6">
-          <CampoDoCliente nome={campos.nome} clienteId={campos.clienteId} aoMudar={mudar} />
-        </Campo>
-        <Campo rotulo="Descrição" erro={erros.descricao} className="col-span-6">
-          <input maxLength={200} value={campos.descricao} onChange={(evento) => mudar({ descricao: evento.target.value })} placeholder="Ex.: Aluguel da sala" className={CAMPO} />
-        </Campo>
-        <Campo rotulo="Valor total" erro={erros.valor} className="col-span-2">
-          <CampoDeDinheiro valor={campos.valor} aoMudar={(valor) => mudar({ valor })} aria-invalid={Boolean(erros.valor)} />
-        </Campo>
-        <Campo rotulo="Parcelas" ajuda="Mensais: cada uma vira uma conta." erro={erros.parcelas} className="col-span-2">
-          <input
-            inputMode="numeric"
-            maxLength={2}
-            value={campos.parcelas}
-            onChange={(evento) => mudar({ parcelas: evento.target.value.replace(/\D/g, "") })}
-            aria-invalid={Boolean(erros.parcelas)}
-            className={`${CAMPO} tabular-nums`}
-          />
-        </Campo>
-        <Campo rotulo="1º vencimento" erro={erros.vencimento} className="col-span-2">
-          <input
-            type="date"
-            value={campos.primeiroVencimento}
-            onChange={(evento) => mudar({ primeiroVencimento: evento.target.value })}
-            aria-invalid={Boolean(erros.vencimento)}
-            className={`${CAMPO} tabular-nums`}
-          />
-        </Campo>
+      <form id="form-nova-conta" onSubmit={criar} noValidate>
+        <fieldset disabled={ocupado} className="grid min-w-0 grid-cols-6 gap-x-4 gap-y-3.5">
+          <Campo rotulo="Cliente" erro={erros.nome} nota={campos.clienteId ? "Ligado ao cadastro do cliente" : null} className="col-span-6">
+            <CampoDoCliente nome={campos.nome} clienteId={campos.clienteId} aoMudar={mudar} />
+          </Campo>
+          <Campo rotulo="Descrição" erro={erros.descricao} className="col-span-6">
+            <input maxLength={200} value={campos.descricao} onChange={(evento) => mudar({ descricao: evento.target.value })} placeholder="Ex.: Aluguel da sala" className={CAMPO} />
+          </Campo>
+          <Campo rotulo="Valor total" erro={erros.valor} className="col-span-2">
+            <CampoDeDinheiro valor={campos.valor} aoMudar={(valor) => mudar({ valor })} aria-invalid={Boolean(erros.valor)} />
+          </Campo>
+          <Campo rotulo="Parcelas" ajuda="Mensais: cada uma vira uma conta." erro={erros.parcelas} className="col-span-2">
+            <input
+              inputMode="numeric"
+              maxLength={2}
+              value={campos.parcelas}
+              onChange={(evento) => mudar({ parcelas: evento.target.value.replace(/\D/g, "") })}
+              aria-invalid={Boolean(erros.parcelas)}
+              className={`${CAMPO} tabular-nums`}
+            />
+          </Campo>
+          <Campo rotulo="1º vencimento" erro={erros.vencimento} className="col-span-2">
+            <input
+              type="date"
+              value={campos.primeiroVencimento}
+              onChange={(evento) => mudar({ primeiroVencimento: evento.target.value })}
+              aria-invalid={Boolean(erros.vencimento)}
+              className={`${CAMPO} tabular-nums`}
+            />
+          </Campo>
 
-        {parcelas.length > 1 && (
-          <ol aria-label="Parcelas que serão criadas" className="col-span-6 max-h-40 divide-y divide-borda overflow-y-auto rounded-md border border-borda bg-fundo/60 text-sm tabular-nums">
-            {parcelas.map(({ parcela, valor, vencimento }) => (
-              <li key={parcela} className="flex gap-4 px-3 py-1.5">
-                <span className="w-12 text-suave">
-                  {parcela}/{parcelas.length}
-                </span>
-                <span>{dataBR(vencimento)}</span>
-                <span className="ml-auto">{emDinheiro(valor)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
+          {parcelas.length > 1 && (
+            <ol aria-label="Parcelas que serão criadas" className="col-span-6 max-h-40 divide-y divide-borda overflow-y-auto rounded-md border border-borda bg-fundo/60 text-sm tabular-nums">
+              {parcelas.map(({ parcela, valor, vencimento }) => (
+                <li key={parcela} className="flex gap-4 px-3 py-1.5">
+                  <span className="w-12 text-suave">
+                    {parcela}/{parcelas.length}
+                  </span>
+                  <span>{dataBR(vencimento)}</span>
+                  <span className="ml-auto">{emDinheiro(valor)}</span>
+                </li>
+              ))}
+            </ol>
+          )}
 
-        <Campo rotulo="Forma" erro={erros.forma} solto className="col-span-6 sm:col-span-3">
-          <CampoComLista
-            opcoes={FORMAS}
-            id={campos.forma}
-            texto={campos.forma}
-            editar
-            aoMudar={({ texto }) => mudar({ forma: texto.slice(0, 60) })}
-            rotuloDaSeta="Ver as formas"
-            className={CAMPO}
-          />
-        </Campo>
-        <Campo rotulo="Observações" erro={erros.observacoes} className="col-span-6">
-          <textarea rows={2} maxLength={2000} value={campos.observacoes} onChange={(evento) => mudar({ observacoes: evento.target.value })} className={`${CAMPO} resize-y`} />
-        </Campo>
+          <Campo rotulo="Forma" erro={erros.forma} solto className="col-span-6 sm:col-span-3">
+            <CampoComLista
+              opcoes={FORMAS}
+              id={campos.forma}
+              texto={campos.forma}
+              editar
+              aoMudar={({ texto }) => mudar({ forma: texto.slice(0, 60) })}
+              rotuloDaSeta="Ver as formas"
+              className={CAMPO}
+            />
+          </Campo>
+          <Campo rotulo="Observações" erro={erros.observacoes} className="col-span-6">
+            <textarea rows={2} maxLength={2000} value={campos.observacoes} onChange={(evento) => mudar({ observacoes: evento.target.value })} className={`${CAMPO} resize-y`} />
+          </Campo>
+        </fieldset>
       </form>
+      {naDuvida && (
+        <div role="alert" className="mt-3 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          <p>Sem resposta do Rise: não sei se {parcelas.length > 1 ? "as contas foram criadas" : "a conta foi criada"}. {CONFIRA}</p>
+          <p className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1 font-semibold">
+            <a href={`/financeiro/receber?${new URLSearchParams({ grupo: "todas", situacao: "todas", q: campos.nome.trim() })}`} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:no-underline">
+              Ver a lista em outra aba
+            </a>
+            <button type="button" onClick={() => setNaDuvida(false)} className="underline underline-offset-2 hover:no-underline">
+              Conferi: não {parcelas.length > 1 ? "foram criadas" : "foi criada"}
+            </button>
+          </p>
+        </div>
+      )}
       {erro && (
         <p role="alert" className="mt-3 text-sm text-red-700">
           {erro}

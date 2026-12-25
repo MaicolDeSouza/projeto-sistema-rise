@@ -7,9 +7,9 @@ import { propsDoFundo } from "@/lib/fundoDaJanela";
 /**
  * A pergunta antes de uma acao do pedido (sair sem salvar, marcar como enviado, finalizar, cancelar, desfazer), no
  * desenho do "Sair sem salvar?" dos editores de anuncio: titulo, o que acontece, e dois botoes. O de recuo tem o foco;
- * clique fora e Esc recuam. O destrutivo vem em vermelho, por ultimo.
+ * clique fora e Esc recuam. O destrutivo vem em vermelho, por ultimo. `porQueNao`: o motivo de ainda nao dar para confirmar.
  */
-export default function Pergunta({ titulo, children, confirmar, recuar = "Cancelar", destrutiva = false, aoConfirmar, aoRecuar, ocupado = false }) {
+export default function Pergunta({ titulo, children, confirmar, recuar = "Cancelar", destrutiva = false, aoConfirmar, aoRecuar, ocupado = false, porQueNao = null }) {
   useEffect(() => {
     function aoTeclar(evento) {
       if (evento.key === "Escape") {
@@ -35,8 +35,9 @@ export default function Pergunta({ titulo, children, confirmar, recuar = "Cancel
           <button
             type="button"
             onClick={aoConfirmar}
-            disabled={ocupado}
-            className={`rounded-md px-3 py-2 text-sm font-semibold text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:opacity-50 ${destrutiva ? "bg-red-600" : "bg-acento"}`}
+            disabled={ocupado || Boolean(porQueNao)}
+            title={porQueNao ?? undefined}
+            className={`rounded-md px-3 py-2 text-sm font-semibold text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 ${destrutiva ? "bg-red-600" : "bg-acento"}`}
           >
             {confirmar}
           </button>

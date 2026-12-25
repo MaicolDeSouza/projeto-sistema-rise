@@ -98,14 +98,14 @@ export default function JanelaContasBancarias({ contasBancarias, config: inicial
           {!editar && <SeloSomenteLeitura titulo="Você pode ver os ajustes, mas não mudar." />}
         </span>
       }
-      alterado={alterado}
-      aoFechar={aoFechar}
+      alterado={alterado && !ocupado}
+      aoFechar={ocupado ? () => {} : aoFechar}
       rodape={(pedirFechar) => (
         <>
           <span role="status" className="ml-auto text-xs text-emerald-700">
             {salvo && "Salvo."}
           </span>
-          <button type="button" onClick={pedirFechar} className={CLASSE_BOTAO}>
+          <button type="button" onClick={pedirFechar} disabled={ocupado} className={CLASSE_BOTAO}>
             Fechar
           </button>
           {editar && (

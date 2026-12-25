@@ -22,6 +22,7 @@ const ABAS = [
   { id: "anexos", rotulo: "Anexos", lista: "anexos" },
   { id: "cobrancas", rotulo: "Cobranças", lista: "cobrancas" },
 ];
+const PARA_CANCELAR = "Desfaça os recebimentos antes de cancelar.";
 const COBRANCA_VAZIA = { texto: "", proximoContato: "" };
 
 /** Os campos que se editam, como a tela os mostra. */
@@ -65,7 +66,8 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
     chamar(() => lerContaAcao(id)).then((lida) => {
       if (!vivo) return;
       if (lida.ok) setConta(lida.conta);
-      else setErro(lida.erro);
+      // A frase do que acabou de falhar vale mais que a da releitura.
+      else setErro((antes) => antes ?? lida.erro);
     });
     return () => {
       vivo = false;
@@ -91,14 +93,18 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
   const baixasVivas = conta.valorBaixado > 0;
   const nadaMaisFalta = cancelada || conta.falta === 0;
   const tipoAtual = tipoDoAnexo ?? (baixasVivas ? "COMPROVANTE" : "BOLETO");
+  const semMotivo = motivo.trim().length < 3 ? "Escreva o motivo para cancelar." : null;
 
   function mudar(campo, valor) {
     setSalvo(false);
     setMexidos((atuais) => ({ ...atuais, [campo]: valor }));
   }
 
-  /** Roda uma acao desta janela e rele a conta, tambem na recusa: ela costuma dizer que a tela esta velha. */
-  async function fazer(nome, acao, aoDarCerto) {
+  /**
+   * Roda uma acao desta janela e rele a conta, tambem na recusa: ela costuma dizer que a tela esta velha. Enquanto roda, os campos
+   * param e a janela nao fecha: o digitado nesse meio-tempo sumiria com o "Salvo", e a recusa ficaria sem ninguem ler.
+   */
+  async function fazer(nome, acao, aoDarCerto, naDuvida = null) {
     if (ocupado) return;
     setErro(null);
     setSalvo(false);
@@ -107,7 +113,7 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
     if (resposta.ok) {
       if (resposta.conta) setConta((antes) => ({ ...antes, ...resposta.conta }));
       aoDarCerto?.();
-    } else setErro(resposta.erro);
+    } else setErro((resposta.incerta && naDuvida) || resposta.erro);
     setPergunta(null);
     setOcupado(null);
     reler();
@@ -146,9 +152,9 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
         </span>
       }
       subtitulo={conta.descricao ? `${conta.codigo} · ${conta.descricao}` : conta.codigo}
-      alterado={mudou.length > 0 || cobranca.texto.trim() !== ""}
+      alterado={!ocupado && (mudou.length > 0 || cobranca.texto.trim() !== "")}
       porBaixo={recebendo}
-      aoFechar={aoFechar}
+      aoFechar={ocupado ? () => {} : aoFechar}
       largura="max-w-2xl"
       rodape={(pedirFechar) => (
         <>
@@ -160,16 +166,17 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
                 setPergunta({ tipo: "cancelar" });
               }}
               disabled={baixasVivas || Boolean(ocupado)}
-              title={baixasVivas ? "Desfaça os recebimentos antes de cancelar." : undefined}
+              title={baixasVivas ? PARA_CANCELAR : undefined}
               className="-ml-2 rounded-md px-2 py-1.5 text-sm text-red-700 transition-colors hover:bg-red-50 disabled:cursor-not-allowed disabled:text-suave disabled:opacity-60 disabled:hover:bg-transparent"
             >
               Cancelar conta
             </button>
           )}
+          {acesso.excluir && !cancelada && baixasVivas && <span className="min-w-0 text-xs text-pretty text-suave">{PARA_CANCELAR}</span>}
           <span role="status" className="ml-auto text-xs text-emerald-700">
             {salvo && "Salvo."}
           </span>
-          <button type="button" onClick={pedirFechar} className={CLASSE_BOTAO}>
+          <button type="button" onClick={pedirFechar} disabled={Boolean(ocupado)} className={CLASSE_BOTAO}>
             Fechar
           </button>
           {editar && (
@@ -227,7 +234,7 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
       {/* Altura minima: a janela nao muda de tamanho a cada aba. */}
       <div className="min-h-80 pt-4">
         <div role="tabpanel" id="painel-dados" aria-labelledby="aba-dados" hidden={aba !== "dados"}>
-          <AbaDados conta={conta} campos={campos} editar={editar} acesso={acesso} aoMudar={mudar} />
+          <AbaDados conta={conta} campos={campos} editar={editar} ocupado={Boolean(ocupado)} acesso={acesso} aoMudar={mudar} />
         </div>
         <div role="tabpanel" id="painel-recebimentos" aria-labelledby="aba-recebimentos" hidden={aba !== "recebimentos"}>
           <AbaRecebimentos baixas={conta.baixas} desfazer={acesso.receber && !cancelada} ocupado={Boolean(ocupado)} aoDesfazer={(baixa) => setPergunta({ tipo: "desfazer", alvo: baixa })} />
@@ -253,7 +260,9 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
             ocupado={Boolean(ocupado)}
             anotando={ocupado === "cobranca"}
             aoMudar={setCobranca}
-            aoAnotar={() => fazer("cobranca", () => anotarCobrancaAcao(conta.id, cobranca), () => setCobranca(COBRANCA_VAZIA))}
+            aoAnotar={() =>
+              fazer("cobranca", () => anotarCobrancaAcao(conta.id, cobranca), () => setCobranca(COBRANCA_VAZIA), "Não sei se a cobrança foi anotada. Confira a lista abaixo antes de anotar de novo.")
+            }
           />
         </div>
       </div>
@@ -300,13 +309,14 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
           confirmar="Cancelar conta"
           recuar="Voltar"
           destrutiva
-          ocupado={Boolean(ocupado) || motivo.trim().length < 3}
+          ocupado={Boolean(ocupado)}
+          porQueNao={semMotivo}
           aoRecuar={() => setPergunta(null)}
           aoConfirmar={() => fazer("cancelar", () => cancelarContaAcao(conta.id, motivo), () => setMexidos({}))}
         >
           {conta.nomeDaPessoa}, {emDinheiro(conta.valor)}
-          <Campo rotulo="Motivo" className="mt-3 text-texto">
-            <textarea rows={2} maxLength={300} value={motivo} onChange={(evento) => setMotivo(evento.target.value)} className={CAMPO} />
+          <Campo rotulo="Motivo" nota={semMotivo} className="mt-3 text-texto">
+            <textarea rows={2} maxLength={300} disabled={Boolean(ocupado)} value={motivo} onChange={(evento) => setMotivo(evento.target.value)} className={CAMPO} />
           </Campo>
         </Pergunta>
       )}
