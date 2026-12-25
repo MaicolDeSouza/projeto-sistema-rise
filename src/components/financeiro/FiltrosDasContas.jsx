@@ -1,0 +1,65 @@
+"use client";
+
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
+import CampoBusca from "@/components/ui/CampoBusca";
+import { GRUPOS_DA_LISTA, GRUPO_PADRAO, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/lista";
+
+/** Os filtros da lista, todos na URL (sobrevivem a recarga e vao num link). Cada mudanca volta a pagina 1. */
+export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, navegacao }) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+
+  function mudar(nome, valor, padrao = "") {
+    const params = new URLSearchParams(searchParams);
+    if (valor && valor !== padrao) params.set(nome, valor);
+    else params.delete(nome);
+    params.delete("pagina");
+    const texto = params.toString();
+    router.push(texto ? `${pathname}?${texto}` : pathname, { scroll: false });
+  }
+
+  const campo = "rounded border border-borda bg-superficie px-2 py-1.5 text-sm focus:border-acento focus:outline-none";
+
+  return (
+    <div className="mb-3 space-y-2.5">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <div role="group" aria-label="De onde vem a conta" className="flex flex-wrap items-center gap-1.5">
+          {Object.entries(GRUPOS_DA_LISTA).map(([chave, { rotulo }]) => (
+            <button
+              key={chave}
+              type="button"
+              aria-pressed={grupo === chave}
+              onClick={() => mudar("grupo", chave, GRUPO_PADRAO)}
+              className={`rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${grupo === chave ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:text-texto"}`}
+            >
+              {rotulo}
+            </button>
+          ))}
+        </div>
+        <label className="flex items-center gap-2 text-sm text-suave sm:ml-auto">
+          Situação
+          <select value={situacao} onChange={(evento) => mudar("situacao", evento.target.value, SITUACAO_PADRAO)} className={`${campo} text-texto`}>
+            {Object.entries(SITUACOES_DA_LISTA).map(([chave, rotulo]) => (
+              <option key={chave} value={chave}>
+                {rotulo}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+        <CampoBusca valorInicial={busca} rotulo="Buscar cliente, venda ou nº da conta" className="w-full sm:w-80" />
+        <div role="group" aria-label="Período do vencimento" className="flex flex-wrap items-center gap-1.5 text-sm text-suave">
+          <span>Vencimento de</span>
+          <input type="date" aria-label="Vencimento de" value={de} max={ate || undefined} onChange={(evento) => mudar("de", evento.target.value)} className={`${campo} tabular-nums text-texto`} />
+          <span>até</span>
+          <input type="date" aria-label="Vencimento até" value={ate} min={de || undefined} onChange={(evento) => mudar("ate", evento.target.value)} className={`${campo} tabular-nums text-texto`} />
+        </div>
+        {navegacao}
+      </div>
+    </div>
+  );
+}

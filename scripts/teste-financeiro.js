@@ -6,6 +6,7 @@ import path from "node:path";
  * Testes das contas a receber (spec 2026-12-25-contas-a-receber-design.md). SEM rede.
  *
  *   npm run teste:financeiro
+ *   npm run teste:financeiro -- --manter   (deixa contas ZZ FIN variadas para conferir a tela; a proxima rodada as apaga)
  *
  * Os blocos com banco so escrevem ZZ-FIN-* (clientes "ZZ FIN *", pedidos ZZ-FIN-*), apagados no comeco e no fim.
  */
@@ -15,6 +16,8 @@ const { pathToFileURL } = await import("node:url");
 register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
 
 const { prisma } = await import("../src/lib/db.js");
+
+const MANTER = process.argv.includes("--manter");
 
 let falhas = 0;
 function conferir(nome, obtido, esperado) {
@@ -1031,6 +1034,11 @@ try {
     const noMes = await mes();
     await desfazerBaixa(baixa.id, QUEM);
     const semADesfeita = await mes();
+    // O numero do topo leva a lista das contas com dinheiro NESTE mes, a parcial tambem e sem a baixa desfeita.
+    const soDesfeita = await doCliente({ grupo: "LOJA_INTEGRADA" });
+    await desfazerBaixa((await receber(soDesfeita.id, 10)).baixa.id, QUEM);
+    conferir("filtro recebidas no mes", (await listar({ situacao: "recebidasNoMes" })).contas.map((c) => c.numero), [daLoja.numero]);
+    await prisma.contaFinanceira.delete({ where: { id: soDesfeita.id } });
     conferir("recebido no mes: do dia 1o em diante, sem a desfeita", [noMes, semADesfeita].map((m) => [m.valor - mesAntes.valor, m.n - mesAntes.n]), [[50, 2], [10, 1]]);
 
     // Busca.
@@ -1227,7 +1235,54 @@ try {
   );
 } finally {
   await limpar();
+  if (MANTER) await deixarContasParaATela();
   await prisma.$disconnect();
+}
+
+/** Uma de cada caso que a lista desenha, com os vencimentos contados de hoje. */
+async function deixarContasParaATela() {
+  const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
+  const { receberConta } = await import("../src/lib/financeiro/baixa.js");
+  const { anexarNaConta } = await import("../src/lib/financeiro/arquivos.js");
+  const hoje = hojeEmSaoPaulo();
+  const aviso = (tipo, texto) => ({ tipo, texto, em: new Date().toISOString() });
+  let n = 0;
+  const criar = async ({ nome, dias, venda = null, oc = null, recebido = 0, anexo = false, ...mais }) => {
+    n += 1;
+    const nomeDaPessoa = `ZZ FIN ${nome}`;
+    const cliente = await prisma.cliente.create({ data: { nome: nomeDaPessoa, tipoPessoa: "JURIDICA" } });
+    const pedido = venda
+      ? await prisma.pedidoDeVenda.create({
+          data: {
+            origem: venda, canal: venda, idExterno: `ZZ-FIN-T${n}`, numero: `ZZ-FIN-T${n}`, dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), nomeDoComprador: nomeDaPessoa, clienteId: cliente.id,
+            enderecoDeEntrega: {}, status: "PAGO", statusDaOrigem: "x", pagamento: [], envio: {}, historico: [], totalProdutos: mais.valor, desconto: 0, freteCobrado: 0, total: mais.valor,
+          },
+        })
+      : null;
+    const vencimento = new Date(`${somarDias(hoje, dias)}T00:00:00Z`);
+    const conta = await prisma.contaFinanceira.create({
+      data: {
+        tipo: "RECEBER", origem: venda ? "VENDA" : "MANUAL", grupo: { BLING: "A_PRAZO", MERCADO_LIVRE: "MERCADO_LIVRE", LOJA_INTEGRADA: "LOJA_INTEGRADA" }[venda] ?? "OUTRO",
+        nomeDaPessoa, clienteId: cliente.id, pedidoId: pedido?.id ?? null, vencimento, vencimentoOriginal: vencimento, forma: "Boleto",
+        ...(pedido && { descricao: `Venda ${pedido.numeroDaVenda}${oc ? ` · OC ${oc}` : ""}` }), ...mais,
+      },
+    });
+    if (recebido) await receberConta(conta.id, { valor: recebido, data: hoje, contaBancariaId: "nubank" }, "zz-fin");
+    if (anexo) await anexarNaConta(conta.id, { bytes: Buffer.from("%PDF-1.4 ZZ"), nomeOriginal: "boleto zz.pdf", tipo: "BOLETO" }, "zz-fin");
+  };
+  await criar({ nome: "SENAI São Bernardo do Campo Escola Mariano Ferraz", dias: -7, venda: "BLING", oc: "2822", valor: 1260, anexo: true, aviso: aviso("vendaMudou", "A venda mudou: parcela de R$1.260,00 para R$1.300,00") });
+  await criar({ nome: "Metalúrgica Galópolis", dias: -2, venda: "BLING", valor: 500, recebido: 180 });
+  await criar({ nome: "João Silva", dias: 0, venda: "BLING", parcela: 2, parcelas: 3, valor: 380 });
+  await criar({ nome: "Coppetec", dias: 3, venda: "BLING", parcela: 1, parcelas: 2, valor: 900, recebido: 500 });
+  await criar({ nome: "Devolver Já Automação", dias: 5, venda: "BLING", valor: 240, recebido: 100, aviso: aviso("vendaCancelada", "Venda cancelada com valor recebido: devolver ao cliente") });
+  await criar({ nome: "Oficina do Bairro", dias: 12, valor: 12345.67, descricao: "Conserto do CLP da linha 2 e revisão completa do painel elétrico da estufa de secagem" });
+  await criar({ nome: "Aluguel da sala", dias: 340, valor: 800, parcela: 12, parcelas: 12 });
+  await criar({ nome: "Comprador do ML", dias: -3, venda: "MERCADO_LIVRE", valor: 41.5 });
+  await criar({ nome: "Outro do ML", dias: 9, venda: "MERCADO_LIVRE", valor: 187.2 });
+  await criar({ nome: "Cliente da Loja", dias: -1, venda: "LOJA_INTEGRADA", valor: 96.4 });
+  await criar({ nome: "Já Pagou Ltda", dias: -4, venda: "BLING", valor: 310, recebido: 310, anexo: true });
+  await criar({ nome: "Desistiu da Compra", dias: 6, venda: "BLING", valor: 75, status: "CANCELADA", canceladaAMao: true, motivoDoCancelamento: "pedido excluído no Bling" });
+  console.log("\n12 contas ZZ FIN deixadas para conferir a tela.");
 }
 
 console.log(falhas === 0 ? "\nTodas as asserções passaram." : `\n${falhas} asserção(ões) falharam.`);

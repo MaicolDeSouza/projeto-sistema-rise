@@ -6,7 +6,7 @@ import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
  */
 
 /** Os tipos de alvo: a marca "tipo:codigo" em `relacionados` e o que a busca por codigo procura. */
-export const TIPOS = ["produto", "pedidoDeVenda", "pedidoDeCompra", "anuncio", "cliente"];
+export const TIPOS = ["produto", "pedidoDeVenda", "pedidoDeCompra", "anuncio", "cliente", "conta"];
 
 /** Um ano: a rotina diaria apaga o que passou disso, para a tabela parar de crescer. */
 export const RETENCAO_DIAS = 365;
@@ -110,6 +110,17 @@ export const ROTULOS_DAS_ACOES = {
   "produto.li.sincronizar": "Sincronizar com a Loja Integrada",
   "produto.li.cadastrar": "Cadastrar na Loja Integrada",
   "produto.li.completar": "Completar cadastro na Loja Integrada",
+  "conta.receber": "Receber conta",
+  "conta.receberLote": "Receber contas marcadas",
+  "conta.desfazerBaixa": "Desfazer recebimento",
+  "conta.criar": "Criar conta a receber",
+  "conta.editar": "Editar conta a receber",
+  "conta.cancelar": "Cancelar conta a receber",
+  "conta.cobranca": "Anotar cobrança",
+  "conta.anexar": "Anexar na conta",
+  "conta.excluirAnexo": "Excluir anexo da conta",
+  "conta.bancaria": "Conta bancária",
+  "conta.config": "Configuração do Financeiro",
 };
 
 export function rotuloDaAcao(acao) {

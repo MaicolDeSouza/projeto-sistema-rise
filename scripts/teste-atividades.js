@@ -86,7 +86,20 @@ const { prisma } = await import("../src/lib/db.js");
 const banco = await import("../src/lib/atividades/banco.js");
 
 const DIA = 24 * 60 * 60 * 1000;
+// As linhas sem conta (argumento torto, configuracao) so se reconhecem pela hora: as do dono, de antes, ficam.
+const COMECO = new Date();
+async function limparFinanceiro() {
+  const { rm } = await import("node:fs/promises");
+  const contas = await prisma.contaFinanceira.findMany({ where: { nomeDaPessoa: { startsWith: "ZZ AT" } }, select: { id: true, numero: true } });
+  for (const { id } of contas) await rm(`dados/financeiro/${id}`, { recursive: true, force: true });
+  const marcas = contas.map(({ numero }) => regras.marca("conta", `CR-${String(numero).padStart(4, "0")}`));
+  await prisma.atividade.deleteMany({ where: { OR: [{ relacionados: { hasSome: marcas } }, { acao: { startsWith: "conta." }, alvoCodigo: null, quando: { gte: COMECO } }] } });
+  await prisma.contaFinanceira.deleteMany({ where: { nomeDaPessoa: { startsWith: "ZZ AT" } } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-AT-" } } });
+  await prisma.contaBancaria.deleteMany({ where: { nome: { startsWith: "ZZ AT" } } });
+}
 async function limparDados() {
+  await limparFinanceiro();
   await prisma.atividade.deleteMany({
     where: { OR: [{ login: { startsWith: "zz-at-" } }, { alvoCodigo: { startsWith: "ZZ-AT-" } }, { relacionados: { hasSome: ["produto:ZZ-AT-6"] } }] },
   });
@@ -237,6 +250,81 @@ const recusaDoSalvar = await noNext(() => acoes.salvarProduto(editado.id, null, 
 const salvarRecusado = (await linhasDe("ZZ-AT-6B")).filter((l) => l.resultado === "recusado");
 conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSalvar.ok, salvarRecusado.length, Boolean(salvarRecusado[0]?.mensagem)], [false, 1, true]);
 
+// --- acoes do Financeiro (contas a receber, 25/12/2026) -------------------------------------------------------------
+{
+  const financeiro = await import("../src/app/financeiro/receber/acoes.js");
+  const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+  const HOJE = hojeEmSaoPaulo();
+  const pedido = await prisma.pedidoDeVenda.create({
+    data: {
+      origem: "BLING", canal: "BLING", idExterno: "ZZ-AT-V1", numero: "ZZ-AT-V1", dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), nomeDoComprador: "ZZ AT Comprador",
+      enderecoDeEntrega: {}, status: "PAGO", statusDaOrigem: "x", pagamento: [], envio: {}, historico: [], totalProdutos: 100, desconto: 0, freteCobrado: 0, total: 100,
+    },
+  });
+  const criadas = await noNext(() => financeiro.criarContasAcao({ nome: "ZZ AT Cliente", descricao: "Conserto", valor: 100, parcelas: 2, primeiroVencimento: HOJE }));
+  const [primeira, segunda] = criadas.contas ?? [];
+  await prisma.contaFinanceira.update({ where: { id: primeira.id }, data: { pedidoId: pedido.id } });
+  const daConta = async (conta) => (await banco.listarAtividades({ codigo: conta.codigo, tipo: "conta", direcao: "asc" })).linhas;
+
+  const [criou] = await daConta(segunda);
+  conferir("financeiro: criar registra todas as parcelas numa linha", [criou?.acao, criou?.alvoCodigo, criou?.relacionados, criou?.resumo], ["conta.criar", primeira.codigo, criadas.contas.map((c) => `conta:${c.codigo}`), "Criou 2 contas a receber de ZZ AT Cliente (R$100,00)"]);
+
+  const recebeu = await noNext(() => financeiro.receberContaAcao(primeira.id, { valor: 20, data: HOJE, faltaVista: 50 }));
+  const doReceber = (await daConta(primeira)).at(-1);
+  conferir("financeiro: receber registra a conta e a venda", [recebeu.ok, doReceber?.acao, doReceber?.relacionados, doReceber?.antes?.valorBaixado, doReceber?.depois?.valorBaixado, doReceber?.depois?.status], [true, "conta.receber", [`conta:${primeira.codigo}`, `pedidoDeVenda:${pedido.numeroDaVenda}`], "0", "20", "PARCIAL"]);
+  conferir("financeiro: a venda acha o recebimento", (await banco.listarAtividades({ codigo: String(pedido.numeroDaVenda), tipo: "pedidoDeVenda" })).linhas[0]?.acao, "conta.receber");
+
+  const mudou = await noNext(() => financeiro.receberContaAcao(primeira.id, { valor: 50, data: HOJE, faltaVista: 50 }));
+  conferir("financeiro: falta que mudou volta com mudou", mudou, { ok: false, erro: "O valor que falta mudou (era R$50,00, agora R$30,00).", mudou: true });
+  conferir("financeiro: e a recusa fica registrada", [(await daConta(primeira)).at(-1)?.resultado, (await daConta(primeira)).at(-1)?.mensagem], ["recusado", mudou.erro]);
+
+  const lote = await noNext(() => financeiro.receberContasAcao([primeira.id, segunda.id], { data: HOJE, faltaVista: { [primeira.id]: 1, [segunda.id]: 50 } }));
+  const doLote = (await daConta(segunda)).at(-1);
+  conferir("financeiro: lote numa linha so, com a recusada", [lote.recebidas.length, lote.recusadas[0]?.mudou, doLote?.acao, doLote?.resumo, doLote?.relacionados.includes(`conta:${primeira.codigo}`)], [1, true, "conta.receberLote", "Recebeu 1 conta (R$50,00) · 1 recusada", true]);
+
+  await noNext(() => financeiro.desfazerBaixaAcao(recebeu.baixa.id));
+  await noNext(() => financeiro.editarContaAcao(primeira.id, { documento: "778899" }));
+  await noNext(() => financeiro.anotarCobrancaAcao(primeira.id, { texto: "Prometeu pagar" }));
+  const formulario = new FormData();
+  formulario.set("contaId", primeira.id);
+  formulario.set("tipo", "BOLETO");
+  formulario.set("arquivo", new File([Buffer.from("%PDF-1.4 teste")], "boleto zz.pdf"));
+  const anexou = await noNext(() => financeiro.anexarAcao(formulario));
+  const lida = await noNext(() => financeiro.lerContaAcao(primeira.id));
+  conferir("financeiro: ler traz a conta inteira", [lida.ok, lida.conta?.anexos.length, lida.conta?.baixas[0]?.desfeitaPor, lida.conta?.cobrancas[0]?.texto], [true, 1, "pc", "Prometeu pagar"]);
+  conferir("financeiro: ler nao registra", (await daConta(primeira)).some((l) => l.acao.includes("ler")), false);
+  await noNext(() => financeiro.excluirAnexoAcao(anexou.anexo?.id));
+  await noNext(() => financeiro.cancelarContaAcao(primeira.id, "venda desfeita"));
+  conferir(
+    "financeiro: cada acao com o nome dela",
+    (await daConta(primeira)).map((l) => l.acao),
+    ["conta.criar", "conta.receber", "conta.receber", "conta.receberLote", "conta.desfazerBaixa", "conta.editar", "conta.cobranca", "conta.anexar", "conta.excluirAnexo", "conta.cancelar"],
+  );
+
+  const semConta = await noNext(() => financeiro.receberContaAcao(null, null));
+  conferir("financeiro: argumento torto e recusado, nao derruba", semConta.ok, false);
+  conferir("financeiro: objeto no lugar do id tambem", (await noNext(() => financeiro.receberContaAcao({ contains: "" }, { valor: 1, data: HOJE, contaBancariaId: { x: 1 } }))).ok, false);
+
+  await noNext(() => financeiro.salvarContaBancariaAcao({ nome: "ZZ AT Banco" }));
+  const { config } = await lerConfig();
+  await noNext(() => financeiro.salvarConfigFinanceiraAcao({ telegramHora: config.telegramHora }));
+  const doDinheiro = await prisma.atividade.findMany({ where: { acao: { in: ["conta.bancaria", "conta.config"] } }, orderBy: { quando: "desc" }, take: 2 });
+  conferir("financeiro: conta bancaria e configuracao", doDinheiro.map((l) => [l.acao, l.resultado, l.resumo]), [["conta.config", "ok", "Salvou a configuração do Financeiro"], ["conta.bancaria", "ok", "Salvou a conta bancária ZZ AT Banco"]]);
+
+  // Quem nao tem o acesso e barrado em TODA acao, e nada e gravado.
+  process.env.RISE_SIMULAR_LOGIN = "zz-at-sem-acesso";
+  const barradas = {};
+  for (const [nome, acao] of Object.entries(financeiro)) barradas[nome] = await noNext(() => acao(segunda.id, { nome: "ZZ AT Barrada", valor: 1, texto: "x" }));
+  delete process.env.RISE_SIMULAR_LOGIN;
+  conferir("financeiro: sem acesso, as 12 acoes recusam", Object.values(barradas).map((r) => [r.ok, r.erro.startsWith("Sem permissão")]), Array(12).fill([false, true]));
+
+  async function lerConfig() {
+    const { lerConfigFinanceira } = await import("../src/lib/financeiro/banco.js");
+    return { config: await lerConfigFinanceira() };
+  }
+  await limparFinanceiro();
+}
+
 // Guarda estatico: toda acao da lista passa pelo comAtividade (acao nova de Produtos nao nasce sem registro).
 const { readFileSync } = await import("node:fs");
 const ACOES_QUE_REGISTRAM = {
@@ -245,6 +333,7 @@ const ACOES_QUE_REGISTRAM = {
   "src/app/produtos/acoes-nao-anunciar.js": ["marcarNaoAnunciar"],
   "src/app/produtos/acoes-bling.js": ["sincronizarComBling", "cadastrarProdutoNoBling", "enviarEstoqueAoBling"],
   "src/app/produtos/acoes-li.js": ["sincronizarComLI", "cadastrarProdutoNaLI", "completarCadastroNaLI"],
+  "src/app/financeiro/receber/acoes.js": ["receberContaAcao", "receberContasAcao", "desfazerBaixaAcao", "criarContasAcao", "editarContaAcao", "cancelarContaAcao", "anotarCobrancaAcao", "anexarAcao", "excluirAnexoAcao", "salvarContaBancariaAcao", "salvarConfigFinanceiraAcao"],
 };
 const semRegistro = [];
 for (const [arquivo, nomes] of Object.entries(ACOES_QUE_REGISTRAM)) {
@@ -255,7 +344,7 @@ for (const [arquivo, nomes] of Object.entries(ACOES_QUE_REGISTRAM)) {
     if (!corpo.includes("comAtividade(")) semRegistro.push(`${arquivo}:${nome}`);
   }
 }
-conferir("guarda: as acoes de Produtos registram", semRegistro, []);
+conferir("guarda: as acoes de Produtos e do Financeiro registram", semRegistro, []);
 
 // --- --manter: um conjunto variado para conferir a tela Configuracoes > Atividades --------------------------------------
 if (MANTER) {

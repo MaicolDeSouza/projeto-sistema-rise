@@ -64,6 +64,12 @@ export async function gravarComStatus(tx, conta, dados) {
 const GRUPOS_QUE_ATRASAM = ["A_PRAZO", "OUTRO"];
 const ABERTAS = { status: { in: ["ABERTA", "PARCIAL"] } };
 
+/** As baixas vivas do mes de `hoje`, pelo dia em que o dinheiro entrou: o "Recebido no mes" do topo e a lista que ele abre. */
+function recebidoNoMesDe(hoje) {
+  const [ano, mes] = hoje.split("-").map(Number);
+  return { desfeitaEm: null, data: { gte: new Date(Date.UTC(ano, mes - 1, 1)), lt: new Date(Date.UTC(ano, mes, 1)) } };
+}
+
 /** Cada situacao do filtro em SQL. A coluna Situacao sai de `situacaoDaConta`: mudar uma pede mudar a outra (ha teste). */
 const FILTRO_DA_SITUACAO = {
   abertas: () => ABERTAS,
@@ -71,6 +77,8 @@ const FILTRO_DA_SITUACAO = {
   hoje: (hoje) => ({ ...ABERTAS, vencimento: colunaDate(hoje) }),
   // Comeca amanha, como no topo: o de hoje ja tem o numero dele.
   seteDias: (hoje) => ({ ...ABERTAS, vencimento: { gt: colunaDate(hoje), lte: colunaDate(somarDias(hoje, 7)) } }),
+  // A parcial tambem: o dinheiro dela entrou no mes.
+  recebidasNoMes: (hoje) => ({ baixas: { some: recebidoNoMesDe(hoje) } }),
   recebidas: () => ({ status: "QUITADA" }),
   canceladas: () => ({ status: "CANCELADA" }),
   todas: () => ({}),
@@ -164,11 +172,9 @@ export async function listarContas({ tipo = "RECEBER", ordenar, direcao, pagina 
 /** Os cinco numeros do topo. "Recebido no mes" soma as baixas vivas pelo dia em que o dinheiro entrou, no mes de `hoje`. */
 export async function resumoDasContas({ tipo = "RECEBER", grupo } = {}, { hoje = hojeEmSaoPaulo() } = {}) {
   const conta = { tipo, ...doGrupo(grupo) };
-  const [ano, mes] = hoje.split("-").map(Number);
-  const doMes = { gte: new Date(Date.UTC(ano, mes - 1, 1)), lt: new Date(Date.UTC(ano, mes, 1)) };
   const [abertas, recebido] = await Promise.all([
     prisma.contaFinanceira.findMany({ where: { ...conta, ...ABERTAS }, select: { status: true, grupo: true, valor: true, valorBaixado: true, vencimento: true } }),
-    prisma.baixaDeConta.aggregate({ where: { desfeitaEm: null, data: doMes, conta }, _sum: { valor: true }, _count: true }),
+    prisma.baixaDeConta.aggregate({ where: { ...recebidoNoMesDe(hoje), conta }, _sum: { valor: true }, _count: true }),
   ]);
   return { ...totaisDoTopo(abertas, hoje), recebidoNoMes: { valor: Number(recebido._sum.valor ?? 0), n: recebido._count } };
 }
