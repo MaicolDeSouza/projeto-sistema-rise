@@ -75,3 +75,11 @@ Nada rodou na VPS nem contra API real: o `--reler`, o Pagali, o aviso no celular
 - API do Bling: `/contas/receber` com período maior que um ano devolve lista vazia, sem erro; a data do recebimento está no
   borderô (`/borderos/{id}`).
 - A CR-1 (R$77,82), de uma venda excluída, está cancelada. O Excluir venda passa a cancelar as contas no commit `8d4f6422` (SEM deploy).
+
+## Baixa automática da Loja Integrada (25/12/2026, autorizada pelo dono; SEM deploy)
+
+- Pix recebido sozinho na conta bancária "Pagali", pelo líquido e no dia do pagamento; cartão, quando o Mercado Pago liberar.
+- Taxa da conta e do lucro = a cobrada de verdade.
+- Decidido na construção (conferir com o dono): estorno na LI só avisa; venda cancelada com estorno já lido avisa para conferir
+  se o dinheiro já voltou, em vez de mandar devolver; boleto e o que não casar ficam com a baixa manual.
+- As 5 contas em aberto (Vendas 1427 a 1431) entram como recebidas: R$680,49 líquidos.

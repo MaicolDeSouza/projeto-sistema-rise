@@ -1,6 +1,6 @@
 /**
  * Pagali FALSO para os testes: um servidor `node:http` em 127.0.0.1 que responde no formato da documentacao publica
- * (docs.pagali.com.br, OpenAPI "InfraPSP", lida em 25/12/2026). Nenhuma resposta real foi vista ainda: os valores sao
+ * (docs.pagali.com.br, OpenAPI "InfraPSP", lida em 25/12/2026). O Pix real foi medido no mesmo dia e bate com ela: os valores sao
  * inventados, e a medicao com o dono (tarefa 14) diz se o formato confere.
  *
  * So conhece as tres leituras que o Rise faz. Guarda cada pedido em `pedidos` (metodo, caminho, query e o Authorization
