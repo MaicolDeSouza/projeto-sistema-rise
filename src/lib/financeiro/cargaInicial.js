@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/db";
 import { sincronizarContasDoPedido } from "@/lib/financeiro/doPedido";
 import { centavos, diaDe, totaisDoTopo } from "@/lib/financeiro/regras";
-import { aplicarPedidoLido } from "@/lib/pedidos/banco";
-import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
+import { aplicarPedidoLido, transacao } from "@/lib/pedidos/banco";
+import { apoioDoBling, lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 /**
@@ -20,6 +20,7 @@ const PASSO_DO_PROGRESSO = 20;
 // Lancado de proposito no fim de cada transacao da simulacao: e o que manda o banco desfazer tudo.
 const DESFAZER = new Error("simulacao desfeita");
 
+const progredir = (aviso, feitas, total, passo) => (feitas % passo === 0 || feitas === total) && aviso(`${feitas} de ${total} venda(s)`);
 const colunaDate = (dia) => new Date(`${dia}T00:00:00Z`);
 /** O motivo em uma linha. Do Prisma (que traz `clientVersion`) so a ultima: antes dela vem a consulta, com o nome do cliente. */
 function emUmaLinha(erro) {
@@ -28,13 +29,36 @@ function emUmaLinha(erro) {
 }
 
 /** O corte que vale: o ja gravado (as contas de antes nasceram por ele) ou o pedido. */
-async function lerCorte(desde, agora) {
+export async function lerCorte(desde, agora = new Date()) {
   const pedido = diaDe(desde);
   if (!pedido) throw new Error("A data do corte precisa ser um dia no formato AAAA-MM-DD.");
   // Gravado, um corte no futuro calaria o ML e a Loja Integrada ate la.
   if (pedido > hojeEmSaoPaulo(agora)) throw new Error("A data do corte não pode ser no futuro.");
   const config = await prisma.configFinanceira.findUnique({ where: { id: ID_DA_CONFIG } });
   return { config, dia: diaDe(config?.desde) ?? pedido, jaGravado: Boolean(config?.desde) };
+}
+
+/** Grava o corte so se ainda nao houver um (o banco decide, e nao a leitura de antes) e devolve o que ficou valendo. */
+async function gravarCorte({ dia }) {
+  await prisma.configFinanceira.createMany({ data: [{ id: ID_DA_CONFIG }], skipDuplicates: true });
+  const { count } = await prisma.configFinanceira.updateMany({ where: { id: ID_DA_CONFIG, desde: null }, data: { desde: colunaDate(dia) } });
+  const config = await prisma.configFinanceira.findUnique({ where: { id: ID_DA_CONFIG } });
+  return { config, dia: diaDe(config.desde), jaGravado: count === 0 };
+}
+
+/**
+ * A transacao desfeita apaga a conta, mas a sequencia do Postgres nao volta: cada simulacao queimaria um numero por conta, e a
+ * primeira conta de verdade sairia "CR-1401". A trava espera quem esta criando conta agora (o numero dela ja saiu da
+ * sequencia) e segura as proximas; o MAX vem numa consulta depois dela, senao nao enxergaria a conta que acabou de entrar.
+ */
+async function devolverNumeros() {
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`LOCK TABLE "ContaFinanceira" IN SHARE ROW EXCLUSIVE MODE`;
+      await tx.$executeRaw`SELECT setval(pg_get_serial_sequence('"ContaFinanceira"', 'numero'), (SELECT COALESCE(MAX(numero), 0) + 1 FROM "ContaFinanceira"), false)`;
+    },
+    { maxWait: 10000, timeout: 30000 },
+  );
 }
 
 /** As vendas que a carga olha, na ordem da numeracao delas. `prefixo` (do numero) so o teste usa. */
@@ -63,14 +87,14 @@ function porQueReler({ origem, status, pagamento, mercadoPago }) {
   return null;
 }
 
-/** Sincroniza uma venda e devolve as contas vivas dela; sem `confirmar`, desfaz a transacao depois de olhar. */
+/**
+ * Sincroniza uma venda e devolve as contas vivas dela; sem `confirmar`, desfaz a transacao depois de olhar. A transacao e a da
+ * leitura dos pedidos (serializavel, repete no conflito): o worker pode estar gravando a mesma venda.
+ */
 async function carregarVenda(pedidoId, confirmar, opcoes) {
   let lida;
   try {
-    await prisma.$transaction(async (tx) => {
-      // As travas de `sincronizarContasDoPedido` sem `tx`, na mesma ordem: o worker pode estar lendo a mesma venda.
-      await tx.$queryRaw`SELECT id FROM "PedidoDeVenda" WHERE id = ${pedidoId} FOR UPDATE`;
-      await tx.$queryRaw`SELECT id FROM "ContaFinanceira" WHERE "pedidoId" = ${pedidoId} ORDER BY id FOR UPDATE`;
+    await transacao(async (tx) => {
       const { criadas } = await sincronizarContasDoPedido(pedidoId, tx, opcoes);
       const contas = await tx.contaFinanceira.findMany({
         where: { pedidoId, origem: "VENDA", status: { not: "CANCELADA" } },
@@ -98,11 +122,9 @@ async function carregarVenda(pedidoId, confirmar, opcoes) {
  *   falhas: { pedidoId: string, numeroDaVenda: number, erro: string }[] }>}
  */
 export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, agora = new Date(), prefixo = null, aoProgredir = () => {} } = {}) {
-  const corte = await lerCorte(desde, agora);
-  if (confirmar && !corte.jaGravado) {
-    // Antes das contas: se a carga parar no meio, a proxima continua pelo mesmo corte.
-    await prisma.configFinanceira.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, desde: colunaDate(corte.dia) }, update: { desde: colunaDate(corte.dia) } });
-  }
+  let corte = await lerCorte(desde, agora);
+  // Antes das contas: se a carga parar no meio, a proxima continua pelo mesmo corte.
+  if (confirmar && !corte.jaGravado) corte = await gravarCorte(corte);
   const taxasLI = (await prisma.configCanal.findUnique({ where: { canal: "LOJA_INTEGRADA" }, select: { taxas: true } }))?.taxas ?? null;
   const opcoes = { agora, taxasLI, config: { ...corte.config, desde: corte.dia } };
 
@@ -111,19 +133,23 @@ export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, ag
   const novas = Object.fromEntries(Object.keys(contas).map((grupo) => [grupo, 0]));
   const antigas = { semVencimento: { vendas: 0, contas: 0 }, estorno: { vendas: 0, contas: 0 } };
   const falhas = [];
-  for (const [indice, venda] of vendas.entries()) {
-    const motivo = porQueReler(venda);
-    if (motivo) antigas[motivo].vendas += 1;
-    try {
-      const lida = await carregarVenda(venda.id, confirmar, opcoes);
-      novas[GRUPO_DA_ORIGEM[venda.origem]] += lida.criadas;
-      for (const conta of lida.contas) contas[conta.grupo].push(conta);
-      // A do Mercado Livre e justamente a que deixa de nascer: uma por venda.
-      if (motivo) antigas[motivo].contas += motivo === "estorno" ? 1 : lida.contas.length;
-    } catch (erro) {
-      falhas.push({ pedidoId: venda.id, numeroDaVenda: venda.numeroDaVenda, erro: emUmaLinha(erro) });
+  try {
+    for (const [indice, venda] of vendas.entries()) {
+      const motivo = porQueReler(venda);
+      if (motivo) antigas[motivo].vendas += 1;
+      try {
+        const lida = await carregarVenda(venda.id, confirmar, opcoes);
+        novas[GRUPO_DA_ORIGEM[venda.origem]] += lida.criadas;
+        for (const conta of lida.contas) contas[conta.grupo].push(conta);
+        // A do Mercado Livre e justamente a que deixa de nascer: uma por venda.
+        if (motivo) antigas[motivo].contas += motivo === "estorno" ? 1 : lida.contas.length;
+      } catch (erro) {
+        falhas.push({ pedidoId: venda.id, numeroDaVenda: venda.numeroDaVenda, erro: emUmaLinha(erro) });
+      }
+      progredir(aoProgredir, indice + 1, vendas.length, PASSO_DO_PROGRESSO * 5);
     }
-    if ((indice + 1) % (PASSO_DO_PROGRESSO * 5) === 0) aoProgredir(`${indice + 1} de ${vendas.length} venda(s)`);
+  } finally {
+    if (!confirmar) await devolverNumeros();
   }
 
   const hoje = hojeEmSaoPaulo(agora);
@@ -148,15 +174,18 @@ export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, ag
 /**
  * Relê na origem SO as vendas lidas por uma versao antiga do Rise (`porQueReler`), pela mesma leitura do worker: so GET la fora,
  * no ritmo de cada conector. GRAVA a venda relida, e com ela as contas (a prazo ja nascem aqui). Uma falha nao para as outras, e
- * a venda que falhou continua na lista da proxima vez. `ler` so o teste troca.
+ * a venda que falhou continua na lista da proxima vez. `ler` e `lerApoio` so o teste troca.
  */
-export async function relerVendasAntigas({ desde = DESDE_PADRAO, agora = new Date(), prefixo = null, ler = lerPedidoDaOrigem, aoProgredir = () => {} } = {}) {
+export async function relerVendasAntigas({ desde = DESDE_PADRAO, agora = new Date(), prefixo = null, ler = lerPedidoDaOrigem, lerApoio = apoioDoBling, aoProgredir = () => {} } = {}) {
   const corte = await lerCorte(desde, agora);
   const vendas = (await vendasDaCarga(corte.dia, prefixo)).filter(porQueReler);
   const falhas = [];
+  // As formas de pagamento e as situacoes do Bling sao as mesmas para todas: uma leitura por rodada, e nao tres por venda.
+  let apoio = null;
   for (const [indice, venda] of vendas.entries()) {
     try {
-      const lida = await ler(venda.origem, venda.idExterno);
+      if (venda.origem === "BLING") apoio ??= await lerApoio();
+      const lida = await ler(venda.origem, venda.idExterno, { apoio });
       if (!lida) throw new Error("a origem não devolveu a venda");
       await aplicarPedidoLido(lida, { agora });
       // A venda foi relida, mas o resumo do Mercado Pago continua o antigo.
@@ -164,7 +193,7 @@ export async function relerVendasAntigas({ desde = DESDE_PADRAO, agora = new Dat
     } catch (erro) {
       falhas.push({ pedidoId: venda.id, numeroDaVenda: venda.numeroDaVenda, erro: emUmaLinha(erro) });
     }
-    if ((indice + 1) % PASSO_DO_PROGRESSO === 0 || indice + 1 === vendas.length) aoProgredir(`${indice + 1} de ${vendas.length} venda(s)`);
+    progredir(aoProgredir, indice + 1, vendas.length, PASSO_DO_PROGRESSO);
   }
   return { vendas: vendas.length, relidas: vendas.length - falhas.length, falhas };
 }

@@ -46,7 +46,7 @@ export function ehConflitoDeSerializacao(erro) {
  * que criam a mesma linha ao mesmo tempo (a conta a receber da mesma parcela, por exemplo) podem estourar no indice unico
  * em vez do 40001, e a segunda tentativa ja encontra a linha da outra.
  */
-async function transacao(corpo) {
+export async function transacao(corpo) {
   for (let tentativa = 0; ; tentativa += 1) {
     try {
       // Folga de tempo: o padrao do Prisma (5 s) fecha a transacao de um pedido com muitos itens no meio da gravacao. A

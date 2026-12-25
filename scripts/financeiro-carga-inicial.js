@@ -8,6 +8,8 @@ import "dotenv/config";
  *   node scripts/financeiro-carga-inicial.js --simular     # mostra as contas que nasceriam, sem gravar nada e sem usar a rede
  *   node scripts/financeiro-carga-inicial.js --confirmo    # grava; pode repetir, so cria o que faltar
  *
+ * O worker grava vendas ao mesmo tempo: rode --confirmo de novo em alguns minutos; deve criar 0.
+ *
  * `--desde=AAAA-MM-DD` muda o corte do Mercado Livre e da Loja Integrada (padrao 01/12/2026) enquanto ele nao foi gravado; use o
  * mesmo nos tres passos. As vendas a prazo entram todas. Na VPS, depois do deploy e so com o ok do dono:
  *   ssh -i ~/.ssh/rise_vps rise@179.199.150.221 \
@@ -40,7 +42,7 @@ const desde = cortes[0]?.slice("--desde=".length);
 const { prisma } = await import("@/lib/db.js");
 const { emDinheiro } = await import("@/lib/dinheiro.js");
 const { dataBR } = await import("@/lib/propostas/regras.js");
-const { DESDE_PADRAO, cargaInicial, relerVendasAntigas } = await import("@/lib/financeiro/cargaInicial.js");
+const { DESDE_PADRAO, cargaInicial, lerCorte, relerVendasAntigas } = await import("@/lib/financeiro/cargaInicial.js");
 
 const NOME_DO_GRUPO = { A_PRAZO: "A prazo (vendas do Bling)", MERCADO_LIVRE: "Mercado Livre", LOJA_INTEGRADA: "Loja Integrada" };
 const quantas = (n, uma, varias) => `${n} ${n === 1 ? uma : varias}`;
@@ -72,7 +74,14 @@ function mostrarCarga(r, confirmo) {
   }
   mostrarAntigas(r.antigas, confirmo);
   mostrarFalhas(r.falhas);
-  console.log(confirmo ? `\n${quantas(r.criadas, "conta criada", "contas criadas")}.` : `\nNada foi gravado (simulação). Com --confirmo ${quantas(r.criadas, "conta seria criada", "contas seriam criadas")}.`);
+  if (confirmo) {
+    console.log(`\n${quantas(r.criadas, "conta criada", "contas criadas")}.`);
+    console.log("Rode --confirmo de novo em alguns minutos; deve criar 0.");
+    return;
+  }
+  console.log(`\nNada foi gravado (simulação). ${quantas(r.criadas, "conta seria criada", "contas seriam criadas")} com este comando:`);
+  // Com a data escrita: sem ela, o corte escolhido na simulacao viraria o padrao em silencio.
+  console.log(`  node scripts/financeiro-carga-inicial.js --confirmo --desde=${r.desde.dia}`);
 }
 
 try {
@@ -83,6 +92,8 @@ try {
     mostrarFalhas(r.falhas);
   } else {
     const confirmo = passo === "--confirmo";
+    const corte = await lerCorte(opcoes.desde);
+    console.log(`Mercado Livre e Loja Integrada: vendas de ${dataBR(corte.dia)} em diante (${corte.jaGravado ? "data já gravada no Rise" : confirmo ? "esta data fica gravada no Rise" : "data ainda não gravada"}).`);
     console.log(confirmo ? "Criando as contas a receber..." : "Simulando as contas a receber...");
     mostrarCarga(await cargaInicial({ ...opcoes, confirmar: confirmo }), confirmo);
   }
