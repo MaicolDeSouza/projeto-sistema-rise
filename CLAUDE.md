@@ -7280,7 +7280,7 @@ pagamento; venda da LI em cartão cai no Mercado Pago (a mesma conta do ML) e a 
   trava da linha; clique duplo ou resposta perdida cai em "mudou". Tela nova que grava dinheiro segue isso.
 - **Acessos:** tudo pede `dado.financeiro`; `tela.financeiro.receber` (ver, editar, excluir = cancelar qualquer conta sem recebimento vivo) e
   `acao.financeiro.baixar` (receber e desfazer). Anexos em `dados/financeiro/`, servidos só com login. O backup externo copia
-  essa pasta desde 25/12/2026 (pedido do dono); `dados/compras`, `dados/propostas`, `dados/clientes` e `dados/notas` ainda não.
+  essa pasta e as outras de anexos desde 25/12/2026 (pedido do dono; ver "Backups, 3 camadas").
 - **MCP** (`src/lib/mcp/financeiro.js`, 12 ferramentas, dois passos): só os anexos ficam de fora. Texto livre sai com telefone,
   e-mail e CPF mascarados, e texto com a máscara é recusado na gravação (senão ela apagaria o dado de verdade).
 - **Pagali** (`src/lib/integracoes/pagali.js`): só GET, base fixa, sem seguir redirecionamento. **A chave normal também saca
@@ -9381,7 +9381,9 @@ frente de tudo. Spec: `docs/superpowers/specs/2026-10-07-migracao-vps-hostinger-
 - **Travas:** o `.env` da VPS tem as mesmas do PC (`BLING_ESCRITA` só para o 100101; `PHOTOROOM_COMPRA` e
   `NANO_BANANA_GERACAO` ligadas); `ML_PUBLICACAO` e `LI_ESCRITA` desligadas.
 - **Backups, 3 camadas:** (1) 03:00, `deploy/backup-diario.sh` = `npm run backup` dentro do `app` (guarda 4,
-  `BACKUP_MANTER`); (2) 03:30, `deploy/backup-externo.sh` copia o dump e espelha `dados/produtos`, `dados/coleta` e `dados/financeiro` para o
+  `BACKUP_MANTER`); (2) 03:30, `deploy/backup-externo.sh` copia o dump e espelha `dados/produtos`, `dados/coleta` e as pastas de anexos (`financeiro`,
+  `compras`, `propostas`, `clientes`, `notas`, `importacao`, `empresa`, `rascunhos-de-venda`, `pecas-manuais`; **pasta nova de
+  anexo em `dados/` entra na lista do script**) para o
   Cloudflare R2 (bucket `rise-backup`: `banco/diario` 30 dias, `banco/mensal` 12 meses, o primeiro do mês que der certo,
   e `apagados/<AAAAMMDD>` 30 dias **pela data da pasta**, não pela data do arquivo); (3) o backup semanal da Hostinger e
   um snapshot manual na véspera da virada. As duas primeiras avisam o healthchecks.io (e-mail se falharem ou não
