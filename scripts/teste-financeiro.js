@@ -395,6 +395,7 @@ try {
 
     await mudarVenda(v.id, { pagamento: parcelasBling(100, 120) });
     conferir("venda com menos parcelas cancela a que sobrou", [(await sincronizar(v.id)).canceladas, (await resumoDe(v.id))[2]], [1, [3, 100, "CANCELADA", null]]);
+    conferir("as que ficam mostram o novo total de parcelas, a editada e a recebida em parte tambem", (await contasDe(v.id)).slice(0, 2).map((c) => [c.parcela, c.parcelas, c.status]), [[1, 2, "ABERTA"], [2, 2, "PARCIAL"]]);
     await mudarVenda(v.id, { pagamento: parcelasBling(100) });
     await sincronizar(v.id);
     conferir("a que sobrou com baixa fica, com aviso", (await contasDe(v.id))[1].aviso?.texto, "A venda mudou: esta parcela não existe mais");
@@ -498,11 +499,11 @@ try {
     const { pedidosParaConferirNoMercadoPago } = await import("../src/lib/pedidos/banco.js");
     const velho = { liberado: true, lidoEm: "2026-12-25T00:00:00.000Z" };
     const naFila = [];
-    for (const [status, mercadoPago] of [["ENTREGUE", velho], ["ENTREGUE", { ...velho, emMediacao: true }], ["CANCELADO", { ...velho, emMediacao: true }], ["CANCELADO", { ...velho, liberado: false }]]) {
-      const parada = await criarVenda("MERCADO_LIVRE", { status, mercadoPago });
+    for (const [status, mercadoPago, dias = 1] of [["ENTREGUE", velho], ["ENTREGUE", { ...velho, emMediacao: true }], ["CANCELADO", { ...velho, emMediacao: true }], ["CANCELADO", { ...velho, liberado: false }], ["ENTREGUE", { ...velho, liberado: false }, 100], ["ENTREGUE", { ...velho, emMediacao: true }, 100], ["ENTREGUE", { ...velho, emMediacao: true }, 181]]) {
+      const parada = await criarVenda("MERCADO_LIVRE", { status, mercadoPago, dataDaVenda: new Date(AGORA.getTime() - dias * 86400000) });
       naFila.push((await pedidosParaConferirNoMercadoPago({ agora: AGORA, idsExternos: [parada.idExterno] })).length);
     }
-    conferir("mediacao guardada continua na fila do Mercado Pago", naFila, [0, 1, 1, 0]);
+    conferir("mediacao guardada continua na fila do Mercado Pago, por 180 dias", naFila, [0, 1, 1, 0, 0, 1, 0]);
 
     const nova = await criarVenda("MERCADO_LIVRE", { emMediacao: true, real: REAL });
     conferir("em mediacao sem conta ainda: cria", await sincronizar(nova.id), { ...ZERO, criadas: 1 });
@@ -538,7 +539,13 @@ try {
     const v = await criarVenda("MERCADO_LIVRE", { emMediacao: true, status: "CANCELADO" });
     await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "MERCADO_LIVRE", pedidoId: v.id, nomeDaPessoa: "ZZ FIN Comprador", valor: 10, vencimento: AGORA, vencimentoOriginal: AGORA } });
     await conferirParado("em mediacao, mesmo cancelada, nao mexe", v.id);
+    const naMediacao = async () => (await prisma.pedidoDeVenda.findUnique({ where: { id: v.id }, select: { emMediacao: true } })).emMediacao;
+    const comFalha = async (id, tx) => { await sincronizarContasDoPedido(id, tx); throw new Error("ZZ falha simulada"); };
+    console.log("(a proxima linha de erro e do teste)");
+    await marcarPedidosEmMediacao({ sincronizar: comFalha });
+    conferir("fim da mediacao com falha nas contas: a marca fica, para a proxima volta tentar", [await naMediacao(), await resumoDe(v.id)], [true, [[1, 10, "ABERTA", null]]]);
     await marcarPedidosEmMediacao();
+    conferir("a marca saiu", await naMediacao(), false);
     conferir("fim da mediacao sincroniza", await resumoDe(v.id), [[1, 10, "CANCELADA", null]]);
   }
 
@@ -575,16 +582,17 @@ try {
     const guardada = await prisma.configFinanceira.findUnique({ where: { id: "financeiro" } });
     const semGatilhos = { agora: AGORA, aoLer: async () => {}, aoLerUltimaVenda: async () => {} };
     const mp = (liquido, liberado) => ({ ...liberadoNoMP, liquido, liberado, lidoEm: AGORA.toISOString() });
-    const juntar = async (sufixo, [a, b], mercadoPago, antes = async () => {}) => {
+    // `resumos`: um por venda ja gravada; com um so, o outro pedido do carrinho nunca tinha chegado ao Rise.
+    const juntar = async (sufixo, resumos, mercadoPago, antes = async () => {}) => {
       const pack = `ZZ-FIN-PACK-${sufixo}`;
       const vendas = [];
-      for (const [i, resumo] of [a, b].entries()) {
+      for (const [i, resumo] of resumos.entries()) {
         vendas.push(await criarVenda("MERCADO_LIVRE", { idExterno: `ZZ-FIN-${sufixo}${i}`, packId: pack, mercadoPago: resumo, criadoEm: new Date(AGORA.getTime() + i * 1000) }));
         await sincronizar(vendas[i].id);
       }
       await antes(vendas);
       const lido = {
-        ...vazio(), origem: "MERCADO_LIVRE", canal: "MERCADO_LIVRE", idExterno: pack, numero: pack, packId: pack, pedidosDoCarrinho: vendas.map((v) => v.idExterno), dataDaVenda: vendas[0].dataDaVenda, atualizadoNaOrigemEm: AGORA,
+        ...vazio(), origem: "MERCADO_LIVRE", canal: "MERCADO_LIVRE", idExterno: pack, numero: pack, packId: pack, pedidosDoCarrinho: [`ZZ-FIN-${sufixo}0`, `ZZ-FIN-${sufixo}1`], dataDaVenda: vendas[0].dataDaVenda, atualizadoNaOrigemEm: AGORA,
         comprador: { nome: "ZZ FIN Comprador", documento: null, email: null, telefone: null }, statusDaOrigem: "paid", mercadoPago, totais: { totalProdutos: 100, desconto: 0, freteCobrado: 0, total: 100 },
       };
       const { id } = await aplicarPedidoLido(lido, semGatilhos);
@@ -600,7 +608,7 @@ try {
       conferir("carrinho sem baixa: uma conta viva, do carrinho inteiro", await resumoDe(id), [[1, 95, "ABERTA", null], [2, 60, "CANCELADA", null]]);
 
       id = await juntar("B", [mp(40, true), mp(60, true)], mp(100, true));
-      conferir("carrinho com as duas recebidas: nada em dobro", await resumoDe(id), [[1, 40, "QUITADA", null], [2, 60, "QUITADA", "carrinhoJuntado"]]);
+      conferir("carrinho com as duas recebidas: nada em dobro", await resumoDe(id), [[2, 40, "QUITADA", "carrinhoJuntado"], [3, 60, "QUITADA", "carrinhoJuntado"]]);
 
       id = await juntar("C", [mp(40, false), mp(60, true)], mp(100, false));
       conferir("carrinho com a absorvida recebida: falta so o resto", await resumoDe(id), [[1, 40, "ABERTA", null], [2, 60, "QUITADA", "carrinhoJuntado"]]);
@@ -621,6 +629,20 @@ try {
       // O Mercado Pago do carrinho nao respondeu nesta leitura: o resumo guardado era de um pedido so e nao vale para os dois.
       id = await juntar("F", [mp(40, true), mp(60, false)], null);
       conferir("carrinho sem o Mercado Pago relido nao usa o de um pedido so", (await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { mercadoPago: true } })).mercadoPago, null);
+      conferir("carrinho F: a recebida fica e o resto do carrinho continua a receber", await resumoDe(id), [[2, 40, "QUITADA", "carrinhoJuntado"], [3, 60, "CANCELADA", null], [1, 60, "ABERTA", null]]);
+
+      // A recebida e a da venda que FICA: o dinheiro do outro pedido nao pode sumir das contas a receber.
+      id = await juntar("G", [mp(40, true), mp(60, false)], mp(100, false));
+      conferir("carrinho com a venda que fica ja recebida: nasce a conta do resto", await resumoDe(id), [[2, 40, "QUITADA", "carrinhoJuntado"], [3, 60, "CANCELADA", null], [1, 60, "ABERTA", null]]);
+      await mudarVenda(id, { mercadoPago: mp(100, true) });
+      await sincronizar(id);
+      conferir("e ela quita quando o carrinho libera", (await contasDe(id)).map((c) => [c.status, c.baixas.map((x) => Number(x.valor))]), [["QUITADA", [40]], ["CANCELADA", []], ["QUITADA", [60]]]);
+
+      id = await juntar("H", [mp(40, false), mp(60, false)], mp(100, false), async ([a]) => prisma.contaFinanceira.updateMany({ where: { pedidoId: a.id }, data: { status: "CANCELADA", canceladaAMao: true } }));
+      conferir("carrinho com a venda que fica cancelada a mao", await resumoDe(id), [[2, 40, "CANCELADA", null], [3, 60, "CANCELADA", null], [1, 100, "ABERTA", null]]);
+
+      id = await juntar("I", [mp(40, true)], mp(100, false));
+      conferir("carrinho com um pedido so gravado, ja recebido", await resumoDe(id), [[2, 40, "QUITADA", "carrinhoJuntado"], [1, 60, "ABERTA", null]]);
       conferir("nenhuma conta ficou sem venda", await prisma.contaFinanceira.count({ where: { origem: "VENDA", pedidoId: null, nomeDaPessoa: { startsWith: "ZZ FIN" } } }), 0);
     } finally {
       await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { desde: guardada.desde } });

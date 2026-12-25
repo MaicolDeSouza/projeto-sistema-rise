@@ -21,6 +21,9 @@ export function diaDe(data) {
   return !Number.isNaN(lida.getTime()) && lida.toISOString().slice(0, 10) === texto ? texto : null;
 }
 
+/** Id semeado na migration: a baixa automatica acha a conta bancaria por ele, e nao pelo nome, que o dono pode trocar na tela. */
+export const CONTA_DO_MERCADO_PAGO = "mercado-pago";
+
 export const numeroDaConta = (numero, tipo = "RECEBER") => `${tipo === "PAGAR" ? "CP" : "CR"}-${String(numero).padStart(4, "0")}`;
 
 const faltaEmCentavos = (conta) => Math.max(0, centavos(conta.valor) - centavos(conta.valorBaixado));

@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
-import { tentarSincronizarContas } from "@/lib/financeiro/doPedido";
+import { sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
 import { ondeEstaOPedidoML } from "./carrinhoML";
 
 import { GRUPOS, TEXTO_DA_CHEGADA, TEXTO_DA_NOTA, grupoDoMotivo, situacaoDaChegada, situacaoDaNota, textoDoMotivo } from "./reclamacoesTextos";
@@ -137,9 +137,9 @@ export async function lerReclamacoesML({ ml = clienteML(), agora = new Date(), p
 /**
  * Deixa `PedidoDeVenda.emMediacao` igual ao que as reclamacoes dizem: ligado em quem tem reclamacao ABERTA (o lucro reabre e
  * o aviso entra), desligado nos outros (o aviso sai; a proxima leitura do pedido volta a fechar o lucro). Devolve quantos
- * pedidos estao em mediacao.
+ * pedidos estao em mediacao. `sincronizar` so e trocado no teste.
  */
-export async function marcarPedidosEmMediacao() {
+export async function marcarPedidosEmMediacao({ sincronizar = sincronizarContasDoPedido } = {}) {
   const abertas = await prisma.reclamacaoML.findMany({ where: { status: "opened", pedidoId: { not: null } }, select: { pedidoId: true }, distinct: ["pedidoId"] });
   const ids = abertas.map((r) => r.pedidoId);
   const aLigar = ids.length ? await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids }, emMediacao: false }, select: { id: true, avisos: true } }) : [];
@@ -150,9 +150,19 @@ export async function marcarPedidosEmMediacao() {
   }
   const aDesligar = await prisma.pedidoDeVenda.findMany({ where: { emMediacao: true, id: { notIn: ids } }, select: { id: true, avisos: true } });
   for (const pedido of aDesligar) {
-    await prisma.pedidoDeVenda.update({ where: { id: pedido.id }, data: { emMediacao: false, avisos: (pedido.avisos ?? []).filter((aviso) => aviso !== "emMediacao") } });
-    // Durante a mediacao a conta a receber fica parada; o pedido pode nao mudar mais no ML e nunca ser relido.
-    await tentarSincronizarContas(pedido.id);
+    // Durante a mediacao a conta a receber fica parada, e o pedido pode nao mudar mais no ML e nunca ser relido. A marca e as
+    // contas saem juntas ou nao saem: a que falhar continua marcada, e a volta seguinte da rotina tenta de novo.
+    try {
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.pedidoDeVenda.update({ where: { id: pedido.id }, data: { emMediacao: false, avisos: (pedido.avisos ?? []).filter((aviso) => aviso !== "emMediacao") } });
+          await sincronizar(pedido.id, tx);
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (erro) {
+      console.error(`[reclamacoes ML] fim da mediacao da venda ${pedido.id}:`, erro?.message ?? erro);
+    }
   }
   return ids.length;
 }

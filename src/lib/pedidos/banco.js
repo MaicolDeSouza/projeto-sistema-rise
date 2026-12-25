@@ -265,6 +265,9 @@ async function juntarCarrinhoNoBanco(tx, n) {
   const outras = linhas.filter((l) => l.id !== destino.id);
   if (outras.length === 0 && destino.idExterno === packId) return;
   const ids = outras.map((o) => o.id);
+  // Antes do delete: a chave da conta e SetNull, e a conta de uma venda apagada ficaria sem venda para sempre. Mesmo sem
+  // outra linha: a venda de um pedido so passa a ser a do carrinho.
+  await moverContasDoCarrinho(tx, ids, destino.id);
   if (ids.length > 0) {
     const para = { in: ids };
     await tx.itemDoPedidoDeVenda.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
@@ -273,8 +276,6 @@ async function juntarCarrinhoNoBanco(tx, n) {
     await tx.reclamacaoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
     await tx.reclamacaoLoja.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
     await tx.atendimentoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
-    // Antes do delete: a chave da conta e SetNull, e a conta de uma venda apagada ficaria sem venda para sempre.
-    await moverContasDoCarrinho(tx, ids, destino.id);
     await tx.pedidoDeVenda.deleteMany({ where: { id: para } });
   }
   const algum = (campo) => linhas.find((l) => l[campo])?.[campo] ?? null;
@@ -1190,14 +1191,16 @@ export async function reabrirLucroDoPedido(id) {
 const INTERVALO_DO_MERCADO_PAGO_MS = 6 * 60 * 60 * 1000;
 /** Venda mais velha que isso nao se confere mais (o Mercado Pago libera em ate ~30 dias). */
 const JANELA_DO_MERCADO_PAGO_MS = 60 * 24 * 60 * 60 * 1000;
+/** Em mediacao o dinheiro fica preso bem mais tempo que isso. */
+const JANELA_DA_MEDIACAO_MS = 180 * 24 * 60 * 60 * 1000;
 
 /**
  * Pedidos do ML para reler o Mercado Pago (09/11/2026): os que ainda nao tem o que o Mercado Pago creditou e os de dinheiro
  * ainda nao liberado (um estorno ou ajuste de frete muda o valor ate la). A rotina so le o que mudou no ML, e a liberacao do
  * dinheiro nao muda o pedido. Os mais antigos primeiro, um pedido no maximo a cada 6 h (`mercadoPago.lidoEm`).
  *
- * O resumo lido em mediacao entra sempre (25/12/2026), mesmo cancelado ou com `liberado` (que ali e so o do frete): a conta a
- * receber fica parada enquanto ele disser isso, e so uma leitura nova a solta.
+ * O resumo lido em mediacao (25/12/2026) entra mesmo cancelado ou com `liberado` (que ali e so o do frete), a cada 6 h e por
+ * 180 dias da venda em vez de 60: a conta a receber fica parada enquanto ele disser isso, e so uma leitura nova a solta.
  */
 export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = new Date(), idsExternos = null } = {}) {
   const instante = new Date(agora).getTime();
@@ -1212,7 +1215,8 @@ export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = ne
     FROM "PedidoDeVenda"
     WHERE origem = 'MERCADO_LIVRE'
       AND (status <> 'CANCELADO' OR "mercadoPago"->>'emMediacao' = 'true')
-      AND "dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
+      AND ("dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
+        OR ("mercadoPago"->>'emMediacao' = 'true' AND "dataDaVenda" >= ${new Date(instante - JANELA_DA_MEDIACAO_MS)}))
       AND ("mercadoPago" IS NULL
         OR ((COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' OR "mercadoPago"->>'emMediacao' = 'true') AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
       ${soEstes}

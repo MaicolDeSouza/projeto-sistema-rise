@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
-import { centavos } from "@/lib/financeiro/regras";
+import { CONTA_DO_MERCADO_PAGO, centavos } from "@/lib/financeiro/regras";
 import { pagoEmNoHistoricoDaLI } from "@/lib/pedidos/despacho";
 import { taxaCobradaNaLI } from "@/lib/pedidos/lucro";
 import { dinheiro, texto } from "@/lib/pedidos/normalizado";
@@ -30,9 +30,6 @@ export const SELECT_DO_PEDIDO = Object.freeze({
 // A lista de STATUS esta na ordem da vida do pedido: de "PAGO" em diante, todos ja foram pagos (cancelado e devolvido
 // saem antes, em `contasEsperadasDoPedido`).
 const PAGO_EM_DIANTE = new Set(STATUS.slice(STATUS.indexOf("PAGO")));
-
-/** Id semeado na migration. Pelo id, e nao pelo nome: o dono pode renomear a conta bancaria na tela. */
-const CONTA_DO_MERCADO_PAGO = "mercado-pago";
 
 const lista = (valor) => (Array.isArray(valor) ? valor : []);
 const diaEmSaoPaulo = (instante) => hojeEmSaoPaulo(new Date(instante));
@@ -246,8 +243,9 @@ function planejar(pedido, contas, esperado, agora) {
     return plano;
   }
 
-  // O ML tem UMA conta por venda, a parcela 1. As outras so existem por `moverContasDoCarrinho`: dinheiro que entrou antes de
-  // os pedidos do carrinho virarem uma venda so. O valor delas ja faz parte do credito do carrinho, entao sai da parcela 1.
+  // O ML tem UMA conta por venda, a parcela 1. As outras so existem por `moverContasDoCarrinho`: dinheiro que entrou, em
+  // qualquer das vendas, antes de os pedidos do carrinho virarem uma so. Ele ja faz parte do credito do carrinho, entao sai da
+  // parcela 1.
   const doCarrinho = pedido.origem === "MERCADO_LIVRE" ? vivas.filter((conta) => conta.parcela > 1 && temBaixa(conta)) : [];
   const jaContado = somaDe(doCarrinho);
   const tratadas = new Set(doCarrinho);
@@ -280,8 +278,10 @@ function planejar(pedido, contas, esperado, agora) {
       const { valor, vencimento, forma, parcelas } = esperada;
       const base = { valorDaVenda: valor, vencimentoOriginal: vencimento, aviso: null };
       if (!temBaixa(conta) && !conta.editadaAMao) mudar(conta, { ...base, valor, vencimento, forma, parcelas });
-      else if (conta.valorDaVenda === null) mudar(conta, base);
+      // O total de parcelas ("1/2") e so leitura: acompanha a venda mesmo na conta que nao se mexe mais.
+      else if (conta.valorDaVenda === null) mudar(conta, { ...base, parcelas });
       else {
+        mudar(conta, { parcelas });
         const mudou = oQueMudou(conta, esperada);
         if (mudou) avisar(conta, "vendaMudou", mudou);
         else mudar(conta, { aviso: null });
@@ -418,22 +418,27 @@ export async function tentarSincronizarContas(pedidoId) {
 
 /**
  * As contas das vendas absorvidas por um carrinho do ML passam para a venda que fica, ANTES de as linhas absorvidas sairem.
- * A conta sem recebimento e cancelada, porque a da venda que fica passa a valer o carrinho inteiro; a que ja recebeu fica
- * viva, com aviso, e a sincronizacao desconta o valor dela. Todas ganham um numero de parcela livre, a partir do 2: o indice
- * unico e por parcela, e uma cancelada a mao na parcela 1 impediria a conta do carrinho de nascer.
+ * A parcela 1 passa a ser a conta do CARRINHO: a sincronizacao a cria ou a atualiza pelo que falta dele. Por isso a conta
+ * absorvida sem recebimento e cancelada, e a que ja recebeu fica viva numa parcela livre a partir do 2, com aviso, e tem o
+ * valor descontado do carrinho.
+ *
+ * Vale tambem para a conta da venda que FICA (`deIds` pode ate vir vazio: o outro pedido nunca chegou ao Rise): recebida na
+ * parcela 1, ela esconderia o dinheiro dos outros pedidos; cancelada a mao, impediria a conta do carrinho de nascer.
  */
 export async function moverContasDoCarrinho(tx, deIds, paraId) {
   const contas = await tx.contaFinanceira.findMany({
     where: { pedidoId: { in: [...deIds, paraId] } },
     orderBy: { numero: "asc" },
-    select: { id: true, pedidoId: true, parcela: true, status: true, baixas: { where: { desfeitaEm: null }, select: { id: true } } },
+    select: { id: true, pedidoId: true, parcela: true, status: true, canceladaAMao: true, baixas: { where: { desfeitaEm: null }, select: { id: true } } },
   });
   let parcela = Math.max(1, ...contas.filter((conta) => conta.pedidoId === paraId).map((conta) => conta.parcela));
   for (const conta of contas) {
-    if (conta.pedidoId === paraId) continue;
+    const viva = conta.status !== "CANCELADA";
+    const ocupaOCarrinho = conta.parcela === 1 && (viva ? temBaixa(conta) : conta.canceladaAMao);
+    if (conta.pedidoId === paraId && !ocupaOCarrinho) continue;
     parcela += 1;
     const data = { pedidoId: paraId, parcela, parcelas: parcela };
-    if (conta.status !== "CANCELADA") {
+    if (viva) {
       if (temBaixa(conta)) data.aviso = { tipo: "carrinhoJuntado", texto: TEXTO_DO_AVISO.carrinhoJuntado, em: new Date().toISOString() };
       else Object.assign(data, { status: "CANCELADA", aviso: Prisma.DbNull });
     }

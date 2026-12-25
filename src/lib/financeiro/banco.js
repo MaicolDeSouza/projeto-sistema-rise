@@ -2,6 +2,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
 import {
+  CONTA_DO_MERCADO_PAGO,
   centavos,
   cobrancaParaTela,
   contaParaTela,
@@ -306,8 +307,6 @@ export async function anotarCobranca(contaId, dados, quem) {
 
 // ---- Contas bancarias e configuracao ----
 
-/** Id semeado na migration: a baixa automatica (`doPedido.js`) procura a conta bancaria por ele. */
-const CONTA_DO_MERCADO_PAGO = "mercado-pago";
 const SELECT_DA_BANCARIA = { id: true, nome: true, ativa: true };
 
 export function listarContasBancarias({ soAtivas = false } = {}) {
