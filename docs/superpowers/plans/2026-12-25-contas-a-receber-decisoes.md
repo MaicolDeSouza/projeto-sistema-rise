@@ -63,3 +63,15 @@ as decisões que a sessão tomou sozinha (R1 a R29) e as pendências, copiadas d
 ## O que não foi visto
 
 Nada rodou na VPS nem contra API real: o `--reler`, o Pagali, o aviso no celular, o MCP com o Claude conectado e a tela no celular.
+
+## Carga inicial na VPS (25/12/2026, feita)
+
+- `--confirmo --desde=2026-12-01`: 152 contas criadas; repetida em seguida, criou 0. Cópia do banco antes
+  (`sistema_rise-20261225-184914.dump`).
+- As vendas a prazo foram acertadas pelas contas a receber do Bling (só GET), Opção 1 do dono:
+  `scripts/financeiro-situacao-do-bling.js`, uso único. Recebida lá = recebida; em aberto lá = em aberto, com o vencimento de
+  lá; sem conta lá = recebida, menos as "Aguardando pagamento". 19 contas recebidas (R$3.985,44), 10 com vencimento novo.
+- Em aberto por decisão do dono: Vendas 39, 40, 129, 187 e 371. A 371 tem no Bling só 2 parcelas de R$717,00 para R$2.000,00.
+- API do Bling: `/contas/receber` com período maior que um ano devolve lista vazia, sem erro; a data do recebimento está no
+  borderô (`/borderos/{id}`).
+- Aberto: excluir uma venda pode deixar a conta dela aberta e sem venda (a CR-1). Não investigado.
