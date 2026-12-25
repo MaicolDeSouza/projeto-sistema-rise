@@ -22,12 +22,14 @@ import AbaAnexos from "@/components/pedidos/AbaAnexos";
 import AbasDoFimDaVenda from "@/components/pedidos/AbasDoFimDaVenda";
 import AnexosDaVenda from "@/components/pedidos/AnexosDaVenda";
 import CartaoNotaFiscal from "@/components/pedidos/CartaoNotaFiscal";
-import ContasDaVenda from "@/components/pedidos/ContasDaVenda";
 import { CampoDoVendedor } from "@/components/pedidos/ExtrasDaVenda";
 import StatusDoEnvio from "@/components/pedidos/StatusDoEnvio";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
 import { BOTAO_DO_TOPO, CANCELAR_DO_TOPO, SALVAR_DO_TOPO } from "@/components/pedidos/estilosDoTopo";
 import { moeda } from "@/components/pedidos/formato";
+import PagoDaParcela from "@/components/pedidos/PagoDaParcela";
+import { contasVivas, NomeDaParcela, PagoDaConta, RecebidoEmParte } from "@/components/pedidos/ParcelasDaVenda";
+import { acoesDoComprovante, comprovanteDaParcela, useVendaAberta } from "@/components/pedidos/VendaAberta";
 import { CartaoFrete } from "@/components/propostas/BlocosDaProposta";
 import CartaoPagamento from "@/components/propostas/CartaoPagamento";
 import { doTexto, soDecimal } from "@/components/propostas/formato";
@@ -38,7 +40,7 @@ import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { irParaALista } from "@/components/ui/ListaLembrada";
 import { marcarVendaSalva } from "@/lib/pedidos/avisoDeSalvo";
-import { pagamentoFoiEscolhido } from "@/lib/pedidos/rascunho/edicao";
+import { FALTA_O_PAGAMENTO, linhasNoTotal, mesmoPagamento, pagamentoDefinido } from "@/lib/pedidos/pagamentoGuardado";
 import { totaisDoRascunho, totalDoItem } from "@/lib/pedidos/rascunho/regras";
 import { GARANTIAS_DA_PROPOSTA } from "@/lib/propostas/regras";
 
@@ -60,6 +62,8 @@ function Moldura({ naVenda, children }) {
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2.5 py-2 text-sm outline-none transition-colors focus:border-acento disabled:bg-fundo disabled:text-suave";
 const ROTULO = "mb-1 block text-xs font-medium text-suave";
 const DEPOIS_DE_CONFIRMAR = "Disponível depois de confirmar a venda";
+// Mudar um destes refaz as parcelas: as marcadas como pagas na venda nova deixam de ser as mesmas.
+const REFAZEM_AS_PARCELAS = new Set(["condicaoPagamentoId", "parcelas", "entradaTipo", "entradaPercentual", "entradaValor"]);
 
 /** O rascunho lido do servidor como o formulario da tela (numeros digitaveis viram texto com virgula). */
 function formularioDo(rascunho) {
@@ -86,7 +90,9 @@ function formularioDo(rascunho) {
     observacoesInternas: rascunho.observacoesInternas ?? "",
     garantia: rascunho.garantia ?? "",
     vendedor: rascunho.vendedor ?? "",
-    pago: Boolean(rascunho.pago),
+    // Venda nova: as parcelas ja pagas (valem no Confirmar) e a chave "Sem NF". Na venda que existe os dois moram fora daqui.
+    parcelasPagas: Array.isArray(rascunho.parcelasPagas) ? rascunho.parcelasPagas : [],
+    semNf: Boolean(rascunho.semNf),
   };
 }
 
@@ -127,6 +133,8 @@ function entradaDo(formulario) {
 export default function EditorDoRascunho({ rascunho, formas, condicoes, transportadoras = [], caixas = [], naVenda = null, venda = null, aoAlterar = null }) {
   const router = useRouter();
   const bloqueado = !rascunho.aberto;
+  // As mudancas que ficam so no Rise (vendedor, e-mails da nota, Sem NF, custo do frete) e as contas; nulo na venda nova.
+  const aberta = useVendaAberta();
   // Edicao de uma venda do Bling (entrega 2, 23/12/2026): a mesma tela, com "Salvar no Bling" no lugar do Confirmar.
   const edicao = rascunho.edicao ?? null;
   const noBling = `https://www.bling.com.br/vendas.php#edit/${encodeURIComponent(rascunho.blingPedidoId ?? edicao?.blingId ?? "")}`;
@@ -147,6 +155,9 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   const [liberando, setLiberando] = useState(false);
   // Na venda que abre ja editavel: o Salvar so acende depois de uma mudanca, e o cliente trocado e lido por acao.
   const [mudou, setMudou] = useState(false);
+  const mudouAlgo = mudou || Boolean(aberta?.mudou);
+  // Os anexos da venda nova, partilhados pelo clipe das parcelas e pela aba Anexos (na venda que existe, `aberta.anexos`).
+  const [anexos, setAnexos] = useState(rascunho.anexos ?? []);
   const [clienteEscolhido, setClienteEscolhido] = useState(null);
   const cliente = clienteEscolhido ?? rascunho.cliente;
   const [numero, setNumero] = useState(rascunho.numero ?? null);
@@ -258,9 +269,9 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
   }, [bloqueado, edicao, naVenda, rascunho.temporario, router]);
 
   const pedirSaida = useCallback(() => {
-    if (bloqueado || !alterado.current) sair();
+    if (bloqueado || (!alterado.current && !aberta?.mudou)) sair();
     else setJanela("sair");
-  }, [bloqueado, sair]);
+  }, [bloqueado, sair, aberta?.mudou]);
 
   useEffect(() => {
     window.addEventListener(PEDIDO_DE_SAIDA, pedirSaida);
@@ -367,18 +378,31 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
    * para tela de venda direto"; depois, "opcao 2": o Confirmar tambem). Os mesmos passos da janela que saiu: grava o
    * digitado, confere (o que impede vira o aviso vermelho e nada vai ao Bling) e envia. Deu certo, a tela volta para a
    * LISTA de Vendas como ela estava (pedido do dono em 25/12/2026: "quando eu salvo nao esta voltando para a tela de
-   * vendas"), com "Venda N salva. Desfazer" ou "Venda N criada" no alto dela (`AvisoDeVendaSalva`).
+   * vendas"). Um Salvar so (25/12/2026): primeiro o que fica so no Rise, depois o pedido no Bling, e o Bling nem e chamado
+   * quando nada do formulario mudou. No alto da lista aparece "Venda N salva. Desfazer" ou "Venda N criada" (`AvisoDeVendaSalva`).
    */
   async function gravar() {
     if (enviando) return;
     setEnviando(true);
     setFalha(null);
+    setJanela(null);
+    let noRise = null;
     const recusar = (texto) => {
       setEnviando(false);
-      setFalha(texto);
+      setFalha(noRise ? `${texto} O que fica só no Rise já foi salvo.` : texto);
       window.scrollTo({ top: 0, behavior: "smooth" });
     };
+    const numeroDaVenda = venda?.pedido?.numeroDaVenda ?? edicao?.venda ?? null;
     try {
+      if (aberta) {
+        const feito = await aberta.salvar();
+        if (!feito.ok) return recusar(feito.erro);
+        if (feito.anterior) noRise = { pedidoId: aberta.pedidoId, anterior: feito.anterior };
+        if (!mudou) {
+          marcarVendaSalva({ tipo: "salva", venda: numeroDaVenda, edicao: null, rise: noRise });
+          return irParaALista(router, "/pedidos");
+        }
+      }
       const salvo = await salvarAgora();
       if (salvo?.ok === false) return recusar(salvo.erro ?? "Não foi possível salvar.");
       const numeroCerto = salvo?.numero ?? numeroAtual.current;
@@ -389,11 +413,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       if (!resultado?.ok) return recusar(resultado?.erro ?? (edicao ? "Não foi possível salvar no Bling." : "Não foi possível confirmar a venda."));
       alterado.current = false;
       if (edicao) {
-        marcarVendaSalva({ tipo: "salva", venda: edicao.venda ?? venda?.pedido?.numeroDaVenda ?? null, edicao: numeroCerto });
+        marcarVendaSalva({ tipo: "salva", venda: numeroDaVenda, edicao: numeroCerto, rise: noRise });
         return irParaALista(router, "/pedidos");
       }
       if (resultado.pedidoId) {
-        marcarVendaSalva({ tipo: "criada", venda: resultado.venda ?? null, edicao: null });
+        marcarVendaSalva({ tipo: "criada", venda: resultado.venda ?? null, edicao: null, naoRecebidas: resultado.parcelasNaoRecebidas?.length ?? 0 });
         return irParaALista(router, "/pedidos");
       }
       // Raro: o pedido nasceu no Bling mas a venda ainda nao foi lida. So ai sobra um aviso, para nao parecer que falhou.
@@ -406,6 +430,51 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
 
   const totais = totaisDoRascunho(entradaDo(formulario));
   const semResposta = bloqueado && !rascunho.blingPedidoId;
+  const entrada = entradaDo(formulario);
+  const faltaPagamento = totais.total > 0 && !pagamentoDefinido(entrada) ? FALTA_O_PAGAMENTO : null;
+  // O pagamento nao foi mexido (a forma nao conta): valem as parcelas que o pedido tem no Bling, no total de agora.
+  const doBling = rascunho.pagamentoAtual ?? null;
+  // As linhas do Personalizado sao texto com virgula na tela ("38,91"): sem virar numero, pareceriam sempre mexidas.
+  const naTela = { ...entrada, formaPagamento: doBling?.campos.formaPagamento, parcelasManuais: entrada.parcelasManuais?.map((linha) => ({ ...linha, valor: doTexto(linha.valor) ?? 0 })) ?? null };
+  const recebidas = contasVivas(aberta?.contas).filter((conta) => conta.falta < conta.valor).map((conta) => conta.parcela);
+  const linhasAtuais = doBling?.linhas?.length && mesmoPagamento(naTela, doBling.campos) ? linhasNoTotal(doBling.linhas, totais.total, recebidas) : null;
+  const contaDa = (parcela) => contasVivas(aberta?.contas).find((conta) => conta.parcela === parcela) ?? null;
+  const mudarAnexos = (lista) => {
+    alterado.current = true;
+    setAnexos(lista);
+  };
+  const comprovante = () => acoesDoComprovante({ rascunho: numero }, mudarAnexos);
+  const parcelasDaVenda = {
+    linhas: linhasAtuais,
+    nome: (linha, parcela) => <NomeDaParcela rotulo={linha.rotulo} conta={contaDa(parcela)} podeAbrir={Boolean(venda?.pode?.abrirConta)} />,
+    embaixo: (_linha, parcela) => <RecebidoEmParte conta={contaDa(parcela)} />,
+    pago: (linha, parcela, quantas) =>
+      venda ? (
+        <PagoDaConta linha={linha} parcela={parcela} quantas={quantas} pode={venda.pode ?? {}} />
+      ) : (
+        <PagoDaParcela
+          rotulo={linha.rotulo}
+          ligado={formulario.parcelasPagas.includes(parcela)}
+          motivo={bloqueado ? "Só para leitura" : null}
+          dica={formulario.parcelasPagas.includes(parcela) ? "Paga: a conta já nasce recebida ao confirmar a venda" : "Marcar como paga: vale ao confirmar a venda"}
+          aoMudar={async (pago) => {
+            const outras = atual.current.parcelasPagas.filter((n) => n !== parcela);
+            mudar({ parcelasPagas: pago ? [...outras, parcela] : outras });
+            return { ok: true };
+          }}
+          anexo={comprovanteDaParcela(anexos, parcela)}
+          motivoDoClipe={bloqueado ? "Só para leitura" : null}
+          aoAnexar={(arquivo, antigo) => comprovante().anexar(parcela, arquivo, antigo)}
+          aoExcluir={(anexo) => comprovante().excluir(anexo)}
+        />
+      ),
+  };
+  const mudarPagamento = (campoDoPagamento, valor) => {
+    const antes = atual.current.parcelasManuais;
+    // So trocar a data de uma parcela (a condicao vira Personalizado com as mesmas linhas) mantem as marcadas.
+    const outras = campoDoPagamento === "parcelasManuais" ? !valor || (antes && antes.length !== valor.length) : REFAZEM_AS_PARCELAS.has(campoDoPagamento) && !antes;
+    mudar({ [campoDoPagamento === "condicaoPagamentoId" ? "condicaoNome" : campoDoPagamento]: valor, ...(outras && !venda ? { parcelasPagas: [] } : {}) });
+  };
   const campo = (nome) => ({ value: formulario[nome], disabled: bloqueado, onChange: (evento) => mudar({ [nome]: evento.target.value }) });
 
   return (
@@ -554,18 +623,15 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             formas={formas}
             total={totais.total}
             editar={!bloqueado}
-            aoMudar={(campoDoPagamento, valor) => mudar({ [campoDoPagamento === "condicaoPagamentoId" ? "condicaoNome" : campoDoPagamento]: valor })}
+            aoMudar={mudarPagamento}
             comTextoLivre={false}
             comResumo={false}
-            semLista={Boolean(edicao) && !pagamentoFoiEscolhido(entradaDo(formulario))}
-            semCondicao={edicao ? "Manter a do Bling" : "Sem condição da lista"}
-            semForma={edicao ? "Manter a do Bling" : "Não informada"}
-            pago={{ ligado: formulario.pago, editar: !bloqueado, aoMudar: (pago) => mudar({ pago }) }}
-            ajuda={
-              edicao
-                ? "Sem forma, sem condição, sem entrada e com 1 parcela, as parcelas que a venda tem no Bling são mantidas, ajustadas ao novo total. Escolhendo algum deles, elas são refeitas como a lista abaixo."
-                : "As parcelas abaixo são as que vão para o pedido no Bling. A entrada vence hoje; as demais contam de hoje. Em Personalizado você digita cada parcela."
-            }
+            semCondicao="Escolha a condição"
+            semForma="Não informada"
+            daVenda={parcelasDaVenda}
+            ajuda={`Cada parcela abaixo vira uma conta a receber e vai para o pedido no Bling. Escolher outra condição refaz os vencimentos a partir de hoje; mudar uma data mantém as outras. ${
+              venda ? "O Pago e o clipe do comprovante gravam na hora; o resto vai no Salvar." : "O Pago vale ao confirmar a venda. Pagou outro dia? Ponha a data na parcela antes de marcar."
+            }`}
           />
           </div>
 
@@ -601,18 +667,12 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           />
           </div>
 
-          {/* As contas a receber da venda (Financeiro, 25/12/2026), na largura toda: so na venda pronta e so com conta. */}
-          {venda?.pedido?.contas?.length > 0 && (
-            <div className="min-w-0 lg:col-span-2">
-              <ContasDaVenda contas={venda.pedido.contas} hoje={venda.hoje} podeAbrir={Boolean(venda.pode?.abrirConta)} />
-            </div>
-          )}
-
           {/* Nota fiscal em cartao proprio (desenho aprovado pelo dono em 24/12/2026): em cima o que vai na nota (a OC e a
               proposta de origem escrevem a sua linha nas observacoes dela) e os e-mails; embaixo o Status da nota. */}
           <CartaoNotaFiscal
             pedido={venda?.pedido ?? null}
             pode={venda?.pode ?? {}}
+            semNfDaVendaNova={venda || edicao ? null : { ligado: formulario.semNf, bloqueado, aoMudar: (semNf) => mudar({ semNf }) }}
             campos={
               <div data-tour="nf" className="grid gap-3">
                 <div>
@@ -652,7 +712,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           {/* O ultimo cartao (pedido do dono em 24/12/2026): abas Observacoes internas, Anexos e Garantia. Os anexos da
               venda nova ficam com o registro de trabalho e passam a venda no Confirmar; saindo sem confirmar, somem. */}
           <AbasDoFimDaVenda
-            quantosAnexos={venda ? (venda.pedido.anexos?.length ?? 0) + (venda.pedido.proposta?.anexos?.length ?? 0) : (rascunho.anexos ?? []).length}
+            quantosAnexos={venda ? (aberta?.anexos.length ?? 0) + (venda.pedido.proposta?.anexos?.length ?? 0) : anexos.length}
             observacoes={
               venda ? (
                 // So a caixa do pedido (pedido do dono em 24/12/2026: o "Recado para quem separa" nao existe mais).
@@ -671,19 +731,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 </>
               )
             }
-            anexos={(contar) =>
+            anexos={
               venda ? (
-                <AbaAnexos pedido={venda.pedido} podeEditar={Boolean(venda.pode?.editarVenda)} aoMudar={(lista) => contar(lista.length + (venda.pedido.proposta?.anexos?.length ?? 0))} />
+                <AbaAnexos pedido={venda.pedido} podeEditar={Boolean(venda.pode?.editarVenda)} />
               ) : (
-                <AnexosDaVenda
-                  dono={{ rascunho: numero }}
-                  iniciais={rascunho.anexos ?? []}
-                  podeEditar={!bloqueado || Boolean(rascunho.pedidoId)}
-                  aoMudar={(lista) => {
-                    alterado.current = true;
-                    contar(lista.length);
-                  }}
-                />
+                <AnexosDaVenda dono={{ rascunho: numero }} anexos={anexos} podeEditar={!bloqueado || Boolean(rascunho.pedidoId)} aoMudar={mudarAnexos} />
               )
             }
             garantia={
@@ -707,7 +759,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           deles e os demais botoes embaixo). Na venda que ja existe os demais botoes sao os da `BarraDeAcoesDaVenda`; na
           venda nova ficam apagados, porque so existem depois de confirmar. */}
       {/* O Vendedor no topo, na linha logo abaixo dos botoes (pedido do dono em 25/12/2026). Na venda que ja existe quem o desenha e a
-          propria venda (salva na hora, so no Rise); aqui, na venda nova, ele vai com o Confirmar. */}
+          propria venda (vai no mesmo Salvar); aqui, na venda nova, ele vai com o Confirmar. */}
       {!venda && (
         <NoTopo onde="fim">
           <CampoDoVendedor emLinha valor={formulario.vendedor} desabilitado={bloqueado} aoMudar={(vendedor) => mudar({ vendedor: vendedor.slice(0, 120) })} />
@@ -719,9 +771,9 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             type="button"
             data-tour="confirmar"
             onClick={gravar}
-            disabled={saindo || enviando || (Boolean(naVenda) && !mudou)}
+            disabled={saindo || enviando || (Boolean(naVenda) && !mudouAlgo) || Boolean(faltaPagamento)}
             aria-busy={enviando}
-            title={naVenda ? (mudou ? "Salva as mudanças desta tela: elas vão ao pedido no Bling" : "Nada mudou nesta tela") : undefined}
+            title={naVenda && !mudouAlgo ? "Nada mudou nesta tela" : (faltaPagamento ?? (naVenda ? "Salva tudo o que mudou nesta venda" : undefined))}
             className={SALVAR_DO_TOPO}
           >
             {enviando && <Loader2 size={16} aria-hidden="true" className="animate-spin" />}
@@ -773,6 +825,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
         <JanelaSairSemSalvar
           edicao={Boolean(edicao)}
           saindo={saindo}
+          motivoDeNaoSalvar={faltaPagamento}
+          aoSalvar={gravar}
           aoContinuar={() => setJanela(null)}
           aoSair={sair}
         />

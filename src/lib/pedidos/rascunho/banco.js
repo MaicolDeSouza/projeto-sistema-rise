@@ -147,7 +147,7 @@ export async function lerRascunho(numeroDoRascunho) {
   const itens = await itensParaATela(Array.isArray(rascunho.itens) ? rascunho.itens : [], rascunho.numero);
   // O pedido lido do Bling (`corpoAntes`) tem dado pessoal do contato e nunca sai daqui: quem salva le por `lerCorpoAntes`.
   const { corpoAntes, ...semCorpo } = rascunho;
-  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), descontoGeralPercentual: numero(rascunho.descontoGeralPercentual) ?? 0, frete: numero(rascunho.frete), entradaPercentual: numero(rascunho.entradaPercentual), entradaValor: numero(rascunho.entradaValor), parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null };
+  const dados = { ...semCorpo, itens, descontoGeral: numero(rascunho.descontoGeral), descontoGeralPercentual: numero(rascunho.descontoGeralPercentual) ?? 0, frete: numero(rascunho.frete), entradaPercentual: numero(rascunho.entradaPercentual), entradaValor: numero(rascunho.entradaValor), parcelasManuais: Array.isArray(rascunho.parcelasManuais) ? rascunho.parcelasManuais : null, parcelasPagas: Array.isArray(rascunho.parcelasPagas) ? rascunho.parcelasPagas : [] };
   const edicao = rascunho.editaBlingId
     ? { pedidoId: rascunho.editaPedidoId, venda: rascunho.editaDaVenda, blingId: rascunho.editaBlingId, totalAntes: numero(corpoAntes?.total), salva: Boolean(rascunho.blingPedidoId), desfeitoEm: rascunho.desfeitoEm }
     : null;
@@ -164,7 +164,7 @@ export async function lerCorpoAntes(numeroDoRascunho) {
 export async function salvarRascunho(numeroDoRascunho, entrada) {
   const conferido = validarRascunho(entrada);
   if (!conferido.ok) return { ok: false, erro: conferido.erros[0].texto, erros: conferido.erros };
-  const { clienteId, parcelasManuais, cotacaoDoFrete, ...dados } = conferido.dados;
+  const { clienteId, parcelasManuais, parcelasPagas, cotacaoDoFrete, ...dados } = conferido.dados;
   if (clienteId && !(await prisma.cliente.findUnique({ where: { id: clienteId }, select: { id: true } }))) return { ok: false, erro: "Cliente não encontrado." };
   // A foto do item sem cadastro so fica se o arquivo existe na pasta DESTE rascunho (nome de outro rascunho nao serve).
   if (dados.itens.some((item) => item.fotoDoItem)) {
@@ -172,7 +172,7 @@ export async function salvarRascunho(numeroDoRascunho, entrada) {
     const existentes = await fotosDoRascunho(dono?.id);
     dados.itens = dados.itens.map(({ fotoDoItem, ...item }) => (fotoDoItem && existentes.has(fotoDoItem) ? { ...item, fotoDoItem } : item));
   }
-  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId, parcelasManuais: parcelasManuais ?? Prisma.DbNull, cotacaoDoFrete: cotacaoDoFrete ?? Prisma.DbNull } });
+  const gravado = await prisma.rascunhoDeVenda.updateMany({ where: { numero: Number(numeroDoRascunho) || 0, ...ABERTO }, data: { ...dados, clienteId, parcelasManuais: parcelasManuais ?? Prisma.DbNull, parcelasPagas: parcelasPagas ?? Prisma.DbNull, cotacaoDoFrete: cotacaoDoFrete ?? Prisma.DbNull } });
   if (gravado.count === 0) return { ok: false, erro: (await existe(numeroDoRascunho)) ? JA_VIROU_VENDA : "Rascunho não encontrado." };
   return { ok: true };
 }

@@ -9,6 +9,7 @@
  * `podeReenviar` (esperando: a tela oferece "Enviar de novo" a MESMA nota).
  */
 
+import { vendaSemNf } from "../pedidos/extras.js";
 import { SEM_PACOTE_NA_LI } from "../pedidos/status.js";
 
 // Situacoes da nota que valem como autorizada: as do Bling (SITUACAO_DA_NFE) e a do canal ("authorized").
@@ -30,6 +31,8 @@ const ETIQUETA_COMPRADA = new Set(["A_POSTAR", "POSTADO"]);
 
 const MOTOBOY = /moto ?boy|motoqueiro/i;
 
+/** O Melhor Envio e comprado aqui sempre com a chave da nota: a venda Sem NF vai com declaracao de conteudo, por fora. */
+export const ETIQUETA_SEM_NF = "Venda sem nota fiscal: compre a etiqueta fora do Rise e informe o rastreio aqui.";
 const MOTIVO_ETIQUETA_TRAVADA = "Compra de etiqueta desligada (FRETE_COMPRA).";
 
 // So a LI segue sem nota pelo Rise; o ML ganhou o Gerar NF (a trava NFE_EMISSAO_CANAIS decide, via `travas.nota`).
@@ -145,7 +148,10 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   const embalagem = c.embalagemId != null;
   const comoVai = c.comoVai ?? comoVaiSugerido(pedido);
 
-  const nota = estadoDaNota({ conferencia: c, nf: pedido?.nf, travas, embalagem, origem });
+  const daNota = estadoDaNota({ conferencia: c, nf: pedido?.nf, travas, embalagem, origem });
+  // "Sem NF" (25/12/2026): a nota esta dispensada, e nao faltando; so nao vale para a que ja saiu ou esta na Sefaz.
+  const semNf = vendaSemNf(pedido) && ["aberto", "fechado"].includes(daNota.estado);
+  const nota = semNf ? { estado: "feito", detalhe: "Sem NF" } : daNota;
   const gerarNF = passo("gerarNF", "Gerar NF", nota.estado, {
     ...(nota.detalhe && { detalhe: nota.detalhe }),
     ...(nota.motivo && { motivo: nota.motivo }),
@@ -173,12 +179,13 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
   }
 
   let imprimirNF;
-  if (c.notaImpressaEm) imprimirNF = { estado: "feito" };
+  if (semNf) imprimirNF = { estado: "feito" };
+  else if (c.notaImpressaEm) imprimirNF = { estado: "feito" };
   else if (!embalagem) imprimirNF = semEmbalagem;
   else if (notaFeita) imprimirNF = { estado: "aberto" };
   else imprimirNF = { estado: "fechado", motivo: "Gere a nota primeiro." };
   const notaImpressa = imprimirNF.estado === "feito";
-  lista.push(comMotivo("imprimirNF", "Imprimir NF", imprimirNF));
+  if (!semNf) lista.push(comMotivo("imprimirNF", "Imprimir NF", imprimirNF));
 
   const motivoDaNota = notaFeita ? "Imprima a nota primeiro." : "Gere a nota primeiro.";
 
@@ -192,6 +199,7 @@ export function passosDaVenda({ conferencia, pedido, envio, travas }) {
     else if (ETIQUETA_COMPRADA.has(envio?.status)) g = { estado: "feito", detalhe: "Etiqueta comprada" };
     else if (!embalagem) g = semEmbalagem;
     else if (etiquetaDeFora) g = { estado: "fechado", motivo: etiquetaDeFora, deFora: true };
+    else if (semNf) g = { estado: "fechado", motivo: ETIQUETA_SEM_NF };
     else if (!notaImpressa) g = { estado: "fechado", motivo: motivoDaNota };
     else if (travas?.etiqueta && travas.etiqueta.ok === false) g = { estado: "fechado", motivo: travas.etiqueta.motivo ?? MOTIVO_ETIQUETA_TRAVADA };
     else g = { estado: "aberto" };

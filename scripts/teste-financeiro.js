@@ -474,16 +474,6 @@ try {
     const sem = (dado) => projetarPedido(lida, (id) => id !== dado);
     conferir("sem dado.financeiro as contas nao saem do servidor", ["contas" in sem("dado.financeiro"), sem("dado.custo").contas.length], [false, 3]);
 
-    // Quando o quadro das contas repete a tabela de parcelas do Bling, a tabela sai.
-    const parcelas = parcelasBling(100, 100, 100);
-    const iguais = (pagamento, contas = lida.contas) => R.contasRepetemAsParcelas(pagamento, contas);
-    const comConta = (i, mais) => lida.contas.map((c, indice) => (indice === i ? { ...c, ...mais } : c));
-    conferir("contas iguais as parcelas", iguais(parcelas), true);
-    conferir("conta com valor ou vencimento editado", [iguais(parcelas, comConta(0, { valor: 90 })), iguais(parcelas, comConta(2, { vencimento: "2027-03-08" }))], [false, false]);
-    conferir("parcela sem data", iguais(parcelas.map((p, i) => (i === 1 ? { ...p, vencimento: null } : p))), false);
-    conferir("conta cancelada, a menos ou a mais", [iguais(parcelas, comConta(1, { status: "CANCELADA" })), iguais(parcelas, lida.contas.slice(1)), iguais(parcelas.slice(0, 2)), iguais(parcelas, [])], [false, false, false, false]);
-    conferir("formas diferentes so a tabela mostra", iguais(parcelas.map((p, i) => (i === 0 ? { ...p, forma: "Pix" } : p))), false);
-
     // Venda cancelada depois de receber uma parte: a loja deve ao cliente, e nao o contrario.
     await mudarVenda(v.id, { status: "CANCELADO" });
     await sincronizar(v.id);

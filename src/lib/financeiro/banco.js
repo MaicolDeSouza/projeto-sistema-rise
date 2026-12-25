@@ -35,7 +35,8 @@ const CONTATO_INVALIDO = "Informe uma data válida para o próximo contato.";
 
 /** O que toda linha de conta mostra alem dela mesma; as baixas contadas sao as automaticas vivas (`porQueOValorNaoMuda`). */
 export const INCLUDE_DA_CONTA = Object.freeze({
-  pedido: { select: { id: true, numeroDaVenda: true } },
+  // Os comprovantes que a venda guarda por parcela (o clipe) sao tambem anexos da conta daquela parcela.
+  pedido: { select: { id: true, numeroDaVenda: true, anexos: { where: { grupo: "COMPROVANTE", parcela: { not: null } }, orderBy: { criadoEm: "asc" }, select: { id: true, parcela: true, nomeOriginal: true, criadoPor: true, criadoEm: true } } } },
   cliente: { select: { id: true, nome: true } },
   _count: { select: { anexos: true, baixas: { where: { automatica: true, desfeitaEm: null } } } },
 });

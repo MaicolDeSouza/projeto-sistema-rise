@@ -1,6 +1,7 @@
 import { config, notaLiberada } from "@/lib/integracoes/config";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { nfDoBling } from "@/lib/pedidos/bling";
+import { SEM_NF, vendaSemNf } from "@/lib/pedidos/extras";
 import { podeConferir } from "@/lib/conferencia/regras";
 import {
   TRAVA_DO_CLIQUE_MS,
@@ -158,6 +159,7 @@ function recusaAntes(conferencia, travas) {
   if (!trava.ok) return trava.motivo;
   if (!conferencia.embalagemId) return M.semEmbalagem;
   if (conferencia.pedido.origem !== "BLING") return M.naoEhBling;
+  if (vendaSemNf(conferencia.pedido)) return SEM_NF;
   const { pode, motivo } = podeConferir(conferencia.pedido.status);
   if (!pode) return motivo;
   return null;

@@ -4,6 +4,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { comContaTravada, recusa } from "@/lib/financeiro/banco";
 import { anexoParaTela } from "@/lib/financeiro/regras";
+import { anexarNaVenda, excluirAnexoDaVenda } from "@/lib/pedidos/anexos";
 import { NOME_GERADO_DO_ARQUIVO, prepararArquivo } from "@/lib/propostas/arquivos";
 
 /**
@@ -32,6 +33,17 @@ export async function anexarNaConta(contaId, { bytes, nomeOriginal, tipo } = {},
   if (bytes.length > 20 * 1024 * 1024) return recusa(preparado.erro);
   if (preparado.erro || !FORMATOS.includes(path.extname(preparado.nome))) return recusa("Envie o anexo em PDF, JPG ou PNG.");
 
+  // Comprovante de conta que nasceu de uma venda mora NA VENDA, com a parcela (25/12/2026): e o do clipe e o da aba Anexos dela.
+  if (tipo === "COMPROVANTE") {
+    const conta = await prisma.contaFinanceira.findUnique({ where: { id: String(contaId ?? "") }, select: { pedidoId: true, origem: true, parcela: true } });
+    if (conta?.pedidoId && conta.origem === "VENDA") {
+      const feito = await anexarNaVenda({ pedido: conta.pedidoId }, [{ name: nomeOriginal, size: bytes.length, arrayBuffer: async () => bytes }], { grupo: "COMPROVANTE", parcela: conta.parcela, quem });
+      if (!feito.ok) return recusa(feito.erro);
+      const novo = feito.anexos.filter((anexo) => anexo.parcela === conta.parcela).at(-1);
+      return { ok: true, anexo: anexoParaTela({ id: novo.id, tipo, nomeOriginal: novo.nomeOriginal, enviadoPor: quem, enviadoEm: novo.criadoEm }) };
+    }
+  }
+
   let gravado = null;
   try {
     // Com a conta travada: dois envios juntos nao passam do limite, e conta que nao existe nao ganha pasta.
@@ -58,7 +70,11 @@ export async function excluirAnexo(anexoId) {
   const anexo = id ? await prisma.anexoDeConta.findUnique({ where: { id } }) : null;
   // A linha primeiro: se o disco falhar sobra um arquivo sem dono, e nunca um anexo na tela que nao baixa.
   const { count } = anexo ? await prisma.anexoDeConta.deleteMany({ where: { id: anexo.id } }) : { count: 0 };
-  if (!count) return recusa("Anexo não encontrado.");
+  if (!count) {
+    const daVenda = id ? await prisma.anexoDaVenda.findFirst({ where: { id, grupo: "COMPROVANTE", parcela: { not: null } }, select: { pedidoId: true } }) : null;
+    const feito = daVenda?.pedidoId ? await excluirAnexoDaVenda({ pedido: daVenda.pedidoId }, id) : null;
+    return feito?.ok ? { ok: true } : recusa("Anexo não encontrado.");
+  }
   await rm(caminhoDoAnexo(anexo), { force: true });
   return { ok: true };
 }

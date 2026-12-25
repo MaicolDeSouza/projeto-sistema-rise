@@ -13,7 +13,7 @@ import CopiarCodigo from "./CopiarCodigo";
 import { DescricaoDiversos, FotosDaVenda } from "./DiversosDaVenda";
 import FiltroDaColuna from "./FiltroDaColuna";
 import IconesDaVenda from "./IconesDaVenda";
-import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, situacaoDoPedido } from "./textos";
+import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS_DO_ENVIO, situacaoDoPedido, textoDoStatus } from "./textos";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 import { horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
@@ -268,7 +268,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
             // A dica guarda o que a coluna deixou de mostrar: o status do pedido e o do envio, o servico, o rastreio, as
             // pecas em falta e a situacao escrita pelo canal.
             const tituloDoStatus = [
-              `Pedido: ${TEXTO_DO_STATUS[linha.status] ?? linha.status}`,
+              `Pedido: ${textoDoStatus(linha)}`,
               // Servico nao tem envio (04/12/2026): a dica nao fala dele.
               linha.soServico ? "Só serviço, sem envio" : `Envio: ${TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio}${envioDetalhe ? ` · ${envioDetalhe}` : ""}`,
               linha.envio?.rastreio ? `Rastreio: ${linha.envio.rastreio}` : null,

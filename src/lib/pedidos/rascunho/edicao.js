@@ -8,7 +8,7 @@
  * vai e sempre o preco cheio; item com o `id` e mantido; as parcelas tem de somar o total.
  */
 
-import { situacaoEPaga } from "@/lib/pedidos/pagoRegras";
+import { FALTA_O_PAGAMENTO, mesmoPagamento, pagamentoDefinido, valoresNoTotal } from "@/lib/pedidos/pagamentoGuardado";
 
 import { totaisDoRascunho } from "./regras";
 
@@ -118,8 +118,6 @@ export function rascunhoDoPedidoDoBling(pedidoDoBling, produtos = []) {
     ocCliente: texto(pedidoDoBling?.numeroPedidoCompra),
     observacoesNf: texto(pedidoDoBling?.observacoes),
     observacoesInternas: texto(pedidoDoBling?.observacoesInternas),
-    // A chave "Pago" (24/12/2026) nasce da situacao do pedido: "Em andamento" e "Verificado" sao o Pago do Rise.
-    pago: situacaoEPaga(pedidoDoBling?.situacao?.id),
   };
 }
 
@@ -178,26 +176,27 @@ const parcelaParaOBling = (parcela) => ({
 });
 
 /**
- * As parcelas do pedido para um total novo: as mesmas datas e formas, cada valor na proporcao, e os centavos que sobram
- * na ultima (o Bling recusa quando a soma difere do total). Sem parcelas no original, o Bling cria uma a vista.
+ * As parcelas do pedido para um total novo: as mesmas datas e formas, com os valores do `valoresNoTotal` (o Bling recusa
+ * quando a soma difere do total). Sem parcelas no original, o Bling cria uma a vista.
  */
-export function parcelasNoNovoTotal(pedidoDoBling, total) {
+export function parcelasNoNovoTotal(pedidoDoBling, total, recebidas = []) {
   const originais = pedidoDoBling?.parcelas ?? [];
   if (!originais.length) return [];
-  const alvo = centavos(total);
-  const antes = originais.reduce((soma, p) => soma + centavos(p.valor), 0);
-  let resto = alvo;
-  return originais.map((parcela, indice) => {
-    const ultima = indice === originais.length - 1;
-    const valor = ultima ? resto : antes > 0 ? Math.round((centavos(parcela.valor) * alvo) / antes) : Math.floor(alvo / originais.length);
-    resto -= valor;
-    return parcelaParaOBling({ ...parcela, valor: reais(valor) });
-  });
+  const valores = valoresNoTotal(originais.map((parcela) => parcela.valor), total, recebidas);
+  return originais.map((parcela, indice) => parcelaParaOBling({ ...parcela, valor: valores[indice] }));
 }
 
 /** O operador escolheu um pagamento novo na tela? Sem forma, sem condicao e com 1 parcela, valem as parcelas do Bling. */
 export function pagamentoFoiEscolhido(rascunho) {
   return Boolean(rascunho?.formaPagamento || rascunho?.condicaoNome || Number(rascunho?.parcelas) > 1 || Array.isArray(rascunho?.parcelasManuais) || Number(rascunho?.entradaPercentual) > 0 || Number(rascunho?.entradaValor) > 0);
+}
+
+/**
+ * O pagamento da tela e outro, comparado ao da abertura (`original.pagamentoDoRise`, posto por `abrirEdicao`)? Igual, as
+ * parcelas do Bling ficam como estao: refaze-las pela condicao contaria os prazos de hoje e empurraria os vencimentos.
+ */
+export function pagamentoMudou(original, rascunho) {
+  return original?.pagamentoDoRise ? !mesmoPagamento(original.pagamentoDoRise, rascunho) : pagamentoFoiEscolhido(rascunho);
 }
 
 const COM_TRANSPORTADORA = new Set(["CIF", "FOB", "GRATIS"]);
@@ -264,7 +263,7 @@ export function comOsDadosDoRise(campos, venda) {
  * chama o Bling. O cliente trocado e conferido por quem chama (precisa do banco). Na duvida, devolve verdadeiro.
  */
 export function edicaoMudaOBling(original, rascunho) {
-  if (pagamentoFoiEscolhido(rascunho)) return true;
+  if (pagamentoMudou(original, rascunho)) return true;
   const antes = rascunhoDoPedidoDoBling(original, []);
   const itens = rascunho?.itens ?? [];
   if (itens.length !== antes.itens.length) return true;
@@ -309,6 +308,7 @@ export function impedimentosDeSalvarEdicao(rascunho, original, produtosNoBling =
   const foraDoBling = [...new Set(novos.filter((item) => item.produtoId && !produtosNoBling.get(item.produtoId)).map((item) => item.sku ?? item.titulo))];
   if (foraDoBling.length) motivos.push(`Sem cadastro no Bling: ${foraDoBling.join(", ")}.`);
   if (!rascunho?.clienteId && !Number(original?.contato?.id)) motivos.push("Escolha o cliente.");
+  if (itens.length && totalDaEdicao(original, rascunho) > 0 && !pagamentoDefinido(rascunho)) motivos.push(FALTA_O_PAGAMENTO);
   return motivos;
 }
 

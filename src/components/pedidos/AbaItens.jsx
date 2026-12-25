@@ -100,7 +100,7 @@ export default function AbaItens({ pedido, podeEditarExtras = false }) {
                   </span>
                   {/* O prazo e a observacao do item (24/12/2026): so no Rise, saem no PDF e no link; quem edita Vendas
                       muda aqui em qualquer canal, tambem depois da nota. */}
-                  <ExtrasDoItem pedidoId={pedido.id} indice={indice} item={item} podeEditar={podeEditarExtras} />
+                  <ExtrasDoItem indice={indice} item={item} podeEditar={podeEditarExtras} />
                 </td>
                 {/* O codigo VENDIDO (09/11/2026): no kit do ML, o do anuncio (910207_20), com o produto base na dica. Nao
                     abre o produto: seleciona-se e tem o botao Copiar. */}

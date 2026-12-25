@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import NoTopo from "@/components/ui/AcoesNoTopo";
 import Card from "@/components/ui/Card";
-import { SetaParaLista } from "@/components/ui/ListaLembrada";
 
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
@@ -13,21 +12,32 @@ import AbaPecas from "./AbaPecas";
 import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
 import { VendedorDaVenda } from "./ExtrasDaVenda";
 import JanelaVincularCliente from "./JanelaVincularCliente";
-import { CANCELAR_DO_TOPO } from "./estilosDoTopo";
+import { FaltaReceber } from "./ParcelasDaVenda";
+import SalvarDaVendaTravada from "./SalvarDaVendaTravada";
 import { ABA_DO_AVISO, AVISOS_GRAVES, TEXTO_DO_AVISO } from "./textos";
+import { useVendaAberta, VendaAberta } from "./VendaAberta";
 
 const semErro = () => false;
 
 /**
  * A tela de um pedido de venda (spec 5.10): os avisos no topo e as abas lado a lado (todas montadas, so escondidas, no
- * molde do cadastro de Cliente). Os botoes moram no topo preso: Salvar e Cancelar vem do editor da venda editavel; a
- * venda travada tem so o Voltar. Peças so aparece com falta ou Aguardando peças; o lucro (so para quem ve custo) abre
+ * molde do cadastro de Cliente). Os botoes moram no topo preso: Salvar e Cancelar vem do editor da venda editavel ou, nas
+ * outras, do `SalvarDaVendaTravada`; um Salvar so para tudo o que muda na tela (`VendaAberta`, 25/12/2026). Peças so aparece com falta ou Aguardando peças; o lucro (so para quem ve custo) abre
  * pelo olho do cartao Totais.
  */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicaoNaTela = null, trava = null, hoje = null }) {
+export default function PedidoDeVenda(tela) {
+  return (
+    <VendaAberta pedido={tela.pedido}>
+      <TelaDaVenda {...tela} />
+    </VendaAberta>
+  );
+}
+
+function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicaoNaTela = null, trava = null, hoje = null }) {
   const [vinculando, setVinculando] = useState(false);
   // Com mudanca por salvar, a barra nao deixa marcar a entrega: a venda entregue trava e o digitado se perderia.
-  const [porSalvar, setPorSalvar] = useState(false);
+  const [editorMudou, setEditorMudou] = useState(false);
+  const porSalvar = useVendaAberta().mudou || editorMudou;
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
@@ -71,13 +81,10 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
 
   return (
     <>
-      {!edicaoNaTela && (
-        <NoTopo onde="principal">
-          <SetaParaLista caminho="/pedidos" rotulo="Voltar" className={CANCELAR_DO_TOPO}>
-            Voltar
-          </SetaParaLista>
-        </NoTopo>
-      )}
+      {!edicaoNaTela && <SalvarDaVendaTravada numeroDaVenda={pedido.numeroDaVenda} podeSalvar={Boolean(pode.editar || pode.editarCustoDoFrete)} />}
+      <NoTopo onde="descricao">
+        <FaltaReceber hoje={hoje} />
+      </NoTopo>
       {avisos.length > 0 && (
         <ul className="mb-4 space-y-1.5">
           {avisos.map((chave) => {
@@ -112,7 +119,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
             podeAceitar={Boolean(pode.aceitarDivergencia)}
             abrirLucro={abaInicial === "lucro"}
             edicaoNaTela={edicaoNaTela}
-            aoAlterar={() => setPorSalvar(true)}
+            aoAlterar={() => setEditorMudou(true)}
             trava={trava}
           />
         </Painel>
@@ -131,7 +138,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
       {/* O Vendedor no topo, na linha logo abaixo dos botoes e alinhado com eles (pedido do dono em 25/12/2026). */}
       {(pode.editar || pedido.vendedor) && (
         <NoTopo onde="fim">
-          <VendedorDaVenda pedidoId={pedido.id} vendedor={pedido.vendedor} podeEditar={Boolean(pode.editar)} emLinha />
+          <VendedorDaVenda vendedor={pedido.vendedor} podeEditar={Boolean(pode.editar)} emLinha />
         </NoTopo>
       )}
 

@@ -26,7 +26,7 @@ const STATUS_QUE_JA_SAIU = ["ENVIADO", "ENTREGUE", "FINALIZADO", "CANCELADO", "D
 export async function etapasDasConferidasParadas({ travas = config.travas } = {}) {
   const conferencias = await prisma.conferenciaDeVenda.findMany({
     where: { situacao: "CONCLUIDA", pedido: { status: { notIn: STATUS_QUE_JA_SAIU } } },
-    include: { pedido: { select: { id: true, origem: true, nf: true, envio: true } } },
+    include: { pedido: { select: { id: true, origem: true, nf: true, extrasDoRise: true, envio: true } } },
   });
   // Os envios de todas numa consulta so (nada de uma leitura por venda).
   const envios = await lerEnviosDosPedidos(conferencias.map((c) => c.pedido.id));

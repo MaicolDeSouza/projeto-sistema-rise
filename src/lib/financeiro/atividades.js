@@ -106,7 +106,15 @@ export const DESCRITOR_DE_CRIAR = {
 
 export function descritorDoAnexoExcluido(anexoId) {
   return {
-    ler: () => (anexoId ? prisma.anexoDeConta.findUnique({ where: { id: String(anexoId) }, select: { tipo: true, nomeOriginal: true, conta: { select: LEITURA } } }) : null),
+    ler: async () => {
+      if (!anexoId) return null;
+      const daConta = await prisma.anexoDeConta.findUnique({ where: { id: String(anexoId) }, select: { tipo: true, nomeOriginal: true, conta: { select: LEITURA } } });
+      if (daConta) return daConta;
+      // O comprovante do clipe da parcela mora na venda.
+      const daVenda = await prisma.anexoDaVenda.findUnique({ where: { id: String(anexoId) }, select: { nomeOriginal: true, parcela: true, pedidoId: true } });
+      const conta = daVenda?.parcela && daVenda.pedidoId ? await prisma.contaFinanceira.findFirst({ where: { pedidoId: daVenda.pedidoId, parcela: daVenda.parcela, origem: "VENDA" }, select: LEITURA }) : null;
+      return conta ? { tipo: "COMPROVANTE", nomeOriginal: daVenda.nomeOriginal, conta } : null;
+    },
     linha: (resultado, antes) => ({
       alvo: alvoDe(antes?.conta),
       relacionados: marcasDe([antes?.conta].filter(Boolean)),

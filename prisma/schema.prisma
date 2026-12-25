@@ -3144,6 +3144,8 @@ model AnexoDaVenda {
 
   /// "OC" (a ordem de compra do cliente), "COMPROVANTE" (de pagamento) ou "DIVERSOS".
   grupo        String   @default("DIVERSOS")
+  /// Comprovante posto pelo clipe de uma parcela (25/12/2026): o numero dela (1 = a primeira linha, a entrada se houver).
+  parcela      Int?
   arquivo      String
   nomeOriginal String
   tamanho      Int
@@ -3214,8 +3216,10 @@ model RascunhoDeVenda {
   garantia   String?
   /// Vendedor da venda, como o da proposta (24/12/2026): so no Rise, sai no PDF e no link publico.
   vendedor   String?
-  /// Chave "Pago" do cartao Pagamento (24/12/2026): ligada, o pedido vai para "Em andamento" no Bling e o Rise mostra "Pago".
-  pago       Boolean  @default(false)
+  /// Venda nova: as parcelas ja marcadas como pagas ([1, 3], 25/12/2026); o Confirmar recebe a conta de cada uma.
+  parcelasPagas Json?
+  /// Venda nova sem nota fiscal (25/12/2026): o imposto nao entra no lucro. Na venda pronta mora em `extrasDoRise.semNf`.
+  semNf      Boolean  @default(false)
   /// Fim dos rascunhos (24/12/2026): a venda nova e a edicao sao registros de TRABALHO, apagados ao sair sem confirmar. Os
   /// que ficaram para tras (aba fechada) saem sozinhos depois de 24 h. Falso = rascunho antigo, que so o dono manda apagar.
   temporario Boolean @default(false)

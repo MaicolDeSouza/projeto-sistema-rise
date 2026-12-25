@@ -245,6 +245,10 @@ export const anexoParaTela = (anexo) => ({
   enviadoEm: instante(anexo.enviadoEm),
 });
 
+/** Os comprovantes postos na venda pelo clipe da parcela desta conta (25/12/2026): um arquivo so, visto dos dois lados. */
+const comprovantesDaParcela = (conta) => (conta.pedido?.anexos ?? []).filter((anexo) => anexo.parcela === conta.parcela);
+const anexoDaVendaParaTela = (anexo) => anexoParaTela({ id: anexo.id, tipo: "COMPROVANTE", nomeOriginal: anexo.nomeOriginal, enviadoPor: anexo.criadoPor, enviadoEm: anexo.criadoEm });
+
 /**
  * A conta como sai do servidor, em TODA leitura: numero para dinheiro, "AAAA-MM-DD" para o dia e o instante em ISO (Decimal
  * e Date nao passam do servidor para o navegador). `baixas`, `anexos` e `cobrancas` so entram quando vieram na leitura.
@@ -282,9 +286,9 @@ export function contaParaTela(conta) {
     criadoPor: conta.criadoPor,
     criadoEm: instante(conta.criadoEm),
     temBaixaAutomatica: (conta._count?.baixas ?? 0) > 0,
-    temAnexo: (conta.anexos?.length ?? conta._count?.anexos ?? 0) > 0,
+    temAnexo: (conta.anexos?.length ?? conta._count?.anexos ?? 0) + comprovantesDaParcela(conta).length > 0,
     ...(conta.baixas && { baixas: conta.baixas.map(baixaParaTela) }),
-    ...(conta.anexos && { anexos: conta.anexos.map(anexoParaTela) }),
+    ...(conta.anexos && { anexos: [...conta.anexos.map(anexoParaTela), ...comprovantesDaParcela(conta).map(anexoDaVendaParaTela)] }),
     ...(conta.cobrancas && { cobrancas: conta.cobrancas.map(cobrancaParaTela) }),
   };
 }
@@ -303,13 +307,13 @@ export function contasDaVenda(contas) {
 }
 
 /**
- * As contas (de `contasDaVenda`) dizem o mesmo que as parcelas do Bling? So entao a tabela de parcelas da venda pode sair: uma
- * conta editada, cancelada, a mais ou a menos, uma parcela sem data ou outra forma de pagamento so se ve comparando as duas.
+ * As contas vivas de uma venda num estado so, para o icone da lista de Vendas (25/12/2026): "paga", "falta" ou "vencida", com
+ * o que falta receber. Null sem conta. Vencida e so a que a loja cobra: a do ML e da LI espera o intermediario.
  */
-export function contasRepetemAsParcelas(pagamentos, contas) {
-  if (pagamentos.length === 0 || pagamentos.length !== contas.length) return false;
-  return pagamentos.every(({ forma, valor, vencimento }, indice) => {
-    const conta = contas.find(({ parcela }) => parcela === indice + 1);
-    return conta && conta.status !== "CANCELADA" && forma === pagamentos[0].forma && centavos(conta.valor) === centavos(valor) && conta.vencimento === vencimento;
-  });
+export function resumoDasContasDaVenda(contas, hoje) {
+  const vivas = (contas ?? []).filter((conta) => conta.status !== "CANCELADA");
+  if (!vivas.length) return null;
+  const aReceber = vivas.reduce((soma, conta) => soma + faltaEmCentavos(conta), 0);
+  const vencida = vivas.some((conta) => situacaoDaConta(conta, hoje).chave === "ATRASADA");
+  return { estado: aReceber === 0 ? "paga" : vencida ? "vencida" : "falta", falta: aReceber / 100 };
 }

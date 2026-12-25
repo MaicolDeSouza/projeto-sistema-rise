@@ -3,6 +3,7 @@ import { emDinheiro } from "@/lib/dinheiro";
 import { colunaDate, comContaTravada, gravarComStatus, recusa } from "@/lib/financeiro/banco";
 import { baixaParaTela, centavos, diaDe, errosDeTamanho, falta, validarBaixa } from "@/lib/financeiro/regras";
 import { texto } from "@/lib/pedidos/normalizado";
+import { ONDE_SO_SERVICO } from "@/lib/pedidos/status";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 /**
@@ -10,10 +11,27 @@ import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
  * tabela, com quem e quando; so deixa de somar.
  */
 
+/**
+ * A venda so de servico do Bling, em aberto la, nao tem o que separar: vira Concluida quando tudo foi recebido e volta a Em
+ * aberto no desfazer (25/12/2026). Nas outras vendas o recebimento nao muda a situacao.
+ */
+async function acertarVendaDeServico(tx, pedidoId) {
+  if (!pedidoId) return;
+  const venda = await tx.pedidoDeVenda.findFirst({
+    where: { id: pedidoId, origem: "BLING", statusDaOrigem: { equals: "em aberto", mode: "insensitive" }, status: { in: ["AGUARDANDO_PAGAMENTO", "PAGO"] }, ...ONDE_SO_SERVICO },
+    select: { status: true, contasFinanceiras: { where: { origem: "VENDA", status: { not: "CANCELADA" } }, select: { status: true } } },
+  });
+  if (!venda) return;
+  const status = venda.contasFinanceiras.length && venda.contasFinanceiras.every((conta) => conta.status === "QUITADA") ? "PAGO" : "AGUARDANDO_PAGAMENTO";
+  if (status !== venda.status) await tx.pedidoDeVenda.update({ where: { id: pedidoId }, data: { status } });
+}
+
 /** `valorBaixado` e sempre a soma das baixas vivas, refeita aqui na mesma transacao: nunca "o de antes mais este". */
 async function refazerASoma(tx, conta) {
   const { _sum } = await tx.baixaDeConta.aggregate({ where: { contaId: conta.id, desfeitaEm: null }, _sum: { valor: true } });
-  return gravarComStatus(tx, conta, { valorBaixado: _sum.valor ?? 0 });
+  const gravada = await gravarComStatus(tx, conta, { valorBaixado: _sum.valor ?? 0 });
+  await acertarVendaDeServico(tx, conta.pedidoId);
+  return gravada;
 }
 
 /** O que ja se sabe estar errado antes de travar conta nenhuma. */

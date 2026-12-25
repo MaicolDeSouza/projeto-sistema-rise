@@ -34,6 +34,7 @@ export const lerConferencia = (conferenciaId) =>
           numeroDaVenda: true,
           status: true,
           nf: true,
+          extrasDoRise: true,
           // O Mercado Livre emite a nota pelos pedidos ATIVOS do carrinho (notaML.js); o Bling nao usa.
           carrinho: true,
           itens: { orderBy: { ordem: "asc" }, select: { codigoNaOrigem: true, produto: { select: { sku: true } } } },

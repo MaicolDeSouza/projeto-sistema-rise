@@ -3,11 +3,11 @@ import { notFound } from "next/navigation";
 import { dataCompleta } from "@/components/pedidos/formato";
 import IconeDoCanalDoPedido from "@/components/pedidos/IconeDoCanalDoPedido";
 import PedidoDeVenda from "@/components/pedidos/PedidoDeVenda";
-import { COR_DO_STATUS, TEXTO_DO_STATUS } from "@/components/pedidos/textos";
+import { COR_DO_STATUS, textoDoStatus } from "@/components/pedidos/textos";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import SetaDeSair from "@/components/pedidos/rascunho/SetaDeSair";
 import TopoDaVenda from "@/components/pedidos/TopoDaVenda";
-import { SetaParaLista } from "@/components/ui/ListaLembrada";
+import { LugarNaDescricao } from "@/components/ui/AcoesNoTopo";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
 import { prisma } from "@/lib/db";
@@ -35,7 +35,7 @@ export async function generateMetadata({ params }) {
 
 /**
  * Um pedido de venda (spec 5.10). Nesta tela o operador ve primeiro o status, o cliente e os avisos do pedido; a acao
- * principal e o Salvar, no topo preso (na venda travada, o Voltar). O que ele pode fazer vem de Acessos (`acao.pedidos.*`), e o lucro so com `dado.custo`.
+ * principal e o Salvar, no topo preso. O que ele pode fazer vem de Acessos (`acao.pedidos.*`), e o lucro so com `dado.custo`.
  */
 export default async function PedidoDeVendaPage({ params, searchParams }) {
   // A aba de abertura (09/11/2026): a linha da lista de Vendas abre "geral" (Cliente e itens; a aba "itens" saiu em 23/12/2026).
@@ -65,7 +65,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     emitirNF: acesso.pode("acao.pedidos.emitirNF", "executar"),
     // "Clonar venda" (23/12/2026): quem edita vendas abre um rascunho com o cliente e os itens desta.
     editarVenda: acesso.pode("acao.pedidos.editar", "executar"),
-    // O codigo da conta na aba Pagamento so vira link para quem abre Contas a receber.
+    // O Pago de cada parcela recebe a conta dela: o mesmo acesso do Receber do Financeiro.
+    receberConta: acesso.pode("dado.financeiro", "ver") && acesso.pode("acao.financeiro.baixar", "executar"),
+    // O nome da parcela so vira link para quem abre Contas a receber.
     abrirConta: acesso.pode("tela.financeiro.receber", "ver"),
   };
   // A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026): o pedido e
@@ -135,8 +137,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   return (
     <>
       <TopoDaVenda
-        // Com a venda editavel, a seta pergunta antes de descartar o que foi mudado (o editor ouve o pedido de saida).
-        voltar={edicaoNaTela ? <SetaDeSair rotulo="Voltar aos pedidos" /> : <SetaParaLista caminho="/pedidos" rotulo="Voltar aos pedidos" />}
+        // A seta pergunta antes de descartar o que foi mudado (quem tem o Salvar do topo ouve o pedido de saida).
+        voltar={<SetaDeSair rotulo="Voltar aos pedidos" />}
         titulo={
           <span className="inline-flex items-center gap-2.5">
             <IconeDoCanalDoPedido canal={pedido.canal} avisos={pedido.avisos} doRise={pedido.doRise} />
@@ -160,9 +162,10 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
             </span>
             <span className="inline-flex items-center gap-1.5 font-medium text-texto">
               <span aria-hidden="true" className={`h-2 w-2 rounded-full ${COR_DO_STATUS[pedido.status] ?? "bg-zinc-300"}`} />
-              {TEXTO_DO_STATUS[pedido.status] ?? pedido.status}
+              {textoDoStatus(pedido)}
               {pedido.statusDaOrigem && <BolhaDeAjuda variante="inline" texto={`No canal: ${pedido.statusDaOrigem}`} />}
             </span>
+            <LugarNaDescricao />
             {/* Conferencia de vendas, entrega 1: quem fechou a conferencia e quando, na bolha. */}
             {pedido.conferencia?.situacao === "CONCLUIDA" && (
               <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">

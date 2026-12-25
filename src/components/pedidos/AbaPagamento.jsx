@@ -1,7 +1,7 @@
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
-import { contasRepetemAsParcelas } from "@/lib/financeiro/regras";
 
 import { abreviarPagamento, dataCompleta, moeda } from "./formato";
+import ParcelasDaVenda, { contasVivas } from "./ParcelasDaVenda";
 
 const SITUACAO = {
   approved: "Aprovado",
@@ -17,7 +17,6 @@ const SITUACAO = {
 
 const situacaoDe = (pg) => (pg.status ? (SITUACAO[String(pg.status).toLowerCase()] ?? pg.status) : null);
 const valorDe = (pg) => Number(pg.valorPago ?? pg.valor ?? 0);
-const vencimentoDe = (pg) => (pg.vencimento ? pg.vencimento.split("-").reverse().join("/") : null);
 
 /** Um campo so de leitura do cartao (o rotulo pequeno em cima, como na proposta); sem valor nao desenha (regra 4). */
 function Campo({ rotulo, children }) {
@@ -31,102 +30,74 @@ function Campo({ rotulo, children }) {
 }
 
 /**
- * Desde 24/12/2026 (pedido do dono) e o CARTAO Pagamento da aba Geral da venda: a aba "Pagamento" saiu.
- * O texto de 23/12/2026: Aba Pagamento, no visual do cartao Pagamento da proposta (pedido do dono em 23/12/2026; ate ali era uma lista de
- * linhas que se repetia inteira a cada parcela): Condicao, Forma, Parcelas e Total lado a lado, a linha de resumo
- * embaixo e, com mais de um pagamento (as parcelas do Bling, ou dois meios no ML), uma tabela com uma linha por parcela.
- * So mostra o que o canal informou. Aqui e somente leitura: o pagamento vem do canal.
- *
- * Financeiro (25/12/2026): as contas a receber da venda aparecem no quadro `ContasDaVenda`, logo abaixo. Quando elas dizem
- * o mesmo que as parcelas do Bling, a tabela das parcelas daqui sai: seriam duas iguais, uma em cima da outra.
+ * O cartao Pagamento da venda que nao se edita, no visual do cartao da proposta (pedidos do dono em 23 e 24/12/2026): Condicao,
+ * Forma, Parcelas e Total e, embaixo, as parcelas (`ParcelasDaVenda`, 25/12/2026). Na venda do Bling cada parcela e a conta a
+ * receber dela, com o Pago e o clipe do comprovante; no ML e na LI, a situacao da conta que o intermediario repassa. Tudo
+ * dentro do cartao ("deve ficar limitada ao card de pagamento"). So mostra o que o canal informou.
  */
-export default function AbaPagamento({ pedido }) {
+export default function AbaPagamento({ pedido, pode = {}, hoje = null }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
+  const doBling = pedido.origem === "BLING";
+  let numero = 0;
+  // Sem parcela informada, a venda do Bling ainda tem a conta do total: ela aparece como a parcela unica.
+  const linhas = !doBling
+    ? []
+    : pagamentos.length
+      ? pagamentos.map((pg) => ({ rotulo: /^\s*entrada/i.test(pg.observacao ?? "") ? "Entrada" : `Parcela ${(numero += 1)}`, vencimento: pg.vencimento ?? null, valor: valorDe(pg) }))
+      : contasVivas(pedido.contas).map((conta) => ({ rotulo: `Parcela ${conta.parcela}`, vencimento: conta.vencimento, valor: conta.valor }));
+  const parcelasDaVenda = <ParcelasDaVenda linhas={linhas} origem={pedido.origem} hoje={hoje} pode={pode} />;
   if (pagamentos.length === 0)
     return (
       <SecaoDoAnuncio titulo="Pagamento">
-        <p className="text-sm text-suave">O canal não informou o pagamento.</p>
+        {!linhas.length && <p className="text-sm text-suave">O canal não informou o pagamento.</p>}
+        {parcelasDaVenda}
       </SecaoDoAnuncio>
     );
 
   const total = pagamentos.reduce((soma, pg) => soma + valorDe(pg), 0);
   const formas = [...new Set(pagamentos.map((pg) => abreviarPagamento(pg) ?? "Pagamento"))];
-  const condicao = pagamentos.find((pg) => pg.observacao)?.observacao ?? null;
+  const condicao = pedido.condicaoDePagamento ?? pagamentos.find((pg) => pg.observacao)?.observacao ?? null;
   // Venda do Bling: cada pagamento e UMA parcela com o proprio valor. No ML e na LI, um pagamento
   // traz o numero de parcelas do cartao.
-  const emParcelasDoBling = pedido.origem === "BLING";
   const unico = pagamentos.length === 1 ? pagamentos[0] : null;
-  const quantas = emParcelasDoBling ? pagamentos.length : unico ? Number(unico.parcelas) || 1 : null;
+  const quantas = doBling ? pagamentos.length : unico ? Number(unico.parcelas) || 1 : null;
   const cadaUma = quantas > 1 ? total / quantas : null;
-  const iguais = emParcelasDoBling ? pagamentos.every((pg) => Math.abs(valorDe(pg) - cadaUma) < 0.011) : true;
-  const textoDasParcelas =
-    quantas === null ? null : quantas > 1 ? (iguais ? `${quantas}x de ${moeda.format(cadaUma)}` : `${quantas}x`) : emParcelasDoBling ? "1 parcela" : "À vista";
-  const vencimentos = pagamentos.map(vencimentoDe).filter(Boolean);
-  const resumo = [condicao, formas.join(" + "), textoDasParcelas, vencimentos.length > 0 ? `vence ${vencimentos.join(", ")}` : null].filter(Boolean).join(" · ");
-
-  // A tabela so com mais de um pagamento; cada coluna so quando algum pagamento tem o dado.
-  const tem = (leitor) => pagamentos.some((pg) => leitor(pg));
-  const colunas = {
-    vencimento: tem(vencimentoDe),
-    parcelas: !emParcelasDoBling && tem((pg) => Number(pg.parcelas) > 1),
-    situacao: tem(situacaoDe),
-    aprovado: tem((pg) => pg.aprovadoEm),
-  };
+  const iguais = doBling ? pagamentos.every((pg) => Math.abs(valorDe(pg) - cadaUma) < 0.011) : true;
+  const textoDasParcelas = quantas === null ? null : quantas > 1 ? (iguais ? `${quantas}x de ${moeda.format(cadaUma)}` : `${quantas}x`) : doBling ? "1 parcela" : "À vista";
 
   return (
-    <SecaoDoAnuncio titulo="Pagamento" ajuda="Somente leitura: o pagamento vem do canal da venda.">
-      <div className="-m-4">
-        <dl className="grid gap-x-8 gap-y-4 px-4 py-3.5 sm:grid-cols-2">
-          <Campo rotulo="Condição">{condicao}</Campo>
-          <Campo rotulo="Forma">
-            {formas.join(" + ")}
-            {unico?.forma && unico.forma !== formas[0] && <span className="ml-2 font-normal text-suave">{unico.forma}</span>}
-          </Campo>
-          <Campo rotulo="Parcelas">{textoDasParcelas}</Campo>
-          <Campo rotulo={emParcelasDoBling ? "Total" : "Total pago"}>
-            <span className="tabular-nums">{moeda.format(total)}</span>
-          </Campo>
-          {unico && (
-            <>
-              <Campo rotulo="Vencimento">{vencimentoDe(unico) ? <span className="tabular-nums">{vencimentoDe(unico)}</span> : null}</Campo>
-              <Campo rotulo="Situação">{situacaoDe(unico)}</Campo>
-              <Campo rotulo="Aprovado em">{unico.aprovadoEm ? <span className="tabular-nums">{dataCompleta(unico.aprovadoEm)}</span> : null}</Campo>
-            </>
-          )}
-        </dl>
-        {resumo && <p className="mx-4 mb-3.5 rounded-md bg-fundo px-3 py-2 text-sm text-suave">{resumo}</p>}
-        {!unico && !(emParcelasDoBling && contasRepetemAsParcelas(pagamentos, pedido.contas ?? [])) && (
-          <table className="w-full border-t border-borda text-sm">
-            <thead className="bg-fundo text-left text-xs tracking-wide text-suave uppercase">
-              <tr>
-                <th className="w-px px-4 py-2 font-medium whitespace-nowrap">{emParcelasDoBling ? "Parcela" : "Pagamento"}</th>
-                <th className="px-3 py-2 font-medium">Forma</th>
-                {colunas.parcelas && <th className="px-3 py-2 font-medium">Parcelas</th>}
-                {colunas.vencimento && <th className="px-3 py-2 font-medium">Vencimento</th>}
-                <th className="px-3 py-2 text-right font-medium">Valor</th>
-                {colunas.situacao && <th className="px-3 py-2 font-medium">Situação</th>}
-                {colunas.aprovado && <th className="px-4 py-2 font-medium">Aprovado em</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-borda">
-              {pagamentos.map((pg, indice) => {
-                const parcelas = Number(pg.parcelas) || 1;
-                return (
-                  <tr key={indice}>
-                    <td className="px-4 py-2 whitespace-nowrap tabular-nums">{emParcelasDoBling ? `${pg.parcela ?? indice + 1}ª de ${pagamentos.length}` : indice + 1}</td>
-                    <td className="px-3 py-2">{abreviarPagamento(pg) ?? "Pagamento"}</td>
-                    {colunas.parcelas && <td className="px-3 py-2 tabular-nums">{parcelas > 1 ? `${parcelas}x de ${moeda.format(valorDe(pg) / parcelas)}` : "À vista"}</td>}
-                    {colunas.vencimento && <td className="px-3 py-2 tabular-nums">{vencimentoDe(pg) ?? "—"}</td>}
-                    <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">{moeda.format(valorDe(pg))}</td>
-                    {colunas.situacao && <td className="px-3 py-2">{situacaoDe(pg) ?? "—"}</td>}
-                    {colunas.aprovado && <td className="px-4 py-2 whitespace-nowrap tabular-nums">{pg.aprovadoEm ? dataCompleta(pg.aprovadoEm) : "—"}</td>}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+    <SecaoDoAnuncio titulo="Pagamento" ajuda={doBling ? "Condição, datas e valores vêm do pedido. O Pago e o clipe do comprovante gravam na hora, também depois da nota e do envio." : "Somente leitura: o pagamento vem do canal da venda."}>
+      <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
+        <Campo rotulo="Condição">{condicao}</Campo>
+        <Campo rotulo="Forma">
+          {formas.join(" + ")}
+          {unico?.forma && unico.forma !== formas[0] && <span className="ml-2 font-normal text-suave">{unico.forma}</span>}
+        </Campo>
+        <Campo rotulo="Parcelas">{textoDasParcelas}</Campo>
+        <Campo rotulo={doBling ? "Total" : "Total pago"}>
+          <span className="tabular-nums">{moeda.format(total)}</span>
+        </Campo>
+        {unico && (
+          <>
+            <Campo rotulo="Situação">{situacaoDe(unico)}</Campo>
+            <Campo rotulo="Aprovado em">{unico.aprovadoEm ? <span className="tabular-nums">{dataCompleta(unico.aprovadoEm)}</span> : null}</Campo>
+          </>
         )}
-      </div>
+      </dl>
+      {/* Dois meios de pagamento no canal (cartao + saldo): uma linha para cada. */}
+      {!doBling && !unico && (
+        <ul className="mt-3 space-y-1 text-sm">
+          {pagamentos.map((pg, indice) => (
+            <li key={indice} className="flex flex-wrap justify-between gap-x-3 tabular-nums">
+              <span>
+                {[abreviarPagamento(pg) ?? "Pagamento", Number(pg.parcelas) > 1 ? `${pg.parcelas}x` : null, situacaoDe(pg), pg.aprovadoEm ? dataCompleta(pg.aprovadoEm) : null].filter(Boolean).join(" · ")}
+              </span>
+              <span>{moeda.format(valorDe(pg))}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {parcelasDaVenda}
     </SecaoDoAnuncio>
   );
 }

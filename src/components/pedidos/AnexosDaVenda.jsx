@@ -9,7 +9,8 @@ import { propsDoFundo } from "@/lib/fundoDaJanela";
 /**
  * Os anexos da venda em tres grupos, cada um com o seu "Anexar" (desenho aprovado pelo dono em 24/12/2026): OC do
  * cliente, Comprovante de pagamento e Diversos. O nome abre o arquivo; a lixeira pergunta antes. Usado na venda nova
- * (`dono = { rascunho: numero }`) e na aba Anexos da venda pronta (`dono = { pedido: id }`). So no Rise.
+ * (`dono = { rascunho: numero }`) e na aba Anexos da venda pronta (`dono = { pedido: id }`). So no Rise. A lista e de quem
+ * chama (`anexos` + `aoMudar`): o clipe das parcelas mexe na mesma.
  */
 
 export const GRUPOS = [
@@ -82,17 +83,11 @@ function Grupo({ grupo, anexos, podeEditar, ocupado, aoAnexar, aoPedirExclusao }
   );
 }
 
-export default function AnexosDaVenda({ dono, iniciais = [], podeEditar = true, aoMudar = null }) {
-  const [anexos, setAnexos] = useState(iniciais);
+export default function AnexosDaVenda({ dono, anexos, podeEditar = true, aoMudar }) {
   const [ocupado, setOcupado] = useState(null);
   const [erro, setErro] = useState(null);
   const [excluindo, setExcluindo] = useState(null);
   const [apagando, setApagando] = useState(false);
-
-  const aplicar = (lista) => {
-    setAnexos(lista);
-    aoMudar?.(lista);
-  };
 
   async function anexar(grupo, arquivos) {
     if (!arquivos.length) return;
@@ -105,7 +100,7 @@ export default function AnexosDaVenda({ dono, iniciais = [], podeEditar = true, 
     for (const arquivo of arquivos) dados.append("arquivos", arquivo);
     const resultado = await anexarNaVendaAcao(dados).catch(() => null);
     setOcupado(null);
-    if (resultado?.ok) aplicar(resultado.anexos);
+    if (resultado?.ok) aoMudar(resultado.anexos);
     else setErro(resultado?.erro ?? "Não foi possível anexar. O arquivo pode ser grande demais.");
   }
 
@@ -114,7 +109,7 @@ export default function AnexosDaVenda({ dono, iniciais = [], podeEditar = true, 
     const resultado = await excluirAnexoDaVendaAcao({ ...dono, anexoId: excluindo.id }).catch(() => null);
     setApagando(false);
     if (resultado?.ok) {
-      aplicar(resultado.anexos);
+      aoMudar(resultado.anexos);
       setExcluindo(null);
     } else setErro(resultado?.erro ?? "Não foi possível excluir.");
   }

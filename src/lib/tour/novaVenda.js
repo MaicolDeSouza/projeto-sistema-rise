@@ -41,7 +41,7 @@ export const PASSOS_DA_NOVA_VENDA = [
   {
     alvo: "pagamento",
     titulo: "4. Pagamento",
-    texto: "Escolha a condição e a forma de pagamento. As parcelas aparecem logo abaixo, com vencimento e valor. Em Personalizado você digita cada parcela. A chave Pago marca a venda como paga.",
+    texto: "Escolha a condição e a forma de pagamento. As parcelas aparecem logo abaixo, com vencimento e valor. A data de cada uma pode ser mudada na própria linha; em Personalizado você digita também os valores. Ligue o Pago na parcela que o cliente já pagou e use o clipe para anexar o comprovante.",
   },
   {
     alvo: "frete",
