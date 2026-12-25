@@ -6,10 +6,11 @@
  * Medido no Bling real em 25/12/2026 com o ZZ-TESTE-BLING (pedido criado e apagado no mesmo script): "Atendido" e o id 9,
  * o PATCH devolve 204, a volta para 15 e 6 tambem, e o estoque NAO muda (6 fisico / 5 disponivel em todas as situacoes).
  *
- * `ENTREGA_LIGADA`: o botao nasce DESLIGADO ate o dono ver esse numero e dar o ok (combinado na lista de tarefas).
+ * `ENTREGA_LIGADA`: nasceu desligada; o dono viu esse numero e mandou ligar em 25/12/2026 ("Pode ligar"). Voltar para
+ * `false` apaga o botao da tela e faz a ferramenta do MCP recusar.
  */
-export const ENTREGA_LIGADA = false;
-export const MOTIVO_DESLIGADA = "Ainda desligado: aguarda o ok do dono";
+export const ENTREGA_LIGADA = true;
+export const MOTIVO_DESLIGADA = "Marcar como entregue está desligado";
 
 export const ATENDIDO_NO_BLING = 9;
 export const CANCELADO_NO_BLING = 12;

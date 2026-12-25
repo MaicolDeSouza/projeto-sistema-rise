@@ -519,7 +519,7 @@ try {
   const desfeitaAgora = await marcarVendaComoEntregue(vendaDoBling.id, false, { bling: falsoEntrega, ligada: true });
   const depoisDeDesfazer = await noRise();
   conferir("entrega: desfazer devolve a situação de antes e tira a data", [desfeitaAgora.ok, situacaoNoFalso(falsoEntrega), depoisDeDesfazer.status, depoisDeDesfazer.extrasDoRise?.entregue ?? null], [true, antesDaEntrega, "AGUARDANDO_PAGAMENTO", null]);
-  conferir("entrega: o botão só liga com o ok do dono", ENTREGA_LIGADA, false);
+  conferir("entrega: ligada com o ok do dono (25/12/2026)", ENTREGA_LIGADA, true);
 
   // -------------------------------------------------------------------------
   console.log("\nPDF do pedido de venda, filas de nota e etiqueta e Excluir venda (24/12/2026)");
