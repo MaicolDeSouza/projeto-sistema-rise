@@ -1,6 +1,6 @@
 "use server";
 
-import { negarSemAcessos } from "@/lib/acessos/servidor";
+import { negarSemAcessos, podeAgora } from "@/lib/acessos/servidor";
 
 import { revalidatePath } from "next/cache";
 
@@ -36,6 +36,9 @@ export async function testarConexao(servicoId) {
     conta: resultado.conta,
     erro: resultado.erro,
   });
+
+  // O detalhe de alguns testes e dado sensivel (o saldo do Pagali): quem nao o ve sabe so que conectou.
+  if (conector.detalheExige && !(await podeAgora(conector.detalheExige, "ver"))) resultado = { ...resultado, detalhe: null };
 
   revalidatePath("/integracoes");
   return resultado;

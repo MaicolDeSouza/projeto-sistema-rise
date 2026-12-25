@@ -55,6 +55,14 @@ function resumir(valor, limite = 1500) {
   return texto.length > limite ? `${texto.slice(0, limite)}…` : texto;
 }
 
+/**
+ * Tira do texto o valor EXATO dos segredos da chamada. O `mascarar` reconhece credencial pelo nome do campo ou pelo
+ * "Bearer" na frente; a API que repete a chave no meio de uma frase ("invalid api key abc") passaria por ele.
+ */
+function semSegredos(texto, segredos) {
+  return segredos.filter(Boolean).reduce((limpo, segredo) => limpo.replaceAll(segredo, "***"), String(texto ?? ""));
+}
+
 /** Grava o log sem nunca derrubar a chamada que o originou. */
 async function registrar(dados) {
   try {
@@ -116,6 +124,9 @@ export function limitar(servico, max, janelaMs = 1000) {
  * @param {*}      [opcoes.corpo]   objeto (JSON) ou URLSearchParams
  * @param {number} [opcoes.timeoutMs]
  * @param {number} [opcoes.tentativas] total de tentativas em 429/5xx
+ * @param {string[]} [opcoes.segredos] valores que nao podem sair daqui: trocados por *** na resposta, no log e no erro
+ * @param {"follow"|"manual"} [opcoes.redirecionamento] "manual" devolve o 3xx em vez de segui-lo
+ * @param {(dados: any) => string} [opcoes.resumirResposta] o que gravar no log no lugar do corpo da resposta boa
  */
 export async function requisitar({
   servico,
@@ -128,6 +139,10 @@ export async function requisitar({
   // Devolve tambem os headers da resposta (minusculos), so para quem pede: o ML poe a versao do item no `x-version`
   // de GET /items/{id}/prices (08/11/2026). Quem nao pede recebe o mesmo objeto de sempre.
   comHeaders = false,
+  // Pagali (25/12/2026): ver o comentario dos parametros. Quem nao os passa segue como sempre.
+  segredos = [],
+  redirecionamento = "follow",
+  resumirResposta = null,
 }) {
   const alvo = new URL(url);
   // Multipart (envio de foto ao ML): o corpo vai cru e SEM Content-Type, porque e o fetch
@@ -146,6 +161,7 @@ export async function requisitar({
       const ehForm = corpo instanceof URLSearchParams;
       const resposta = await fetch(alvo, {
         method: metodo,
+        redirect: redirecionamento,
         headers: {
           Accept: "application/json",
           ...(corpo && !ehMultipart
@@ -167,7 +183,7 @@ export async function requisitar({
       clearTimeout(relogio);
       const duracaoMs = Date.now() - inicio;
 
-      const texto = await resposta.text();
+      const texto = semSegredos(await resposta.text(), segredos);
       let dados = null;
       if (texto) {
         try {
@@ -184,7 +200,7 @@ export async function requisitar({
         statusHttp: resposta.status,
         duracaoMs,
         requestResumo: doPedido(),
-        responseResumo: resumir(dados),
+        responseResumo: resposta.ok && resumirResposta ? resumirResposta(dados) : resumir(dados),
         erro: resposta.ok ? null : resumir(dados, 400),
       });
 
@@ -212,7 +228,7 @@ export async function requisitar({
       };
     } catch (erro) {
       clearTimeout(relogio);
-      ultimoErro = erro;
+      ultimoErro = segredos.length ? new Error(semSegredos(erro.message, segredos)) : erro;
 
       await registrar({
         servico,
@@ -225,7 +241,7 @@ export async function requisitar({
         erro:
           erro.name === "AbortError"
             ? `Tempo esgotado após ${timeoutMs}ms`
-            : resumir(erro.message, 400),
+            : resumir(ultimoErro.message, 400),
       });
 
       if (tentativa < tentativas) {

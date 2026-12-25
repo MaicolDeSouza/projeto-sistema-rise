@@ -58,6 +58,10 @@ export default function CartaoConector({
 
   const status = conexao?.status ?? "NAO_CONFIGURADO";
   const conectado = status === "CONECTADO";
+  const credencialColada = ["chaves_estaticas", "personal_token"].includes(conector.tipoAuth);
+  // Credencial guardada cujo ultimo teste falhou (o servico fora do ar tambem da ERRO): testar de novo ou apagar nao pode
+  // exigir cola-la outra vez, porque ha segredo que so aparece uma vez no painel de origem.
+  const guardadaComErro = credencialColada && !conectado && Boolean(conexao?.conectadoEm);
 
   function aoTestar() {
     iniciarTransicao(async () => {
@@ -105,6 +109,12 @@ export default function CartaoConector({
           <div className="flex gap-2">
             <dt className="text-suave">Conta:</dt>
             <dd className="min-w-0 truncate font-medium">{conexao.contaExterna}</dd>
+          </div>
+        )}
+        {conector.tipoAuth === "chaves_estaticas" && conexao?.conectadoEm && (
+          <div className="flex gap-2">
+            <dt className="text-suave">Chave:</dt>
+            <dd>cadastrada em {formatarData(conexao.conectadoEm)}</dd>
           </div>
         )}
         {conexao?.expiraEm && (
@@ -178,7 +188,7 @@ export default function CartaoConector({
         </div>
       )}
 
-      {podeEditar && ["chaves_estaticas", "personal_token"].includes(conector.tipoAuth) && !conectado && !conector.bloqueado && (
+      {podeEditar && credencialColada && !conectado && !conector.bloqueado && (
         <form action={aoSalvar} className="mt-4 space-y-3">
           {conector.campos.map((campo) => (
             <div key={campo.nome}>
@@ -218,7 +228,7 @@ export default function CartaoConector({
           </a>
         )}
 
-        {podeEditar && conectado && (
+        {podeEditar && (conectado || guardadaComErro) && (
           <>
             <button
               type="button"
@@ -242,7 +252,7 @@ export default function CartaoConector({
               <Unplug size={14} />
               Desconectar
             </button>
-            {notificacoes && (
+            {notificacoes && conectado && (
               <button
                 type="button"
                 onClick={aoLigarNotificacoes}
