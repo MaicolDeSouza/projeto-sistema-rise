@@ -42,10 +42,13 @@ export function ehConflitoDeSerializacao(erro) {
   return erro?.code === "P2034" || erro?.cause?.originalCode === "40001" || erro?.cause?.kind === "TransactionWriteConflict";
 }
 
+const TENTATIVAS_DA_TRANSACAO = 4;
+
 /**
- * Uma transacao serializavel; o conflito de serializacao e repetido uma vez. O P2002 tambem (25/12/2026): duas gravacoes
- * que criam a mesma linha ao mesmo tempo (a conta a receber da mesma parcela, por exemplo) podem estourar no indice unico
- * em vez do 40001, e a segunda tentativa ja encontra a linha da outra.
+ * Uma transacao serializavel; o conflito de serializacao e repetido, ate 4 tentativas. O P2002 tambem (25/12/2026): duas
+ * gravacoes que criam a mesma linha ao mesmo tempo (a conta a receber da mesma parcela, por exemplo) podem estourar no indice
+ * unico em vez do 40001, e a tentativa seguinte ja encontra a linha da outra. A pausa sorteada, maior a cada volta, separa
+ * gravacoes que recomecariam juntas e bateriam de novo.
  */
 export async function transacao(corpo) {
   for (let tentativa = 0; ; tentativa += 1) {
@@ -54,8 +57,9 @@ export async function transacao(corpo) {
       // leitura do ML e do Mercado Pago fica FORA daqui (em `leitura.js`), para a rede nunca segurar a transacao.
       return await prisma.$transaction(corpo, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
     } catch (erro) {
-      if ((ehConflitoDeSerializacao(erro) || erro?.code === "P2002") && tentativa === 0) continue;
-      throw erro;
+      const repete = ehConflitoDeSerializacao(erro) || erro?.code === "P2002";
+      if (!repete || tentativa + 1 >= TENTATIVAS_DA_TRANSACAO) throw erro;
+      await new Promise((seguir) => setTimeout(seguir, Math.random() * 40 * (tentativa + 1)));
     }
   }
 }
@@ -106,15 +110,15 @@ function unirHistorico(gravado, lido) {
  */
 async function freteDaPropostaDoPedido(tx, idExterno) {
   if (!idExterno) return null;
-  const proposta = await tx.propostaParaCliente
-    .findFirst({ where: { pedidoDeVendaBlingId: String(idExterno), fretePorConta: "CIF" }, select: { frete: true } })
-    .catch(() => null);
+  // Sem `.catch` aqui dentro: engolido, o conflito (40001) deixa a transacao morta, e a consulta seguinte falha com o 25P02, que
+  // ninguem repete.
+  const proposta = await tx.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(idExterno), fretePorConta: "CIF" }, select: { frete: true } });
   const valor = Number(proposta?.frete ?? 0);
   return valor > 0 ? valor : null;
 }
 
 async function taxasDoCanal(tx, origem) {
-  const linha = await tx.configCanal.findUnique({ where: { canal: origem }, select: { taxas: true } }).catch(() => null);
+  const linha = await tx.configCanal.findUnique({ where: { canal: origem }, select: { taxas: true } });
   return linha?.taxas ?? null;
 }
 

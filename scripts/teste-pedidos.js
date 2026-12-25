@@ -1942,6 +1942,14 @@ try {
     // (40001), e nao como P2034; a transacao tem de reconhecer os dois para repetir (achado neste teste em 05/12/2026).
     const { ehConflitoDeSerializacao } = await import("../src/lib/pedidos/banco.js");
     conferir("conflito de serialização: o P2034 do Prisma e o 40001 do adaptador; outro erro não", [ehConflitoDeSerializacao({ code: "P2034" }), ehConflitoDeSerializacao({ name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } }), ehConflitoDeSerializacao({ code: "P2002" }), ehConflitoDeSerializacao(null)], [true, true, false, false]);
+    const { transacao } = await import("../src/lib/pedidos/banco.js");
+    const comFalhas = async (erros) => {
+      let vezes = 0;
+      const fim = await transacao(async () => { vezes += 1; if (erros[vezes - 1]) throw erros[vezes - 1]; return "gravou"; }).catch((erro) => erro.code ?? erro.message);
+      return [fim, vezes];
+    };
+    const [p2034, p2002, adaptador] = [{ code: "P2034" }, { code: "P2002" }, { cause: { originalCode: "40001" }, message: "40001" }].map((dados) => Object.assign(new Error("ZZ"), dados));
+    conferir("transação: até 4 tentativas no conflito, e nenhuma repetição em outro erro", [await comFalhas([p2034, p2002, adaptador]), await comFalhas([p2034, p2034, p2034, p2034]), await comFalhas([new Error("ZZ outro")])], [["gravou", 4], ["P2034", 4], ["ZZ outro", 1]]);
 
     const li = fx("li-pedido");
     li.cliente_obs = "  Entregar na portaria.  ";
