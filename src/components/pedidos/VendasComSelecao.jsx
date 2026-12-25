@@ -78,6 +78,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
         target="_blank"
         rel="noopener"
         onClick={imprimir}
+        data-tour="imprimir"
         aria-busy={ocupado}
         className="inline-flex items-center gap-1.5 rounded-md bg-acento px-3 py-2 text-sm font-medium whitespace-nowrap text-white transition-[opacity,scale] duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
       >
@@ -91,6 +92,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
     <button
       type="button"
       onClick={() => setConferindo(true)}
+      data-tour="conferir"
       className="inline-flex items-center gap-1.5 rounded-md border border-borda bg-superficie px-3 py-2 text-sm font-medium whitespace-nowrap text-texto transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
     >
       <ScanBarcode size={15} aria-hidden="true" />

@@ -380,6 +380,15 @@ existe em texto corrido mais abaixo, esta seção só aponta para lá.
     `semAcento` no `teste-imagens`); código que reconhece mensagem por regex aceita as duas grafias
     (`/n[aã]o configurada/` em `integracoes/lojaintegrada.js`).
 
+- **Passo a passo da tela (tour guiado)** (pedido do dono em 25/12/2026: "quando alguns softwares tem nova funcionalidade ele mostra e
+  a pessoa vai clicando para avançar"; **abre SÓ pelo botão "?"**, nunca sozinho, e nada é gravado): componente único
+  `TourGuiado` (`src/components/ui/`), que recebe a lista de passos (`{ alvo, titulo, texto, pularSemAlvo }`) e acende o
+  elemento com `data-tour="<alvo>"` (a tela escurece, balão com Voltar, Avançar, Pular; setas do teclado e Esc). Passo cujo
+  alvo não está na tela (sem acesso, botão que só aparece em certa hora) é pulado com `pularSemAlvo`; sem a marca, aparece no
+  meio. Primeira tela: Vendas (`src/lib/tour/vendas.js`, 16 passos). **Tela nova com tour:** uma lista em `src/lib/tour/`,
+  os `data-tour` nos elementos e o `<TourGuiado>` no cabeçalho; botão mudou de lugar ou de nome = mudar o texto da lista.
+  Conferido numa página de teste com botões falsos (a tela de Vendas real precisa do banco).
+
 **Padrão visual** (decidido pelo dono em 12/10/2026, depois de muitas correções pedidas tela a tela: "o Claude
 deixa a tela poluída e difícil de entender"). O Rise é uma ferramenta de uso diário: toda tela é **densa, silenciosa
 e escaneável**. Antes de desenhar uma tela ou janela nova, a sessão escreve UMA linha para si: "nesta tela o operador
