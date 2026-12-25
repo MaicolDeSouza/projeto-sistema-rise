@@ -44,11 +44,13 @@ function pedidos(nome, argumentos, resultado) {
  * resposta, e vale o que a pessoa digitou. A venda da conta entra junto, como nas acoes da tela.
  */
 function contas(nome, argumentos, resultado) {
-  if (!/ContaAReceber|^receberConta$|^desfazerRecebimento$|^anotarCobranca$/.test(nome)) return [];
+  if (!/ContaAReceber|^receberContas?$|^desfazerRecebimento$|^anotarCobranca$/.test(nome)) return [];
   const dados = resultado?.resultado;
   const digitado = numeroDigitado(argumentos?.conta);
   const codigos = dados?.codigos ?? [dados?.conta ?? (digitado && numeroDaConta(digitado))];
-  return [...codigos.map((codigo) => marca("conta", codigo)), marca("pedidoDeVenda", dados?.venda)];
+  const digitados = [argumentos?.contas ?? []].flat().map((conta) => numeroDigitado(conta)).filter(Boolean);
+  const doLote = dados ? [] : digitados.map((numero) => numeroDaConta(numero));
+  return [...[...codigos, ...doLote].map((codigo) => marca("conta", codigo)), ...[dados?.venda, ...(dados?.vendas ?? [])].map((venda) => marca("pedidoDeVenda", venda))];
 }
 
 /**

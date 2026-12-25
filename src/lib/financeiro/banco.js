@@ -351,9 +351,10 @@ export function listarContasBancarias({ soAtivas = false } = {}) {
   return prisma.contaBancaria.findMany({ where: soAtivas ? { ativa: true } : {}, orderBy: { ordem: "asc" }, select: SELECT_DA_BANCARIA });
 }
 
-/** Cria (sem `id`) ou muda so o que veio. Nao ha excluir: as baixas apontam para ela; quem sai de uso e desativada. */
-export async function salvarContaBancaria({ id, nome, ativa } = {}) {
-  const repetida = "Já existe uma conta bancária com este nome.";
+const BANCARIA_REPETIDA = "Já existe uma conta bancária com este nome.";
+
+/** O que a criacao (sem `id`) ou a mudanca gravaria, ou a recusa; nao grava nada. */
+export async function conferirContaBancaria({ id, nome, ativa } = {}) {
   const dados = {};
   if (!id || nome !== undefined) {
     dados.nome = texto(nome);
@@ -361,11 +362,18 @@ export async function salvarContaBancaria({ id, nome, ativa } = {}) {
     const [longo] = Object.values(errosDeTamanho({ nome: dados.nome }));
     if (longo) return recusa(longo);
     const outra = await prisma.contaBancaria.findFirst({ where: { nome: { equals: escaparLike(dados.nome), mode: "insensitive" }, ...(id && { id: { not: id } }) }, select: { id: true } });
-    if (outra) return recusa(repetida);
+    if (outra) return recusa(BANCARIA_REPETIDA);
   }
   if (ativa !== undefined) dados.ativa = Boolean(ativa);
   if (id === CONTA_DO_MERCADO_PAGO && dados.ativa === false) return recusa("Esta conta recebe as baixas automáticas do Mercado Pago e não pode ser desativada.");
+  return { ok: true, dados };
+}
 
+/** Cria (sem `id`) ou muda so o que veio. Nao ha excluir: as baixas apontam para ela; quem sai de uso e desativada. */
+export async function salvarContaBancaria({ id, nome, ativa } = {}) {
+  const conferida = await conferirContaBancaria({ id, nome, ativa });
+  if (!conferida.ok) return conferida;
+  const { dados } = conferida;
   try {
     if (id) return { ok: true, contaBancaria: await prisma.contaBancaria.update({ where: { id }, data: dados, select: SELECT_DA_BANCARIA }) };
     const { _max } = await prisma.contaBancaria.aggregate({ _max: { ordem: true } });
@@ -373,7 +381,7 @@ export async function salvarContaBancaria({ id, nome, ativa } = {}) {
   } catch (erro) {
     if (erro?.code === "P2025") return recusa("Conta bancária não encontrada.");
     // Dois cliques em Salvar: o segundo passa pela conferencia e bate no nome unico.
-    if (erro?.code === "P2002") return recusa(repetida);
+    if (erro?.code === "P2002") return recusa(BANCARIA_REPETIDA);
     throw erro;
   }
 }
@@ -391,8 +399,8 @@ function inteiroAte(valor, maximo) {
   return Number.isInteger(lido) && lido >= 0 && lido <= maximo ? lido : null;
 }
 
-/** Grava so os campos presentes; `repasseLI` troca a tabela inteira. */
-export async function salvarConfigFinanceira(parcial = {}) {
+/** As colunas que os campos presentes gravariam, ou a recusa; nao grava nada. */
+export function dadosDaConfig(parcial = {}) {
   const dados = {};
   if (parcial.telegramHora !== undefined) {
     dados.telegramHora = inteiroAte(parcial.telegramHora, 23);
@@ -410,6 +418,14 @@ export async function salvarConfigFinanceira(parcial = {}) {
     if (parcial.desde && !dia) return recusa("Informe uma data válida.");
     dados.desde = colunaDate(dia);
   }
+  return { ok: true, dados };
+}
+
+/** Grava so os campos presentes; `repasseLI` troca a tabela inteira. */
+export async function salvarConfigFinanceira(parcial = {}) {
+  const conferida = dadosDaConfig(parcial);
+  if (!conferida.ok) return conferida;
+  const { dados } = conferida;
   const config = await prisma.configFinanceira.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, ...dados }, update: dados });
   return { ok: true, config: configParaTela(config) };
 }

@@ -2,20 +2,25 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
-import { desfazerBaixa, erroDoDesfazer, erroDosDados, receberConta as receber } from "@/lib/financeiro/baixa";
+import { MAXIMO_DO_LOTE, desfazerBaixa, erroDoDesfazer, erroDosDados, receberConta as receber, receberContas as receberLote } from "@/lib/financeiro/baixa";
 import {
   INCLUDE_DA_CONTA,
   anotarCobranca as anotar,
   cancelarConta,
   conferirCobranca,
+  conferirContaBancaria,
   criarContasManuais,
+  dadosDaConfig,
   editarConta,
   erroDoCancelamento,
+  lerConfigFinanceira,
   lerConta,
   listarContas,
   listarContasBancarias,
   mudancasDaEdicao,
   resumoDasContas,
+  salvarConfigFinanceira,
+  salvarContaBancaria,
 } from "@/lib/financeiro/banco";
 import { centavos, contaParaTela, diaDe, numeroDaConta, numeroDigitado, parcelasManuais, situacaoDaConta, validarBaixa, validarContaManual } from "@/lib/financeiro/regras";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
@@ -60,11 +65,14 @@ function exigirBaixa(pode) {
 
 // ---- A conta ----
 
+/** A referencia como a pessoa a reconhece ("12" vira "CR-0012"). */
+const nomeDaReferencia = (texto) => (numeroDigitado(texto) ? numeroDaConta(numeroDigitado(texto)) : String(texto).trim());
+
 async function acharConta(referencia) {
   const texto = String(referencia ?? "").trim();
   const numero = numeroDigitado(texto);
   const conta = await prisma.contaFinanceira.findFirst({ where: { tipo: "RECEBER", ...(numero ? { numero } : { id: texto }) }, include: INCLUDE_DA_CONTA });
-  if (!conta) throw new ErroDeFerramenta(`Conta ${numero ? numeroDaConta(numero) : texto} não encontrada.`);
+  if (!conta) throw new ErroDeFerramenta(`Conta ${nomeDaReferencia(texto)} não encontrada.`);
   return conta;
 }
 
@@ -234,6 +242,152 @@ export async function receberConta({ conta, valor, data, forma, contaBancaria, o
   return { gravado: true, ...resumo, ...dinheiro("falta", resultado.conta.falta), situacao: situacaoDaConta(resultado.conta, hoje).texto };
 }
 
+/** As contas do pedido, sem repetir ("12" e "CR-0012" sao a mesma); a que nao existe vem com o erro. */
+async function acharContas(referencias) {
+  const achadas = new Map();
+  for (const referencia of referencias) {
+    try {
+      const conta = await acharConta(referencia);
+      achadas.set(conta.id, { codigo: numeroDaConta(conta.numero), conta });
+    } catch (erro) {
+      if (erro?.name !== "ErroDeFerramenta") throw erro;
+      achadas.set(referencia, { codigo: nomeDaReferencia(referencia), erro: erro.message });
+    }
+  }
+  return [...achadas.values()];
+}
+
+/** Por que esta conta nao pode receber o que falta nesta data; null = pode. */
+function erroDaBaixaInteira(conta, data, hoje) {
+  if (conta.status === "QUITADA") return "A conta já está recebida.";
+  const { ok, erro } = validarBaixa({ valor: conta.status === "CANCELADA" ? 0 : contaParaTela(conta).falta, data }, conta, hoje);
+  return ok ? null : erro;
+}
+
+const somar = (itens) => itens.reduce((soma, { valor }) => soma + centavos(valor), 0) / 100;
+
+export async function receberContas({ contas, data, forma, contaBancaria, observacao, faltasVistas, confirmo }, { pode, usuario }) {
+  exigirBaixa(pode);
+  const banco = await acharContaBancaria(contaBancaria);
+  const hoje = hojeEmSaoPaulo();
+  const comum = { data: data ?? hoje, forma, contaBancariaId: banco?.id, observacao };
+  const erroComum = await erroDosDados(comum);
+  if (erroComum) throw new ErroDeFerramenta(erroComum);
+  const achadas = await acharContas(contas);
+  const motivo = (item) => item.erro ?? erroDaBaixaInteira(item.conta, comum.data, hoje);
+  const resumo = { data: comum.data, forma: forma || "a de cada conta", contaBancaria: banco?.nome ?? "não informada", observacao: observacao ?? null };
+
+  if (!confirmo) {
+    const podem = achadas.filter((item) => !motivo(item)).map((item) => contaParaTela(item.conta));
+    const total = somar(podem.map((c) => ({ valor: c.falta })));
+    return previa({
+      ...resumo,
+      contas: podem.map((c) => ({ ...identificacao(c), ...dinheiro("falta", c.falta) })),
+      naoPodem: achadas.filter(motivo).map((item) => ({ conta: item.codigo, erro: motivo(item) })),
+      ...dinheiro("total", total),
+      faltasVistas: podem.map((c) => ({ conta: c.codigo, valor: c.falta })),
+    });
+  }
+
+  if (!faltasVistas?.length) throw new ErroDeFerramenta("Mande as faltasVistas da prévia (o que faltava em cada conta quando a pessoa confirmou).");
+  const vistas = new Map(faltasVistas.map(({ conta, valor }) => [nomeDaReferencia(conta).toUpperCase(), valor]));
+  const faltaVista = {};
+  const recusadas = [];
+  for (const item of achadas) {
+    const visto = vistas.get(item.codigo.toUpperCase()) ?? vistas.get(String(item.conta?.id).toUpperCase());
+    if (item.conta && visto !== undefined) faltaVista[item.conta.id] = visto;
+    // Sem o valor visto a conta nao entra, mesmo que agora possa: a pessoa nao a viu na previa.
+    else recusadas.push({ conta: item.codigo, erro: motivo(item) ?? "Sem faltaVista desta conta: peça a prévia de novo." });
+  }
+  const ids = Object.keys(faltaVista);
+  const lote = ids.length ? await receberLote(ids, { ...comum, faltaVista }, usuario, { hoje }) : { recebidas: [], recusadas: [] };
+  if (!lote.recusadas) throw new ErroDeFerramenta(lote.erro);
+  const porId = new Map(achadas.filter((item) => item.conta).map((item) => [item.conta.id, item]));
+  for (const { id, erro, mudou } of lote.recusadas) recusadas.push({ conta: porId.get(id).codigo, erro: mudou ? `${erro} Peça a prévia de novo.` : erro });
+  if (!lote.recebidas.length) throw new ErroDeFerramenta(recusadas.map((r) => `${r.conta}: ${r.erro}`).join(" "));
+  const recebidas = lote.recebidas.map(({ id, valor }) => ({ conta: porId.get(id).codigo, ...dinheiro("valor", valor) }));
+  return {
+    gravado: true,
+    ...resumo,
+    recebidas,
+    recusadas,
+    ...dinheiro("total", lote.total),
+    // Para o registro de atividades: todas as contas do lote e as vendas delas.
+    codigos: achadas.filter((item) => item.conta).map((item) => item.codigo),
+    vendas: achadas.map((item) => item.conta?.pedido?.numeroDaVenda).filter(Boolean),
+  };
+}
+
+export async function lerConfiguracaoDoFinanceiro(_, { pode }) {
+  exigirVer(pode);
+  const [config, bancos] = await Promise.all([lerConfigFinanceira(), listarContasBancarias()]);
+  return {
+    contasBancarias: bancos.map(({ nome, ativa }) => ({ nome, ativa })),
+    telegramHora: config.telegramHora,
+    repasseDaLojaIntegrada: config.repasseLI,
+    desde: config.desde,
+  };
+}
+
+/** As mudancas de contas bancarias ja conferidas: `{ id?, nome?, ativa?, antes, depois }`, na ordem em que vieram. */
+async function conferirBancarias(mudancas) {
+  if (!mudancas?.length) return [];
+  const bancos = await listarContasBancarias();
+  const chave = (nome) => String(nome ?? "").trim().toLocaleLowerCase("pt-BR");
+  const mexidas = new Set();
+  const nomes = new Set();
+  const conferidas = [];
+  for (const { conta, nome, ativa } of mudancas) {
+    const atual = conta ? bancos.find((banco) => chave(banco.nome) === chave(conta)) : null;
+    if (conta && !atual) throw new ErroDeFerramenta(`Conta bancária "${conta}" não encontrada. As que existem: ${bancos.map((banco) => banco.nome).join(", ")}.`);
+    const pedido = { id: atual?.id, nome, ativa };
+    const { dados } = exigirOk(await conferirContaBancaria(pedido));
+    // Duas vezes a mesma conta ou o mesmo nome no mesmo pedido so falharia no meio da gravacao.
+    if (atual && mexidas.has(atual.id)) throw new ErroDeFerramenta(`A conta bancária ${atual.nome} aparece duas vezes.`);
+    if (dados.nome && nomes.has(chave(dados.nome))) throw new ErroDeFerramenta("Já existe uma conta bancária com este nome.");
+    if (atual) mexidas.add(atual.id);
+    if (dados.nome) nomes.add(chave(dados.nome));
+    const antes = atual ? { nome: atual.nome, ativa: atual.ativa } : null;
+    const depois = { nome: dados.nome ?? antes?.nome, ativa: dados.ativa ?? antes?.ativa ?? true };
+    if (antes && antes.nome === depois.nome && antes.ativa === depois.ativa) continue;
+    conferidas.push({ pedido, antes, depois });
+  }
+  return conferidas;
+}
+
+export async function configurarFinanceiro({ telegramHora, repasseDaLojaIntegrada, contasBancarias, confirmo }, { pode }) {
+  exigirNivel(pode, "editar", "configurar o Financeiro");
+  const config = await lerConfigFinanceira();
+  const parcial = {};
+  if (telegramHora !== undefined && telegramHora !== config.telegramHora) parcial.telegramHora = telegramHora;
+  if (repasseDaLojaIntegrada?.length) {
+    // A gravacao troca a tabela inteira: parte da atual, para mudar uma forma sem apagar as outras.
+    const tabela = { ...config.repasseLI };
+    for (const { forma, dias } of repasseDaLojaIntegrada) {
+      if (dias === null) delete tabela[forma.toLowerCase()];
+      else tabela[forma.toLowerCase()] = dias;
+    }
+    const mudou = Object.keys({ ...config.repasseLI, ...tabela }).some((forma) => config.repasseLI[forma] !== tabela[forma]);
+    if (mudou) parcial.repasseLI = tabela;
+  }
+  exigirOk(dadosDaConfig(parcial));
+  const bancarias = await conferirBancarias(contasBancarias);
+  if (!Object.keys(parcial).length && !bancarias.length) throw new ErroDeFerramenta("Nada a mudar: informe a hora do aviso, o prazo do repasse ou uma conta bancária.");
+
+  const nomes = { telegramHora: "telegramHora", repasseLI: "repasseDaLojaIntegrada" };
+  const antes = Object.fromEntries(Object.keys(parcial).map((campo) => [nomes[campo], config[campo]]));
+  const depois = Object.fromEntries(Object.keys(parcial).map((campo) => [nomes[campo], parcial[campo]]));
+  if (bancarias.length) {
+    antes.contasBancarias = bancarias.map((b) => b.antes);
+    depois.contasBancarias = bancarias.map((b) => b.depois);
+  }
+  const resumo = { antes, depois };
+  if (!confirmo) return previa(resumo);
+  if (Object.keys(parcial).length) exigirOk(await salvarConfigFinanceira(parcial));
+  for (const { pedido } of bancarias) exigirOk(await salvarContaBancaria(pedido));
+  return { gravado: true, ...resumo };
+}
+
 export async function desfazerRecebimento({ recebimento, confirmo }, { pode, usuario }) {
   exigirBaixa(pode);
   const baixa = await prisma.baixaDeConta.findFirst({
@@ -316,6 +470,13 @@ export const FERRAMENTAS_DO_FINANCEIRO_LEITURA = [
     anotacoes: LEITURA,
     executar: lerContaAReceber,
   },
+  {
+    nome: "lerConfiguracaoDoFinanceiro",
+    descricao: "A configuração do Financeiro: as contas bancárias (nome e se está ativa), a hora do aviso no Telegram, o prazo do repasse da Loja Integrada por forma de pagamento (dias) e desde quando vendas do ML e da LI geram conta.",
+    esquema: z.object({}),
+    anotacoes: LEITURA,
+    executar: lerConfiguracaoDoFinanceiro,
+  },
 ];
 
 export const FERRAMENTAS_DO_FINANCEIRO_ESCRITA = [
@@ -388,5 +549,44 @@ export const FERRAMENTAS_DO_FINANCEIRO_ESCRITA = [
     esquema: z.object({ conta: CONTA, texto: TEXTO(3000).optional().describe("O que foi falado"), proximoContato: TEXTO(10).optional().describe("AAAA-MM-DD"), confirmo: CONFIRMO }),
     anotacoes: ESCRITA,
     executar: anotarCobranca,
+  },
+  {
+    nome: "receberContas",
+    descricao: "Recebe de uma vez o que falta de várias contas, com a mesma data, forma e conta bancária (o Receber marcadas da tela). Dois passos: sem confirmo lista cada conta, o total e as que não podem; com confirmo: true e as faltasVistas da prévia grava. Só quando a pessoa pedir.",
+    esquema: z.object({
+      contas: z.array(CONTA).min(1).max(MAXIMO_DO_LOTE),
+      data: TEXTO(10).optional().describe("Quando o dinheiro entrou, AAAA-MM-DD; padrão hoje"),
+      forma: TEXTO(100).optional().describe("Padrão: a de cada conta"),
+      contaBancaria: TEXTO(100).optional().describe("Pelo nome: Banrisul, Nubank, Caixa..."),
+      observacao: TEXTO(1000).optional(),
+      faltasVistas: z.array(z.object({ conta: CONTA, valor: z.number() })).max(MAXIMO_DO_LOTE).optional().describe("Obrigatória no segundo passo: as faltasVistas que a prévia devolveu"),
+      confirmo: CONFIRMO,
+    }),
+    anotacoes: ESCRITA,
+    executar: receberContas,
+  },
+  {
+    nome: "configurarFinanceiro",
+    descricao: "Muda a configuração do Financeiro: hora do aviso no Telegram, prazo do repasse da Loja Integrada por forma e contas bancárias (criar, renomear, ativar ou desativar). Só o que for informado muda. Dois passos: sem confirmo devolve antes e depois; com confirmo: true grava.",
+    esquema: z.object({
+      telegramHora: z.number().optional().describe("0 a 23"),
+      repasseDaLojaIntegrada: z
+        .array(z.object({ forma: TEXTO(60).min(1).describe("A forma como a loja a chama, ex.: cartao_credito"), dias: z.number().nullable().describe("0 a 60; null tira a forma da tabela") }))
+        .max(30)
+        .optional(),
+      contasBancarias: z
+        .array(
+          z.object({
+            conta: TEXTO(100).optional().describe("O nome atual da conta a mudar; vazio = criar uma"),
+            nome: TEXTO(200).optional().describe("O nome novo"),
+            ativa: z.boolean().optional(),
+          }),
+        )
+        .max(20)
+        .optional(),
+      confirmo: CONFIRMO,
+    }),
+    anotacoes: ESCRITA,
+    executar: configurarFinanceiro,
   },
 ];

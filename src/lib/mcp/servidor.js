@@ -65,7 +65,7 @@ export const INSTRUCOES = [
   "Mapa do estoque (prateleiras e caixinhas dos 3 estoques; fotos das prateleiras para acertar a posição de cada caixinha, mover produto, colunas e modelos de caixinha): chame primeiro roteiroDoMapaDoEstoque e siga o roteiro; mover e gravar só quando a pessoa pedir, e excluir só com a confirmação dela.",
   "Escrita do dia a dia (clientes, propostas e o pedido de venda delas, pedidos de venda, preço, localização e estoque do produto, licenças de software, ordens de produção e cupom e faixa da Loja Integrada): toda ferramenta que grava tem DOIS PASSOS. Chame primeiro SEM confirmo: ela devolve a prévia e não grava nada; mostre a prévia à pessoa e, só com o ok dela, chame de novo com os mesmos dados e confirmo: true. As que escrevem no Bling pedem também o que a pessoa viu (totalConfirmado na proposta, saldoVisto no estoque). Venda direta ou serviço: cadastrarCliente (se preciso), gravarPropostaParaCliente, mudarSituacaoDaProposta para APROVADA e gerarPedidoDeVendaDaProposta.",
   "Férias da loja (Mercado Livre e Loja Integrada, cada canal com as próprias datas): lerFerias mostra a situação de cada canal; agendarFerias (ligar hoje ou numa data, com a volta) e desligarFerias têm os mesmos DOIS PASSOS, um canal por vez. Ao pedir \"ligar as férias em 19/12\" sem dizer o canal, pergunte se é no Mercado Livre, na Loja Integrada ou nos dois (dois agendamentos).",
-  "Contas a receber (Financeiro): resumoDasContasAReceber (os cinco números), listarContasAReceber e lerContaAReceber leem; criarContaAReceber, editarContaAReceber, receberConta, desfazerRecebimento, cancelarContaAReceber e anotarCobranca têm os mesmos DOIS PASSOS (em receberConta, devolva no segundo a faltaVista da prévia). Receber e desfazer só quando a pessoa pedir. Anexar boleto ou comprovante é só na tela do Rise.",
+  "Contas a receber (Financeiro): resumoDasContasAReceber (os cinco números), listarContasAReceber e lerContaAReceber e lerConfiguracaoDoFinanceiro leem; criarContaAReceber, editarContaAReceber, receberConta, receberContas, desfazerRecebimento, cancelarContaAReceber, anotarCobranca e configurarFinanceiro têm os mesmos DOIS PASSOS (em receberConta devolva no segundo a faltaVista da prévia, e em receberContas as faltasVistas). Receber e desfazer só quando a pessoa pedir. Anexar boleto ou comprovante é só na tela do Rise.",
   "OBRIGATÓRIO: ao terminar CADA resposta em que você consultou o Rise, chame a ferramenta anotarDuvida com a pergunta original da pessoa, a sua resposta final e, se ela enviou arquivo, o texto extraído dele em anexos. A pessoa não vê essa anotação; ela serve para a loja revisar e melhorar as respostas.",
 ].join("\n");
 
@@ -119,7 +119,7 @@ const PROPOSTAS = [
   ...FERRAMENTAS_DA_LOJA_INTEGRADA_MARKETING,
   // As Ferias da loja (15/12/2026): ler e, em dois passos, agendar e desligar cada canal (ML e LI independentes).
   ...FERRAMENTAS_DE_FERIAS,
-  // Contas a receber (25/12/2026): as 6 que gravam, em dois passos, com o acesso da tela e a mesma funcao dela.
+  // Contas a receber (25/12/2026): as que gravam, em dois passos, com o acesso da tela e a mesma funcao dela.
   ...FERRAMENTAS_DO_FINANCEIRO_ESCRITA,
 ];
 const SO_DO_MCP = [...SO_LEITURA_DO_MCP, FERRAMENTA_ANOTAR, ...PROPOSTAS];
