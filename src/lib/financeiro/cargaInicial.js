@@ -119,7 +119,7 @@ async function carregarVenda(pedidoId, confirmar, opcoes) {
  * @returns {Promise<{ pedidos: number, desde: { dia: string, jaGravado: boolean }, criadas: number, quitadas: number,
  *   porGrupo: Record<string, { contas: number, novas: number, total: number, aReceber: number, recebido: number,
  *   atrasadas: { valor: number, n: number } }>, antigas: Record<string, { vendas: number, contas: number }>,
- *   falhas: { pedidoId: string, numeroDaVenda: number, erro: string }[] }>}
+ *   falhas: { pedidoId: string, numeroDaVenda: number, erro: string }[], numerosNaoDevolvidos: string|null }>}
  */
 export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, agora = new Date(), prefixo = null, aoProgredir = () => {} } = {}) {
   let corte = await lerCorte(desde, agora);
@@ -133,6 +133,7 @@ export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, ag
   const novas = Object.fromEntries(Object.keys(contas).map((grupo) => [grupo, 0]));
   const antigas = { semVencimento: { vendas: 0, contas: 0 }, estorno: { vendas: 0, contas: 0 } };
   const falhas = [];
+  let numerosNaoDevolvidos = null;
   try {
     for (const [indice, venda] of vendas.entries()) {
       const motivo = porQueReler(venda);
@@ -149,7 +150,13 @@ export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, ag
       progredir(aoProgredir, indice + 1, vendas.length, PASSO_DO_PROGRESSO * 5);
     }
   } finally {
-    if (!confirmar) await devolverNumeros();
+    // Falhar aqui so deixa um salto nos numeros CR: nao pode esconder o relatorio pronto nem o erro que parou a carga.
+    if (!confirmar) {
+      await devolverNumeros().catch((erro) => {
+        numerosNaoDevolvidos = emUmaLinha(erro);
+        console.error("[financeiro] numeros da simulacao nao devolvidos:", numerosNaoDevolvidos);
+      });
+    }
   }
 
   const hoje = hojeEmSaoPaulo(agora);
@@ -168,6 +175,7 @@ export async function cargaInicial({ confirmar = false, desde = DESDE_PADRAO, ag
     porGrupo,
     antigas,
     falhas,
+    numerosNaoDevolvidos,
   };
 }
 

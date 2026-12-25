@@ -78,11 +78,13 @@ export async function receberContaAcao(id, dados) {
 
 /** Recebe o que falta de cada uma; `dados.faltaVista` e um mapa id -> o que faltava na tela. */
 export async function receberContasAcao(ids, dados) {
-  const negado = await negarSemAcessos(...BAIXAR);
-  const escolhidas = [...new Set([ids ?? []].flat().map(comoId))];
-  // Lote barrado (sem acesso ou grande demais) nao le conta nenhuma so para o registro.
-  const paraLer = negado || escolhidas.length > MAXIMO_DO_LOTE ? [] : escolhidas;
-  return concluir(() => comAtividade("conta.receberLote", descritorDoLote(paraLer, escolhidas.length), async () => negado ?? receberContas(escolhidas, dados ?? {}, await quemFez())));
+  return concluir(async () => {
+    const negado = await negarSemAcessos(...BAIXAR);
+    const escolhidas = [...new Set([ids ?? []].flat().map(comoId))];
+    // Lote barrado (sem acesso ou grande demais) nao le conta nenhuma so para o registro.
+    const paraLer = negado || escolhidas.length > MAXIMO_DO_LOTE ? [] : escolhidas;
+    return comAtividade("conta.receberLote", descritorDoLote(paraLer, escolhidas.length), async () => negado ?? receberContas(escolhidas, dados ?? {}, await quemFez()));
+  });
 }
 
 export async function desfazerBaixaAcao(baixaId) {

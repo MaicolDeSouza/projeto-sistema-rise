@@ -1498,6 +1498,20 @@ try {
       conferir("simular (com uma falha) devolve os numeros das contas", await proximoNumero(), numero + 1);
       await recusaDe(carregar({ aoProgredir: () => { throw new Error("parou"); } }));
       conferir("simulacao que para no meio tambem devolve", await proximoNumero(), numero + 1);
+      {
+        // Devolver os numeros e so arrumacao: falhar nela nao pode esconder o relatorio nem o erro que parou a carga.
+        const original = prisma.$transaction;
+        prisma.$transaction = (corpo, opcoes) => (opcoes?.timeout === 30000 ? Promise.reject(new Error("ZZ sem trava")) : original.call(prisma, corpo, opcoes));
+        try {
+          console.log("(as 2 proximas linhas de erro sao do teste)");
+          const semDevolver = await carregar();
+          conferir("sem devolver os numeros: o relatorio sai inteiro e diz isso", [semDevolver.criadas, semDevolver.numerosNaoDevolvidos], [simulada.criadas, "ZZ sem trava"]);
+          conferir("sem devolver os numeros: o erro que parou a carga continua a vista", await recusaDe(carregar({ aoProgredir: () => { throw new Error("parou"); } })), "parou");
+        } finally {
+          prisma.$transaction = original;
+        }
+        await carregar();
+      }
       conferir("simular nao deixa conta, baixa nem corte", [await quantas(), await prisma.baixaDeConta.count({ where: { conta: daCarga } }), await desdeNoBanco()], [0, 0, null]);
       conferir("vendas vistas e contas novas", [simulada.pedidos, simulada.criadas, simulada.quitadas], [10, 6, 1]);
       conferir("a prazo", simulada.porGrupo.A_PRAZO, { contas: 4, novas: 4, total: 360, aReceber: 360, recebido: 0, atrasadas: { valor: 160, n: 3 } });

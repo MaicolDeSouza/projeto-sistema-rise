@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { buscarClientesAcao, criarContasAcao } from "@/app/financeiro/receber/acoes";
 import Janela from "@/components/ferramentas/licencas/Janela";
@@ -118,15 +119,22 @@ export default function JanelaNovaConta({ aoFechar }) {
   const [erros, setErros] = useState({});
   const [erro, setErro] = useState(null);
   const [ocupado, setOcupado] = useState(false);
-  // A resposta se perdeu: as contas podem ter sido criadas, e outro Criar faria todas de novo.
+  // A resposta se perdeu: as contas podem ter sido criadas, e outro Criar faria todas de novo. Mexer num campo nao responde a
+  // duvida: so o "Conferi" religa o Criar.
   const [naDuvida, setNaDuvida] = useState(false);
   const [criadas, setCriadas] = useState(null);
+  const router = useRouter();
+
+  function fechar() {
+    // Se foram criadas, a lista de tras ainda nao sabe.
+    if (naDuvida) router.refresh();
+    aoFechar();
+  }
 
   const mudar = (novos) => {
     setMexeu(true);
     setErros({});
     setErro(null);
-    setNaDuvida(false);
     setCampos((atuais) => ({ ...atuais, ...novos }));
   };
 
@@ -167,7 +175,7 @@ export default function JanelaNovaConta({ aoFechar }) {
     <Janela
       titulo="Nova conta a receber"
       alterado={mexeu && !ocupado}
-      aoFechar={ocupado ? () => {} : aoFechar}
+      aoFechar={ocupado ? () => {} : fechar}
       largura="max-w-xl"
       rodape={(pedirFechar) => (
         <>

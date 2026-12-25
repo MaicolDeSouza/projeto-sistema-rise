@@ -10,7 +10,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
  * O dificil e separar os dois: a resposta de uma digitacao ANTERIOR tambem muda o endereco, e adota-la comeria as letras
  * digitadas desde entao. Por isso `enviados` guarda o que este campo mandou e ainda nao voltou.
  *
- * `vale(texto)`: o que ja pode ir para o endereco ("0002-12-18" e uma data pela metade). `desfazer` volta ao que esta nele.
+ * `vale(texto)`: o que ja pode ir para o endereco ("0002-12-18" e uma data pela metade). `desfazer` volta ao ultimo que valeu.
  */
 export default function useFiltroNaUrl({ parametro, inicial, espera = 300, vale = () => true, scroll = true }) {
   const router = useRouter();
@@ -62,7 +62,8 @@ export default function useFiltroNaUrl({ parametro, inicial, espera = 300, vale 
     setPorEnviar(valor);
   }
   function desfazer() {
-    setTexto(naUrl);
+    // O ultimo enviado pode ainda nao ter chegado ao endereco: voltar ao que esta nele mostraria um filtro que ja nao vale.
+    setTexto(enviados.at(-1) ?? naUrl);
     setPorEnviar(null);
   }
   return { texto, mudar, desfazer };

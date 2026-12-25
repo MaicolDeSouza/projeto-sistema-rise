@@ -74,6 +74,7 @@ function mostrarCarga(r, confirmo) {
   }
   mostrarAntigas(r.antigas, confirmo);
   mostrarFalhas(r.falhas);
+  if (r.numerosNaoDevolvidos) console.log(`\nA simulação gastou números de conta e não conseguiu devolvê-los (${r.numerosNaoDevolvidos}): a próxima conta nasce com um número maior. Nada mais mudou.`);
   if (confirmo) {
     console.log(`\n${quantas(r.criadas, "conta criada", "contas criadas")}.`);
     console.log("Rode --confirmo de novo em alguns minutos; deve criar 0.");
