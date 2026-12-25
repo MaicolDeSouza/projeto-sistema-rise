@@ -34,6 +34,12 @@ export const TEXTO_DO_STATUS = {
   DEVOLVIDO: "Devolvido",
 };
 
+/**
+ * O texto do status na tela da venda e no MCP. A venda do Bling liberada (`PAGO`) pode ainda nao ter sido recebida: o que a
+ * libera e a conta lancada (25/12/2026), entao ela se chama "A enviar", como na lista, e o pago fica nas parcelas.
+ */
+export const textoDoStatus = ({ status, origem }) => (status === "PAGO" && origem === "BLING" ? "A enviar" : (TEXTO_DO_STATUS[status] ?? status));
+
 /** Classe do ponto colorido da lista (o mesmo desenho das listas de anuncios). */
 export const COR_DO_STATUS = {
   AGUARDANDO_PAGAMENTO: "bg-amber-500",
@@ -280,7 +286,7 @@ export const SUBSTATUS_ML_JA_SAIU = new Set(["dropped_off", "picked_up", "in_hub
 
 const jaSaiuNoML = (envio) => envio?.statusDaOrigem === "ready_to_ship" && SUBSTATUS_ML_JA_SAIU.has(envio?.substatus);
 
-function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm, entregueAMao }) {
+function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm, entregueAMao, contaLancada }) {
   const codigo = statusDaOrigem ?? null;
   if (origem === "MERCADO_LIVRE") {
     const base = PEDIDO_ML[codigo] ?? null;
@@ -294,7 +300,11 @@ function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm,
     return finalizarSeVelho(base, { entregueEm: envio?.historico?.entregueEm ?? entregueEm, tags: [], agora });
   }
   if (origem === "BLING") {
-    const base = PEDIDO_BLING[semAcento(codigo)] ?? null;
+    const situacao = semAcento(codigo);
+    const base = PEDIDO_BLING[situacao] ?? null;
+    // Regra do dono (25/12/2026): conta lancada libera a venda para separar, paga ou nao (o pagamento se ve nas contas).
+    // "Em digitacao" ainda esta sendo montada no Bling e nao libera.
+    if (situacao === "em aberto" && contaLancada) return "PAGO";
     if (base !== "ATENDIDO") return base;
     // Marcada como entregue no Rise (25/12/2026): so com o Bling em "Atendido"; tirado de la, vale o que o Bling diz.
     if (entregueAMao) return finalizarSeVelho("ENTREGUE", { entregueEm: entregueAMao, tags: [], agora });
@@ -312,7 +322,8 @@ function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm,
 /**
  * O status unificado de um pedido. `anterior` e o status gravado (para codigo desconhecido), `emSeparacao` a marca
  * manual do operador, `entregueEm` a data de entrega que o chamador conhece quando o envio nao a traz (a LI so a tem
- * no historico de situacoes), `agora` o relogio (o teste passa um fixo).
+ * no historico de situacoes), `contaLancada` diz que a venda do Bling tem conta a receber, `agora` o relogio (o teste passa
+ * um fixo).
  */
 export function statusDoPedido({
   origem,
@@ -324,10 +335,11 @@ export function statusDoPedido({
   emSeparacao = false,
   entregueEm = null,
   entregueAMao = null,
+  contaLancada = false,
   agora = new Date(),
 }) {
   if (origem === "MERCADO_LIVRE" && devolucao) return { status: "DEVOLVIDO", desconhecido: false };
-  const base = basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm, entregueAMao });
+  const base = basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm, entregueAMao, contaLancada });
   if (!base) return { status: anterior ?? "AGUARDANDO_PAGAMENTO", desconhecido: true };
   if (emSeparacao && !FECHADOS.has(base) && base !== "AGUARDANDO_PAGAMENTO") return { status: "EM_SEPARACAO", desconhecido: false };
   return { status: base, desconhecido: false };

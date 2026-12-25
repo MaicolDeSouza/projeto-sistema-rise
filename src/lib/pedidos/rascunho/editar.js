@@ -5,13 +5,11 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
 import { formaDoBlingPara, parcelasDoPedido } from "@/lib/propostas/pedidoDeVenda";
-import { diferencaDasParcelasManuais } from "@/lib/propostas/regras";
-import { aplicarPedidoLido, lerPedidoDeVenda } from "@/lib/pedidos/banco";
+import { diferencaDasParcelasManuais, hojeEmSaoPaulo } from "@/lib/propostas/regras";
+import { aplicarPedidoLido, guardarNaVenda, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
-import { extrasQueFicam } from "@/lib/pedidos/extras";
-import { contasPelaChavePago } from "@/lib/financeiro/chavePago";
-import { trocarSituacaoDePagamento } from "@/lib/pedidos/pago";
-import { situacaoEPaga } from "@/lib/pedidos/pagoRegras";
+import { extrasGuardados, extrasQueFicam } from "@/lib/pedidos/extras";
+import { escolhaDoDia, linhasDoBling, mesmoPagamento, pagamentoDaVenda, pagamentoParaGuardar, vencimentosDe } from "@/lib/pedidos/pagamentoGuardado";
 import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
 import {
   assinaturaDoPedido,
@@ -23,7 +21,7 @@ import {
   impedimentosDeEditar,
   impedimentosDeSalvarEdicao,
   impedimentosNoBling,
-  pagamentoFoiEscolhido,
+  pagamentoMudou,
   parcelasNoNovoTotal,
   rascunhoDoPedidoDoBling,
   totalDaEdicao,
@@ -76,13 +74,27 @@ async function relerAVenda(blingId, { bling, agora }) {
 }
 
 /**
- * A releitura junto das contas a receber (25/12/2026). `pago` nulo = a chave "Pago" nao mudou. Desligar desfaz os recebimentos
- * ANTES de reler (a releitura so ajusta valor e vencimento de conta sem recebimento); ligar recebe DEPOIS, ja no valor novo.
+ * O pagamento com que a venda abre: a condicao que o dono escolheu (guardada na venda; na venda de antes de 25/12/2026, a dos
+ * registros salvos ou a da proposta), enquanto as parcelas do Bling forem as dela.
  */
-async function relerComAsContas(edicao, pago, { bling, agora, quem }) {
-  if (pago === false) await contasPelaChavePago(edicao.pedidoId, false, { quem });
-  await relerAVenda(edicao.blingId, { bling, agora });
-  if (pago === true) await contasPelaChavePago(edicao.pedidoId, true, { quem });
+async function pagamentoDeAbertura(doBling, pedido, db) {
+  const total = Number(doBling.total) || 0;
+  const CAMPOS = { itens: true, formaPagamento: true, parcelas: true, entradaTipo: true, entradaPercentual: true, entradaValor: true, parcelasManuais: true };
+  const emNumeros = (r) => ({ ...r, itens: Array.isArray(r.itens) ? r.itens.map((item) => ({ ...item, prontaEntrega: item.prontaEntrega !== false })) : [], entradaPercentual: Number(r.entradaPercentual) || 0, entradaValor: Number(r.entradaValor) || 0 });
+  const [venda, salvos, proposta, condicoes] = await Promise.all([
+    db.pedidoDeVenda.findUnique({ where: { id: pedido.id }, select: { extrasDoRise: true } }),
+    db.rascunhoDeVenda.findMany({ where: { blingPedidoId: { not: null }, desfeitoEm: null, OR: [{ pedidoId: pedido.id }, { editaPedidoId: pedido.id }] }, orderBy: { numero: "desc" }, take: 10, select: { ...CAMPOS, condicaoNome: true, confirmandoEm: true, criadoEm: true } }),
+    db.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(pedido.idExterno) }, select: { ...CAMPOS, condicaoPagamento: { select: { nome: true } }, itens: { select: { prontaEntrega: true, prazoDiasUteis: true } }, pedidoDeVendaEm: true } }),
+    db.condicaoPagamento.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { nome: true } }),
+  ]);
+  const guardados = [
+    extrasGuardados(venda?.extrasDoRise)?.pagamento,
+    ...salvos.map((r) => escolhaDoDia(emNumeros(r), { total, dia: hojeEmSaoPaulo(r.confirmandoEm ?? r.criadoEm) })),
+    proposta?.pedidoDeVendaEm ? escolhaDoDia(emNumeros({ ...proposta, condicaoNome: proposta.condicaoPagamento?.nome ?? null }), { total, dia: hojeEmSaoPaulo(proposta.pedidoDeVendaEm) }) : null,
+  ].filter(Boolean);
+  // A leitura do pedido ja guardou o nome da forma (o GET do Bling so da o id dela).
+  const forma = Array.isArray(pedido.pagamento) ? (pedido.pagamento.find((parcela) => parcela?.forma)?.forma ?? null) : null;
+  return pagamentoDaVenda(doBling, { guardados, condicoes: condicoes.map((c) => c.nome), forma });
 }
 
 /** A edicao que ja esta aberta (ou presa, sem resposta do Bling) para a venda: uma por venda. */
@@ -130,8 +142,10 @@ export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db =
     editaPedidoId: pedido.id,
     editaDaVenda: pedido.numeroDaVenda ?? null,
     editaBlingId: String(lida.pedido.id),
-    corpoAntes: lida.pedido,
+    // O pagamento da abertura vai junto: e contra ele que o Salvar sabe se o dono trocou o pagamento.
+    corpoAntes: { ...lida.pedido, pagamentoDoRise: lida.pagamento },
     ...lida.campos,
+    parcelasManuais: lida.campos.parcelasManuais ?? Prisma.DbNull,
   });
   return { ok: true, numero: criado.numero };
 }
@@ -149,12 +163,13 @@ async function lerVendaNoBling(pedido, { bling, db }) {
   const idsNoBling = itens.map((item) => String(item.produto?.id ?? "")).filter((id) => Number(id) > 0);
   const codigos = itens.map((item) => String(item.codigo ?? "")).filter(Boolean);
   const produtos = await db.produto.findMany({ where: { OR: [{ blingId: { in: idsNoBling } }, { sku: { in: codigos, mode: "insensitive" } }] }, select: { id: true, sku: true, tituloBase: true, blingId: true } });
-  const campos = comOsDadosDoRise(rascunhoDoPedidoDoBling(lido.pedido, produtos), pedido);
+  const pagamento = await pagamentoDeAbertura(lido.pedido, pedido, db);
+  const campos = { ...comOsDadosDoRise(rascunhoDoPedidoDoBling(lido.pedido, produtos), pedido), ...pagamento };
   if (campos.itens.some((item) => !Number.isInteger(item.quantidade) || item.quantidade < 1)) return { ok: false, erro: "A venda tem item com quantidade fracionada: edite no Bling." };
 
   const contatoId = String(lido.pedido.contato?.id ?? "");
   const cliente = Number(contatoId) > 0 ? await db.cliente.findFirst({ where: { blingContatoId: contatoId }, select: { id: true } }) : null;
-  return { ok: true, pedido: lido.pedido, campos, clienteId: cliente?.id ?? pedido.clienteId ?? null, assinatura: resumoDa(assinaturaDoPedido(lido.pedido)) };
+  return { ok: true, pedido: lido.pedido, pagamento, campos, clienteId: cliente?.id ?? pedido.clienteId ?? null, assinatura: resumoDa(assinaturaDoPedido(lido.pedido)) };
 }
 
 /**
@@ -188,6 +203,8 @@ export async function vendaEditavelParaATela(pedido, { bling = clienteBling(), d
       cliente: await clienteParaATela(lida.clienteId),
       edicao: { pedidoId: pedido.id, venda: pedido.numeroDaVenda ?? null, blingId: String(lida.pedido.id), totalAntes: Number(lida.pedido.total) || 0, salva: false, desfeitoEm: null },
       anexos: [],
+      // As parcelas como estao no Bling: a tela as lista enquanto o pagamento nao for mexido.
+      pagamentoAtual: { campos: lida.pagamento, linhas: linhasDoBling(lida.pedido) },
       propostaDeOrigem: pedido.proposta?.numero ?? null,
       totais: totaisDoRascunho({ ...dados, itens }),
     },
@@ -241,16 +258,14 @@ export async function conferirEdicao(numero, { db = prisma } = {}) {
     impedimentos: rascunho.aberto ? [...(venda ? impedimentosDeEditar(venda) : []), ...impedimentosDeSalvarEdicao(rascunho, original, produtosNoBling)] : [],
     jaSalva: rascunho.edicao.salva,
     // So o que fica no Rise mudou: a janela avisa que o pedido no Bling nao muda (24/12/2026).
-    soNoRise: rascunho.aberto && Boolean(rascunho.pago) === situacaoEPaga(original?.situacao?.id) ? await soMudaORise(rascunho, original, venda?.clienteId ?? null, db) : false,
+    soNoRise: rascunho.aberto ? await soMudaORise(rascunho, original, venda?.clienteId ?? null, db) : false,
     resumo: {
       venda: rascunho.edicao.venda,
       cliente: rascunho.cliente?.nome ?? original.contato?.nome ?? null,
       itens: rascunho.itens.map((item) => ({ sku: item.sku, titulo: item.titulo, quantidade: item.quantidade, total: item.total })),
       total: totalDaEdicao(original, rascunho),
       totalAntes: Number(original.total) || 0,
-      pagamento: pagamentoFoiEscolhido(rascunho) ? "novo" : "mantido",
-      // A chave "Pago" mudou: a janela diz para que situacao o pedido vai no Bling.
-      pago: Boolean(rascunho.pago) !== situacaoEPaga(original?.situacao?.id) ? (rascunho.pago ? "marca" : "desmarca") : null,
+      pagamento: pagamentoMudou(original, rascunho) ? "novo" : "mantido",
     },
   };
 }
@@ -260,7 +275,7 @@ export async function conferirEdicao(numero, { db = prisma } = {}) {
  * ou MUDOU desde que a edicao abriu (o PUT substitui tudo: salvar por cima apagaria o que outra pessoa fez la). A marca
  * (`confirmandoEm`) barra o clique duplo, como no Confirmar: recusa do Bling (4xx) solta, erro de rede ou 5xx deixa presa.
  */
-export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date(), quem = null } = {}) {
+export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date() } = {}) {
   const pronto = await prepararEdicao(numero, { bling, db });
   if (!pronto.ok) return pronto;
   const { rascunho, original, produtosNoBling } = pronto;
@@ -289,10 +304,7 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
   };
 
   // So mudou o que fica no Rise (24/12/2026): grava aqui e nao chama o Bling, que recusaria o pedido "identico".
-  // A chave "Pago" (24/12/2026) muda a SITUACAO do pedido, por um PATCH proprio, depois do PUT (ou sozinho).
-  const soRise = await soMudaORise(rascunho, original, venda?.clienteId ?? null, db);
-  const mudouPago = Boolean(rascunho.pago) !== situacaoEPaga(original?.situacao?.id);
-  if (soRise && !mudouPago) {
+  if (await soMudaORise(rascunho, original, venda?.clienteId ?? null, db)) {
     await fecharNoRise();
     return { ok: true, pedidoId: rascunho.edicao.pedidoId, total: totalDaEdicao(original, rascunho), soNoRise: true };
   }
@@ -312,23 +324,35 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
     return recusar("A venda mudou no Bling depois que esta edição começou. Descarte a edição e clique em Editar venda de novo.");
   }
 
-  // O PUT do pedido; nulo = entrou (ou o Bling ja estava igual). Pulado quando so a chave "Pago" mudou.
-  const enviarOPedido = async () => {
   const contato = await contatoDaEdicao(rascunho, original, venda?.clienteId ?? null, { bling, db });
   if (!contato.ok) return recusar(contato.erro);
   if (!contato.contatoId) return recusar("Escolha o cliente.");
 
   const total = totalDaEdicao(original, rascunho);
-  // Pagamento personalizado (23/12/2026): o Bling recusa o PUT quando as parcelas nao somam o total.
-  if (Array.isArray(rascunho.parcelasManuais) && (rascunho.parcelasManuais.length === 0 || diferencaDasParcelasManuais(rascunho.parcelasManuais, total) !== 0)) {
-    return recusar("As parcelas do pagamento personalizado não fecham com o total.");
-  }
+  // Parcela com recebimento nao muda de valor quando so o total mudou.
+  const recebidas = (await db.contaFinanceira.findMany({ where: { pedidoId: rascunho.edicao.pedidoId, origem: "VENDA", status: { not: "CANCELADA" }, valorBaixado: { gt: 0 } }, select: { parcela: true } })).map((conta) => conta.parcela);
   let parcelas;
-  if (pagamentoFoiEscolhido(rascunho)) {
+  if (pagamentoMudou(original, rascunho)) {
     const comoProposta = comoPropostaParaOBling(rascunho);
-    parcelas = parcelasDoPedido(comoProposta, { total, formaId: await formaDoBlingPara(bling, comoProposta.formaPagamento) });
+    const formaId = await formaDoBlingPara(bling, comoProposta.formaPagamento);
+    const daAbertura = original.pagamentoDoRise ?? null;
+    const mesmaForma = daAbertura && (daAbertura.formaPagamento ?? null) === (rascunho.formaPagamento || null);
+    // So a forma mudou: os vencimentos sao os de antes (pela condicao, os prazos contariam de hoje).
+    const soAForma = daAbertura && !mesmaForma && mesmoPagamento(daAbertura, { ...rascunho, formaPagamento: daAbertura.formaPagamento });
+    // Pagamento personalizado (23/12/2026): o Bling recusa o PUT quando as parcelas nao somam o total. Sem mexer nelas
+    // (so o total mudou), a proporcao das que ele ja tem acompanha o total, como sempre foi.
+    if (!soAForma && Array.isArray(rascunho.parcelasManuais) && diferencaDasParcelasManuais(rascunho.parcelasManuais, total) !== 0) {
+      return recusar("As parcelas do pagamento personalizado não fecham com o total.");
+    }
+    const novas = soAForma ? parcelasNoNovoTotal(original, total, recebidas).map(({ formaPagamento: _antiga, ...parcela }) => ({ ...parcela, ...(formaId ? { formaPagamento: { id: Number(formaId) } } : {}) })) : parcelasDoPedido(comoProposta, { total, formaId });
+    // A forma nao foi mexida: fica a que o Bling tem, mesmo que o nome dela nao exista na lista do Rise.
+    const antes = original.parcelas ?? [];
+    parcelas = novas.map((parcela, i) => {
+      const id = Number((antes[i] ?? antes[0])?.formaPagamento?.id) || 0;
+      return mesmaForma && id > 0 ? { ...parcela, formaPagamento: { id } } : parcela;
+    });
   } else {
-    parcelas = parcelasNoNovoTotal(original, total);
+    parcelas = parcelasNoNovoTotal(original, total, recebidas);
   }
   const corpo = corpoDaEdicao(original, rascunho, { contatoId: contato.contatoId, produtosNoBling, parcelas });
 
@@ -346,20 +370,9 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
     const detalhe = detalheDoBling(resposta);
     return { ok: false, erro: `O Bling recusou a alteração (HTTP ${resposta?.status ?? "?"}${detalhe ? `: ${detalhe}` : ""}).` };
   }
-  return null;
-  };
-  const falha = soRise ? null : await enviarOPedido();
-  if (falha) return falha;
-
-  let avisoDoPago = null;
-  if (mudouPago) {
-    const trocada = await trocarSituacaoDePagamento(bling, rascunho.edicao.blingId, Boolean(rascunho.pago));
-    if (!trocada.ok && soRise) return trocada.semResposta ? { ok: false, erro: trocada.erro } : recusar(trocada.erro);
-    if (!trocada.ok) avisoDoPago = `As outras mudanças foram salvas no Bling, mas a situação do pedido não mudou. ${trocada.erro}`;
-  }
   await fecharNoRise();
-  await relerComAsContas(rascunho.edicao, mudouPago && !avisoDoPago ? Boolean(rascunho.pago) : null, { bling, agora, quem });
-  if (avisoDoPago) return { ok: false, erro: avisoDoPago };
+  await guardarNaVenda(rascunho.edicao.pedidoId, { pagamento: pagamentoParaGuardar(rascunho, vencimentosDe(parcelas)) }).catch((erro) => console.error("[edição de venda] condição de pagamento não guardada:", erro?.message ?? erro));
+  await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId, total: totalDaEdicao(original, rascunho) };
 }
 
@@ -367,7 +380,7 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
  * "Desfazer alteração": o PUT com o pedido de antes. So a alteracao ja salva, uma vez (a marca `desfeitoEm` entra antes do
  * envio e sai se o Bling recusar), e com as mesmas recusas do editar (nota, cancelada, enviada).
  */
-export async function desfazerEdicao(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date(), quem = null } = {}) {
+export async function desfazerEdicao(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date() } = {}) {
   const pronto = await prepararEdicao(numero, { bling, db });
   if (!pronto.ok) return pronto;
   const { rascunho, original } = pronto;
@@ -407,13 +420,7 @@ export async function desfazerEdicao(numero, { bling = clienteBling(), db = pris
     const erro = `O Bling recusou o desfazer (HTTP ${resposta?.status ?? "?"}${detalhe ? `: ${detalhe}` : ""}).`;
     return (resposta?.status ?? 0) < 500 ? recusar(erro) : { ok: false, erro };
   }
-  // A alteracao trocou a chave "Pago": a situacao do pedido volta a de antes (24/12/2026). Falha aqui so e registrada.
-  let pagoDeVolta = null;
-  if (situacaoEPaga(agoraNoBling.pedido?.situacao?.id) !== situacaoEPaga(original?.situacao?.id)) {
-    const voltou = await trocarSituacaoDePagamento(bling, rascunho.edicao.blingId, situacaoEPaga(original?.situacao?.id));
-    if (voltou.ok) pagoDeVolta = situacaoEPaga(original?.situacao?.id);
-    else console.error(`[edição de venda] desfazer do pedido ${rascunho.edicao.blingId}: a situação não voltou:`, voltou.erro);
-  }
-  await relerComAsContas(rascunho.edicao, pagoDeVolta, { bling, agora, quem });
+  if (original.pagamentoDoRise) await guardarNaVenda(rascunho.edicao.pedidoId, { pagamento: pagamentoParaGuardar(original.pagamentoDoRise, vencimentosDe(original.parcelas)) }).catch(() => {});
+  await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId };
 }

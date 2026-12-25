@@ -9,6 +9,7 @@
  */
 
 import { cotacaoDoFreteValida } from "@/lib/propostas/esquema";
+import { FALTA_O_PAGAMENTO, pagamentoDefinido } from "@/lib/pedidos/pagamentoGuardado";
 import { brutoDoItemEmCentavos, conferirParcelasManuais, descontoConferidoDoItem, descontoEmReaisDosItens, diferencaDasParcelasManuais, FRETES_COM_TRANSPORTE, totalDoItem as totalDoItemDaProposta } from "@/lib/propostas/regras";
 
 export const FRETES_DO_RASCUNHO = ["A_COMBINAR", "CIF", "FOB", "GRATIS", "RETIRA"];
@@ -58,6 +59,11 @@ export function totaisDoRascunho({ itens = [], descontoGeral = 0, descontoGeralT
     total: reais(Math.max(0, produtos - desconto + freteNoTotal)),
   };
 }
+
+const parcelasMarcadas = (lista) => {
+  const numeros = [...new Set((Array.isArray(lista) ? lista : []).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 48))].sort((a, b) => a - b);
+  return numeros.length ? numeros : null;
+};
 
 /**
  * Confere o que a tela mandou. Devolve os dados limpos ou a lista de erros, cada um com a `linha` (indice do item) ou
@@ -150,7 +156,9 @@ export function validarRascunho(entrada = {}) {
       observacoesInternas: texto(entrada.observacoesInternas, 2000),
       garantia: texto(entrada.garantia, 120),
       vendedor: texto(entrada.vendedor, 120),
-      pago: entrada.pago === true,
+      // Venda nova: as parcelas marcadas como pagas antes de confirmar (25/12/2026), pelo numero da linha.
+      parcelasPagas: parcelasMarcadas(entrada.parcelasPagas),
+      semNf: entrada.semNf === true,
     },
   };
 }
@@ -188,6 +196,7 @@ export function impedimentosDeConfirmar(rascunho, produtosNoBling = new Map()) {
   const itens = rascunho?.itens ?? [];
   if (!rascunho?.clienteId) motivos.push("Escolha o cliente.");
   if (!itens.length) motivos.push("O rascunho não tem itens.");
+  if (itens.length && totaisDoRascunho(rascunho).total > 0 && !pagamentoDefinido(rascunho)) motivos.push(FALTA_O_PAGAMENTO);
   // Pagamento personalizado (23/12/2026): o Bling recusa parcelas que nao somam o total.
   if (Array.isArray(rascunho?.parcelasManuais) && (rascunho.parcelasManuais.length === 0 || diferencaDasParcelasManuais(rascunho.parcelasManuais, totaisDoRascunho(rascunho).total) !== 0)) {
     motivos.push("As parcelas do pagamento personalizado não fecham com o total.");

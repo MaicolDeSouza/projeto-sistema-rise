@@ -11,7 +11,7 @@ import AbaItens, { descontoDaLinha } from "./AbaItens";
 import AbaPagamento from "./AbaPagamento";
 import CartaoDoCliente from "./CartaoDoCliente";
 import CartaoNotaFiscal from "./CartaoNotaFiscal";
-import ContasDaVenda from "./ContasDaVenda";
+import { useVendaAberta } from "./VendaAberta";
 import { GarantiaDaVenda, Travado } from "./ExtrasDaVenda";
 import FreteDaVenda from "./FreteDaVenda";
 import EditorDoRascunho from "./rascunho/EditorDoRascunho";
@@ -70,6 +70,7 @@ export function totaisDaVenda(pedido) {
  */
 export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, aoAlterar = null, trava = null, hoje = null }) {
   const podeEditar = Boolean(pode.editar);
+  const aberta = useVendaAberta();
   const totais = totaisDaVenda(pedido);
   const oc = pedido.ocDoCliente ?? pedido.proposta?.oc ?? null;
 
@@ -128,14 +129,12 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
       </SecaoDoAnuncio>
       <TotaisDaVenda pedido={pedido} totais={totais} veCusto={veCusto} podeAceitar={podeAceitar} abrirLucro={abrirLucro} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <AbaPagamento pedido={pedido} />
+        <AbaPagamento pedido={pedido} pode={pode} hoje={hoje} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}
         {!pedido.soServico && (
           <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} motivoDaTrava={motivoDaTrava} />
         )}
       </div>
-      {/* As contas a receber da venda (Financeiro, 25/12/2026): so para quem ve o Financeiro e so quando ha conta. */}
-      <ContasDaVenda contas={pedido.contas} hoje={hoje} podeAbrir={Boolean(pode.abrirConta)} />
       {/* Nota fiscal e as abas do fim lado a lado, como Pagamento e Frete (pedido do dono em 24/12/2026). */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
       <CartaoNotaFiscal
@@ -153,13 +152,13 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
         }
       />
       <AbasDoFimDaVenda
-        quantosAnexos={(pedido.anexos?.length ?? 0) + (pedido.proposta?.anexos?.length ?? 0)}
-        observacoes={temObservacoes ? <ObservacoesDaVenda pedidoId={pedido.id} doCliente={pedido.observacaoDoCliente} doRise={pedido.observacoes} podeEditar={podeEditar} /> : <p className="text-sm text-suave">Nenhuma observação.</p>}
-        anexos={(contar) => <AbaAnexos pedido={pedido} podeEditar={Boolean(pode.editarVenda)} aoMudar={(lista) => contar(lista.length + (pedido.proposta?.anexos?.length ?? 0))} />}
+        quantosAnexos={aberta.anexos.length + (pedido.proposta?.anexos?.length ?? 0)}
+        observacoes={temObservacoes ? <ObservacoesDaVenda doCliente={pedido.observacaoDoCliente} doRise={pedido.observacoes} podeEditar={podeEditar} /> : <p className="text-sm text-suave">Nenhuma observação.</p>}
+        anexos={<AbaAnexos pedido={pedido} podeEditar={Boolean(pode.editarVenda)} />}
         garantia={
           <div className="max-w-sm text-sm">
             <p className="mb-1 text-xs font-medium text-suave">Garantia · sai no PDF e no link da venda</p>
-            {podeEditar ? <GarantiaDaVenda pedidoId={pedido.id} garantia={pedido.garantia} podeEditar /> : pedido.garantia}
+            {podeEditar ? <GarantiaDaVenda garantia={pedido.garantia} podeEditar /> : pedido.garantia}
           </div>
         }
       />

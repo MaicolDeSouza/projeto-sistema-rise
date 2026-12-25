@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { situacaoDaConta } from "@/lib/financeiro/regras";
 import { listarPedidosDeVenda as listarDoBanco, lerPedidoDeVenda as lerDoBanco, lucroQueConta } from "@/lib/pedidos/banco";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
-import { TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO } from "@/lib/pedidos/status";
+import { TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, textoDoStatus } from "@/lib/pedidos/status";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { RESTRITO } from "@/lib/riseAi/busca";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
@@ -170,7 +170,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
       dataDaVenda: emTexto(linha.dataDaVenda),
       cliente: linha.cliente?.nome ?? linha.nomeDoComprador ?? null,
       status: linha.status,
-      statusTexto: TEXTO_DO_STATUS[linha.status] ?? linha.status,
+      statusTexto: textoDoStatus(linha),
       envio: TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio,
       prazoDeEnvio: prazoDeEnvio(linha, agora),
       total: linha.total,
@@ -243,7 +243,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
     dataDaVenda: emTexto(p.dataDaVenda),
     cliente: { nome: p.cliente?.nome ?? p.nomeDoComprador ?? null, nivel: p.cliente?.nivel ?? null, cidade },
     status: p.status,
-    statusTexto: TEXTO_DO_STATUS[p.status] ?? p.status,
+    statusTexto: textoDoStatus(p),
     statusNaOrigem: p.statusDaOrigem,
     emSeparacao: p.emSeparacao,
     conferencia: p.conferencia

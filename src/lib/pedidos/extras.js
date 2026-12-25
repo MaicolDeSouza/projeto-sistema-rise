@@ -6,6 +6,8 @@
  * - `vendedor` e `emailsNf` (24/12/2026, pedidos do dono: Vendedor na venda e os e-mails que recebem o XML e o DANFE):
  *   salvos na hora, em qualquer canal e depois da nota. Texto vazio = o dono apagou de proposito; ausente = nunca mexeu
  *   (vale o da proposta, ou os e-mails do cadastro do cliente).
+ * - `semNf` (25/12/2026): a venda sai sem nota fiscal e o imposto nao entra no lucro. So grava `true`.
+ * - `pagamento` (25/12/2026): a condicao que o dono escolheu, porque o Bling so guarda as parcelas (`pagamentoGuardado.js`).
  */
 
 export const GARANTIA_PADRAO_DA_VENDA = "90 dias";
@@ -26,9 +28,15 @@ export function extrasGuardados(bruto) {
       : null,
     ...(typeof bruto.vendedor === "string" ? { vendedor: bruto.vendedor } : {}),
     ...(typeof bruto.emailsNf === "string" ? { emailsNf: bruto.emailsNf } : {}),
+    ...(bruto.semNf === true ? { semNf: true } : {}),
+    ...(bruto.pagamento && typeof bruto.pagamento === "object" ? { pagamento: bruto.pagamento } : {}),
     ...(entregaGuardada(bruto.entregue) ? { entregue: entregaGuardada(bruto.entregue) } : {}),
   };
 }
+
+/** Venda marcada "Sem NF" (25/12/2026)? So a do Bling: no Mercado Livre e na Loja Integrada a nota e do canal. */
+export const vendaSemNf = (pedido) => pedido?.origem === "BLING" && extrasGuardados(pedido.extrasDoRise)?.semNf === true;
+export const SEM_NF = "Venda marcada como Sem NF.";
 
 /** A entrega marcada a mao (25/12/2026, `lib/pedidos/entrega.js`): { em, por, situacaoAntes }; null sem data valida. */
 export function entregaGuardada(entregue) {
@@ -36,7 +44,7 @@ export function entregaGuardada(entregue) {
   return { em: entregue.em, por: typeof entregue.por === "string" ? entregue.por : null, situacaoAntes: Number(entregue.situacaoAntes) || null };
 }
 
-/** O que continua na venda depois do Salvar que manda tudo ao Bling: so o vendedor e os e-mails da nota; null sem nenhum. */
+/** O que continua na venda depois do Salvar que manda tudo ao Bling (vendedor, e-mails, Sem NF, condicao, entrega); null sem nada. */
 export function extrasQueFicam(bruto) {
   const guardados = extrasGuardados(bruto);
   if (!guardados) return null;
@@ -44,6 +52,8 @@ export function extrasQueFicam(bruto) {
   if (typeof guardados.vendedor === "string") fica.vendedor = guardados.vendedor;
   if (typeof guardados.emailsNf === "string") fica.emailsNf = guardados.emailsNf;
   if (guardados.entregue) fica.entregue = guardados.entregue;
+  if (guardados.semNf) fica.semNf = true;
+  if (guardados.pagamento) fica.pagamento = guardados.pagamento;
   return Object.keys(fica).length ? fica : null;
 }
 

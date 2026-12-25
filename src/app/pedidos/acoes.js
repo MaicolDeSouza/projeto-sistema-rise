@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 
-import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { negarSemAcesso, negarSemAcessos, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { comAtividade } from "@/lib/atividades/banco";
+import { descritorDaConta } from "@/lib/financeiro/atividades";
 import { salvarRascunhoDoPedido } from "@/lib/frete/envios";
 import { cancelarEtiquetaDoEnviali, gerarEtiquetaDoEnviali, prepararEtiquetaDoEnviali } from "@/lib/frete/enviali";
 import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
@@ -14,13 +16,11 @@ import {
   marcarEmSeparacao,
   marcarParaAFolha,
   resumoDosCanais,
-  salvarCustoDoFreteManual,
-  salvarExtrasDaVenda,
-  salvarObservacoes,
   vincularCliente,
 } from "@/lib/pedidos/banco";
 import { marcarVendaComoEntregue } from "@/lib/pedidos/entrega";
-import { marcarVendaComoPaga } from "@/lib/pedidos/pago";
+import { marcarParcela } from "@/lib/pedidos/parcelas";
+import { desfazerNoRise, salvarNoRise } from "@/lib/pedidos/salvarNoRise";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
 import { MAXIMO_DA_FOLHA } from "@/lib/pedidos/folha/banco";
 import { conferirPeriodo } from "@/lib/pedidos/periodoDasMetricas";
@@ -64,14 +64,40 @@ export async function salvarRascunhoDoEnvioAcao(id, dados) {
 }
 
 /**
- * "Marcar como pago" / "Desmarcar pago" dos tres pontinhos da lista (24/12/2026): muda a situacao do pedido no Bling
- * ("Em andamento" / "Em aberto"); as duas travas do Bling passam la dentro, antes do envio.
+ * O "Pago" de uma parcela da venda (25/12/2026): recebe, ou desfaz o recebimento, da conta a receber dela. Mesmo acesso do
+ * Receber do Financeiro. Sem `revalidatePath` de proposito: a pagina releria o pedido no Bling e o digitado se perderia; a tela
+ * usa as contas que voltam aqui.
  */
-export async function marcarVendaComoPagaAcao(id, pago) {
-  const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
+export async function marcarParcelaAcao(id, contaId, pago, data) {
+  const ligar = pago === true;
+  const frase = (conta, resultado) => (resultado?.ok ? (ligar ? `Marcou como paga a parcela da conta ${conta}` : `Desfez o Pago da parcela da conta ${conta}`) : `Tentou ${ligar ? "marcar como paga" : "desfazer o Pago de"} uma parcela da conta ${conta}`);
+  return comAtividade(ligar ? "conta.receber" : "conta.desfazerBaixa", descritorDaConta(ehId(contaId) ? contaId : null, frase), async () => {
+    const negado = await negarSemAcessos(["dado.financeiro", "ver"], ["acao.financeiro.baixar", "executar"]);
+    if (negado) return negado;
+    if (!ehId(id) || !ehId(contaId)) return INVALIDO;
+    return protegendo(async () => marcarParcela(id, contaId, ligar, { data: typeof data === "string" ? data : null, quem: (await sessaoDeAcessos()).login ?? "pc" }));
+  });
+}
+
+/**
+ * O Salvar unico da venda, na parte que fica so no Rise (25/12/2026): so as chaves conhecidas passam adiante. O custo do frete
+ * tem acesso proprio. Sem `revalidatePath`: a tela volta para a lista logo depois.
+ */
+export async function salvarNoRiseAcao(id, mudancas) {
+  const comFrete = Boolean(mudancas && typeof mudancas === "object" && "custoDoFrete" in mudancas);
+  const comResto = Boolean(mudancas && typeof mudancas === "object" && Object.keys(mudancas).some((chave) => chave !== "custoDoFrete"));
+  const negado = await negarSemAcessos(...(comResto || !comFrete ? [["tela.pedidos", "editar"]] : []), ...(comFrete ? [["acao.pedidos.editarCustoDoFrete", "executar"]] : []));
   if (negado) return negado;
-  if (!ehId(id)) return INVALIDO;
-  return protegendo(async () => revalidar(id, await marcarVendaComoPaga(id, Boolean(pago), { quem: (await sessaoDeAcessos()).login ?? "pc" })));
+  if (!ehId(id) || !mudancas || typeof mudancas !== "object") return INVALIDO;
+  return protegendo(() => salvarNoRise(id, mudancas));
+}
+
+/** O Desfazer do aviso "Venda N salva" para o que ficou so no Rise. */
+export async function desfazerNoRiseAcao(id, anterior) {
+  const negado = await negarSemAcessos(["tela.pedidos", "editar"], ...(anterior && typeof anterior === "object" && "custoDoFrete" in anterior ? [["acao.pedidos.editarCustoDoFrete", "executar"]] : []));
+  if (negado) return negado;
+  if (!ehId(id) || !anterior || typeof anterior !== "object") return INVALIDO;
+  return protegendo(async () => revalidar(id, await desfazerNoRise(id, anterior)));
 }
 
 /** "Marcar como entregue" / "Desfazer entrega" do topo da venda do Bling (25/12/2026): escreve a situacao no Bling. */
@@ -123,35 +149,6 @@ export async function desfazerFolhaAcao(ids) {
     revalidatePath("/pedidos");
     return resultado;
   });
-}
-
-/**
- * As observacoes do Rise na venda (saem na folha de separacao). Quem edita Vendas grava; o Desfazer da tela chama a
- * mesma acao com o texto de antes.
- */
-export async function salvarObservacoesAcao(id, texto) {
-  const negado = await negarSemAcesso("tela.pedidos", "editar");
-  if (negado) return negado;
-  if (!ehId(id)) return INVALIDO;
-  return protegendo(async () => revalidar(id, await salvarObservacoes(id, texto)));
-}
-
-/**
- * Observacao e prazo de um item, ou a garantia, na venda pronta (24/12/2026): so no Rise, em qualquer canal e depois da
- * nota. O Desfazer da tela chama a mesma acao com `{ tudo: <o que havia antes> }`.
- */
-export async function salvarExtrasDaVendaAcao(id, mudanca) {
-  const negado = await negarSemAcesso("tela.pedidos", "editar");
-  if (negado) return negado;
-  if (!ehId(id) || !mudanca || typeof mudanca !== "object") return INVALIDO;
-  return protegendo(async () => revalidar(id, await salvarExtrasDaVenda(id, mudanca)));
-}
-
-export async function salvarCustoDoFreteManualAcao(id, valor) {
-  const negado = await negarSemAcesso("acao.pedidos.editarCustoDoFrete", "executar");
-  if (negado) return negado;
-  if (!ehId(id)) return INVALIDO;
-  return protegendo(async () => revalidar(id, await salvarCustoDoFreteManual(id, valor)));
 }
 
 export async function vincularClienteAcao(id, clienteId) {

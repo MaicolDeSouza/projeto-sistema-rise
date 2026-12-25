@@ -12,13 +12,15 @@ import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
-import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA } from "@/lib/pedidos/extras";
+import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA, vendaSemNf } from "@/lib/pedidos/extras";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
 import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
-import { moverContasDoCarrinho, sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
-import { contasDaVenda } from "@/lib/financeiro/regras";
+import { contasEsperadasDoPedido, moverContasDoCarrinho, sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
+import { contasDaVenda, resumoDasContasDaVenda } from "@/lib/financeiro/regras";
+import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 /**
  * O pedido de venda no banco (spec 5.8): aplicar uma leitura (ML, LI ou Bling) sem duplicar, a lista, a leitura de um
@@ -125,6 +127,22 @@ async function taxasDoCanal(tx, origem) {
 }
 
 /**
+ * A conta a receber da venda do Bling a libera para separar? (regra do dono em 25/12/2026: "se lancei conta ai libera e nao ao
+ * pagamento"). Roda ANTES de `sincronizarContasDoPedido`, na mesma transacao: na primeira leitura vale a conta que vai nascer
+ * logo abaixo. A venda so de servico nao tem o que separar e nela "liberada" quer dizer Concluida: so com tudo recebido.
+ */
+async function vendaLiberadaPelaConta(tx, pedido) {
+  if (pedido.origem !== "BLING") return false;
+  const contas = await tx.contaFinanceira.findMany({ where: { pedidoId: pedido.id, origem: "VENDA" }, select: { status: true, parcela: true, canceladaAMao: true } });
+  const vivas = contas.filter((conta) => conta.status !== "CANCELADA");
+  if (ehPedidoSoDeServico(pedido.itens)) return vivas.length > 0 && vivas.every((conta) => conta.status === "QUITADA");
+  if (vivas.length > 0) return true;
+  const canceladas = new Set(contas.filter((conta) => conta.canceladaAMao).map((conta) => conta.parcela));
+  // O status gravado pode ser o de antes (cancelada que voltou): aqui so interessa se a venda viva tem conta a lancar.
+  return contasEsperadasDoPedido({ ...pedido, status: "AGUARDANDO_PAGAMENTO" }).contas.some((conta) => !canceladas.has(conta.parcela));
+}
+
+/**
  * Recalcula o real, a estimativa (so quando ainda nao existe), o status, as pecas, o envio e os avisos de um pedido ja
  * gravado com itens. E o miolo de `aplicarPedidoLido` e das acoes que mudam uma entrada do calculo (frete manual).
  */
@@ -133,6 +151,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
   const origem = pedido.origem;
   const itens = pedido.itens;
   const avisos = new Set(avisosDosItens);
+  const semNf = vendaSemNf(pedido);
 
   // Estimativa do ML (pedido do dono em 09/11/2026, Opcao 2): a CONTA DO EDITOR guardada no Publicar ou no envio de preco
   // (`ContaDoEditorML`), a ultima antes da venda; achada, fica congelada. Sem conta, vazia ("—") e sem aviso: e tentada de
@@ -149,9 +168,9 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     if (estimativa && chaveDosItens) estimativa = { ...estimativa, chaveDosItens };
   } else {
     const freteDaProposta = origem === "BLING" ? await freteDaPropostaDoPedido(tx, pedido.idExterno) : null;
-    estimativa = estimativaValida(pedido.estimativa, itens, { freteDaProposta }) ? pedido.estimativa : null;
+    estimativa = estimativaValida(pedido.estimativa, itens, { freteDaProposta, semNf }) ? pedido.estimativa : null;
     if (!estimativa) {
-      estimativa = parcelasDaEstimativa({ origem, itens, totais: n.totais, custosML: null, taxas, freteDaProposta, calculadoEm: agora });
+      estimativa = parcelasDaEstimativa({ origem, itens, totais: n.totais, custosML: null, taxas, freteDaProposta, semNf, calculadoEm: agora });
       estimativa = { ...estimativa, calculadoEm: new Date(estimativa.calculadoEm).toISOString() };
     }
   }
@@ -177,6 +196,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
       custoDaEtiqueta: await custoDaEtiquetaDoPedido(tx, pedido.id),
       taxas,
       estimativa,
+      semNf,
     });
   }
 
@@ -191,6 +211,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     emSeparacao: pedido.emSeparacao,
     entregueEm: n.envio?.historico?.entregueEm ?? null,
     entregueAMao: extrasGuardados(pedido.extrasDoRise)?.entregue?.em ?? null,
+    contaLancada: await vendaLiberadaPelaConta(tx, pedido),
     agora,
   });
   let status = decisao.status;
@@ -206,7 +227,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
 
   if ((n.tags ?? []).includes("fraud_risk_detected")) avisos.add("fraude");
   if (!devolucao && lucroDivergente(estimativa?.lucro, real?.lucro)) avisos.add("lucroDivergente");
-  if (status === "DEVOLVIDO" && n.nf?.status === "authorized") avisos.add("nfACancelar");
+  if (status === "DEVOLVIDO" && NOTA_AUTORIZADA.has(String(n.nf?.status ?? "").toLowerCase())) avisos.add("nfACancelar");
   if (!pedido.clienteId) avisos.add("clienteSemDocumento");
   // O `avisos` e refeito a cada leitura; o de cliente bloqueado e um fato da criacao do pedido (ver `aplicarPedidoLido`) e
   // fica, mesmo que o dono desbloqueie o cliente depois.
@@ -587,6 +608,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
         _count: { select: { itens: true } },
         // O selo "Conferida" embaixo do numero da venda (conferencia de vendas, entrega 1).
         conferencia: { select: { situacao: true } },
+        // O icone das contas a receber (25/12/2026): tudo pago, falta receber ou vencida.
+        contasFinanceiras: { where: { tipo: "RECEBER", status: { not: "CANCELADA" } }, select: { status: true, grupo: true, valor: true, valorBaixado: true, vencimento: true } },
       },
     }),
   ]);
@@ -601,6 +624,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
     : [[], []];
   const doRise = new Set(comAnuncio.map((i) => i.pedidoId));
   const servicos = new Set(soDeServico.map((p) => p.id));
+  const hoje = hojeEmSaoPaulo();
   const linhas = pedidos.map((p) => {
     const primeiro = p.itens[0] ?? null;
     return {
@@ -616,6 +640,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       // O icone da nota na coluna Canal (24/12/2026): so a situacao e o numero, nunca a chave nem os links.
       // `noBling` (24/12/2026): o endereco da nota no painel do Bling, para o "Cancelar NF" dos tres pontinhos.
       nf: p.nf ? { status: p.nf.status ?? null, numero: p.nf.numero ?? null, noBling: linkDaNotaNoBling(p.nf) } : null,
+      contas: resumoDasContasDaVenda(p.contasFinanceiras, hoje),
       dataDaVenda: p.dataDaVenda,
       cliente: p.cliente ? { id: p.cliente.id, nome: p.cliente.nome, nivel: p.cliente.nivel } : null,
       nomeDoComprador: p.nomeDoComprador,
@@ -934,7 +959,7 @@ export async function lerPedidoDeVenda(id) {
   // editada no Rise, o prazo e a observacao de cada item e a garantia (nada disso vai ao Bling). Vem do registro de
   // trabalho que virou a venda (o mais recente salvo); a venda de proposta le da proposta; ML e LI nao tem.
   const [anexos, doRise] = await Promise.all([
-    prisma.anexoDaVenda.findMany({ where: { pedidoId: p.id }, orderBy: { criadoEm: "asc" }, select: { id: true, grupo: true, nomeOriginal: true, tamanho: true, criadoEm: true } }),
+    prisma.anexoDaVenda.findMany({ where: { pedidoId: p.id }, orderBy: { criadoEm: "asc" }, select: { id: true, grupo: true, parcela: true, nomeOriginal: true, tamanho: true, criadoEm: true } }),
     prisma.rascunhoDeVenda.findFirst({
       where: { blingPedidoId: { not: null }, desfeitoEm: null, OR: [{ pedidoId: p.id }, { editaPedidoId: p.id }] },
       orderBy: { numero: "desc" },
@@ -970,6 +995,8 @@ export async function lerPedidoDeVenda(id) {
     // sem garantia gravada, e a que teve a garantia apagada, mostram o padrao na tela, no PDF e no link.
     garantia: (guardados ? guardados.garantia : doRise ? doRise.garantia : proposta?.garantia) || GARANTIA_PADRAO_DA_VENDA,
     vendedor: (typeof daVenda?.vendedor === "string" ? daVenda.vendedor : (doRise?.vendedor ?? proposta?.vendedor)) || null,
+    semNf: p.origem === "BLING" && daVenda?.semNf === true,
+    condicaoDePagamento: daVenda?.pagamento?.condicaoNome ?? null,
     entregueAMao: daVenda?.entregue ? { em: daVenda.entregue.em, por: daVenda.entregue.por } : null,
     emailsDaNota: emailsDaNotaDaVenda({ extras: daVenda, cliente: p.cliente, emailDoComprador: p.emailDoComprador }),
     // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
@@ -1081,6 +1108,7 @@ async function refazerRealDoBling(tx, pedido, custoDoFreteManual) {
     custoDaEtiqueta: await custoDaEtiquetaDoPedido(tx, pedido.id),
     taxas: await taxasDoCanal(tx, pedido.origem),
     estimativa: pedido.estimativa ?? {},
+    semNf: vendaSemNf(pedido),
   });
   const avisos = new Set(pedido.avisos.filter((aviso) => aviso !== "lucroDivergente"));
   if (lucroDivergente(pedido.estimativa?.lucro, real.lucro)) avisos.add("lucroDivergente");
@@ -1105,12 +1133,19 @@ export async function salvarCustoDoFreteManual(id, valor) {
 
 export const MAXIMO_DAS_OBSERVACOES = 500;
 
-/**
- * As observacoes do Rise na venda (05/12/2026): o recado de quem atende para quem separa, que sai na folha de separacao.
- * Aparado; vazio vira nulo. Devolve o texto de ANTES, que e o que o Desfazer da tela regrava. A observacao do cliente
- * (`observacaoDoCliente`, lida da Loja Integrada) e outro campo e nunca e tocada aqui.
- */
+/** Ha nota valendo (emitida e nao cancelada nem recusada)? */
+const notaVale = (nf) => Boolean(nf && (nf.numero || nf.idExterno || nf.chave)) && !/cancel|rejei|reject|deneg/i.test(String(nf.status ?? ""));
 
+/** O Confirmar e o Salvar da venda gravam nela a condicao de pagamento escolhida e, na venda nova, o "Sem NF" da tela. */
+export async function guardarNaVenda(id, { pagamento = null, semNf = false } = {}) {
+  const atual = await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { extrasDoRise: true } });
+  if (!atual) return;
+  const extras = { ...(atual.extrasDoRise && typeof atual.extrasDoRise === "object" && !Array.isArray(atual.extrasDoRise) ? atual.extrasDoRise : {}) };
+  if (pagamento) extras.pagamento = pagamento;
+  if (semNf) extras.semNf = true;
+  await prisma.pedidoDeVenda.update({ where: { id }, data: { extrasDoRise: extras } });
+  if (semNf) await refazerLucroPelaNota(id);
+}
 
 const MAXIMO_DA_OBSERVACAO_DO_ITEM = 500;
 const MAXIMO_DA_GARANTIA = 120;
@@ -1129,6 +1164,12 @@ export async function salvarExtrasDaVenda(id, mudanca) {
   if (mudanca && "tudo" in mudanca) {
     novo = mudanca.tudo === null ? null : extrasGuardados(mudanca.tudo);
     if (mudanca.tudo !== null && !novo) return { ok: false, erro: "Dados inválidos." };
+  } else if (typeof mudanca?.semNf === "boolean") {
+    if (venda.origem !== "BLING") return { ok: false, erro: "A nota desta venda é do canal de venda." };
+    if (mudanca.semNf && notaVale(venda.nf)) return { ok: false, erro: "A venda já tem nota fiscal." };
+    novo = { ...(anterior && typeof anterior === "object" && !Array.isArray(anterior) ? anterior : {}) };
+    if (mudanca.semNf) novo.semNf = true;
+    else delete novo.semNf;
   } else if (typeof mudanca?.vendedor === "string" || typeof mudanca?.emailsNf === "string") {
     // Vendedor e e-mails da nota (24/12/2026): so a chave mudada; o prazo, a observacao e a garantia ficam onde estao.
     const base = anterior && typeof anterior === "object" && !Array.isArray(anterior) ? anterior : {};
@@ -1167,10 +1208,21 @@ export async function salvarExtrasDaVenda(id, mudanca) {
   const entregue = extrasGuardados(anterior)?.entregue ?? null;
   if (entregue) novo = { ...(novo ?? {}), entregue };
   else if (novo) delete novo.entregue;
+  // A condicao de pagamento tambem nao: so o Confirmar e o Salvar da venda a trocam.
+  const pagamento = extrasGuardados(anterior)?.pagamento ?? null;
+  if (pagamento) novo = { ...(novo ?? {}), pagamento };
+  else if (novo) delete novo.pagamento;
+  const mudouANota = (extrasGuardados(anterior)?.semNf === true) !== (novo?.semNf === true);
   await prisma.pedidoDeVenda.update({ where: { id: venda.id }, data: { extrasDoRise: novo ?? Prisma.DbNull } });
+  if (mudouANota) await refazerLucroPelaNota(venda.id);
   return { ok: true, anterior };
 }
 
+/**
+ * As observacoes do Rise na venda (05/12/2026): o recado de quem atende para quem separa, que sai na folha de separacao.
+ * Aparado; vazio vira nulo. Devolve o texto de ANTES, que e o que o Desfazer da tela regrava. A observacao do cliente
+ * (`observacaoDoCliente`, lida da Loja Integrada) e outro campo e nunca e tocada aqui.
+ */
 export async function salvarObservacoes(id, texto) {
   if (texto !== null && texto !== undefined && typeof texto !== "string") return { ok: false, erro: "Observações inválidas." };
   const novo = (texto ?? "").trim() || null;
@@ -1180,6 +1232,26 @@ export async function salvarObservacoes(id, texto) {
     if (!pedido) return { ok: false, erro: "Pedido não encontrado." };
     if (pedido.observacoes !== novo) await tx.pedidoDeVenda.update({ where: { id }, data: { observacoes: novo } });
     return { ok: true, anterior: pedido.observacoes ?? null };
+  });
+}
+
+/** O "Sem NF" mudou: a estimativa congelada e o real sao refeitos com ou sem o imposto, mesmo com o lucro ja fechado. */
+async function refazerLucroPelaNota(id) {
+  await transacao(async (tx) => {
+    const pedido = await tx.pedidoDeVenda.findUnique({ where: { id }, include: { itens: { orderBy: { ordem: "asc" } } } });
+    if (!pedido || pedido.origem !== "BLING" || pedido.status === "DEVOLVIDO") return;
+    const agora = new Date();
+    const nova = parcelasDaEstimativa({
+      origem: pedido.origem,
+      itens: pedido.itens,
+      totais: { totalProdutos: numero(pedido.totalProdutos), total: numero(pedido.total) },
+      taxas: await taxasDoCanal(tx, pedido.origem),
+      freteDaProposta: await freteDaPropostaDoPedido(tx, pedido.idExterno),
+      semNf: vendaSemNf(pedido),
+      calculadoEm: agora.toISOString(),
+    });
+    await tx.pedidoDeVenda.update({ where: { id }, data: { estimativa: nova, lucroEstimado: nova.lucro } });
+    await refazerRealDoBling(tx, { ...pedido, estimativa: nova }, numero(pedido.custoDoFreteManual));
   });
 }
 

@@ -1,12 +1,14 @@
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
-import { marcarEmSeparacao, vincularCliente } from "@/lib/pedidos/banco";
+import { lerPedidoDeVenda, marcarEmSeparacao, salvarExtrasDaVenda, vincularCliente } from "@/lib/pedidos/banco";
 import { marcarVendaComoEntregue } from "@/lib/pedidos/entrega";
 import { ENTREGA_LIGADA, MOTIVO_DESLIGADA, acaoDeEntrega } from "@/lib/pedidos/entregaRegras";
 import { extrasGuardados } from "@/lib/pedidos/extras";
+import { marcarParcela } from "@/lib/pedidos/parcelas";
 import { marcarNotaDeDevolucao } from "@/lib/pedidos/reclamacoesML";
 import { TEXTO_DO_STATUS } from "@/lib/pedidos/status";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
 import { CONFIRMO, ESCRITA, ESCRITA_FORA, acharCliente, clienteParaMostrar, exigir, exigirOk, previa } from "./doisPassos.js";
@@ -14,7 +16,7 @@ import { acharPedido } from "./pedidosDeVenda.js";
 
 /**
  * Pedidos de venda pelo MCP, a escrita (26/11/2026, grupo "Pedidos de venda"): as acoes da tela do pedido que a
- * conversa pede (em separacao, entregue, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
+ * conversa pede (em separacao, entregue, o Pago de uma parcela, Sem NF, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
  * `lib/pedidos` e com o acesso de cada uma (`acao.pedidos.*` em executar). So a de entregue (25/12/2026) escreve fora do
  * Rise: muda a situacao do pedido no Bling, com a trava por codigo de la.
  */
@@ -55,6 +57,38 @@ export async function marcarPedidoComoEntregue({ pedido, entregue = true, confir
   exigirOk(await marcarVendaComoEntregue(atual.id, Boolean(entregue), { quem: usuario ?? null }));
   const depois = await lerResumo(atual.id);
   return { gravado: true, ...resumo, statusNovo: status(depois.status) };
+}
+
+/** O "Pago" de uma parcela (25/12/2026): recebe a conta dela, ou desfaz. So no Rise; o acesso e o do Receber do Financeiro. */
+export async function marcarParcelaPaga({ pedido, parcela = 1, pago = true, data, confirmo }, { pode, usuario }) {
+  exigir(pode, "dado.financeiro", "ver", "ver os valores do Financeiro");
+  exigir(pode, "acao.financeiro.baixar", "executar", "receber contas");
+  const atual = await lerResumo(await acharPedido(pedido));
+  if (atual.origem !== "BLING") throw new ErroDeFerramenta("O pagamento desta venda vem do canal de venda.");
+  const hoje = hojeEmSaoPaulo();
+  if (data && data > hoje) throw new ErroDeFerramenta("A data do pagamento não pode ser futura.");
+  const contas = (await lerPedidoDeVenda(atual.id)).contas.filter((conta) => conta.status !== "CANCELADA");
+  const conta = contas.find((c) => c.parcela === parcela);
+  if (!conta) throw new ErroDeFerramenta(contas.length ? `A venda tem ${contas.length} parcela(s); não há a parcela ${parcela}.` : `O pedido ${atual.numero} não tem conta a receber.`);
+  if ((conta.status === "QUITADA") === pago) throw new ErroDeFerramenta(`A parcela ${parcela} do pedido ${atual.numero} ${pago ? "já está" : "não está"} paga.`);
+  const vencimento = String(conta.vencimento).slice(0, 10);
+  const dia = data ?? (vencimento < hoje ? vencimento : hoje);
+  const resumo = { pedido: atual.numero, cliente: atual.cliente?.nome ?? atual.nomeDoComprador ?? null, parcela: `${parcela} de ${conta.parcelas}`, conta: conta.codigo, valor: conta.valor, vencimento, acao: pago ? `receber R$${Number(conta.falta).toFixed(2).replace(".", ",")} com a data ${dia}` : "desfazer o recebimento" };
+  if (!confirmo) return previa(resumo);
+  exigirOk(await marcarParcela(atual.id, conta.id, pago, { data: dia, quem: usuario ?? null, hoje }));
+  return { gravado: true, ...resumo };
+}
+
+/** A chave "Sem NF" da venda (25/12/2026): so no Rise; o imposto sai do lucro e a nota nao e emitida por ele. */
+export async function marcarVendaSemNF({ pedido, semNf = true, confirmo }, { pode }) {
+  exigir(pode, "tela.pedidos", "editar", "editar vendas");
+  const atual = await lerResumo(await acharPedido(pedido));
+  if (atual.origem !== "BLING") throw new ErroDeFerramenta("A nota desta venda é do canal de venda.");
+  if ((extrasGuardados(atual.extrasDoRise)?.semNf === true) === semNf) throw new ErroDeFerramenta(`O pedido ${atual.numero} ${semNf ? "já está" : "não está"} marcado como Sem NF.`);
+  const resumo = { pedido: atual.numero, semNf, efeito: semNf ? "o imposto sai do lucro e o Emitir NF fica apagado" : "o imposto volta ao lucro e a nota pode ser emitida" };
+  if (!confirmo) return previa(resumo);
+  exigirOk(await salvarExtrasDaVenda(atual.id, { semNf }));
+  return { gravado: true, ...resumo };
 }
 
 export async function vincularClienteAoPedido({ pedido, cliente, confirmo }, { pode }) {
@@ -106,6 +140,28 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA_ESCRITA = [
     esquema: z.object({ pedido: PEDIDO, entregue: z.boolean().optional().describe("Padrão true; false desfaz"), confirmo: CONFIRMO }),
     anotacoes: ESCRITA_FORA,
     executar: marcarPedidoComoEntregue,
+  },
+  {
+    nome: "marcarParcelaPaga",
+    descricao:
+      "Liga (ou desliga, com pago: false) o Pago de uma parcela de uma venda do Bling, como a chave do cartão Pagamento: recebe a conta a receber daquela parcela pelo que falta, ou desfaz o recebimento. Não muda o status da venda nem o Bling. Sem data vale o vencimento da parcela, ou hoje quando ele é futuro. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
+    esquema: z.object({
+      pedido: PEDIDO,
+      parcela: z.number().int().min(1).max(48).optional().describe("O número da linha da parcela, contando a entrada (padrão 1)"),
+      pago: z.boolean().optional().describe("Padrão true; false desfaz"),
+      data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("O dia em que o cliente pagou (AAAA-MM-DD), nunca futuro"),
+      confirmo: CONFIRMO,
+    }),
+    anotacoes: ESCRITA,
+    executar: marcarParcelaPaga,
+  },
+  {
+    nome: "marcarVendaSemNF",
+    descricao:
+      "Marca (ou desmarca, com semNf: false) uma venda do Bling como Sem NF, como a chave do cartão Nota fiscal: o imposto sai da conta do lucro e a nota não é emitida pelo Rise. Só no Rise; venda com nota valendo é recusada. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
+    esquema: z.object({ pedido: PEDIDO, semNf: z.boolean().optional().describe("Padrão true; false desfaz"), confirmo: CONFIRMO }),
+    anotacoes: ESCRITA,
+    executar: marcarVendaSemNF,
   },
   {
     nome: "vincularClienteAoPedido",

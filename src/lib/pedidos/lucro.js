@@ -50,7 +50,7 @@ const totalDosServicos = (itens) => dinheiro(itens.filter(ehServico).reduce((som
  * do anuncio (`custosML = { percentual, tarifaFixa, frete }`), vezes a quantidade. LI e Bling: o "Lucro na loja"
  * (`lucroLiquido`) por item, mais o frete padrao das Taxas quando o dono o configurar.
  */
-export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, taxas = null, freteDaProposta = null, calculadoEm = new Date() }) {
+export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, taxas = null, freteDaProposta = null, semNf = false, calculadoEm = new Date() }) {
   const linhas = lista(itens);
   const vazio = { receita: 0, comissao: 0, tarifaFixa: 0, frete: 0, imposto: 0, custo: null, lucro: null, calculadoEm, origem: null };
   if (origem === "MERCADO_LIVRE") {
@@ -107,7 +107,8 @@ export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, t
   // cobrou do cliente, e nao o frete padrao das Taxas (que dava R$ 0,00 e o lucro estimado saia R$ 35 acima do real).
   const pelaProposta = numeroOuNulo(freteDaProposta);
   const frete = dinheiro(pelaProposta !== null && pelaProposta > 0 ? pelaProposta : (taxas?.padrao?.frete ?? 0));
-  const imposto = dinheiro((receita - totalDosServicos(linhas)) * IMPOSTO_PADRAO);
+  // Venda "Sem NF" (pedido do dono em 25/12/2026): sem nota nao ha imposto na conta.
+  const imposto = semNf ? 0 : dinheiro((receita - totalDosServicos(linhas)) * IMPOSTO_PADRAO);
   let lucro = 0;
   let semCusto = custo === null;
   for (const item of linhas) {
@@ -119,7 +120,7 @@ export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, t
     // O preco que conta e o PAGO por kit (o total da linha / kits), nao o `precoUnitario`: desde 26/11/2026 o item do Bling
     // traz no `precoUnitario` o preco cheio e o desconto a parte, e o lucro sairia sobre um preco que o cliente nao pagou.
     const pago = kits > 0 && item?.total !== undefined && item?.total !== null ? Number(item.total) / kits : Number(item?.precoUnitario);
-    const doKit = custoDoKit === null ? null : lucroLiquido(pago, custoDoKit);
+    const doKit = custoDoKit === null ? null : semNf ? pago - custoDoKit : lucroLiquido(pago, custoDoKit);
     if (doKit === null) semCusto = true;
     else lucro += doKit * kits;
   }
@@ -135,6 +136,7 @@ export function parcelasDaEstimativa({ origem, itens, totais, custosML = null, t
     origem: "lucroNaLoja",
     porKit: true,
     ...(pelaProposta !== null && pelaProposta > 0 ? { freteDaProposta: true } : {}),
+    ...(semNf ? { semNf: true } : {}),
   };
 }
 
@@ -153,8 +155,10 @@ function porKit(item) {
  * A estimativa gravada ainda vale? A de um pedido com kit feita antes de 09/11/2026 (sem `porKit`) multiplicava o preco do
  * kit pelas unidades e e refeita na proxima leitura; o resto continua congelado como sempre.
  */
-export function estimativaValida(estimativa, itens, { freteDaProposta = null } = {}) {
+export function estimativaValida(estimativa, itens, { freteDaProposta = null, semNf = false } = {}) {
   if (!estimativa?.origem) return false;
+  // Ligar ou desligar o "Sem NF" muda o imposto: a estimativa congelada do outro jeito e refeita.
+  if (estimativa.origem === "lucroNaLoja" && Boolean(estimativa.semNf) !== Boolean(semNf)) return false;
   // A estimativa congelada antes de 02/12/2026 num pedido de proposta CIF saiu sem o frete: e refeita uma vez, com ele.
   if (Number(freteDaProposta) > 0 && estimativa.origem === "lucroNaLoja" && !estimativa.freteDaProposta) return false;
   const temKit = lista(itens).some((item) => Number(item?.quantidadeDoKit ?? 1) > 1);
@@ -188,11 +192,11 @@ export function taxaCobradaNaLI(taxas, tipo, pago) {
  * etiqueta ou digitado (Bling). Parcela que a origem ainda nao deu fica "estimado", com o valor da estimativa, e o
  * lucro nao fecha enquanto houver uma.
  */
-export function parcelasDoReal({ origem, itens, totais, envio = {}, pagamento = [], custoDoFreteManual = null, custoDaEtiqueta = null, taxas = null, taxaCobrada = null, estimativa = {} }) {
+export function parcelasDoReal({ origem, itens, totais, envio = {}, pagamento = [], custoDoFreteManual = null, custoDaEtiqueta = null, taxas = null, taxaCobrada = null, estimativa = {}, semNf = false }) {
   const linhas = lista(itens);
   const receita = receitaDe(linhas, totais);
   const custo = custoDe(linhas);
-  const imposto = dinheiro((receita - totalDosServicos(linhas)) * IMPOSTO_PADRAO);
+  const imposto = semNf ? 0 : dinheiro((receita - totalDosServicos(linhas)) * IMPOSTO_PADRAO);
   const fontes = {};
   let comissao = 0;
   let tarifaFixa = 0;

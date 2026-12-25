@@ -4,6 +4,7 @@ import { FileText } from "lucide-react";
 
 import AnexosDaVenda from "./AnexosDaVenda";
 import { dataCompleta } from "./formato";
+import { useVendaAberta } from "./VendaAberta";
 
 const TAMANHO = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
@@ -12,12 +13,14 @@ const TAMANHO = (bytes) => (bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).to
  * Diversos), onde se anexa e se exclui em venda de qualquer canal, e, na venda que veio de proposta, o grupo "Da
  * proposta" (30/11/2026: lidos dela a cada abertura, sem copia; anexar e excluir esses e la, na proposta).
  */
-export default function AbaAnexos({ pedido, podeEditar = false, aoMudar }) {
+export default function AbaAnexos({ pedido, podeEditar = false }) {
+  // A lista e a da venda aberta: o comprovante posto pelo clipe da parcela aparece aqui na hora.
+  const venda = useVendaAberta();
   const proposta = pedido.proposta;
   const daProposta = [...(proposta?.anexos ?? [])].sort((a, b) => (a.tipo === "OC" ? 0 : 1) - (b.tipo === "OC" ? 0 : 1));
   return (
     <div className="space-y-4">
-      <AnexosDaVenda dono={{ pedido: pedido.id }} iniciais={pedido.anexos ?? []} podeEditar={podeEditar} aoMudar={aoMudar} />
+      <AnexosDaVenda dono={{ pedido: pedido.id }} anexos={venda.anexos} podeEditar={podeEditar} aoMudar={venda.setAnexos} />
       {proposta && (
         <div className="rounded-md border border-borda">
           <div className="flex items-center justify-between gap-2 border-b border-borda bg-fundo px-3 py-1.5">

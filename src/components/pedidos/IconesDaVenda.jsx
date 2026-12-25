@@ -1,6 +1,6 @@
 import { CircleDollarSign, FileText, FileX2, Truck } from "lucide-react";
 
-import { abrirNoCanal, linkNoCanal } from "./formato";
+import { abrirNoCanal, linkNoCanal, moeda } from "./formato";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
 import { TEXTO_DO_STATUS_DO_ENVIO } from "./textos";
 
@@ -35,11 +35,17 @@ export function estadoDaNota(nf) {
 /**
  * A coluna Canal da lista de Vendas (pedido do dono em 24/12/2026): quatro icones lado a lado. O do CANAL abre a venda
  * no canal dela, em outra aba (a coluna "Pedido", que fazia isso, saiu; o numero do pedido fica na dica). O da NOTA:
- * verde = lancada, "x" vermelho = cancelada, sem cor = sem nota. O das CONTAS A RECEBER: verde = conta lancada, sem cor =
- * nao lancada, vermelho = vencida; fica sem cor ate o Financeiro › Contas a receber existir. O do FRETE mostra o status do
+ * verde = lancada, "x" vermelho = cancelada, sem cor = sem nota. O das CONTAS A RECEBER (25/12/2026): verde = tudo pago,
+ * ambar = falta receber, vermelho = parcela vencida, sem cor = sem conta (ou sem acesso ao Financeiro). O do FRETE mostra o status do
  * envio pela cor. Cor = estado, e o texto do estado vai no `title` e no `aria-label` (padrao dos icones de Produtos).
  */
 const ENVIO_COM_ERRO = new Set(["NAO_ENTREGUE", "DEVOLVIDO"]);
+
+const CONTAS = {
+  paga: { cor: "text-emerald-600", texto: () => "Contas a receber: tudo pago" },
+  falta: { cor: "text-amber-500", texto: (falta) => `Contas a receber: falta ${moeda.format(falta)}` },
+  vencida: { cor: "text-red-600", texto: (falta) => `Contas a receber: vencida, falta ${moeda.format(falta)}` },
+};
 
 /** O "!" vermelho no canto do icone que deu erro (o selo dos icones de Produtos). */
 const Erro = () => (
@@ -67,8 +73,8 @@ export default function IconesDaVenda({ linha }) {
     : [`Frete: ${TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio}${envioDetalhe ? ` · ${envioDetalhe}` : ""}`, linha.envio?.rastreio ? `Rastreio: ${linha.envio.rastreio}` : null]
         .filter(Boolean)
         .join("\n");
-  // So o financeiro lanca conta; ate ele existir a venda nunca tem conta lancada.
-  const dicaDasContas = "Contas a receber: não lançada";
+  const contas = CONTAS[linha.contas?.estado] ?? null;
+  const dicaDasContas = contas ? contas.texto(linha.contas.falta) : "Contas a receber: sem conta";
 
   return (
     <span className="flex items-center gap-1.5">
@@ -83,7 +89,7 @@ export default function IconesDaVenda({ linha }) {
         {nota.estado === "cancelada" ? <FileX2 size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
         {nota.estado === "erro" && <Erro />}
       </span>
-      <span title={dicaDasContas} aria-label={dicaDasContas} role="img" className={`shrink-0 ${SEM_COR}`}>
+      <span title={dicaDasContas} aria-label={dicaDasContas} role="img" className={`shrink-0 ${contas?.cor ?? SEM_COR}`}>
         <CircleDollarSign size={16} aria-hidden="true" />
       </span>
       <span title={dicaDoFrete} aria-label={dicaDoFrete.replace(/\n/g, ". ")} role="img" className={`relative shrink-0 ${linha.soServico ? SEM_COR : (COR_DO_ENVIO[linha.statusDoEnvio] ?? SEM_COR)}`}>

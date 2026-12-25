@@ -94,8 +94,9 @@ try {
 
     const noBling = new Map([["a", "1"], ["b", null]]);
     conferir("impedimentos: tudo", regras.impedimentosDeConfirmar({ clienteId: null, itens: [] }), ["Escolha o cliente.", "O rascunho não tem itens."]);
-    conferir("impedimentos: fora do Bling impede, item sem cadastro no Rise não", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["Sem cadastro no Bling: B."]);
-    conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling), []);
+    conferir("impedimentos: fora do Bling impede, item sem cadastro no Rise não", regras.impedimentosDeConfirmar({ clienteId: "c", condicaoNome: "À vista", itens: [...itens, { produtoId: null, titulo: "X" }] }, noBling), ["Sem cadastro no Bling: B."]);
+    conferir("sem condição de pagamento não confirma; com total zero, confirma", [regras.impedimentosDeConfirmar({ clienteId: "c", itens: [itens[0]] }, noBling).length, regras.impedimentosDeConfirmar({ clienteId: "c", itens: [{ ...itens[0], precoUnitario: 0 }] }, noBling)], [1, []]);
+    conferir("sem impedimento", regras.impedimentosDeConfirmar({ clienteId: "c", condicaoNome: "À vista", itens: [itens[0]] }, noBling), []);
     // Frete no molde da proposta (23/12/2026): transportadora e simulacao guardada.
     const simulada = { cotadoEm: "2026-12-23T12:00:00.000Z", provedor: "MELHOR_ENVIO", servicoNome: "SEDEX", transportadora: "Correios", prazoDias: 2, preco: 20, valorCobrado: 28.4, cepDestino: "95020-000", caixaNome: "CX 16x11x13", pesoKg: 0.35 };
     const itemDoFrete = { produtoId: "p", titulo: "Item", quantidade: 1, precoUnitario: 100 };
@@ -209,7 +210,7 @@ try {
   const posts = (falso) => falso.chamadas.filter((c) => c.metodo === "POST" && c.caminho === "/pedidos/vendas").length;
 
   const conferencia = await conferirConfirmacao(n2.numero);
-  conferir("janela: impedimentos do rascunho sem cliente e com produto apagado", conferencia.impedimentos, ["Escolha o cliente.", "Sem cadastro no Bling: ZZ-RV-X."]);
+  conferir("janela: impedimentos do rascunho sem cliente e com produto apagado", conferencia.impedimentos, ["Escolha o cliente.", "Escolha a condição de pagamento: é ela que define as contas a receber da venda.", "Sem cadastro no Bling: ZZ-RV-X."]);
   const falsoImpedido = novoFalso();
   conferir("impedido não chama o Bling", [(await confirmarVenda(n2.numero, { bling: falsoImpedido })).ok, posts(falsoImpedido)], [false, 0]);
 
@@ -239,6 +240,16 @@ try {
   conferir("pedido no Bling: contato, itens, desconto, frete, OC e parcelas", [noBling?.contato?.id, noBling?.itens?.map((i) => [i.codigo, i.quantidade, i.valor, i.desconto]), noBling?.desconto?.valor, noBling?.transporte?.frete, noBling?.numeroPedidoCompra, Math.round((noBling?.parcelas ?? []).reduce((s, p) => s + p.valor * 100, 0))], [17000000901, [["ZZ-RV-A", 4, 12, 0], ["ZZ-RV-B", 1, 30, 10]], 3, 20, "OC-77", 9200]);
   conferir("a escrita foi pedida para cada código antes do POST", falso.chamadas.filter((c) => c.metodo === "exigirEscrita").map((c) => c.caminho), ["ZZ-RV-A", "ZZ-RV-B"]);
   const confirmado = await banco.lerRascunho(clone.numero);
+
+  // Parcela marcada como paga e "Sem NF" na venda nova (25/12/2026): valem no Confirmar; so a parcela marcada e recebida.
+  const comPaga = await banco.criarRascunho({ quem: "zz-rv" });
+  await banco.salvarRascunho(comPaga.numero, { ...entrada, condicaoNome: "30/60 dias", formaPagamento: "", parcelas: 2, entradaPercentual: 0, entradaValor: 0, parcelasManuais: null, parcelasPagas: [1], semNf: true });
+  const falsoPaga = novoFalso();
+  const cPaga = await confirmarVenda(comPaga.numero, { bling: falsoPaga, quem: "zz-rv" });
+  const contasNovas = await prisma.contaFinanceira.findMany({ where: { pedidoId: cPaga.pedidoId ?? "-" }, orderBy: { parcela: "asc" }, select: { status: true } });
+  const vendaNova = await prisma.pedidoDeVenda.findUnique({ where: { id: cPaga.pedidoId ?? "-" }, select: { status: true, extrasDoRise: true, estimativa: true } });
+  conferir("Confirmar com a 1ª parcela paga: só ela recebida, venda liberada, Em andamento no Bling", [cPaga.ok, cPaga.parcelasNaoRecebidas ?? null, contasNovas.map((k) => k.status), vendaNova?.status === "AGUARDANDO_PAGAMENTO", Number(falsoPaga.estado.pedidosDeVenda.get(Number(cPaga.blingPedidoId))?.situacao?.id)], [true, null, ["QUITADA", "ABERTA"], false, 15]);
+  conferir("Sem NF e a condição ficam na venda; a estimativa sai sem imposto", [vendaNova?.extrasDoRise?.semNf, vendaNova?.extrasDoRise?.pagamento?.condicaoNome, vendaNova?.estimativa?.imposto], [true, "30/60 dias", 0]);
 
   // Item sem cadastro no Rise (pedido do dono em 23/12/2026): a venda vai ao Bling com a linha solta, sem produto.
   const comAvulso = await banco.criarRascunho({ quem: "zz-rv" });
@@ -290,6 +301,7 @@ try {
   conferir("pedido do Bling vira rascunho: desconto, frete e textos", [lidoDoBling.descontoGeral, lidoDoBling.fretePorConta, lidoDoBling.frete, lidoDoBling.ocCliente, lidoDoBling.observacoesNf, lidoDoBling.observacoesInternas], [2, "CIF", 15, "OC-1", "Obs da nota", "Interna"]);
   conferir("frete do Bling: FOB, retira e sem valor", [edicao.freteDoBling({ transporte: { fretePorConta: 1, frete: 9 } }), edicao.freteDoBling({ transporte: { fretePorConta: 9 } }), edicao.freteDoBling({ transporte: { fretePorConta: 0, frete: 0 } })], [{ fretePorConta: "FOB", frete: 9 }, { fretePorConta: "RETIRA", frete: 0 }, { fretePorConta: "A_COMBINAR", frete: 0 }]);
   conferir("parcelas no novo total: proporção e centavos na última", edicao.parcelasNoNovoTotal(pedidoNoBling(), 100.01).map((p) => [p.dataVencimento, p.valor, p.formaPagamento?.id]), [["2027-01-20", 50.01, 77], ["2027-02-20", 50, 77]].map(([d, v, f], i) => [d, i === 0 ? 50.01 : 50, f]));
+  conferir("parcela já recebida não muda de valor: a diferença vai para as outras", [edicao.parcelasNoNovoTotal(pedidoNoBling(), 100.01, [1]).map((p) => p.valor), edicao.parcelasNoNovoTotal(pedidoNoBling(), 30, [1]).map((p) => p.valor), edicao.parcelasNoNovoTotal(pedidoNoBling(), 100, [1, 2]).map((p) => p.valor)], [[40, 60.01], [15, 15], [50, 50]]);
   const semMudar = edicao.corpoDaEdicao(pedidoNoBling(), { ...lidoDoBling, parcelas: 1 }, { contatoId: 17000000901, parcelas: edicao.parcelasNoNovoTotal(pedidoNoBling(), 80) });
   conferir("corpo sem mudança: mantém id, unidade e preço cheio; vazios do GET ficam de fora", [semMudar.itens.map((i) => [i.id, i.unidade, i.quantidade, i.valor, i.desconto]), semMudar.dataPrevista, semMudar.data, "dataSaida" in semMudar, "loja" in semMudar, "vendedor" in semMudar, semMudar.transporte, semMudar.desconto, semMudar.numeroPedidoCompra], [[[501, "PC", 4, 10, 0], [502, "UN", 1, 30, 10]], "2026-12-28", "2026-12-20", false, false, false, { fretePorConta: 0, frete: 15, quantidadeVolumes: 1, pesoBruto: 0, prazoEntrega: 0, volumes: [] }, { valor: 2, unidade: "REAL" }, "OC-1"]);
   conferir("impede editar: venda de loja, cancelada, com nota, enviada", [
@@ -339,7 +351,7 @@ try {
   conferir("a edição aberta aparece nos Rascunhos como edição da venda", meus(await banco.listarRascunhos()).find((r) => r.numero === aberta.numero)?.editaPedidoId, vendaDoBling.id);
 
   // Muda a quantidade do A, tira o B e poe o SB? Nao: o SB nao tem Bling. Muda o A e mantem o B.
-  const paraSalvar = (r, mudancas = {}) => ({ clienteId: r.clienteId, itens: r.itens.map(({ idNoBling, produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem }) => ({ idNoBling, produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem })), descontoGeral: r.descontoGeral, frete: r.frete, fretePorConta: r.fretePorConta, parcelas: 1, ocCliente: r.ocCliente, observacoesNf: r.observacoesNf, observacoesInternas: r.observacoesInternas, ...mudancas });
+  const paraSalvar = (r, mudancas = {}) => ({ clienteId: r.clienteId, itens: r.itens.map(({ idNoBling, produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem }) => ({ idNoBling, produtoId, sku, titulo, quantidade, precoUnitario, descontoPercentual, precoDeOrigem })), descontoGeral: r.descontoGeral, frete: r.frete, fretePorConta: r.fretePorConta, parcelas: r.parcelas ?? 1, condicaoNome: r.condicaoNome, formaPagamento: r.formaPagamento, entradaTipo: r.entradaTipo, entradaPercentual: r.entradaPercentual, entradaValor: r.entradaValor, parcelasManuais: r.parcelasManuais, ocCliente: r.ocCliente, observacoesNf: r.observacoesNf, observacoesInternas: r.observacoesInternas, ...mudancas });
   const mudado = paraSalvar(naTela);
   mudado.itens[0].quantidade = 6;
   mudado.observacoesNf = "Obs nova";
@@ -375,7 +387,7 @@ try {
   const segunda = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE });
   const r2 = await banco.lerRascunho(segunda.numero);
   conferir("depois de salva, Editar venda abre uma edição nova com o pedido de agora", [segunda.numero !== aberta.numero, r2.itens[0].quantidade, r2.edicao.totalAntes], [true, 6, 100]);
-  const e2 = paraSalvar(r2, { formaPagamento: "Boleto", parcelas: 1 });
+  const e2 = paraSalvar(r2, { formaPagamento: "Boleto", parcelas: 1, condicaoNome: "À vista", parcelasManuais: null });
   e2.itens = [e2.itens[0], { produtoId: B.id, sku: "ZZ-RV-B", titulo: "PRODUTO ZZ-RV-B", quantidade: 2, precoUnitario: 30, descontoPercentual: 0, precoDeOrigem: null }];
   await banco.salvarRascunho(segunda.numero, e2);
   conferir("janela da segunda: pagamento novo", (await conferirEdicao(segunda.numero)).resumo.pagamento, "novo");
@@ -454,48 +466,31 @@ try {
   const contasDaVenda = () => prisma.contaFinanceira.findMany({ where: { pedidoId: vendaDoBling.id, status: { not: "CANCELADA" } }, orderBy: { parcela: "asc" }, include: { baixas: { where: { desfeitaEm: null } } } });
   const situacaoDasContas = async () => (await contasDaVenda()).map((c) => [c.status, c.baixas.length]);
 
-  // A chave Pago: so ela mudou = um PATCH para "Em andamento" (15), sem PUT; desligar volta para "Em aberto" (6).
-  const falsoPago = falsoDaEdicao();
-  const pagoA = await abrirNova(falsoPago);
-  conferir("a chave nasce desligada no pedido em aberto", pagoA.lido.pago, false);
-  await banco.salvarRascunho(pagoA.numero, paraSalvar(pagoA.lido, { pago: true }));
-  const janelaPago = await conferirEdicao(pagoA.numero, { bling: falsoPago });
-  const salvaPago = await salvarEdicaoNoBling(pagoA.numero, { bling: falsoPago });
-  conferir("ligar Pago: janela diz, um PATCH para Em andamento, nenhum PUT", [janelaPago.resumo.pago, janelaPago.soNoRise, salvaPago.ok, patches(falsoPago), puts(falsoPago), situacaoNoFalso(falsoPago)], ["marca", false, true, ["15"], 0, 15]);
-  const recebidas = await contasDaVenda();
-  conferir("ligar Pago recebe hoje todas as contas da venda, pelo valor inteiro", [recebidas.length > 0, recebidas.every((c) => c.status === "QUITADA" && c.baixas.length === 1 && Number(c.valorBaixado) === Number(c.valor) && c.baixas[0].observacao === "Recebida pela chave Pago da venda")], [true, true]);
-  conferir("a venda do Rise virou Pago", (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status, "PAGO");
-  const pagoB = await abrirNova(falsoPago);
-  conferir("reaberta, a chave vem ligada pela situação do Bling", pagoB.lido.pago, true);
-  await banco.salvarRascunho(pagoB.numero, paraSalvar(pagoB.lido, { pago: false }));
-  const salvaNaoPago = await salvarEdicaoNoBling(pagoB.numero, { bling: falsoPago });
-  conferir("desligar Pago: PATCH para Em aberto e a venda volta a Aguardando pagamento", [salvaNaoPago.ok, patches(falsoPago), situacaoNoFalso(falsoPago), (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status], [true, ["15", "6"], 6, "AGUARDANDO_PAGAMENTO"]);
-  conferir("desligar Pago desfaz os recebimentos da chave", await situacaoDasContas(), recebidas.map(() => ["ABERTA", 0]));
-  const desfazPago = await desfazerEdicao(pagoB.numero, { bling: falsoPago });
-  conferir("Desfazer devolve a situação de antes (Em andamento)", [desfazPago.ok, situacaoNoFalso(falsoPago)], [true, 15]);
-  conferir("Desfazer que volta a Pago recebe as contas de novo", await situacaoDasContas(), recebidas.map(() => ["QUITADA", 1]));
-
-  // "Marcar como pago" dos tres pontinhos da lista.
-  const { marcarVendaComoPaga } = await import("../src/lib/pedidos/pago.js");
-  const { acaoDePagamento } = await import("../src/lib/pedidos/pagoRegras.js");
-  conferir("regras: venda de canal não marca; em aberto marca; paga desmarca; enviada não", [acaoDePagamento({ origem: "MERCADO_LIVRE", status: "AGUARDANDO_PAGAMENTO" }).motivo !== null, acaoDePagamento({ origem: "BLING", status: "AGUARDANDO_PAGAMENTO" }), acaoDePagamento({ origem: "BLING", status: "PAGO" }).acao, acaoDePagamento({ origem: "BLING", status: "ENVIADO" }).motivo], [true, { acao: "marcar", motivo: null }, "desmarcar", "Venda já enviada"]);
-  const falsoLista = falsoDaEdicao();
-  await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoLista }));
-  conferir("lista: trava por código fechada recusa sem PATCH", [(await marcarVendaComoPaga(vendaDoBling.id, true, { bling: falsoDaEdicao({ codigosLiberados: ["OUTRO"] }) })).ok, patches(falsoLista)], [false, []]);
-  conferir("lida em aberto no Bling sem passar pela chave: o recebimento fica", await situacaoDasContas(), recebidas.map(() => ["QUITADA", 1]));
-  const { contasPelaChavePago } = await import("../src/lib/financeiro/chavePago.js");
+  // O Pago de cada parcela (25/12/2026): a conta a receber e o mesmo registro; o Bling e o status da venda nao mudam.
+  const { marcarParcela } = await import("../src/lib/pedidos/parcelas.js");
   const { receberConta } = await import("../src/lib/financeiro/baixa.js");
-  await contasPelaChavePago(vendaDoBling.id, false);
-  // A entrada recebida a mao em Contas a receber nunca e desfeita pela chave.
-  const [primeira] = await contasDaVenda();
-  await receberConta(primeira.id, { valor: 1, data: new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }) }, "zz-rv");
-  const marcada = await marcarVendaComoPaga(vendaDoBling.id, true, { bling: falsoLista });
-  conferir("lista: marcar como pago muda o Bling e o Rise", [marcada.ok, situacaoNoFalso(falsoLista), (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status], [true, 15, "PAGO"]);
-  conferir("lista: marcar de novo não chama o Bling", [(await marcarVendaComoPaga(vendaDoBling.id, true, { bling: falsoLista })).jaEstava, patches(falsoLista).length], [true, 1]);
-  conferir("lista: desmarcar volta para Em aberto", [(await marcarVendaComoPaga(vendaDoBling.id, false, { bling: falsoLista })).ok, situacaoNoFalso(falsoLista)], [true, 6]);
-  const [comEntrada] = await contasDaVenda();
-  conferir("lista: desmarcar desfaz só o que a chave recebeu; a entrada à mão fica", [comEntrada.status, Number(comEntrada.valorBaixado), comEntrada.baixas.length], ["PARCIAL", 1, 1]);
-  conferir("lista: venda de canal é recusada", (await marcarVendaComoPaga(venda.id, true, { bling: falsoLista })).ok, false);
+  const falsoLido = falsoDaEdicao();
+  await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoLido }));
+  const statusDaVenda = async () => (await prisma.pedidoDeVenda.findUnique({ where: { id: vendaDoBling.id }, select: { status: true } })).status;
+  const hojeSP = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+  const statusAntes = await statusDaVenda();
+  conferir("em aberto no Bling, com conta lançada: já não aguarda pagamento", statusAntes === "AGUARDANDO_PAGAMENTO", false);
+  const [contaA, ...outrasContas] = await contasDaVenda();
+  const ligada = await marcarParcela(vendaDoBling.id, contaA.id, true, { data: "2026-01-10", quem: "zz-rv" });
+  const paga = (await contasDaVenda())[0];
+  conferir("ligar o Pago recebe a conta inteira, na data da linha", [ligada.ok, paga.status, paga.baixas[0].data.toISOString().slice(0, 10), ligada.contas[0].status], [true, "QUITADA", "2026-01-10", "QUITADA"]);
+  conferir("só aquela parcela, e a venda não muda de lugar", [(await situacaoDasContas()).slice(1), await statusDaVenda()], [outrasContas.map((k) => [k.status, k.baixas.length]), statusAntes]);
+  conferir("ligar de novo não recebe duas vezes", [(await marcarParcela(vendaDoBling.id, contaA.id, true, {})).jaEstava, (await contasDaVenda())[0].baixas.length], [true, 1]);
+  conferir("desligar desfaz o recebimento", [(await marcarParcela(vendaDoBling.id, contaA.id, false, {})).ok, (await situacaoDasContas())[0]], [true, ["ABERTA", 0]]);
+  await marcarParcela(vendaDoBling.id, contaA.id, true, { data: "2099-01-01" });
+  conferir("data futura na linha: recebe com a de hoje", (await contasDaVenda())[0].baixas[0].data.toISOString().slice(0, 10), hojeSP);
+  await marcarParcela(vendaDoBling.id, contaA.id, false, {});
+  await receberConta(contaA.id, { valor: 1, data: hojeSP }, "zz-rv");
+  await marcarParcela(vendaDoBling.id, contaA.id, true, {});
+  await marcarParcela(vendaDoBling.id, contaA.id, false, {});
+  const comEntrada = (await contasDaVenda())[0];
+  conferir("o recebido em parte à mão fica ao desligar", [comEntrada.status, Number(comEntrada.valorBaixado)], ["PARCIAL", 1]);
+  conferir("conta de outra venda é recusada", (await marcarParcela(venda.id, contaA.id, true, {})).ok, false);
 
   // -------------------------------------------------------------------------
   console.log("\nMarcar como entregue (25/12/2026)");
@@ -518,7 +513,7 @@ try {
   conferir("entrega: marcar de novo não chama o Bling", [(await marcarVendaComoEntregue(vendaDoBling.id, true, { bling: falsoEntrega, ligada: true })).jaEstava, patches(falsoEntrega)], [true, ["9"]]);
   const desfeitaAgora = await marcarVendaComoEntregue(vendaDoBling.id, false, { bling: falsoEntrega, ligada: true });
   const depoisDeDesfazer = await noRise();
-  conferir("entrega: desfazer devolve a situação de antes e tira a data", [desfeitaAgora.ok, situacaoNoFalso(falsoEntrega), depoisDeDesfazer.status, depoisDeDesfazer.extrasDoRise?.entregue ?? null], [true, antesDaEntrega, "AGUARDANDO_PAGAMENTO", null]);
+  conferir("entrega: desfazer devolve a situação de antes e tira a data", [desfeitaAgora.ok, situacaoNoFalso(falsoEntrega), depoisDeDesfazer.status, depoisDeDesfazer.extrasDoRise?.entregue ?? null], [true, antesDaEntrega, "PAGO", null]);
   conferir("entrega: ligada com o ok do dono (25/12/2026)", ENTREGA_LIGADA, true);
 
   // -------------------------------------------------------------------------

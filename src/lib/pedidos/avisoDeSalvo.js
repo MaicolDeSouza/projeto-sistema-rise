@@ -7,7 +7,8 @@
 const CHAVE = "rise:venda-salva";
 export const TEMPO_DO_AVISO_MS = 15000;
 
-/** `aviso`: { tipo: "salva" | "criada", venda (o numero), edicao (o numero do registro que o Desfazer usa; null sem) }. */
+/** `aviso`: { tipo: "salva" | "criada", venda (o numero), edicao (o numero do registro que o Desfazer usa; null sem),
+ * rise: { pedidoId, anterior } do que ficou so no Rise, naoRecebidas (parcelas marcadas que nao viraram recebimento) }. */
 export function marcarVendaSalva(aviso) {
   try {
     sessionStorage.setItem(CHAVE, JSON.stringify({ ...aviso, em: Date.now() }));

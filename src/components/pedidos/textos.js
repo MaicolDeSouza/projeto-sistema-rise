@@ -14,6 +14,7 @@ export {
   TEXTO_DO_STATUS,
   TEXTO_DO_STATUS_DO_ENVIO,
   situacaoDoPedido,
+  textoDoStatus,
 } from "@/lib/pedidos/status";
 
 export const TEXTO_DO_AVISO = {

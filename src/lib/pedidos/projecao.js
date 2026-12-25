@@ -39,11 +39,12 @@ export function projetarPedido(pedido, pode) {
 
 /**
  * A linha da lista de pedidos: sem `dado.custo`, sem os lucros (a coluna some e o numero nao vai junto); sem
- * `dado.localizacao`, sem a localizacao do item no estoque.
+ * `dado.localizacao`, sem a localizacao do item no estoque; sem `dado.financeiro`, sem o estado das contas a receber.
  */
 export function projetarLinhaDaLista(linha, pode) {
   let copia = linha;
   if (!pode("dado.custo", "ver")) copia = { ...copia, lucroEstimado: null, lucroReal: null, mercadoPago: null };
+  if (!pode("dado.financeiro", "ver")) copia = { ...copia, contas: undefined };
   if (!pode("dado.localizacao", "ver")) {
     if (copia.item) copia = { ...copia, item: { ...copia.item, localizacao: null } };
     // A lista de itens do "Enviar hoje" (05/12/2026) leva a localizacao de cada um: sai junto.

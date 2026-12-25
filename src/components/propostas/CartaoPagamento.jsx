@@ -23,6 +23,9 @@ import { ComSimbolo, espacoDoSimbolo } from "./PecasDosTotais";
 /** O valor que a opcao "Personalizado" tem no seletor de condicao (nunca e gravado: grava-se `parcelasManuais`). */
 const PERSONALIZADO = "__personalizado";
 const emTexto = (valor) => Number(valor || 0).toFixed(2).replace(".", ",");
+// Na venda, quatro colunas iguais (pedido do dono em 25/12/2026); a da lixeira so existe no Personalizado.
+const LINHA_DA_VENDA = "grid grid-cols-4 items-center gap-x-3";
+const LINHA_DA_VENDA_COM_LIXEIRA = "grid grid-cols-[repeat(4,minmax(0,1fr))_1.25rem] items-center gap-x-1.5";
 const LINHA = "grid grid-cols-[5.5rem_minmax(0,1fr)_8rem_1.75rem] items-center gap-x-3";
 
 /** Os campos do formulario que a condicao preenche (parcelas e entrada, em texto); {} quando ela nao diz (A combinar). */
@@ -42,6 +45,11 @@ export function camposDaCondicao(condicoes, id) {
  *
  * `formulario`: condicaoPagamentoId, formaPagamento, parcelas, entradaTipo, entradaPercentual, entradaValor (textos),
  * parcelasManuais (null ou [{ entrada, vencimento, valor em texto }]) e, com `comTextoLivre`, pagamentoTexto.
+ *
+ * `daVenda` (25/12/2026, so na venda) = { linhas, nome, pago, embaixo }: o vencimento de toda parcela e editavel na linha
+ * (mudar um transforma a condicao em Personalizado, com as mesmas parcelas) e a 4a coluna traz o Pago e o clipe.
+ * `linhas` = as parcelas que a venda ja tem no Bling, enquanto o pagamento nao for mexido (nula = as da condicao);
+ * `nome`, `pago` e `embaixo` desenham a linha: recebem ({ rotulo, vencimento, valor }, numero da parcela, quantas).
  */
 export default function CartaoPagamento({
   formulario,
@@ -55,15 +63,18 @@ export default function CartaoPagamento({
   className = "",
   comTextoLivre = true,
   comResumo = true,
-  semLista = false,
   ajuda = "A condição vem da preferida do cliente. O texto livre vai no PDF depois do resumo.",
   semCondicao = "Sem condição da lista",
   semForma = "—",
-  pago = null,
+  daVenda = null,
   children = null,
 }) {
   const hoje = hojeEmSaoPaulo();
-  const manuais = Array.isArray(formulario.parcelasManuais) ? formulario.parcelasManuais : null;
+  const digitadas = Array.isArray(formulario.parcelasManuais) ? formulario.parcelasManuais : null;
+  // So o total da venda mudou: as parcelas acompanham a proporcao, como o Salvar faz. Com a soma certa ficam as digitadas
+  // (senao "50,0" voltaria a "50,00" no meio da digitacao).
+  const acompanham = digitadas && daVenda?.linhas && diferencaDasParcelasManuais(digitadas.map((linha) => ({ ...linha, valor: doTexto(linha.valor) ?? 0 })), total) !== 0;
+  const manuais = acompanham ? daVenda.linhas.map((linha) => ({ entrada: linha.entrada, vencimento: linha.vencimento, valor: emTexto(linha.valor) })) : digitadas;
   const condicaoNome = manuais ? null : (condicoes.find((c) => c.id === formulario.condicaoPagamentoId)?.nome ?? null);
   const parcelas = doTexto(formulario.parcelas);
   const entradaPercentual = doTexto(formulario.entradaPercentual);
@@ -77,7 +88,9 @@ export default function CartaoPagamento({
   const semEntrada = umaParcela && !temEntrada;
 
   const manuaisEmNumero = manuais?.map((linha) => ({ ...linha, valor: doTexto(linha.valor) ?? 0 })) ?? null;
-  const lista = manuais || semLista || !(total > 0) ? [] : parcelasDoPagamento({ condicaoNome, parcelas, entradaTipo: formulario.entradaTipo, entradaPercentual, entradaValor, total, hoje, inicio: inicioDosPrazos({ condicaoNome, itens }, hoje) });
+  const semLinhas = [];
+  const daCondicao = () => (condicaoNome || !daVenda ? parcelasDoPagamento({ condicaoNome, parcelas, entradaTipo: formulario.entradaTipo, entradaPercentual, entradaValor, total, hoje, inicio: inicioDosPrazos({ condicaoNome, itens }, hoje) }) : semLinhas);
+  const lista = manuais || !(total > 0) ? semLinhas : (daVenda?.linhas ?? daCondicao());
   const diferenca = manuais ? diferencaDasParcelasManuais(manuaisEmNumero, total) : 0;
   const resumo = comResumo ? textoDoPagamento({ ...formulario, condicaoNome, parcelas, entradaPercentual, entradaValor, parcelasManuais: manuaisEmNumero, total }) : "";
 
@@ -92,12 +105,17 @@ export default function CartaoPagamento({
     }
     aoMudar("entradaTipo", tipo);
   };
+  // As linhas viram digitaveis. Elas antes da condicao: quem ouve sabe que sao as mesmas parcelas, e nao um pagamento novo.
+  const personalizar = (base) => {
+    aoMudar("parcelasManuais", base.map((parcela) => ({ entrada: Boolean(parcela.entrada), vencimento: parcela.vencimento, valor: parcela.valor > 0 ? emTexto(parcela.valor) : "" })));
+    aoMudar("condicaoPagamentoId", "");
+  };
+  const mudarVencimento = (indice, vencimento) => personalizar(lista.map((parcela, i) => (i === indice ? { ...parcela, vencimento } : parcela)));
   const escolherCondicao = (id) => {
     if (id === PERSONALIZADO) {
       // Comeca pelas parcelas que a tela ja mostrava, para o operador so ajustar.
       const base = lista.length ? lista : [{ entrada: false, vencimento: somarDias(hoje, 30), valor: total }];
-      aoMudar("condicaoPagamentoId", "");
-      aoMudar("parcelasManuais", base.map((parcela) => ({ entrada: parcela.entrada, vencimento: parcela.vencimento, valor: parcela.valor > 0 ? emTexto(parcela.valor) : "" })));
+      personalizar(base);
       return;
     }
     if (manuais) aoMudar("parcelasManuais", null);
@@ -111,6 +129,12 @@ export default function CartaoPagamento({
   };
   const adicionarEntrada = () => aoMudar("parcelasManuais", [{ entrada: true, vencimento: hoje, valor: "" }, ...manuais]);
   let numeroDaParcela = 0;
+  const comSoma = manuais && (!daVenda || diferenca !== 0 || !manuais.length);
+  const linhaDaVenda = manuais && editar ? LINHA_DA_VENDA_COM_LIXEIRA : LINHA_DA_VENDA;
+  const grade = daVenda ? linhaDaVenda : LINHA;
+  const comLixeira = grade !== LINHA_DA_VENDA;
+  // A data por inteiro numa coluna estreita: menos folga dos lados do que nos outros campos.
+  const campoDaData = `${campo} py-1.5 tabular-nums ${daVenda ? "min-w-0 px-1! text-xs! [&::-webkit-calendar-picker-indicator]:m-0 [&::-webkit-calendar-picker-indicator]:w-3 [&::-webkit-calendar-picker-indicator]:p-0" : ""}`;
 
   return (
     <SecaoDoAnuncio className={className} titulo="Pagamento" ajuda={ajuda}>
@@ -129,7 +153,8 @@ export default function CartaoPagamento({
         <Rotulo texto="Forma">
           <select value={formulario.formaPagamento} disabled={!editar} onChange={(e) => aoMudar("formaPagamento", e.target.value)} className={campo}>
             <option value="">{semForma}</option>
-            {formas.map((f) => (
+            {/* A forma que o Bling tem pode nao estar na lista do Rise: sem ela aqui, o campo mostraria outra. */}
+            {(formulario.formaPagamento && !formas.includes(formulario.formaPagamento) ? [formulario.formaPagamento, ...formas] : formas).map((f) => (
               <option key={f}>{f}</option>
             ))}
           </select>
@@ -207,34 +232,46 @@ export default function CartaoPagamento({
         // Uma faixa envolve as parcelas e os botoes de adicionar (pedido do dono em 23/12/2026: "envolver, pois se trata
         // do mesmo assunto"), o padrao dos campos que se complementam.
         <div className="mt-3 rounded-md border border-borda bg-fundo/50 px-3 py-2.5 text-sm" aria-label="Parcelas">
-          <div className={`${LINHA} pb-1 text-xs font-medium text-suave`}>
+          <div className={`${grade} pb-1 text-xs font-medium text-suave`}>
             <span>Parcela</span>
             <span>Vencimento</span>
             <span className="text-right">Valor</span>
-            <span />
+            {daVenda && <span className="text-right">Pago</span>}
+            {comLixeira && <span />}
           </div>
           {lista.map((parcela, indice) => (
-            <div key={indice} className={`${LINHA} py-1 tabular-nums`}>
-              <span>{parcela.rotulo}</span>
-              <span>{dataBR(parcela.vencimento)}</span>
-              <span className="text-right">{moeda.format(parcela.valor)}</span>
-              <span />
+            <div key={indice}>
+              <div className={`${grade} py-1 tabular-nums`}>
+                {daVenda ? daVenda.nome(parcela, indice + 1) : <span>{parcela.rotulo}</span>}
+                {daVenda && editar ? (
+                  <input type="date" value={parcela.vencimento} aria-label={`Vencimento da ${parcela.rotulo.toLowerCase()}`} onChange={(e) => e.target.value && mudarVencimento(indice, e.target.value)} className={campoDaData} />
+                ) : (
+                  <span>{dataBR(parcela.vencimento)}</span>
+                )}
+                <span className="text-right">{moeda.format(parcela.valor)}</span>
+                {daVenda ? daVenda.pago(parcela, indice + 1, lista.length) : <span />}
+              </div>
+              {daVenda?.embaixo?.(parcela, indice + 1)}
             </div>
           ))}
           {manuais?.map((linha, indice) => {
             const rotulo = linha.entrada ? "Entrada" : `Parcela ${(numeroDaParcela += 1)}`;
             return (
-              <div key={indice} className={`${LINHA} py-1`}>
-                <span>{rotulo}</span>
-                <input type="date" value={linha.vencimento} disabled={!editar} aria-label={`Vencimento da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { vencimento: e.target.value })} className={`${campo} py-1.5 tabular-nums`} />
+              <div key={indice}>
+              <div className={`${grade} py-1`}>
+                {daVenda ? daVenda.nome({ rotulo }, indice + 1) : <span>{rotulo}</span>}
+                <input type="date" value={linha.vencimento} disabled={!editar} aria-label={`Vencimento da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { vencimento: e.target.value })} className={campoDaData} />
                 <input inputMode="decimal" value={linha.valor} disabled={!editar} placeholder="0,00" aria-label={`Valor da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { valor: soDecimal(e.target.value) })} className={`${campo} py-1.5 text-right tabular-nums`} />
+                {daVenda?.pago({ rotulo, vencimento: linha.vencimento, valor: doTexto(linha.valor) ?? 0 }, indice + 1, manuais.length)}
                 {editar ? (
                   <button type="button" onClick={() => aoMudar("parcelasManuais", manuais.filter((_, i) => i !== indice))} aria-label={`Remover a ${rotulo.toLowerCase()}`} title="Remover" className="rounded p-1 text-suave hover:bg-rose-50 hover:text-rose-600">
                     <Trash2 className="h-4 w-4" />
                   </button>
                 ) : (
-                  <span />
+                  comLixeira && <span />
                 )}
+              </div>
+              {daVenda?.embaixo?.({ rotulo }, indice + 1)}
               </div>
             );
           })}
@@ -250,7 +287,7 @@ export default function CartaoPagamento({
               )}
             </div>
           )}
-          {manuais && (
+          {comSoma && (
             <div className={`${LINHA} mt-1 border-t border-borda pt-2 font-semibold tabular-nums`}>
               <span>Soma</span>
               <span className={`text-xs font-medium ${diferenca === 0 && manuais.length ? "text-emerald-700" : "text-rose-600"}`}>
@@ -261,29 +298,6 @@ export default function CartaoPagamento({
             </div>
           )}
           {erros.parcelasManuais && <span className="mt-1 block text-xs text-rose-600">{erros.parcelasManuais}</span>}
-        </div>
-      )}
-
-      {/* A chave "Pago" (pedido do dono em 24/12/2026), so na venda: `pago` = { ligado, aoMudar, editar }. Ligada, o
-          Salvar (ou o Confirmar venda) passa o pedido para "Em andamento" no Bling, o Rise mostra "Pago" e as contas a
-          receber da venda sao recebidas; desligada, tudo volta. A chave "Lancar contas a receber" saiu em 25/12/2026:
-          toda venda ja vira conta sozinha. */}
-      {pago && (
-        <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-borda pt-3 text-sm">
-            <span className="flex items-center gap-2" title={pago.editar ? "Ligada, a venda aparece como Paga, o pedido vai para “Em andamento” no Bling e as contas a receber em aberto são recebidas com a data de hoje; vale no Salvar. Recebeu só a entrada? Deixe desligada" : undefined}>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(pago.ligado)}
-                aria-label="Pago"
-                disabled={!pago.editar}
-                onClick={() => pago.aoMudar(!pago.ligado)}
-                className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${pago.ligado ? "bg-emerald-600" : "bg-slate-300"}`}
-              >
-                <span className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${pago.ligado ? "translate-x-5" : ""}`} />
-              </button>
-              <span className={pago.ligado ? "font-medium text-emerald-700" : ""}>Pago</span>
-            </span>
         </div>
       )}
 

@@ -9,11 +9,9 @@ import { useState } from "react";
  */
 export default function AbasDoFimDaVenda({ observacoes, anexos, quantosAnexos = 0, garantia }) {
   const [aba, setAba] = useState("observacoes");
-  // `anexos` pode ser uma funcao que recebe o "contar": a lista avisa quantos sao a cada anexo posto ou excluido.
-  const [quantos, setQuantos] = useState(quantosAnexos);
   const abas = [
     { id: "observacoes", rotulo: "Observações internas", conteudo: observacoes },
-    { id: "anexos", rotulo: `Anexos (${quantos})`, conteudo: typeof anexos === "function" ? anexos(setQuantos) : anexos },
+    { id: "anexos", rotulo: `Anexos (${quantosAnexos})`, conteudo: anexos },
     { id: "garantia", rotulo: "Garantia", conteudo: garantia },
   ];
   return (

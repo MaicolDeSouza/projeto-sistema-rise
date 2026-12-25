@@ -38,27 +38,32 @@ function useEsc(aoFechar) {
 
 /**
  * "Sair sem salvar?" (o pop-up padrao do Rise, pedido do dono em 24/12/2026 para a venda nova): so aparece com algo
- * digitado. Continuar editando tem o foco; Esc e clicar fora tambem continuam. Sair apaga o que foi digitado.
+ * digitado. Continuar editando tem o foco; Esc e clicar fora tambem continuam. Sair apaga o que foi digitado. Desde 25/12/2026
+ * (pedido do dono: "se clicado para voltar e perceber que mudou algo pedir se quer salvar") o Salvar esta aqui tambem: e o
+ * mesmo do topo (na venda nova, o Confirmar), apagado com o motivo quando ele nao pode.
  */
-export function JanelaSairSemSalvar({ edicao = false, saindo = false, aoContinuar, aoSair }) {
+export function JanelaSairSemSalvar({ edicao = false, saindo = false, motivoDeNaoSalvar = null, aoSalvar, aoContinuar, aoSair }) {
   useEsc(saindo ? nada : aoContinuar);
   return (
     <div className={FUNDO} {...propsDoFundo(saindo ? nada : aoContinuar)}>
-      <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-sair-sem-salvar" aria-describedby="texto-sair-sem-salvar" className={`${JANELA} max-w-md`}>
+      <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-sair-sem-salvar" aria-describedby="texto-sair-sem-salvar" className={`${JANELA} max-w-lg`}>
         <div className="px-5 pt-4 pb-1">
           <h2 id="titulo-sair-sem-salvar" className="text-base font-semibold">
-            Sair sem salvar?
+            {edicao ? "Salvar as mudanças?" : "Sair sem confirmar a venda?"}
           </h2>
           <p id="texto-sair-sem-salvar" className="mt-1.5 text-sm text-suave">
-            {edicao ? "O que foi mudado nesta tela se perde; a venda e o Bling ficam como estão." : "Esta venda ainda não foi confirmada: o que foi digitado e anexado se perde."}
+            {edicao ? "Há mudanças nesta venda que ainda não foram salvas. Saindo sem salvar, elas se perdem." : "Esta venda ainda não foi confirmada: o que foi digitado e anexado se perde."}
           </p>
         </div>
-        <div className="flex items-center justify-end gap-2 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3">
           <button type="button" autoFocus onClick={aoContinuar} disabled={saindo} className="rounded-md border border-borda px-3.5 py-2 text-sm font-medium transition-colors hover:bg-fundo disabled:opacity-50">
             Continuar editando
           </button>
           <button type="button" onClick={aoSair} disabled={saindo} className="rounded-md bg-red-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-red-700 disabled:opacity-50">
             {saindo ? "Saindo…" : "Sair sem salvar"}
+          </button>
+          <button type="button" onClick={aoSalvar} disabled={saindo || Boolean(motivoDeNaoSalvar)} title={motivoDeNaoSalvar ?? undefined} className="rounded-md bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50">
+            {edicao ? "Salvar" : "Confirmar venda"}
           </button>
         </div>
       </div>

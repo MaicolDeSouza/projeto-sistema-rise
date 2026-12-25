@@ -2,11 +2,11 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, ExternalLink, Loader2, MessageCircle, Printer, ShoppingCart, X } from "lucide-react";
+import { AlertTriangle, ExternalLink, Loader2, MessageCircle, Printer, ShoppingCart, X } from "lucide-react";
 
 import { imprimirEtiquetaAcao as imprimirDoEnvioAcao, marcarWhatsappAcao, reenviarEmailAcao } from "@/app/envios/acoes";
 import { pacoteSugeridoAcao } from "@/app/frete/acoes";
-import { salvarCustoDoFreteManualAcao, salvarRascunhoDoEnvioAcao } from "@/app/pedidos/acoes";
+import { salvarRascunhoDoEnvioAcao } from "@/app/pedidos/acoes";
 import { imprimirEtiquetaAcao as imprimirDaConferenciaAcao } from "@/app/pedidos/conferencia/acoes";
 import JanelaDeCancelamento from "@/components/frete/JanelaDeCancelamento";
 import JanelaDeCompra from "@/components/frete/JanelaDeCompra";
@@ -17,6 +17,7 @@ import { etiquetaDoRise, PASSOS_DO_ENVIO, retratoDoEnvio } from "@/lib/pedidos/r
 import EtiquetaDoEnviali from "./EtiquetaDoEnviali";
 import { dataCompleta, linkDoRastreio, moeda } from "./formato";
 import PassosEmLinha from "./PassosEmLinha";
+import { useCampoDaVenda } from "./VendaAberta";
 
 export const BOTAO_DO_CARTAO = "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-[background-color,scale] duration-150 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100";
 export const PRINCIPAL = `${BOTAO_DO_CARTAO} bg-acento text-white hover:bg-acento/90`;
@@ -39,28 +40,20 @@ function Item({ rotulo, children }) {
   );
 }
 
-/** O custo do frete da venda despachada por fora do Rise (pedido do Bling sem etiqueta): digitado, salva ao sair do campo. */
+/** O custo do frete da venda despachada por fora do Rise (pedido do Bling sem etiqueta): entra no lucro e vai no Salvar da venda. */
 function CampoDoFreteManual({ pedido, podeEditar }) {
-  const [texto, setTexto] = useState(paraTexto(pedido.custoDoFreteManual));
-  const [salvo, setSalvo] = useState(paraTexto(pedido.custoDoFreteManual));
+  const [valor, mudar] = useCampoDaVenda("custoDoFrete", pedido.custoDoFreteManual ?? null);
+  const [texto, setTexto] = useState(paraTexto(valor));
   const [erro, setErro] = useState(null);
-  const [ok, setOk] = useState(false);
-  const [salvando, iniciar] = useTransition();
 
-  function salvar() {
-    if (texto.trim() === salvo.trim()) return;
-    const limpo = texto.trim().replace(/[.]/g, "").replace(",", ".");
-    const valor = limpo === "" ? null : Number(limpo);
-    if (valor !== null && !Number.isFinite(valor)) return setErro("Use só números, como 18,90.");
-    iniciar(async () => {
-      const resultado = await salvarCustoDoFreteManualAcao(pedido.id, valor);
-      if (resultado?.ok) {
-        setSalvo(texto);
-        setErro(null);
-        setOk(true);
-        setTimeout(() => setOk(false), 1800);
-      } else setErro(resultado?.erro ?? "Não foi possível salvar.");
-    });
+  function digitar(digitado) {
+    const novo = digitado.replace(/[^0-9.,]/g, "");
+    const limpo = novo.replace(/[.]/g, "").replace(",", ".");
+    const numero = limpo === "" ? null : Number(limpo);
+    const falha = numero !== null && !Number.isFinite(numero) ? "Custo do frete: use só números, como 18,90." : null;
+    setTexto(novo);
+    setErro(falha);
+    mudar(falha ? null : numero, falha);
   }
 
   return (
@@ -72,18 +65,12 @@ function CampoDoFreteManual({ pedido, podeEditar }) {
           inputMode="decimal"
           value={texto}
           aria-label="Custo do frete pago pela loja"
-          disabled={!podeEditar || salvando}
-          title={podeEditar ? "O que a loja pagou pelo frete; salva ao sair do campo e entra no lucro" : "Sem permissão para digitar o custo do frete"}
-          onChange={(e) => {
-            setErro(null);
-            setTexto(e.target.value.replace(/[^0-9.,]/g, ""));
-          }}
-          onBlur={salvar}
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          disabled={!podeEditar}
+          title={podeEditar ? "O que a loja pagou pelo frete: entra no lucro ao salvar a venda" : "Sem permissão para digitar o custo do frete"}
+          onChange={(evento) => digitar(evento.target.value)}
           placeholder="0,00"
-          className="w-full rounded-md border border-borda bg-superficie py-1 pr-7 pl-8 text-right text-sm tabular-nums outline-none focus:border-acento disabled:bg-fundo disabled:text-suave"
+          className="w-full rounded-md border border-borda bg-superficie py-1 pr-2.5 pl-8 text-right text-sm tabular-nums outline-none focus:border-acento disabled:bg-fundo disabled:text-suave"
         />
-        {ok && <Check size={15} aria-label="Salvo" className="absolute top-1/2 right-2 -translate-y-1/2 text-emerald-600" />}
       </span>
       {erro && (
         <span role="alert" className="text-xs text-red-600">

@@ -18,7 +18,7 @@ import { NOME_GERADO_DO_ARQUIVO, TIPO_DO_ARQUIVO, prepararArquivo } from "@/lib/
 export const RAIZ_DOS_ANEXOS = path.join(process.cwd(), "dados", "vendas-anexos");
 export const GRUPOS_DE_ANEXO = ["OC", "COMPROVANTE", "DIVERSOS"];
 const POR_VEZ = 10;
-const CAMPOS = { id: true, grupo: true, nomeOriginal: true, tamanho: true, criadoEm: true };
+const CAMPOS = { id: true, grupo: true, parcela: true, nomeOriginal: true, tamanho: true, criadoEm: true };
 
 function caminho(nome) {
   if (!NOME_GERADO_DO_ARQUIVO.test(nome ?? "")) throw new Error("Caminho de anexo inválido.");
@@ -40,10 +40,12 @@ async function donoDoAnexo({ rascunho = null, pedido = null }) {
 }
 
 /** Grava os arquivos e as linhas. Um arquivo recusado nao grava nenhum (a mensagem diz qual). */
-export async function anexarNaVenda(dono, arquivos, { grupo = "DIVERSOS", quem = null } = {}) {
+export async function anexarNaVenda(dono, arquivos, { grupo = "DIVERSOS", parcela = null, quem = null } = {}) {
   const onde = await donoDoAnexo(dono);
   if (!onde) return { ok: false, erro: "Venda não encontrada." };
   const doGrupo = GRUPOS_DE_ANEXO.includes(grupo) ? grupo : "DIVERSOS";
+  // O clipe da parcela (25/12/2026): e um comprovante como os outros, que sabe de qual parcela e.
+  const daParcela = doGrupo === "COMPROVANTE" && Number.isInteger(Number(parcela)) && Number(parcela) > 0 ? Number(parcela) : null;
   const lista = (arquivos ?? []).filter((a) => a && typeof a.arrayBuffer === "function" && a.size);
   if (!lista.length) return { ok: false, erro: "Nenhum arquivo enviado." };
   if (lista.length > POR_VEZ) return { ok: false, erro: `No máximo ${POR_VEZ} arquivos por vez.` };
@@ -55,7 +57,7 @@ export async function anexarNaVenda(dono, arquivos, { grupo = "DIVERSOS", quem =
   }
   await mkdir(RAIZ_DOS_ANEXOS, { recursive: true });
   for (const item of preparados) await writeFile(caminho(item.nome), item.bytes);
-  await prisma.anexoDaVenda.createMany({ data: preparados.map((item) => ({ ...onde, grupo: doGrupo, arquivo: item.nome, nomeOriginal: item.nomeOriginal, tamanho: item.tamanho, criadoPor: quem })) });
+  await prisma.anexoDaVenda.createMany({ data: preparados.map((item) => ({ ...onde, grupo: doGrupo, parcela: daParcela, arquivo: item.nome, nomeOriginal: item.nomeOriginal, tamanho: item.tamanho, criadoPor: quem })) });
   return { ok: true, anexos: await anexosDoDono(onde) };
 }
 

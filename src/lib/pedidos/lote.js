@@ -1,8 +1,9 @@
-import { comoVaiSugerido } from "@/lib/conferencia/passos";
+import { comoVaiSugerido, ETIQUETA_SEM_NF } from "@/lib/conferencia/passos";
 import { NF_AUTORIZADA } from "@/lib/conferencia/notaComum";
 import { prisma } from "@/lib/db";
 import { lerEnviosDosPedidos } from "@/lib/frete/envios";
 import { config, notaLiberada } from "@/lib/integracoes/config";
+import { SEM_NF, vendaSemNf } from "@/lib/pedidos/extras";
 import { ONDE_SO_SERVICO } from "@/lib/pedidos/status";
 
 /**
@@ -24,6 +25,7 @@ export function motivoForaDasNotas(venda) {
   if (venda.status === "CANCELADO") return "Venda cancelada.";
   if (notaAutorizada(venda.nf)) return `Já tem a nota fiscal${venda.nf?.numero ? ` ${venda.nf.numero}` : ""}.`;
   if (venda.origem === "MERCADO_LIVRE") return "Venda do Mercado Livre: a nota sai pela conferência, no emissor do ML.";
+  if (vendaSemNf(venda)) return SEM_NF;
   if (venda.origem !== "BLING") return `Venda da ${NOME[venda.origem] ?? "loja"}: a nota é emitida lá.`;
   if (venda.conferencia?.situacao !== "CONCLUIDA") return "Venda não conferida: passe pelo Conferir vendas antes.";
   if (!venda.conferencia.embalagemId) return "Sem embalagem: escolha a embalagem na conferência.";
@@ -42,6 +44,7 @@ export function motivoForaDasEtiquetas(venda, envio = null) {
   if (comoVai === "RETIRADA") return "Cliente retira: não tem etiqueta.";
   if (comoVai === "MOTOBOY") return "Vai por motoboy: não tem etiqueta.";
   if (!venda.conferencia.embalagemId) return "Sem embalagem (caixa): escolha na conferência.";
+  if (vendaSemNf(venda) && !notaAutorizada(venda.nf)) return ETIQUETA_SEM_NF;
   if (!notaAutorizada(venda.nf)) return "Sem nota fiscal autorizada: emita a nota antes.";
   return null;
 }
@@ -59,6 +62,7 @@ async function lerVendas(ids, db) {
         status: true,
         total: true,
         nf: true,
+        extrasDoRise: true,
         envio: true,
         nomeDoComprador: true,
         cliente: { select: { nome: true } },

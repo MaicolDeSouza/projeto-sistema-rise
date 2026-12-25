@@ -6,15 +6,17 @@ import { Download, FileText, Loader2, Mail, Printer } from "lucide-react";
 
 import { emitirNotaAcao, reenviarEmailDaNotaAcao } from "@/app/pedidos/conferencia/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
+import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
 import { avisoDoEmail } from "@/lib/conferencia/telaDosPassos";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 import { listaDeEmails } from "@/lib/pedidos/extras";
 
-import { Salvo, Travado, useGravarExtras } from "./ExtrasDaVenda";
+import { Travado } from "./ExtrasDaVenda";
 import { dataCompleta, NOME_DO_CANAL } from "./formato";
 import { JanelaCancelarNota } from "./JanelasDaLinha";
 import PassosEmLinha from "./PassosEmLinha";
 import { PERIGOSO, PRINCIPAL, SECUNDARIO } from "./StatusDoEnvio";
+import { useCampoDaVenda, useVendaAberta } from "./VendaAberta";
 
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2.5 py-1.5 text-sm outline-none transition-colors focus:border-acento disabled:bg-fundo disabled:text-suave";
 const ROTULO = "mb-1 block text-xs font-medium text-suave";
@@ -23,47 +25,58 @@ const estadoDaNota = (nf) => {
   if (!nf) return "sem";
   if (/cancel/.test(status)) return "cancelada";
   if (/reje|rejected|deneg/.test(status)) return "rejeitada";
-  if (status === "authorized" || status === "autorizada") return "autorizada";
+  // O Bling chama a autorizada de "emitida_danfe" depois que o DANFE sai (25/12/2026: ela aparecia so como Emitida).
+  if (NOTA_AUTORIZADA.has(status)) return "autorizada";
   return "emitida";
 };
 const temArquivo = (nf, tipo) => (tipo === "pdf" ? Boolean(nf?.urlPdf) : Boolean(nf?.urlXml) || /^https?:\/\//i.test(String(nf?.xml ?? "")));
 
 /** Os e-mails que recebem o XML e o DANFE: pre-preenchidos pelo cadastro, o digitado vale so para esta venda. */
-function EmailsDaNota({ pedido, podeEditar, aoMudarPendente }) {
-  const inicial = pedido.emailsDaNota?.texto ?? "";
-  const [texto, setTexto] = useState(inicial);
-  const gravacao = useGravarExtras(pedido.id);
-  const mudou = texto.trim() !== inicial;
+function EmailsDaNota({ pedido, podeEditar }) {
+  const [texto, mudar, mudou] = useCampoDaVenda("emailsNf", pedido.emailsDaNota?.texto ?? "");
   const invalido = listaDeEmails(texto).invalidos[0] ?? null;
   return (
     <div className="min-w-0 flex-1">
       <label htmlFor="emails-da-nota" className={ROTULO}>
         E-mails para receber o XML e o DANFE
       </label>
-      <div className="flex flex-wrap items-center gap-2">
-        <input
-          id="emails-da-nota"
-          value={texto}
-          maxLength={600}
-          disabled={!podeEditar}
-          title={podeEditar ? "Vários e-mails separados por ponto e vírgula. O digitado aqui vale só para esta venda." : "Sem permissão para editar a venda"}
-          onChange={(evento) => {
-            setTexto(evento.target.value);
-            aoMudarPendente(evento.target.value.trim() !== inicial);
-          }}
-          placeholder="financeiro@cliente.com.br; compras@cliente.com.br"
-          aria-invalid={Boolean(invalido)}
-          className={`${CAMPO} min-w-56 flex-1 ${invalido ? "border-red-400" : ""}`}
-        />
-        {mudou && (
-          <button type="button" onClick={() => gravacao.gravar({ emailsNf: texto }, () => aoMudarPendente(false))} disabled={gravacao.ocupado || Boolean(invalido)} title={invalido ? `E-mail inválido: ${invalido}` : undefined} className={SECUNDARIO}>
-            {gravacao.ocupado ? "Salvando…" : "Salvar"}
-          </button>
-        )}
-        {!mudou && <Salvo gravacao={gravacao} texto="E-mails salvos" />}
-      </div>
-      {!mudou && !pedido.emailsDaNota?.digitado && inicial && <p className="mt-1 text-xs text-suave">Do cadastro do cliente.</p>}
+      <input
+        id="emails-da-nota"
+        value={texto}
+        maxLength={600}
+        disabled={!podeEditar}
+        title={podeEditar ? "Vários e-mails separados por ponto e vírgula. O digitado aqui vale só para esta venda." : "Sem permissão para editar a venda"}
+        onChange={(evento) => {
+          const errado = listaDeEmails(evento.target.value).invalidos[0];
+          mudar(evento.target.value, errado ? `E-mail inválido para a nota: ${errado}` : null);
+        }}
+        placeholder="financeiro@cliente.com.br; compras@cliente.com.br"
+        aria-invalid={Boolean(invalido)}
+        className={`${CAMPO} ${invalido ? "border-red-400" : ""}`}
+      />
+      {invalido && <p className="mt-1 text-xs text-red-600">E-mail inválido: {invalido}</p>}
+      {!mudou && !pedido.emailsDaNota?.digitado && texto && <p className="mt-1 text-xs text-suave">Do cadastro do cliente.</p>}
     </div>
+  );
+}
+
+/** A chave "Sem NF" (pedido do dono em 25/12/2026): a venda sai sem nota e o imposto nao entra no lucro. */
+function ChaveSemNf({ ligado, motivo = null, aoMudar }) {
+  return (
+    <label className={`inline-flex items-center gap-2 text-sm ${motivo ? "cursor-not-allowed text-suave" : "cursor-pointer"}`} title={motivo ?? "Venda sem nota fiscal: o imposto sai da conta do lucro"}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={ligado}
+        aria-label="Venda sem nota fiscal"
+        disabled={Boolean(motivo)}
+        onClick={() => aoMudar(!ligado)}
+        className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${ligado ? "bg-emerald-600" : "bg-slate-300"}`}
+      >
+        <span className={`absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform duration-150 ${ligado ? "translate-x-5" : ""}`} />
+      </button>
+      Sem NF
+    </label>
   );
 }
 
@@ -76,14 +89,15 @@ function EmailsDaNota({ pedido, podeEditar, aoMudarPendente }) {
  *
  * A emissao e o e-mail usam as acoes da conferencia de vendas (mesmas travas e regras): a venda precisa estar conferida.
  * A API do Bling nao cancela nota (so o painel, com o motivo): o "Cancelar NF" leva a nota no painel do Bling.
- * `pedido` nulo = a venda nova, que ainda nao existe.
+ * `pedido` nulo = a venda nova, que ainda nao existe: a chave "Sem NF" dela e do formulario (`semNfDaVendaNova`).
  */
-export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = {}, travaDosCampos = null, className = "" }) {
+export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = {}, travaDosCampos = null, semNfDaVendaNova = null, className = "" }) {
   const router = useRouter();
   const [janela, setJanela] = useState(null); // emitir | email | cancelar
   const [erro, setErro] = useState(null);
   const [aviso, setAviso] = useState(null);
-  const [emailPendente, setEmailPendente] = useState(false);
+  const emailPendente = Boolean(useVendaAberta()?.pendentes.emailsNf);
+  const [semNfDaVenda, mudarSemNf] = useCampoDaVenda("semNf", Boolean(pedido?.semNf));
   const [ocupado, iniciar] = useTransition();
 
   const nf = pedido?.nf ?? null;
@@ -106,7 +120,14 @@ export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = 
   const canal = pedido?.origem;
   const conferida = conferencia?.situacao === "CONCLUIDA" && Boolean(conferencia?.id);
   const podeEmitirDeNovo = estado === "sem" || estado === "cancelada" || estado === "rejeitada";
-  const motivoDeNaoEmitir = !pedido
+  const semNf = semNfDaVendaNova
+    ? { ligado: semNfDaVendaNova.ligado, motivo: semNfDaVendaNova.bloqueado ? "Só para leitura" : null, aoMudar: semNfDaVendaNova.aoMudar }
+    : canal === "BLING" && podeEmitirDeNovo
+      ? { ligado: semNfDaVenda, motivo: pode.editar ? null : "Sem permissão para editar a venda", aoMudar: mudarSemNf }
+      : null;
+  const motivoDeNaoEmitir = semNf?.ligado
+    ? "Venda marcada como Sem NF"
+    : !pedido
     ? "Disponível depois de confirmar a venda"
     : !pode.emitirNF
       ? "Sem permissão para emitir nota fiscal"
@@ -161,7 +182,7 @@ export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = 
       {campos}
       <div className={`flex flex-wrap items-end gap-3 ${campos ? "mt-3" : ""}`}>
         {pedido && pedido.emailsDaNota ? (
-          <EmailsDaNota key={pedido.emailsDaNota.texto} pedido={pedido} podeEditar={Boolean(pode.editar)} aoMudarPendente={setEmailPendente} />
+          <EmailsDaNota pedido={pedido} podeEditar={Boolean(pode.editar)} />
         ) : (
           <div className="min-w-0 flex-1">
             <span className={ROTULO}>E-mails para receber o XML e o DANFE</span>
@@ -223,6 +244,7 @@ export default function CartaoNotaFiscal({ pedido = null, campos = null, pode = 
                 </a>
               );
             })}
+          {semNf && <ChaveSemNf {...semNf} />}
           {podeEmitirDeNovo && (
             <button type="button" onClick={() => setJanela("emitir")} disabled={Boolean(motivoDeNaoEmitir) || ocupado} title={motivoDeNaoEmitir ?? "Emite a nota fiscal desta venda; pergunta antes"} className={PRINCIPAL}>
               {ocupado ? <Loader2 size={14} className="animate-spin" aria-hidden="true" /> : <FileText size={15} aria-hidden="true" />}
