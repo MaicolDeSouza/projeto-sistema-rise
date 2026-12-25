@@ -26,6 +26,12 @@ export const CONTA_DO_MERCADO_PAGO = "mercado-pago";
 
 export const numeroDaConta = (numero, tipo = "RECEBER") => `${tipo === "PAGAR" ? "CP" : "CR"}-${String(numero).padStart(4, "0")}`;
 
+/** O numero escrito por uma pessoa ("CR-0012", "cr 12", "12"); null quando nao e um numero de conta (um id, por exemplo). */
+export function numeroDigitado(texto) {
+  const [, numero] = /^(?:cr)?[\s-]*(\d{1,9})$/i.exec(String(texto ?? "").trim()) ?? [];
+  return Number(numero) || null;
+}
+
 const faltaEmCentavos = (conta) => Math.max(0, centavos(conta.valor) - centavos(conta.valorBaixado));
 
 export const falta = (conta) => faltaEmCentavos(conta) / 100;

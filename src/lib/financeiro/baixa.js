@@ -17,7 +17,7 @@ async function refazerASoma(tx, conta) {
 }
 
 /** O que ja se sabe estar errado antes de travar conta nenhuma. */
-async function erroDosDados({ contaBancariaId, forma, observacao }) {
+export async function erroDosDados({ contaBancariaId, forma, observacao }) {
   const [longo] = Object.values(errosDeTamanho({ forma, observacao }));
   if (longo || !contaBancariaId) return longo ?? null;
   const conta = await prisma.contaBancaria.findUnique({ where: { id: contaBancariaId }, select: { nome: true, ativa: true } });
@@ -62,7 +62,7 @@ export async function receberConta(contaId, dados, quem, { hoje = hojeEmSaoPaulo
   return erro ? recusa(erro) : baixar(contaId, { ...dados, valor: dados.valor ?? null }, quem, hoje);
 }
 
-const MAXIMO_DO_LOTE = 200;
+export const MAXIMO_DO_LOTE = 200;
 
 /**
  * Recebe o que falta de cada conta, com a mesma data, forma e conta bancaria. Uma transacao por conta: a que falha nao desfaz
@@ -95,6 +95,13 @@ export async function receberContas(ids, { data, forma, contaBancariaId, observa
   return { ok: true, recebidas, recusadas, total };
 }
 
+/** Por que o recebimento nao pode ser desfeito; null = pode. */
+export function erroDoDesfazer(conta, baixa) {
+  if (baixa.desfeitaEm) return "Este recebimento já foi desfeito.";
+  if (baixa.automatica) return "Baixa automática do Mercado Pago não se desfaz à mão.";
+  return conta.status === "CANCELADA" ? "A conta está cancelada." : null;
+}
+
 export async function desfazerBaixa(baixaId, quem) {
   const naoAchada = recusa("Recebimento não encontrado.");
   const { contaId } = (await prisma.baixaDeConta.findUnique({ where: { id: baixaId }, select: { contaId: true } })) ?? {};
@@ -103,9 +110,8 @@ export async function desfazerBaixa(baixaId, quem) {
     // Relida depois da trava: dois cliques em Desfazer.
     const baixa = await tx.baixaDeConta.findUnique({ where: { id: baixaId } });
     if (!baixa) return naoAchada;
-    if (baixa.desfeitaEm) return recusa("Este recebimento já foi desfeito.");
-    if (baixa.automatica) return recusa("Baixa automática do Mercado Pago não se desfaz à mão.");
-    if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
+    const erro = erroDoDesfazer(conta, baixa);
+    if (erro) return recusa(erro);
     await tx.baixaDeConta.update({ where: { id: baixaId }, data: { desfeitaEm: new Date(), desfeitaPor: quem } });
     return { ok: true, conta: await refazerASoma(tx, conta) };
   });

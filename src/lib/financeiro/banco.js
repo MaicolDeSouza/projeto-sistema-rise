@@ -234,7 +234,50 @@ export async function criarContasManuais(dados, quem) {
 }
 
 /**
- * Muda so os campos presentes em `dados`; vazio limpa o texto. Valor ou vencimento que muda DE VERDADE numa conta de venda a
+ * O que a edicao mudaria numa conta, ou a recusa; nao grava nada. Separado para a previa do MCP recusar com as mesmas regras
+ * da gravacao. Muda so os campos presentes em `dados`; vazio limpa o texto.
+ */
+export function mudancasDaEdicao(conta, dados) {
+  if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
+  const mudar = {};
+  for (const campo of ["documento", "observacoes", "forma", "descricao"]) {
+    // So o que muda: a tela manda o formulario inteiro, e a forma que veio da venda pode passar do limite de quem digita.
+    if (dados[campo] !== undefined && texto(dados[campo]) !== conta[campo]) mudar[campo] = texto(dados[campo]);
+  }
+  // A releitura da venda reescreveria: a edicao pareceria salva e voltaria atras.
+  if (conta.origem === "VENDA" && ("forma" in mudar || "descricao" in mudar)) return recusa("Forma e descrição desta conta vêm da venda.");
+  const [longo] = Object.values(errosDeTamanho(mudar));
+  if (longo) return recusa(longo);
+
+  if (dados.proximoContato !== undefined) {
+    const dia = diaDe(dados.proximoContato);
+    if (dados.proximoContato && !dia) return recusa(CONTATO_INVALIDO);
+    mudar.proximoContato = colunaDate(dia);
+  }
+  if (dados.valor !== undefined) {
+    const erroNoValor = erroDoValor(dados.valor);
+    if (erroNoValor) return recusa(erroNoValor);
+    if (centavos(dados.valor) !== centavos(conta.valor) && !valorEditavel(contaParaTela(conta))) return recusa("O valor desta conta vem do Mercado Pago.");
+    if (centavos(dados.valor) < centavos(conta.valorBaixado)) return recusa(`O valor não pode ser menor que o já recebido (${emDinheiro(Number(conta.valorBaixado))}).`);
+    mudar.valor = centavos(dados.valor) / 100;
+  }
+  if (dados.vencimento !== undefined) {
+    const dia = diaDe(dados.vencimento);
+    if (!dia) return recusa("Informe um vencimento válido.");
+    mudar.vencimento = colunaDate(dia);
+  }
+
+  const outroValor = mudar.valor !== undefined && centavos(mudar.valor) !== centavos(conta.valor);
+  const outroVencimento = mudar.vencimento !== undefined && diaDe(mudar.vencimento) !== diaDe(conta.vencimento);
+  if (conta.origem === "VENDA" && (outroValor || outroVencimento)) {
+    Object.assign(mudar, { editadaAMao: true, valorDaVenda: null });
+    if (conta.aviso?.tipo === "vendaMudou") mudar.aviso = Prisma.DbNull;
+  }
+  return { ok: true, mudar };
+}
+
+/**
+ * Grava o que `mudancasDaEdicao` decidiu. Valor ou vencimento que muda DE VERDADE numa conta de venda a
  * tira de sincronia com ela: a releitura para de sobrescrever, e a base do "a venda mudou" e refeita na proxima
  * (`valorDaVenda` nulo), senao o "!" acusaria a edicao do proprio dono.
  *
@@ -242,57 +285,30 @@ export async function criarContasManuais(dados, quem) {
  */
 export function editarConta(id, dados) {
   return comContaTravada(id, async (tx, conta) => {
-    if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
-    const mudar = {};
-    for (const campo of ["documento", "observacoes", "forma", "descricao"]) {
-      // So o que muda: a tela manda o formulario inteiro, e a forma que veio da venda pode passar do limite de quem digita.
-      if (dados[campo] !== undefined && texto(dados[campo]) !== conta[campo]) mudar[campo] = texto(dados[campo]);
-    }
-    // A releitura da venda reescreveria: a edicao pareceria salva e voltaria atras.
-    if (conta.origem === "VENDA" && ("forma" in mudar || "descricao" in mudar)) return recusa("Forma e descrição desta conta vêm da venda.");
-    const [longo] = Object.values(errosDeTamanho(mudar));
-    if (longo) return recusa(longo);
-
-    if (dados.proximoContato !== undefined) {
-      const dia = diaDe(dados.proximoContato);
-      if (dados.proximoContato && !dia) return recusa(CONTATO_INVALIDO);
-      mudar.proximoContato = colunaDate(dia);
-    }
-    if (dados.valor !== undefined) {
-      const erroNoValor = erroDoValor(dados.valor);
-      if (erroNoValor) return recusa(erroNoValor);
-      if (centavos(dados.valor) !== centavos(conta.valor) && !valorEditavel(contaParaTela(conta))) return recusa("O valor desta conta vem do Mercado Pago.");
-      if (centavos(dados.valor) < centavos(conta.valorBaixado)) return recusa(`O valor não pode ser menor que o já recebido (${emDinheiro(Number(conta.valorBaixado))}).`);
-      mudar.valor = centavos(dados.valor) / 100;
-    }
-    if (dados.vencimento !== undefined) {
-      const dia = diaDe(dados.vencimento);
-      if (!dia) return recusa("Informe um vencimento válido.");
-      mudar.vencimento = colunaDate(dia);
-    }
-
-    const outroValor = mudar.valor !== undefined && centavos(mudar.valor) !== centavos(conta.valor);
-    const outroVencimento = mudar.vencimento !== undefined && diaDe(mudar.vencimento) !== diaDe(conta.vencimento);
-    if (conta.origem === "VENDA" && (outroValor || outroVencimento)) {
-      Object.assign(mudar, { editadaAMao: true, valorDaVenda: null });
-      if (conta.aviso?.tipo === "vendaMudou") mudar.aviso = Prisma.DbNull;
-    }
-    return { ok: true, conta: await gravarComStatus(tx, conta, mudar) };
+    const edicao = mudancasDaEdicao(conta, dados);
+    return edicao.ok ? { ok: true, conta: await gravarComStatus(tx, conta, edicao.mudar) } : edicao;
   });
 }
 
 const MOTIVO_MINIMO = 3;
 const MOTIVO_MAXIMO = 300;
 
+/** Por que a conta nao pode ser cancelada (`vivas` = recebimentos nao desfeitos); null = pode. */
+export function erroDoCancelamento(conta, vivas, motivo) {
+  if (conta.status === "CANCELADA") return "A conta já está cancelada.";
+  if (vivas > 0) return "Desfaça os recebimentos antes de cancelar.";
+  const porque = texto(motivo) ?? "";
+  if (porque.length < MOTIVO_MINIMO) return "Diga o motivo do cancelamento.";
+  return porque.length > MOTIVO_MAXIMO ? `O motivo tem no máximo ${MOTIVO_MAXIMO} caracteres.` : null;
+}
+
 /** `canceladaAMao` impede a conta de venda de renascer na releitura. Quem cancelou fica no registro de atividades. */
 export function cancelarConta(id, motivo) {
   return comContaTravada(id, async (tx, conta) => {
-    if (conta.status === "CANCELADA") return recusa("A conta já está cancelada.");
     const vivas = await tx.baixaDeConta.count({ where: { contaId: id, desfeitaEm: null } });
-    if (vivas > 0) return recusa("Desfaça os recebimentos antes de cancelar.");
-    const porque = texto(motivo) ?? "";
-    if (porque.length < MOTIVO_MINIMO) return recusa("Diga o motivo do cancelamento.");
-    if (porque.length > MOTIVO_MAXIMO) return recusa(`O motivo tem no máximo ${MOTIVO_MAXIMO} caracteres.`);
+    const erro = erroDoCancelamento(conta, vivas, motivo);
+    if (erro) return recusa(erro);
+    const porque = texto(motivo);
     const cancelada = await tx.contaFinanceira.update({
       where: { id },
       data: { status: "CANCELADA", canceladaAMao: true, motivoDoCancelamento: porque, aviso: Prisma.DbNull },
@@ -304,13 +320,21 @@ export function cancelarConta(id, motivo) {
 
 const MAXIMO_DA_COBRANCA = 1000;
 
-/** Vale em qualquer situacao. O proximo contato da conta passa a ser o desta conversa: sem data, o antigo ja aconteceu. */
-export async function anotarCobranca(contaId, dados, quem) {
+/** O que a anotacao gravaria (`conversa` e o dia do proximo contato), ou a recusa. */
+export function conferirCobranca(dados) {
   const conversa = texto(dados?.texto);
   if (!conversa) return recusa("Escreva o que foi falado.");
   if (conversa.length > MAXIMO_DA_COBRANCA) return recusa(`O texto tem no máximo ${MAXIMO_DA_COBRANCA} caracteres.`);
   const dia = diaDe(dados.proximoContato);
   if (dados.proximoContato && !dia) return recusa(CONTATO_INVALIDO);
+  return { ok: true, conversa, dia };
+}
+
+/** Vale em qualquer situacao. O proximo contato da conta passa a ser o desta conversa: sem data, o antigo ja aconteceu. */
+export async function anotarCobranca(contaId, dados, quem) {
+  const conferida = conferirCobranca(dados);
+  if (!conferida.ok) return conferida;
+  const { conversa, dia } = conferida;
   const proximoContato = colunaDate(dia);
   return comContaTravada(contaId, async (tx) => {
     const cobranca = await tx.cobrancaDeConta.create({ data: { contaId, quem, texto: conversa, proximoContato } });
