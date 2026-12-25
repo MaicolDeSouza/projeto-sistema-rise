@@ -22,6 +22,7 @@ import AbaAnexos from "@/components/pedidos/AbaAnexos";
 import AbasDoFimDaVenda from "@/components/pedidos/AbasDoFimDaVenda";
 import AnexosDaVenda from "@/components/pedidos/AnexosDaVenda";
 import CartaoNotaFiscal from "@/components/pedidos/CartaoNotaFiscal";
+import ContasDaVenda from "@/components/pedidos/ContasDaVenda";
 import { CampoDoVendedor } from "@/components/pedidos/ExtrasDaVenda";
 import StatusDoEnvio from "@/components/pedidos/StatusDoEnvio";
 import CartaoDoCliente from "@/components/pedidos/CartaoDoCliente";
@@ -501,6 +502,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
         </div>
 
         <div role={naVenda ? undefined : "tabpanel"} hidden={aba !== "geral"} className={naVenda ? "space-y-4" : "space-y-4 p-4"}>
+          {/* Os `data-tour` desta tela sao os alvos do passo a passo da nova venda (`src/lib/tour/novaVenda.js`). */}
+          <div data-tour="cliente">
           {!bloqueado && (!cliente || trocandoCliente) ? (
             <BuscaDoCliente aoEscolher={escolherCliente} aoCancelar={cliente ? () => setTrocandoCliente(false) : null} />
           ) : (
@@ -512,9 +515,13 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               semCliente="Venda sem cliente."
             />
           )}
+          </div>
+          <div data-tour="itens">
           <ItensDoRascunho numero={numero} itens={formulario.itens} aoMudar={(itens) => mudar({ itens })} bloqueado={bloqueado} erros={errosDasLinhas} />
+          </div>
           {/* Totais (pedidos do dono em 23 e 24/12/2026): o desconto geral numa linha discreta, em R$ ou %, e a faixa com
               Subtotal (preco cheio), Desconto (itens + geral) e Frete, sempre a vista; o total em destaque a direita. */}
+          <div data-tour="totais">
           <SecaoDoAnuncio titulo="Totais" ajuda="Subtotal: os produtos pelo preço cheio. Desconto: o dos itens mais o geral (o geral em % vale depois dos descontos dos itens e nunca sobre o frete). O frete soma no total só no CIF.">
             <div className="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_auto]">
               <QuadroDosTotais
@@ -536,9 +543,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               </div>
             </div>
           </SecaoDoAnuncio>
+          </div>
         </div>
 
         <div hidden={aba !== "geral"} className={naVenda ? "grid items-start gap-4 lg:grid-cols-2" : "grid gap-4 px-4 pb-4 lg:grid-cols-2"}>
+          <div data-tour="pagamento" className="min-w-0">
           <CartaoPagamento
             formulario={{ ...formulario, condicaoPagamentoId: formulario.condicaoNome }}
             condicoes={[...new Set([...condicoes, formulario.condicaoNome].filter(Boolean))].map((nome) => ({ id: nome, nome }))}
@@ -559,10 +568,11 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                 : "As parcelas abaixo são as que vão para o pedido no Bling. A entrada vence hoje; as demais contam de hoje. Em Personalizado você digita cada parcela."
             }
           />
+          </div>
 
           {/* Um cartao Frete so (desenho aprovado pelo dono em 24/12/2026): em cima o combinado com o cliente; abaixo de
               uma linha, o Status do envio com os botoes da etiqueta. O `id` recebe os links antigos `?aba=envio`. */}
-          <div id="frete" className="min-w-0 scroll-mt-24">
+          <div id="frete" data-tour="frete" className="min-w-0 scroll-mt-24">
           <CartaoFrete
             rodape={
               <StatusDoEnvio
@@ -592,13 +602,20 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           />
           </div>
 
+          {/* As contas a receber da venda (Financeiro, 25/12/2026), na largura toda: so na venda pronta e so com conta. */}
+          {venda?.pedido?.contas?.length > 0 && (
+            <div className="min-w-0 lg:col-span-2">
+              <ContasDaVenda contas={venda.pedido.contas} hoje={venda.hoje} podeAbrir={Boolean(venda.pode?.abrirConta)} />
+            </div>
+          )}
+
           {/* Nota fiscal em cartao proprio (desenho aprovado pelo dono em 24/12/2026): em cima o que vai na nota (a OC e a
               proposta de origem escrevem a sua linha nas observacoes dela) e os e-mails; embaixo o Status da nota. */}
           <CartaoNotaFiscal
             pedido={venda?.pedido ?? null}
             pode={venda?.pode ?? {}}
             campos={
-              <div className="grid gap-3">
+              <div data-tour="nf" className="grid gap-3">
                 <div>
                   <label htmlFor="oc-do-cliente" className={ROTULO}>
                     OC do cliente
@@ -651,7 +668,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
                   <label htmlFor="observacoes-internas-da-venda" className={ROTULO}>
                     Observações internas <span className="font-normal">· não saem na nota; ficam no pedido, só para a loja</span>
                   </label>
-                  <textarea id="observacoes-internas-da-venda" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
+                  <textarea id="observacoes-internas-da-venda" data-tour="internas" rows={3} maxLength={2000} {...campo("observacoesInternas")} className={CAMPO} />
                 </>
               )
             }
@@ -743,6 +760,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           {!bloqueado && (
             <button
               type="button"
+              data-tour="confirmar"
               onClick={gravar}
               disabled={saindo || enviando}
               aria-busy={enviando}
@@ -752,7 +770,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
               {enviando ? (edicao ? "Salvando…" : "Confirmando…") : edicao ? "Salvar" : "Confirmar venda"}
             </button>
           )}
-          <button type="button" onClick={pedirSaida} disabled={saindo || enviando} className="rounded border border-borda px-3 py-1.5 text-sm transition-colors hover:bg-fundo disabled:opacity-50">
+          <button type="button" data-tour="cancelar" onClick={pedirSaida} disabled={saindo || enviando} className="rounded border border-borda px-3 py-1.5 text-sm transition-colors hover:bg-fundo disabled:opacity-50">
             {bloqueado ? "Voltar" : "Cancelar"}
           </button>
           <button type="button" disabled title={DEPOIS_DE_CONFIRMAR} className={BOTAO_DA_BARRA}>

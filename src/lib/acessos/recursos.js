@@ -158,6 +158,10 @@ const LISTA = [
   // Insumos (spec 2026-12-03): ver = a lista; editar = ajustar o estoque do insumo e registrar a troca do ribbon.
   sub("tela.estoque.insumos", "Estoque › Insumos", "tela.estoque"),
   tela("tela.financeiro", "Financeiro", "/financeiro"),
+  // Contas a receber (spec 2026-12-25): ver = a lista e os anexos; editar = criar, mudar, anexar e anotar cobranca;
+  // excluir = cancelar conta. Tudo tambem exige `dado.financeiro`, conferido em codigo.
+  sub("tela.financeiro.receber", "Financeiro › Contas a receber", "tela.financeiro"),
+  acao("acao.financeiro.baixar", "Receber e desfazer recebimento de contas", "tela.financeiro.receber"),
   tela("tela.relatorios", "Relatórios", "/relatorios"),
 
   tela("tela.ferramentas", "Ferramentas", "/ferramentas"),

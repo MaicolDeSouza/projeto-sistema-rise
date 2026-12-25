@@ -49,19 +49,20 @@ export async function acharProdutoPorSku(sku, select = { id: true, sku: true, ti
 
 /**
  * O cliente pelo CPF/CNPJ (com ou sem pontuacao), pelo id ou pelo nome (igual, sem caixa; senao contendo, se for um so).
- * Com `opcional`, devolve null em vez de recusar quando nao acha.
+ * Com `opcional`, devolve null em vez de recusar quando nao acha. Com `soPorNome`, o CPF/CNPJ nao e procurado (login sem o
+ * dado pessoal: achar pelo documento diria de quem ele e).
  */
-export async function acharCliente(referencia, { opcional = false } = {}) {
+export async function acharCliente(referencia, { opcional = false, soPorNome = false } = {}) {
   const texto = String(referencia ?? "").trim();
   if (!texto) throw new ErroDeFerramenta("Informe o cliente (CPF/CNPJ ou nome).");
   const select = { id: true, nome: true, documento: true, tipoPessoa: true, telefone: true, email: true, observacoes: true, blingContatoId: true };
-  const doc = documentoValido(texto);
+  const doc = soPorNome ? null : documentoValido(texto);
   if (doc) {
     const achado = await prisma.cliente.findUnique({ where: { documento: doc.formatado }, select });
     if (achado || opcional) return achado;
     throw new ErroDeFerramenta(`Nenhum cliente com o documento ${doc.formatado}. Cadastre com cadastrarCliente.`);
   }
-  if (/^\d[\d.\-/\s]+$/.test(texto)) throw new ErroDeFerramenta(`CPF/CNPJ inválido: ${texto}.`);
+  if (!soPorNome && /^\d[\d.\-/\s]+$/.test(texto)) throw new ErroDeFerramenta(`CPF/CNPJ inválido: ${texto}.`);
   const porId = /^c[a-z0-9]{20,}$/.test(texto) ? await prisma.cliente.findUnique({ where: { id: texto }, select }) : null;
   if (porId) return porId;
   const iguais = await prisma.cliente.findMany({ where: { nome: { equals: texto, mode: "insensitive" } }, select, take: 3 });
@@ -72,7 +73,9 @@ export async function acharCliente(referencia, { opcional = false } = {}) {
     if (opcional) return null;
     throw new ErroDeFerramenta(`Cliente "${texto}" não encontrado. Procure com listarClientes ou cadastre com cadastrarCliente.`);
   }
-  throw new ErroDeFerramenta(`Mais de um cliente com "${texto}": ${parecidos.map((c) => c.nome).join("; ")}. Informe o CPF/CNPJ.`);
+  // Sem o dado pessoal o CPF/CNPJ nao e aceito: pedi-lo seria um beco sem saida.
+  const comoEscolher = soPorNome ? "Informe o nome completo ou use a tela do Rise." : "Informe o CPF/CNPJ.";
+  throw new ErroDeFerramenta(`Mais de um cliente com "${texto}": ${parecidos.map((c) => c.nome).join("; ")}. ${comoEscolher}`);
 }
 
 /** O cliente para mostrar: sem o documento para quem nao ve dado pessoal. */

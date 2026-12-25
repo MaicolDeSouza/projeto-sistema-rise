@@ -364,7 +364,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
       ajuda="Digite o código ou uma palavra do nome para buscar no Rise. O que não tem cadastro entra com o nome digitado e vai ao Bling como linha solta, sem baixar estoque."
       acao={
         bloqueado ? null : (
-          <button type="button" onClick={adicionar} className="inline-flex items-center gap-1 text-sm font-medium text-acento hover:underline">
+          <button type="button" data-tour="adicionar-item" onClick={adicionar} className="inline-flex items-center gap-1 text-sm font-medium text-acento hover:underline">
             <Plus size={15} aria-hidden="true" /> Adicionar item
           </button>
         )

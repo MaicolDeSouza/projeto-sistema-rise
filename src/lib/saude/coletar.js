@@ -48,6 +48,8 @@ const INTEGRACOES = [
   { servico: "OPENAI", rotulo: "OpenAI", obrigatoria: false },
   // Frete (18/11/2026): opcional ate o dono conectar; o token de 30 dias renova sozinho, mas uma recusa aparece aqui.
   { servico: "MELHOR_ENVIO", rotulo: "Melhor Envio", obrigatoria: false },
+  // Pix e boleto da Loja Integrada (25/12/2026): opcional ate o dono colar a chave.
+  { servico: "PAGALI", rotulo: "Pagali", obrigatoria: false },
 ];
 
 const ROTULO_DO_ESCOPO = { CLIENTES: "Orçamento da IA dos clientes", INTERNO: "Orçamento da IA interna" };

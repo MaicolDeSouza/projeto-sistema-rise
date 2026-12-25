@@ -11,6 +11,8 @@ import Paginacao from "@/components/mercados/Paginacao";
 import AvisoBanco from "@/components/ui/AvisoBanco";
 import EmptyState from "@/components/ui/EmptyState";
 import PageHeader from "@/components/ui/PageHeader";
+import TourGuiado from "@/components/ui/TourGuiado";
+import { PASSOS_DE_VENDAS } from "@/lib/tour/vendas";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import ResumoDosCanais from "@/components/pedidos/ResumoDosCanais";
 import { etapasDasConferidasParadas, etapasSemFalhar } from "@/lib/conferencia/paradas";
@@ -153,11 +155,16 @@ export default async function PedidosDeVendaPage({ searchParams }) {
         acao={
           <span className="inline-flex flex-wrap items-center justify-end gap-2">
             {/* As reclamacoes do Mercado Livre por motivo e efeito na reputacao (20/11/2026). */}
-            <Link href="/pedidos/reclamacoes" className="inline-flex items-center gap-1.5 rounded border border-borda px-3 py-1.5 text-sm text-acento hover:bg-fundo">
+            <TourGuiado passos={PASSOS_DE_VENDAS} rotulo="Passo a passo da tela Vendas" />
+            <Link href="/pedidos/reclamacoes" data-tour="reclamacoes" className="inline-flex items-center gap-1.5 rounded border border-borda px-3 py-1.5 text-sm text-acento hover:bg-fundo">
               <MessageSquareWarning size={14} />
               Reclamações
             </Link>
-            {podeEditarVenda && <BotaoNovaVenda />}
+            {podeEditarVenda && (
+              <span data-tour="nova-venda" className="inline-flex">
+                <BotaoNovaVenda />
+              </span>
+            )}
           </span>
         }
       />

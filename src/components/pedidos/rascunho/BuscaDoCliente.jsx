@@ -106,7 +106,7 @@ export default function BuscaDoCliente({ aoEscolher, aoCancelar = null }) {
             </div>
           )}
         </div>
-          <button type="button" onClick={() => setCadastrando(true)} className="inline-flex items-center gap-1.5 rounded-md border border-borda bg-superficie px-3 py-2 text-sm font-medium transition-colors hover:border-acento hover:text-acento">
+          <button type="button" data-tour="cadastrar-cliente" onClick={() => setCadastrando(true)} className="inline-flex items-center gap-1.5 rounded-md border border-borda bg-superficie px-3 py-2 text-sm font-medium transition-colors hover:border-acento hover:text-acento">
             <UserPlus size={15} aria-hidden="true" /> Cadastrar cliente
           </button>
         </div>

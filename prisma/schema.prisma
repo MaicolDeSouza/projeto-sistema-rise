@@ -76,6 +76,9 @@ enum Servico {
   CERTIFICADO_DIGITAL
   /// Frete pelo Melhor Envio (spec 2026-11-18-modulo-de-frete-design.md): OAuth por aplicativo, token de 30 dias.
   MELHOR_ENVIO
+  /// Pagali (Pix e boleto da Loja Integrada; spec 2026-12-25-contas-a-receber-design.md): a chave e o segredo da API,
+  /// cifrados na Conexao. O Rise so LE (GET); cada leitura e uma linha de LogIntegracao, nunca com a credencial.
+  PAGALI
 }
 
 enum TipoPessoa {
@@ -1597,6 +1600,8 @@ model Cliente {
   contatos        ClienteContato[]
   /// Vagas de licenca de software entregues a este cliente (Ferramentas > Licencas Softwares).
   linhasDeLicenca LinhaDeLicenca[]
+  /// Contas a receber (e, depois, a pagar) deste cliente.
+  contasFinanceiras ContaFinanceira[]
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -3109,6 +3114,8 @@ model PedidoDeVenda {
   /// So no Rise (24/12/2026): { garantia, itens: [{ sku, prontaEntrega, prazoDiasUteis, observacao }] } na ordem dos itens.
   /// Editavel em qualquer canal e depois da nota; nulo = le do registro de trabalho que virou a venda ou da proposta.
   extrasDoRise Json?
+  /// Contas a receber que esta venda gerou, uma por parcela (Financeiro).
+  contasFinanceiras ContaFinanceira[]
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -4630,4 +4637,176 @@ model AliquotaNcm {
   icms         Decimal  @default(0) @db.Decimal(7, 4)
   observacao   String?
   atualizadoEm DateTime @default(now()) @updatedAt
+}
+
+// ---------------------------------------------------------------------------
+// Financeiro: contas a receber (spec 2026-12-25). As tabelas ja nascem servindo ao a pagar (muda o `tipo`) e ao fluxo
+// de caixa. "Atrasada", "vence hoje" e "a vencer" NAO sao gravadas: saem do vencimento contra o dia de Sao Paulo.
+// ---------------------------------------------------------------------------
+
+enum TipoDeConta {
+  RECEBER
+  PAGAR
+}
+
+enum OrigemDaConta {
+  VENDA
+  MANUAL
+}
+
+enum GrupoDaConta {
+  A_PRAZO
+  MERCADO_LIVRE
+  LOJA_INTEGRADA
+  OUTRO
+}
+
+enum StatusDaConta {
+  ABERTA
+  PARCIAL
+  QUITADA
+  CANCELADA
+}
+
+enum TipoDeAnexoDeConta {
+  BOLETO
+  COMPROVANTE
+  OUTRO
+}
+
+/// Uma parcela a receber. O indice unico parcial `ContaFinanceira_venda_parcela` (pedidoId, parcela) das contas de venda
+/// nao canceladas so existe no SQL da migration: tirar o DROP INDEX dele de todo `migrate diff`.
+model ContaFinanceira {
+  id     String        @id @default(cuid())
+  /// Mostrado como "CR-0001".
+  numero Int           @unique @default(autoincrement())
+  tipo   TipoDeConta
+  origem OrigemDaConta
+  grupo  GrupoDaConta
+
+  /// SetNull: a conta (e o dinheiro recebido nela) nunca some junto da venda ou do cliente.
+  pedidoId  String?
+  pedido    PedidoDeVenda? @relation(fields: [pedidoId], references: [id], onDelete: SetNull)
+  parcela   Int            @default(1)
+  parcelas  Int            @default(1)
+  clienteId String?
+  cliente   Cliente?       @relation(fields: [clienteId], references: [id], onDelete: SetNull)
+  /// Copia, para a conta sobreviver ao cliente apagado e para a manual sem cadastro.
+  nomeDaPessoa String
+  descricao    String?
+
+  valor        Decimal @db.Decimal(12, 2)
+  /// Soma das baixas vivas, mantida na mesma transacao delas.
+  valorBaixado Decimal @default(0) @db.Decimal(12, 2)
+  /// O que a venda dizia na ultima vez em que a conta a acompanhou: a base do aviso "a venda mudou". Nulo = a proxima
+  /// sincronizacao refaz a base em silencio (o dono acabou de editar a conta).
+  valorDaVenda Decimal? @db.Decimal(12, 2)
+
+  vencimento         DateTime @db.Date
+  /// O da venda, para mostrar quando o dono mudou o vencimento.
+  vencimentoOriginal DateTime @db.Date
+  forma              String?
+
+  status    StatusDaConta @default(ABERTA)
+  quitadaEm DateTime?
+
+  observacoes String?
+  /// Texto livre: nosso numero do boleto, id do Pix.
+  documento   String?
+
+  /// Cancelada pelo dono: a releitura da venda nao a faz renascer.
+  canceladaAMao        Boolean @default(false)
+  motivoDoCancelamento String?
+  /// O dono mudou valor ou vencimento: a releitura da venda nao sobrescreve.
+  editadaAMao          Boolean @default(false)
+  /// { tipo, texto, em }: o "!" da lista.
+  aviso                Json?
+
+  proximoContato DateTime? @db.Date
+
+  criadoPor    String?
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  baixas    BaixaDeConta[]
+  anexos    AnexoDeConta[]
+  cobrancas CobrancaDeConta[]
+
+  @@index([tipo, status, vencimento])
+  @@index([clienteId])
+  @@index([pedidoId])
+}
+
+/// Baixa desfeita FICA na tabela (rastro), so deixa de somar.
+model BaixaDeConta {
+  id      String          @id @default(cuid())
+  contaId String
+  conta   ContaFinanceira @relation(fields: [contaId], references: [id], onDelete: Cascade)
+
+  valor Decimal  @db.Decimal(12, 2)
+  /// O dia em que o dinheiro entrou.
+  data  DateTime @db.Date
+  forma String?
+
+  /// Restrict: apagar a conta bancaria apagaria onde o dinheiro entrou; para tirar da lista existe o `ativa`.
+  contaBancariaId String?
+  contaBancaria   ContaBancaria? @relation(fields: [contaBancariaId], references: [id], onDelete: Restrict)
+
+  automatica Boolean @default(false)
+  observacao String?
+
+  criadoPor   String?
+  criadoEm    DateTime  @default(now())
+  desfeitaEm  DateTime?
+  desfeitaPor String?
+
+  @@index([contaId])
+  @@index([contaBancariaId])
+}
+
+/// Arquivo em dados/financeiro/<contaId>/.
+model AnexoDeConta {
+  id      String          @id @default(cuid())
+  contaId String
+  conta   ContaFinanceira @relation(fields: [contaId], references: [id], onDelete: Cascade)
+
+  tipo         TipoDeAnexoDeConta
+  arquivo      String
+  nomeOriginal String
+  enviadoPor   String?
+  enviadoEm    DateTime           @default(now())
+
+  @@index([contaId])
+}
+
+model CobrancaDeConta {
+  id      String          @id @default(cuid())
+  contaId String
+  conta   ContaFinanceira @relation(fields: [contaId], references: [id], onDelete: Cascade)
+
+  em             DateTime  @default(now())
+  quem           String?
+  texto          String
+  proximoContato DateTime? @db.Date
+
+  @@index([contaId])
+}
+
+/// Onde o dinheiro entrou (Banrisul, Nubank, Mercado Pago, Caixa); semeadas na migration.
+model ContaBancaria {
+  id    String  @id @default(cuid())
+  nome  String  @unique
+  ativa Boolean @default(true)
+  ordem Int
+
+  baixas BaixaDeConta[]
+}
+
+model ConfigFinanceira {
+  id           String    @id @default("financeiro")
+  /// { "<forma>": dias } do repasse da Loja Integrada.
+  repasseLI    Json      @default("{}")
+  telegramHora Int       @default(8)
+  /// Vendas anteriores do ML e da LI nao geram conta.
+  desde        DateTime? @db.Date
 }

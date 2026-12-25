@@ -2,6 +2,7 @@ import { urlDe } from "@/lib/arquivos";
 import { prisma } from "@/lib/db";
 import { lugaresComPrecoDaPromocao } from "@/lib/promocoes/falha";
 import { DIAS_PARADO } from "@/lib/promocoes/regras";
+import { escaparLike } from "@/lib/texto";
 
 /**
  * A lista da Central de promocoes, aba Produtos (spec 2026-12-04-central-de-promocoes, secao 6). Sem conferencia de
@@ -27,7 +28,6 @@ const ORDEM = {
   ultimaVenda: `c."ultimaVendaEm"`,
 };
 
-const escaparLike = (texto) => String(texto).replace(/[\\%_]/g, (c) => "\\" + c);
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 
 /**

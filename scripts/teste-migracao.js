@@ -63,9 +63,9 @@ conferir("ehBancoLocal: vazio", ehBancoLocal(""), false);
 conferir("ehBancoLocal: lixo", ehBancoLocal("nao e url"), false);
 
 conferir(
-  "sqlLimparConexoes: so ML e Bling",
+  "sqlLimparConexoes: ML, Bling e a chave do Pagali (que move dinheiro)",
   sqlLimparConexoes(),
-  `DELETE FROM "Conexao" WHERE "servico" IN ('MERCADO_LIVRE', 'BLING')`,
+  `DELETE FROM "Conexao" WHERE "servico" IN ('MERCADO_LIVRE', 'BLING', 'PAGALI')`,
 );
 
 // As Conexao do PC que sobrevivem a copia. O "decifrar" aqui e um JSON.parse: a regra nao sabe de cifra.

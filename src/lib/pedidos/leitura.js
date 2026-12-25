@@ -204,7 +204,7 @@ async function lerPedidoLI(li, idExterno) {
 }
 
 /** As listas do Bling que todo pedido usa (formas de pagamento e situacoes de Vendas), lidas uma vez por volta. */
-async function apoioDoBling(bling) {
+export async function apoioDoBling(bling = clienteBling()) {
   const formas = (await exigir(bling.get("/formas-pagamentos"), "GET /formas-pagamentos"))?.data ?? [];
   const modulos = (await exigir(bling.get("/situacoes/modulos"), "GET /situacoes/modulos"))?.data ?? [];
   const vendas = modulos.find((m) => String(m?.nome ?? "").toLowerCase() === "vendas") ?? null;

@@ -6,7 +6,7 @@ import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
  */
 
 /** Os tipos de alvo: a marca "tipo:codigo" em `relacionados` e o que a busca por codigo procura. */
-export const TIPOS = ["produto", "pedidoDeVenda", "pedidoDeCompra", "anuncio", "cliente"];
+export const TIPOS = ["produto", "pedidoDeVenda", "pedidoDeCompra", "anuncio", "cliente", "conta"];
 
 /** Um ano: a rotina diaria apaga o que passou disso, para a tabela parar de crescer. */
 export const RETENCAO_DIAS = 365;
@@ -18,7 +18,7 @@ const MAXIMO_DO_PAR = 8192;
 const CHAVE_DE_SEGREDO = /senha|token|segredo|chave|secret|password/i;
 // Chaves de CODIGO nao passam pela mascara: medido em 06/12/2026, ela le "MLB7933718444" como telefone e a copia do
 // produto excluido perderia justamente o que o dono procura.
-const CHAVE_DE_CODIGO = /^(sku|skus|ean|gtin|codigo|codigos|idExterno|mlb|ncm|cest|numero|id|alvoCodigo)$/i;
+const CHAVE_DE_CODIGO = /^(sku|skus|ean|gtin|codigo|codigos|idExterno|mlb|itemId|ncm|cest|numero|numeroDoDocumento|id|alvoCodigo)$/i;
 
 /** "produto:101001" — a marca que a busca por codigo acha. Codigo vazio nao vira marca. */
 export function marca(tipo, codigo) {
@@ -110,6 +110,19 @@ export const ROTULOS_DAS_ACOES = {
   "produto.li.sincronizar": "Sincronizar com a Loja Integrada",
   "produto.li.cadastrar": "Cadastrar na Loja Integrada",
   "produto.li.completar": "Completar cadastro na Loja Integrada",
+  "conta.receber": "Receber conta",
+  "conta.receberLote": "Receber contas marcadas",
+  "conta.desfazerBaixa": "Desfazer recebimento",
+  "conta.criar": "Criar conta a receber",
+  "conta.editar": "Editar conta a receber",
+  "conta.cancelar": "Cancelar conta a receber",
+  "conta.cobranca": "Anotar cobrança",
+  "conta.anexar": "Anexar na conta",
+  "conta.excluirAnexo": "Excluir anexo da conta",
+  "conta.bancaria": "Conta bancária",
+  "conta.config": "Configuração do Financeiro",
+  "integracao.pagali.guardar": "Guardar a chave do Pagali",
+  "integracao.pagali.remover": "Remover a chave do Pagali",
 };
 
 export function rotuloDaAcao(acao) {

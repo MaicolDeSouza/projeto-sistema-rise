@@ -80,7 +80,7 @@ export async function salvarConexao(servico, { segredo, ...metadados }, db = pri
   });
 }
 
-/** Anota o resultado do ultimo teste de conexao. */
+/** Anota o resultado do ultimo teste de conexao. `conta: null` apaga a conta gravada; ausente, ela fica. */
 export async function registrarTeste(servico, { ok, conta, erro }) {
   return prisma.conexao.upsert({
     where: { servico },
@@ -89,7 +89,7 @@ export async function registrarTeste(servico, { ok, conta, erro }) {
       ultimoTesteOk: ok,
       ultimoErro: ok ? null : (erro ?? "Falha desconhecida"),
       ...(ok ? { status: "CONECTADO" } : { status: "ERRO" }),
-      ...(conta ? { contaExterna: conta } : {}),
+      ...(conta || conta === null ? { contaExterna: conta } : {}),
     },
     create: {
       servico,

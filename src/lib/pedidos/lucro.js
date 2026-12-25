@@ -171,6 +171,15 @@ function taxaDoPagamento(taxas, tipo) {
 }
 
 /**
+ * Quanto o meio de pagamento da LI cobra: incide sobre o que o comprador pagou (produtos + frete). Nula sem taxa cadastrada
+ * para a forma. O lucro real e a conta a receber da venda leem daqui, para darem o mesmo centavo.
+ */
+export function taxaCobradaNaLI(taxas, tipo, pago) {
+  const taxa = taxaDoPagamento(taxas, tipo);
+  return taxa ? dinheiro(Number(pago) * Number(taxa.percentual ?? 0) + Number(taxa.fixa ?? 0)) : null;
+}
+
+/**
  * O lucro real com o que a origem ja contou: comissao do pedido (ML) ou da taxa cadastrada (LI), frete do envio, da
  * etiqueta ou digitado (Bling). Parcela que a origem ainda nao deu fica "estimado", com o valor da estimativa, e o
  * lucro nao fecha enquanto houver uma.
@@ -198,10 +207,9 @@ export function parcelasDoReal({ origem, itens, totais, envio = {}, pagamento = 
     }
   } else if (origem === "LOJA_INTEGRADA") {
     const tipo = lista(pagamento)[0]?.tipo ?? lista(pagamento)[0]?.forma ?? null;
-    const taxa = taxaDoPagamento(taxas, tipo);
-    if (taxa) {
-      // A taxa do meio de pagamento incide sobre o que o comprador pagou (produtos + frete).
-      comissao = dinheiro(Number(totais?.total ?? receita) * Number(taxa.percentual ?? 0) + Number(taxa.fixa ?? 0));
+    const taxa = taxaCobradaNaLI(taxas, tipo, totais?.total ?? receita);
+    if (taxa !== null) {
+      comissao = taxa;
       fontes.comissao = "config";
     } else {
       comissao = dinheiro(estimativa?.comissao ?? 0);

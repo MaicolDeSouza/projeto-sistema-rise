@@ -199,7 +199,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           tabela rola de lado e a Descricao guarda ~10rem. A coluna Venda (4.25rem) e o quadradinho (2rem) entraram em
           05/12/2026; para a lista nao rolar de lado em 1366 px com o menu aberto (1060 px), o Cliente cedeu 1rem e a Data
           0.5rem, e com o quadradinho a Descricao guarda 9rem. */}
-      <table className={`w-full table-fixed text-sm ${menuDaLinha ? "min-w-[65.75rem]" : selecao ? "min-w-[64rem]" : "min-w-[62rem]"}`}>
+      <table data-tour="tabela" className={`w-full table-fixed text-sm ${menuDaLinha ? "min-w-[65.75rem]" : selecao ? "min-w-[64rem]" : "min-w-[62rem]"}`}>
         <colgroup>
           {selecao && <col style={{ width: "2rem" }} />}
           <col style={{ width: "3.25rem" }} />
@@ -224,7 +224,7 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
           {/* Divisoria entre as colunas (pedido do dono em 04/11/2026: pareciam todas juntas). */}
           <tr className="divide-x divide-borda">
             {selecao && (
-              <th className="px-1 py-2.5 text-center">
+              <th className="px-1 py-2.5 text-center" data-tour="marcar">
                 <input
                   type="checkbox"
                   aria-label="Marcar todas"

@@ -18,7 +18,7 @@ register(
   pathToFileURL("./"),
 );
 
-const { conectores } = await import("../src/lib/integracoes/registro.js");
+const { conectores, paraDiagnostico } = await import("../src/lib/integracoes/registro.js");
 const { registrarTeste } = await import("../src/lib/integracoes/conexoes.js");
 const { prisma } = await import("../src/lib/db.js");
 
@@ -44,6 +44,12 @@ for (const conector of conectores) {
     continue;
   }
 
+  const { pular, semDetalhe } = await paraDiagnostico(conector);
+  if (pular) {
+    linhas.push({ nome: conector.nome, pulado: true, detalhe: "sem chave cadastrada (opcional)" });
+    continue;
+  }
+
   let resultado;
   try {
     resultado = await conector.testar();
@@ -61,7 +67,7 @@ for (const conector of conectores) {
     // Sem banco o diagnostico ainda vale: so nao fica registrado.
   }
 
-  linhas.push({ nome: conector.nome, ...resultado });
+  linhas.push({ nome: conector.nome, ...resultado, ...(semDetalhe ? { detalhe: null } : {}) });
 }
 
 console.log("");
@@ -71,12 +77,12 @@ console.log(
 console.log("-".repeat(96));
 
 for (const linha of linhas) {
-  const situacao = linha.bloqueado ? "bloqueado" : linha.ok ? "ok" : "FALHOU";
+  const situacao = linha.pulado ? "pulado" : linha.bloqueado ? "bloqueado" : linha.ok ? "ok" : "FALHOU";
   console.log(
     coluna(linha.nome, 18) +
       coluna(situacao, 12) +
       coluna(linha.latenciaMs ? `${linha.latenciaMs}ms` : "—", 10) +
-      (linha.ok || linha.bloqueado
+      (linha.ok || linha.bloqueado || linha.pulado
         ? [linha.conta, linha.detalhe].filter(Boolean).join(" · ")
         : linha.erro),
   );
@@ -84,4 +90,4 @@ for (const linha of linhas) {
 console.log("");
 
 await prisma.$disconnect();
-process.exit(linhas.every((linha) => linha.ok || linha.bloqueado) ? 0 : 1);
+process.exit(linhas.every((linha) => linha.ok || linha.bloqueado || linha.pulado) ? 0 : 1);

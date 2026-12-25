@@ -72,7 +72,7 @@ function AvisoDeSalvo({ pedido, ultima }) {
  * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
  * o lucro (so para quem ve custo) abre pelo olho do cartao Totais.
  */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicao = null, edicaoNaTela = null, trava = null }) {
+export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicao = null, edicaoNaTela = null, trava = null, hoje = null }) {
   const [vinculando, setVinculando] = useState(false);
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
@@ -141,6 +141,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
         <BarraDeAbas abas={abas} aba={aba} aoMudar={setAba} comErro={semErro} />
         <Painel id="geral" aba={aba}>
           <AbaGeral
+            hoje={hoje}
             pedido={pedido}
             podeVincular={pode.vincularCliente}
             aoVincular={() => setVinculando(true)}

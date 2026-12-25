@@ -17,6 +17,8 @@ import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
 import { dadosDosPassos } from "@/lib/conferencia/dosPassos";
 import { aoLerPedido } from "@/lib/insumos/gatilhos";
 import { registrarUltimaVendaDoPedido } from "@/lib/promocoes/ultimaVenda";
+import { moverContasDoCarrinho, sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
+import { contasDaVenda } from "@/lib/financeiro/regras";
 
 /**
  * O pedido de venda no banco (spec 5.8): aplicar uma leitura (ML, LI ou Bling) sem duplicar, a lista, a leitura de um
@@ -42,16 +44,24 @@ export function ehConflitoDeSerializacao(erro) {
   return erro?.code === "P2034" || erro?.cause?.originalCode === "40001" || erro?.cause?.kind === "TransactionWriteConflict";
 }
 
-/** Uma transacao serializavel; o conflito de serializacao e repetido uma vez. */
-async function transacao(corpo) {
+const TENTATIVAS_DA_TRANSACAO = 4;
+
+/**
+ * Uma transacao serializavel; o conflito de serializacao e repetido, ate 4 tentativas. O P2002 tambem (25/12/2026): duas
+ * gravacoes que criam a mesma linha ao mesmo tempo (a conta a receber da mesma parcela, por exemplo) podem estourar no indice
+ * unico em vez do 40001, e a tentativa seguinte ja encontra a linha da outra. A pausa sorteada, maior a cada volta, separa
+ * gravacoes que recomecariam juntas e bateriam de novo.
+ */
+export async function transacao(corpo) {
   for (let tentativa = 0; ; tentativa += 1) {
     try {
       // Folga de tempo: o padrao do Prisma (5 s) fecha a transacao de um pedido com muitos itens no meio da gravacao. A
       // leitura do ML e do Mercado Pago fica FORA daqui (em `leitura.js`), para a rede nunca segurar a transacao.
       return await prisma.$transaction(corpo, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, maxWait: 10000, timeout: 20000 });
     } catch (erro) {
-      if (ehConflitoDeSerializacao(erro) && tentativa === 0) continue;
-      throw erro;
+      const repete = ehConflitoDeSerializacao(erro) || erro?.code === "P2002";
+      if (!repete || tentativa + 1 >= TENTATIVAS_DA_TRANSACAO) throw erro;
+      await new Promise((seguir) => setTimeout(seguir, Math.random() * 40 * (tentativa + 1)));
     }
   }
 }
@@ -102,15 +112,15 @@ function unirHistorico(gravado, lido) {
  */
 async function freteDaPropostaDoPedido(tx, idExterno) {
   if (!idExterno) return null;
-  const proposta = await tx.propostaParaCliente
-    .findFirst({ where: { pedidoDeVendaBlingId: String(idExterno), fretePorConta: "CIF" }, select: { frete: true } })
-    .catch(() => null);
+  // Sem `.catch` aqui dentro: engolido, o conflito (40001) deixa a transacao morta, e a consulta seguinte falha com o 25P02, que
+  // ninguem repete.
+  const proposta = await tx.propostaParaCliente.findFirst({ where: { pedidoDeVendaBlingId: String(idExterno), fretePorConta: "CIF" }, select: { frete: true } });
   const valor = Number(proposta?.frete ?? 0);
   return valor > 0 ? valor : null;
 }
 
 async function taxasDoCanal(tx, origem) {
-  const linha = await tx.configCanal.findUnique({ where: { canal: origem }, select: { taxas: true } }).catch(() => null);
+  const linha = await tx.configCanal.findUnique({ where: { canal: origem }, select: { taxas: true } });
   return linha?.taxas ?? null;
 }
 
@@ -247,8 +257,8 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
  * A venda de um carrinho do ML (04/12/2026, spec 2026-12-04-carrinho-ml-uma-venda): antes dela os pedidos do carrinho eram
  * gravados um por um. Aqui as linhas antigas viram a venda do carrinho: a MAIS ANTIGA fica (o id, o `criadoEm` e o aviso
  * de nova venda ja enviado com ele) e passa a ter o numero do carrinho; as outras entregam itens (com o custo congelado),
- * envios do Rise, licencas, reclamacoes e conversas do atendimento a ela e saem. O lucro e refeito do zero, porque a
- * estimativa, o real e o aceite de divergencia eram de um pedido so.
+ * envios do Rise, licencas, reclamacoes, conversas do atendimento e contas a receber a ela e saem. O lucro e refeito do
+ * zero, porque a estimativa, o real, o resumo do Mercado Pago e o aceite de divergencia eram de um pedido so.
  */
 async function juntarCarrinhoNoBanco(tx, n) {
   const packId = String(n.idExterno);
@@ -262,6 +272,9 @@ async function juntarCarrinhoNoBanco(tx, n) {
   const outras = linhas.filter((l) => l.id !== destino.id);
   if (outras.length === 0 && destino.idExterno === packId) return;
   const ids = outras.map((o) => o.id);
+  // Antes do delete: a chave da conta e SetNull, e a conta de uma venda apagada ficaria sem venda para sempre. Mesmo sem
+  // outra linha: a venda de um pedido so passa a ser a do carrinho.
+  await moverContasDoCarrinho(tx, ids, destino.id);
   if (ids.length > 0) {
     const para = { in: ids };
     await tx.itemDoPedidoDeVenda.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
@@ -290,6 +303,7 @@ async function juntarCarrinhoNoBanco(tx, n) {
       lucroEstimado: null,
       lucroReal: null,
       lucroFechado: false,
+      mercadoPago: Prisma.DbNull,
       divergenciaAceita: Prisma.DbNull,
     },
   });
@@ -383,13 +397,16 @@ export async function aplicarPedidoLido(normalizado, { cliente = null, taxas = n
     if (itens.length > 0) await tx.itemDoPedidoDeVenda.createMany({ data: itens });
 
     const pedido = await tx.pedidoDeVenda.findUnique({ where: { id: gravado.id }, include: { itens: { orderBy: { ordem: "asc" } } } });
+    const taxasDaVenda = taxas ?? (await taxasDoCanal(tx, n.origem));
     const resultado = await recalcular(tx, pedido, {
       normalizado: n,
-      taxas: taxas ?? (await taxasDoCanal(tx, n.origem)),
+      taxas: taxasDaVenda,
       agora,
       avisosDosItens: avisos,
       criado: !existente,
     });
+    // Contas a receber: dentro da transacao e sem captura, para a venda e as contas dela nunca ficarem diferentes.
+    await sincronizarContasDoPedido(gravado.id, tx, { agora, taxasLI: taxasDaVenda });
     const { statusDoEnvio: doEnvio, ...calculado } = resultado;
     return { id: gravado.id, criado: !existente, ...calculado, doEnvio, vendidoEm: cabecalho.dataDaVenda };
   });
@@ -881,9 +898,12 @@ export async function lerPedidoDeVenda(id) {
       // A conferencia de vendas: o selo "Conferida" (entrega 1), a embalagem com o peso (entrega 2) e os passos da venda
       // (entrega 3a: as colunas da nota, do Como vai e da etiqueta alimentam `dadosDosPassos`); null quando ninguem conferiu.
       conferencia: { include: { embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } } } },
+      contasFinanceiras: { where: { tipo: "RECEBER" }, orderBy: [{ parcela: "asc" }, { numero: "asc" }] },
     },
   });
   if (!p) return null;
+  // `semAsContas`: a venda como veio do banco, sem a relacao crua (ela vai a tela ja cortada, em `contas`).
+  const { contasFinanceiras, ...semAsContas } = p;
   // Frete diluido da proposta (30/11/2026, pedido do dono no 18409 do SENAI): o cliente pagou o frete dentro do preco dos
   // itens, entao o Bling (e a NF) nao tem frete, e a aba Envio mostrava R$ 0,00 cobrado. A proposta que gerou o pedido diz
   // quanto foi; e so para a tela, o total e o lucro nao mudam (o valor ja esta nos itens).
@@ -938,7 +958,8 @@ export async function lerPedidoDeVenda(id) {
   });
   const freteNoPreco = proposta?.freteDiluido && numero(proposta.frete) > 0 ? { valor: numero(proposta.frete), proposta: proposta.numero } : null;
   return {
-    ...p,
+    ...semAsContas,
+    contas: contasDaVenda(contasFinanceiras),
     freteNoPreco,
     proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
     anexos,
@@ -1179,6 +1200,7 @@ export async function vincularCliente(id, clienteId) {
     where: { id },
     data: { clienteId: cliente.id, avisos: pedido.avisos.filter((aviso) => aviso !== "clienteSemDocumento") },
   });
+  await tentarSincronizarContas(id);
   return { ok: true };
 }
 
@@ -1204,7 +1226,7 @@ export async function buscarClientesParaVincular(texto) {
  * pedido, mesmo sem CPF/CNPJ, e o liga ao pedido. Recusa quando o pedido ja tem cliente.
  */
 export async function criarClienteDoPedido(id) {
-  return transacao(async (tx) => {
+  const resultado = await transacao(async (tx) => {
     const pedido = await tx.pedidoDeVenda.findUnique({ where: { id } });
     if (!pedido) return { ok: false, erro: "Pedido não encontrado." };
     if (pedido.clienteId) return { ok: false, erro: "Este pedido já tem cliente." };
@@ -1223,6 +1245,8 @@ export async function criarClienteDoPedido(id) {
     });
     return { ok: true, clienteId };
   });
+  if (resultado.ok) await tentarSincronizarContas(id);
+  return resultado;
 }
 
 /**
@@ -1295,11 +1319,22 @@ export async function reabrirLucroDoPedido(id) {
 const INTERVALO_DO_MERCADO_PAGO_MS = 6 * 60 * 60 * 1000;
 /** Venda mais velha que isso nao se confere mais (o Mercado Pago libera em ate ~30 dias). */
 const JANELA_DO_MERCADO_PAGO_MS = 60 * 24 * 60 * 60 * 1000;
+/** Em mediacao o dinheiro fica preso bem mais tempo que isso. */
+const JANELA_DA_MEDIACAO_MS = 180 * 24 * 60 * 60 * 1000;
+
+const ESPERA_O_ESTORNO = Prisma.sql`"mercadoPago" IS NOT NULL AND EXISTS (
+  SELECT 1 FROM "ContaFinanceira" c WHERE c."pedidoId" = "PedidoDeVenda".id AND c.status <> 'CANCELADA' AND c.aviso->>'tipo' = 'devolvidaML')`;
 
 /**
  * Pedidos do ML para reler o Mercado Pago (09/11/2026): os que ainda nao tem o que o Mercado Pago creditou e os de dinheiro
  * ainda nao liberado (um estorno ou ajuste de frete muda o valor ate la). A rotina so le o que mudou no ML, e a liberacao do
  * dinheiro nao muda o pedido. Os mais antigos primeiro, um pedido no maximo a cada 6 h (`mercadoPago.lidoEm`).
+ *
+ * O resumo lido em mediacao (25/12/2026) entra mesmo cancelado ou com `liberado` (que ali e so o do frete), a cada 6 h e por
+ * 180 dias da venda em vez de 60: a conta a receber fica parada enquanto ele disser isso, e so uma leitura nova a solta.
+ *
+ * A venda cancelada ou devolvida com a conta esperando o estorno (aviso `devolvidaML`) tambem entra, mesmo ja liberada: so a
+ * leitura do estorno tira o aviso e a baixa automatica.
  */
 export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = new Date(), idsExternos = null } = {}) {
   const instante = new Date(agora).getTime();
@@ -1313,10 +1348,11 @@ export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = ne
     SELECT id, origem::text AS origem, "idExterno"
     FROM "PedidoDeVenda"
     WHERE origem = 'MERCADO_LIVRE'
-      AND status <> 'CANCELADO'
-      AND "dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
+      AND (status <> 'CANCELADO' OR "mercadoPago"->>'emMediacao' = 'true' OR (${ESPERA_O_ESTORNO}))
+      AND ("dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
+        OR ("mercadoPago"->>'emMediacao' = 'true' AND "dataDaVenda" >= ${new Date(instante - JANELA_DA_MEDIACAO_MS)}))
       AND ("mercadoPago" IS NULL
-        OR (COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
+        OR ((COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' OR "mercadoPago"->>'emMediacao' = 'true' OR (${ESPERA_O_ESTORNO})) AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
       ${soEstes}
     ORDER BY ("mercadoPago" IS NULL) DESC, COALESCE("mercadoPago"->>'lidoEm', '') ASC, id ASC
     LIMIT ${limite}`;

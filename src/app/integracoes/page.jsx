@@ -98,6 +98,7 @@ export default async function IntegracoesPage({ searchParams }) {
     faltando: conector.faltando,
     bloqueado: conector.bloqueado ?? null,
     painel: conector.painel ?? null,
+    aoDesconectar: conector.aoDesconectar ?? null,
   }));
 
   return (

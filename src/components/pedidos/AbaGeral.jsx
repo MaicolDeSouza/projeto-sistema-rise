@@ -11,6 +11,7 @@ import AbaItens, { descontoDaLinha } from "./AbaItens";
 import AbaPagamento from "./AbaPagamento";
 import CartaoDoCliente from "./CartaoDoCliente";
 import CartaoNotaFiscal from "./CartaoNotaFiscal";
+import ContasDaVenda from "./ContasDaVenda";
 import { GarantiaDaVenda, Travado } from "./ExtrasDaVenda";
 import FreteDaVenda from "./FreteDaVenda";
 import EditorDoRascunho from "./rascunho/EditorDoRascunho";
@@ -67,7 +68,7 @@ export function totaisDaVenda(pedido) {
  * nota abre editavel (`EditorDoRascunho`, que desenha os mesmos cartoes com o formulario); as demais, so leitura, com o
  * que fica so no Rise (vendedor, observacao e prazo do item, e-mails da nota, observacoes, anexos, garantia) editavel.
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null }) {
+export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null, hoje = null }) {
   const podeEditar = Boolean(pode.editar);
   const totais = totaisDaVenda(pedido);
   const oc = pedido.ocDoCliente ?? pedido.proposta?.oc ?? null;
@@ -86,7 +87,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           transportadoras={edicaoNaTela.transportadoras}
           caixas={edicaoNaTela.caixas}
           naVenda={{ pedidoId: pedido.id, assinatura: edicaoNaTela.assinatura }}
-          venda={{ pedido, pode, frete }}
+          venda={{ pedido, pode, frete, hoje }}
         />
       </div>
     );
@@ -132,6 +133,8 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} motivoDaTrava={motivoDaTrava} />
         )}
       </div>
+      {/* As contas a receber da venda (Financeiro, 25/12/2026): so para quem ve o Financeiro e so quando ha conta. */}
+      <ContasDaVenda contas={pedido.contas} hoje={hoje} podeAbrir={Boolean(pode.abrirConta)} />
       {/* Nota fiscal e as abas do fim lado a lado, como Pagamento e Frete (pedido do dono em 24/12/2026). */}
       <div className="grid items-start gap-4 lg:grid-cols-2">
       <CartaoNotaFiscal

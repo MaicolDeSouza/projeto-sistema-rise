@@ -88,7 +88,10 @@ async function limpar() {
   if (prisma.reclamacaoML) await prisma.reclamacaoML.deleteMany({ where: { OR: [{ id: { startsWith: "ZZ-PED-RC-" } }, { id: { startsWith: "ZZ-PED-DV-" } }] } });
   // A reclamacao da loja segura o pedido (Restrict) e leva as notas junto (Cascade): sai antes dele.
   if (prisma.reclamacaoLoja) await prisma.reclamacaoLoja.deleteMany({ where: { pedido: { numero: { startsWith: "ZZ-PED-" } } } });
-  await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ numero: { startsWith: "ZZ-PED-" } }, { nomeDoComprador: { contains: "ZZ Ped" } }] } });
+  const pedidos = { OR: [{ numero: { startsWith: "ZZ-PED-" } }, { nomeDoComprador: { contains: "ZZ Ped" } }] };
+  // A conta a receber nao sai com o pedido (SetNull): apagada antes, para nao ficar orfa no Financeiro.
+  await prisma.contaFinanceira.deleteMany({ where: { pedido: pedidos } });
+  await prisma.pedidoDeVenda.deleteMany({ where: pedidos });
   if (prisma.notificacaoDePedido) await prisma.notificacaoDePedido.deleteMany({ where: { recurso: { contains: "ZZ-PED" } } });
   await prisma.ordemDeProducao.deleteMany({ where: { produto: ZZ } });
   await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { startsWith: "ZZ Ped " } } } });
@@ -799,6 +802,8 @@ try {
         conferirComMercadoPago({ real: realMedido, mercadoPago: resumoDoMercadoPago({ pagamentos: [{ ...vendaMP, status: "refunded" }] }), status: "ENVIADO" }).estado,
         conferirComMercadoPago({ real: realMedido, mercadoPago: resumo, status: "DEVOLVIDO" }).estado,
       ], ["sem", "sem", "sem", "sem"]);
+      // Pix vencido e depois o cartao aprovado (25/12/2026): a tentativa cancelada nao e estorno, e a conferencia compara.
+      conferir("MP: tentativa cancelada ao lado do pagamento aprovado nao e estorno", conferirComMercadoPago({ real: realMedido, mercadoPago: resumoDoMercadoPago({ pagamentos: [{ ...recusado, status: "cancelled" }, vendaMP], frete: [freteMP] }), status: "ENVIADO" }).estado, "bate");
       conferir("MP: so tentativa recusada ou nenhum pagamento", [conferirComMercadoPago({ real: realMedido, mercadoPago: resumoDoMercadoPago({ pagamentos: [recusado] }), status: "PAGO" }), resumoDoMercadoPago({})], [null, null]);
 
       const kit = parcelasDaEstimativa({ origem: "MERCADO_LIVRE", itens: [{ quantidade: 20, quantidadeDoKit: 20, precoUnitario: 23.9, custoUnitarioCongelado: 0.33 }], totais: {}, custosML: { percentual: 0.12, tarifaFixa: 0, frete: 0 } });
@@ -1392,6 +1397,18 @@ try {
     conferir("MCP ler: do cliente so o nome e a cidade", [lido.cliente.nome, lido.cliente.cidade, JSON.stringify(lido).includes("123.456.789-09"), JSON.stringify(lido).includes("54988990008"), JSON.stringify(lido).includes("zz@zz.test"), JSON.stringify(lido).includes("Rua ZZ")], ["ZZ Ped Comprador ZZ-PED-M1", "Caxias do Sul (RS)", false, false, false, false]);
     const lidoSemCusto = await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-M1" }, semCusto);
     conferir("MCP ler sem custo esconde custo e lucro", [lidoSemCusto.itens[0].custoUnitario, lidoSemCusto.lucro], ["[restrito]", "[restrito]"]);
+    const { id: idM3 } = await prisma.pedidoDeVenda.findFirst({ where: { numero: "ZZ-PED-M3" }, select: { id: true } });
+    const vencimento = new Date("2020-01-15T00:00:00Z");
+    await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "A_PRAZO", pedidoId: idM3, nomeDaPessoa: "ZZ Ped Conta", descricao: "tel 54988990008", valor: 40, valorBaixado: 15, status: "PARCIAL", vencimento, vencimentoOriginal: vencimento, aviso: { tipo: "vendaCancelada", texto: "Devolver ao cliente", em: "2020-01-16T00:00:00.000Z" } } });
+    const contasDaM3 = async (pode) => (await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-M3" }, { pode })).contasAReceber;
+    const [{ conta, ...daConta }, ...outras] = await contasDaM3(() => true);
+    conferir("MCP ler: as contas a receber da venda", [/^CR-\d{4,}$/.test(conta), daConta, outras], [true, { parcela: "1/1", valor: 40, falta: 25, vencimento: "2020-01-15", situacao: "Atrasada (parcial)", aviso: "Devolver ao cliente" }, []]);
+    conferir("MCP ler: venda sem conta nao ganha nada", "contasAReceber" in lido, false);
+    conferir(
+      "MCP ler: as contas so para quem ve o Financeiro e as Contas a receber",
+      [await contasDaM3((id) => id !== "dado.financeiro"), await contasDaM3((id) => id !== "tela.financeiro.receber")],
+      ["[restrito]", "[restrito]"],
+    );
     conferir("MCP ler: pedido que nao existe", (await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-NADA" }, tudo).catch((e) => e.message))?.includes("não encontrado"), true);
     // O numero da venda no Rise (05/12/2026). Um numero alto e fixo: o da sequencia poderia coincidir com o numero de um
     // pedido de verdade do banco do PC (a Loja Integrada numera na mesma faixa).
@@ -1926,6 +1943,14 @@ try {
     // (40001), e nao como P2034; a transacao tem de reconhecer os dois para repetir (achado neste teste em 05/12/2026).
     const { ehConflitoDeSerializacao } = await import("../src/lib/pedidos/banco.js");
     conferir("conflito de serialização: o P2034 do Prisma e o 40001 do adaptador; outro erro não", [ehConflitoDeSerializacao({ code: "P2034" }), ehConflitoDeSerializacao({ name: "DriverAdapterError", cause: { originalCode: "40001", kind: "TransactionWriteConflict" } }), ehConflitoDeSerializacao({ code: "P2002" }), ehConflitoDeSerializacao(null)], [true, true, false, false]);
+    const { transacao } = await import("../src/lib/pedidos/banco.js");
+    const comFalhas = async (erros) => {
+      let vezes = 0;
+      const fim = await transacao(async () => { vezes += 1; if (erros[vezes - 1]) throw erros[vezes - 1]; return "gravou"; }).catch((erro) => erro.code ?? erro.message);
+      return [fim, vezes];
+    };
+    const [p2034, p2002, adaptador] = [{ code: "P2034" }, { code: "P2002" }, { cause: { originalCode: "40001" }, message: "40001" }].map((dados) => Object.assign(new Error("ZZ"), dados));
+    conferir("transação: até 4 tentativas no conflito, e nenhuma repetição em outro erro", [await comFalhas([p2034, p2002, adaptador]), await comFalhas([p2034, p2034, p2034, p2034]), await comFalhas([new Error("ZZ outro")])], [["gravou", 4], ["P2034", 4], ["ZZ outro", 1]]);
 
     const li = fx("li-pedido");
     li.cliente_obs = "  Entregar na portaria.  ";

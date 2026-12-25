@@ -1,4 +1,5 @@
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
+import { contasRepetemAsParcelas } from "@/lib/financeiro/regras";
 
 import { abreviarPagamento, dataCompleta, moeda } from "./formato";
 
@@ -35,6 +36,9 @@ function Campo({ rotulo, children }) {
  * linhas que se repetia inteira a cada parcela): Condicao, Forma, Parcelas e Total lado a lado, a linha de resumo
  * embaixo e, com mais de um pagamento (as parcelas do Bling, ou dois meios no ML), uma tabela com uma linha por parcela.
  * So mostra o que o canal informou. Aqui e somente leitura: o pagamento vem do canal.
+ *
+ * Financeiro (25/12/2026): as contas a receber da venda aparecem no quadro `ContasDaVenda`, logo abaixo. Quando elas dizem
+ * o mesmo que as parcelas do Bling, a tabela das parcelas daqui sai: seriam duas iguais, uma em cima da outra.
  */
 export default function AbaPagamento({ pedido }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
@@ -48,9 +52,9 @@ export default function AbaPagamento({ pedido }) {
   const total = pagamentos.reduce((soma, pg) => soma + valorDe(pg), 0);
   const formas = [...new Set(pagamentos.map((pg) => abreviarPagamento(pg) ?? "Pagamento"))];
   const condicao = pagamentos.find((pg) => pg.observacao)?.observacao ?? null;
-  // Parcela do Bling (com vencimento): cada pagamento e UMA parcela com o proprio valor. No ML e na LI, um pagamento
+  // Venda do Bling: cada pagamento e UMA parcela com o proprio valor. No ML e na LI, um pagamento
   // traz o numero de parcelas do cartao.
-  const emParcelasDoBling = pagamentos.some((pg) => pg.vencimento);
+  const emParcelasDoBling = pedido.origem === "BLING";
   const unico = pagamentos.length === 1 ? pagamentos[0] : null;
   const quantas = emParcelasDoBling ? pagamentos.length : unico ? Number(unico.parcelas) || 1 : null;
   const cadaUma = quantas > 1 ? total / quantas : null;
@@ -79,7 +83,7 @@ export default function AbaPagamento({ pedido }) {
             {unico?.forma && unico.forma !== formas[0] && <span className="ml-2 font-normal text-suave">{unico.forma}</span>}
           </Campo>
           <Campo rotulo="Parcelas">{textoDasParcelas}</Campo>
-          <Campo rotulo="Total pago">
+          <Campo rotulo={emParcelasDoBling ? "Total" : "Total pago"}>
             <span className="tabular-nums">{moeda.format(total)}</span>
           </Campo>
           {unico && (
@@ -91,7 +95,7 @@ export default function AbaPagamento({ pedido }) {
           )}
         </dl>
         {resumo && <p className="mx-4 mb-3.5 rounded-md bg-fundo px-3 py-2 text-sm text-suave">{resumo}</p>}
-        {!unico && (
+        {!unico && !(emParcelasDoBling && contasRepetemAsParcelas(pagamentos, pedido.contas ?? [])) && (
           <table className="w-full border-t border-borda text-sm">
             <thead className="bg-fundo text-left text-xs tracking-wide text-suave uppercase">
               <tr>

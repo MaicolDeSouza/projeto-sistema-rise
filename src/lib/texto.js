@@ -19,6 +19,12 @@ export function normalizar(texto) {
 }
 
 /**
+ * `%`, `_` e a barra como letras num LIKE/ILIKE. Vale tambem no `contains` e no `equals` insensivel do Prisma: os dois viram
+ * ILIKE sem escapar nada, e a busca "50%" traria tudo o que tem 50.
+ */
+export const escaparLike = (texto) => String(texto).replace(/[\\%_]/g, (c) => "\\" + c);
+
+/**
  * O termo e quebrado em palavras e TODAS sao exigidas. Sem isso, "kingston nv2"
  * devolveria tudo da Kingston mais tudo que tem "nv2" — e o que o operador quer
  * e a intersecao, nao a uniao.

@@ -169,6 +169,7 @@ export default function ResumoDosCanais({ hoje }) {
           type="button"
           onClick={alternar}
           aria-expanded={aberto}
+          data-tour="metricas"
           title={aberto ? "Esconder as métricas de faturamento" : "Mostrar as métricas de faturamento por canal"}
           className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
             aberto ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:bg-fundo"
@@ -180,6 +181,7 @@ export default function ResumoDosCanais({ hoje }) {
           type="button"
           onClick={() => setReputacaoAberta((v) => !v)}
           aria-expanded={reputacaoAberta}
+          data-tour="reputacao"
           title={reputacaoAberta ? "Esconder a reputação" : "Mostrar a reputação no Mercado Livre e o caminho para o MercadoLíder"}
           className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors ${
             reputacaoAberta ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:bg-fundo"

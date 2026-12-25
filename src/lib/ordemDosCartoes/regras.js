@@ -7,7 +7,7 @@
  * As paginas de cartoes que guardam ordem; outra pagina e recusada no servidor. "menu" nao e pagina: e a ordem dos
  * botoes do menu lateral (pedido do dono em 09/11/2026), guardada na mesma tabela, por pessoa, com o href do bloco como id.
  */
-export const PAGINAS_COM_CARTOES = ["painel", "cadastros", "canais-de-venda", "compras", "configuracoes", "estoque", "ferramentas", "indicadores", "menu"];
+export const PAGINAS_COM_CARTOES = ["painel", "cadastros", "canais-de-venda", "compras", "configuracoes", "estoque", "ferramentas", "financeiro", "indicadores", "menu"];
 
 const TETO_DE_CARTOES = 60;
 const TETO_DO_ID = 200;

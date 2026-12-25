@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search, X } from "lucide-react";
+
+import useFiltroNaUrl from "./useFiltroNaUrl";
 
 /**
  * Campo de busca com termo na URL.
@@ -20,34 +20,8 @@ export default function CampoBusca({
   parametro = "q",
   className = "mb-4 max-w-sm",
 }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const [termo, setTermo] = useState(valorInicial);
-
-  // Espera a digitacao parar antes de consultar: sem isso, cada tecla dispara
-  // uma navegacao e uma consulta ao banco.
-  useEffect(() => {
-    if (termo === valorInicial) return;
-
-    const relogio = setTimeout(() => {
-      // Preserva os outros parametros da URL — em Mercados convivem filtro de
-      // fonte e termo de busca, e reescrever a query inteira perderia um deles.
-      const params = new URLSearchParams(searchParams);
-      if (termo) params.set(parametro, termo);
-      else params.delete(parametro);
-
-      // Busca nova comeca na primeira pagina: a posicao valia para a lista
-      // anterior, e ficar na pagina 12 de um resultado com duas paginas nao
-      // significa nada. Inofensivo em tela sem paginacao — nao ha o parametro.
-      params.delete("pagina");
-
-      const query = params.toString();
-      router.push(query ? `${pathname}?${query}` : pathname);
-    }, 300);
-
-    return () => clearTimeout(relogio);
-  }, [termo, valorInicial, parametro, pathname, router, searchParams]);
+  // Espera a digitacao parar antes de consultar: sem isso, cada tecla dispara uma navegacao e uma consulta ao banco.
+  const { texto: termo, mudar: setTermo } = useFiltroNaUrl({ parametro, inicial: valorInicial });
 
   return (
     <div className={`relative ${className}`}>

@@ -92,9 +92,11 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
   return (
     <div className="mb-3 space-y-2.5">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <CampoBusca valorInicial={busca} rotulo="Buscar por número, cliente, CPF/CNPJ, produto ou código (também das peças)" className="w-full max-w-xs" />
+        <div data-tour="busca" className="w-full max-w-xs">
+          <CampoBusca valorInicial={busca} rotulo="Buscar por número, cliente, CPF/CNPJ, produto ou código (também das peças)" className="w-full" />
+        </div>
 
-        <div className="flex items-center gap-1.5 text-sm" role="group" aria-label="Período da venda">
+        <div className="flex items-center gap-1.5 text-sm" role="group" aria-label="Período da venda" data-tour="periodo">
           <input type="date" aria-label="Vendido desde" value={desde} max={ate || undefined} onChange={(e) => mudarData("desde", e.target.value)} className={campoData} />
           <span className="text-suave">a</span>
           <input type="date" aria-label="Vendido até" value={ate} min={desde || undefined} onChange={(e) => mudarData("ate", e.target.value)} className={campoData} />
@@ -117,7 +119,7 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
           </div>
         </div>
 
-        <div className="flex items-center gap-1" role="group" aria-label="Filtrar pelo canal">
+        <div className="flex items-center gap-1" role="group" aria-label="Filtrar pelo canal" data-tour="canais">
           {CANAIS_DO_FILTRO.map((canal) => {
             const ligavel = LIGAVEIS.has(canal.id);
             const ativo = canais.includes(canal.id);
@@ -145,6 +147,7 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
           type="button"
           onClick={() => ir((params) => (soComAviso ? params.delete("aviso") : params.set("aviso", "1")))}
           aria-pressed={soComAviso}
+          data-tour="aviso"
           title="Mostrar só os pedidos com aviso"
           className={`inline-flex items-center gap-1.5 ${chip(soComAviso)}`}
         >
@@ -172,6 +175,7 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
                 type="button"
                 onClick={() => ir((params) => (enviarHoje.ativo ? params.delete("despacho") : params.set("despacho", "hoje")))}
                 aria-pressed={enviarHoje.ativo}
+                data-tour="enviar-hoje"
                 title="Vendas ainda não impressas na folha de separação que precisam ser enviadas até o fim de hoje (as atrasadas entram): prazo do Mercado Livre, 24 h na Loja Integrada e a data prevista do pedido no Bling"
                 className={`inline-flex items-center gap-1.5 ${chip(enviarHoje.ativo)}`}
               >
@@ -188,6 +192,7 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
                 type="button"
                 onClick={() => ir((params) => (emSeparacao.ativo ? params.delete("despacho") : params.set("despacho", "separacao")))}
                 aria-pressed={emSeparacao.ativo}
+                data-tour="em-separacao"
                 title={emSeparacao.atrasadas > 0 ? `${emSeparacao.atrasadas} com o prazo vencido` : "Vendas impressas na folha de separação que ainda não foram enviadas"}
                 className={`inline-flex items-center gap-1.5 ${chip(emSeparacao.ativo)}`}
               >

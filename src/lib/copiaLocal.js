@@ -17,8 +17,9 @@ export function ehBancoLocal(url) {
 
 /// Os tokens do ML e do Bling ROTACIONAM a cada renovacao: uma copia do PC que renovasse o token invalidaria o
 /// da VPS, e a falha pareceria erro da API. O da Loja Integrada e fixo (Personal Token) e pode ficar.
+/// A chave do Pagali tambem e fixa, mas move dinheiro: ela mora so na VPS.
 export function sqlLimparConexoes() {
-  return `DELETE FROM "Conexao" WHERE "servico" IN ('MERCADO_LIVRE', 'BLING')`;
+  return `DELETE FROM "Conexao" WHERE "servico" IN ('MERCADO_LIVRE', 'BLING', 'PAGALI')`;
 }
 
 /**

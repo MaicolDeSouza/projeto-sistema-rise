@@ -2,7 +2,9 @@ import { z } from "zod";
 
 import { listarAtividades } from "@/lib/atividades/banco";
 import { TIPOS, dataEmSP, marca, rotuloDaAcao } from "@/lib/atividades/regras";
+import { numeroDaConta, numeroDigitado } from "@/lib/financeiro/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
+import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
 
 import { resumoDaChamada } from "./consultas.js";
 
@@ -38,6 +40,31 @@ function pedidos(nome, argumentos, resultado) {
   return [];
 }
 
+/*
+ * A conta a receber: o codigo vem da resposta (desfazerRecebimento so recebe o id do recebimento); na recusa nao ha
+ * resposta, e vale o que a pessoa digitou. A venda da conta entra junto, como nas acoes da tela.
+ */
+function contas(nome, argumentos, resultado) {
+  if (!/ContaAReceber|^receberContas?$|^desfazerRecebimento$|^anotarCobranca$/.test(nome)) return [];
+  const dados = resultado?.resultado;
+  const digitado = numeroDigitado(argumentos?.conta);
+  const codigos = dados?.codigos ?? [dados?.conta ?? (digitado && numeroDaConta(digitado))];
+  const digitados = [argumentos?.contas ?? []].flat().map((conta) => numeroDigitado(conta)).filter(Boolean);
+  const doLote = dados ? [] : digitados.map((numero) => numeroDaConta(numero));
+  return [...[...codigos, ...doLote].map((codigo) => marca("conta", codigo)), ...[dados?.venda, ...(dados?.vendas ?? [])].map((venda) => marca("pedidoDeVenda", venda))];
+}
+
+// O codigo do anuncio do ML tem 10 digitos depois do MLB, e um deles pode passar por telefone: "MLB(79) ****-**44".
+// So o codigo inteiro e sozinho: partido no meio, um e-mail com "mlb12..." escaparia da mascara.
+const CODIGO_DO_ML = /((?<![\w.+-])MLB\d{9,12}(?![\w@]))/i;
+
+/** Mascara o dado pessoal de uma frase sem tocar nos codigos do ML (nos pedacos impares do `split` ficam os codigos). */
+const mascararFrase = (frase) =>
+  String(frase)
+    .split(CODIGO_DO_ML)
+    .map((pedaco, i) => (i % 2 ? pedaco : mascararDadosPessoais(pedaco).texto))
+    .join("");
+
 /**
  * A linha de uma chamada do MCP, ou null quando ela nao muda nada.
  * @param {{ nome: string, argumentos: object, resultado: { ok: boolean, erro?: string, resultado?: any }, gravadora: boolean, temConfirmo: boolean }} chamada
@@ -45,15 +72,17 @@ function pedidos(nome, argumentos, resultado) {
 export function atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora, temConfirmo }) {
   if (!gravadora || nome === "anotarDuvida") return null;
   if (temConfirmo && argumentos?.confirmo !== true) return null;
-  const relacionados = [...codigosDeProduto(argumentos).map((codigo) => marca("produto", codigo)), ...pedidos(nome, argumentos, resultado)].filter(Boolean);
+  const relacionados = [...codigosDeProduto(argumentos).map((codigo) => marca("produto", codigo)), ...pedidos(nome, argumentos, resultado), ...contas(nome, argumentos, resultado)].filter(Boolean);
   return {
     acao: `mcp.${nome}`,
     origem: "mcp",
     // Falha do proprio Rise (nao a regra da ferramenta recusando) e "erro", como na tela: o dono le o recusado como erro da pessoa.
     resultado: resultado?.ok ? "ok" : resultado?.interno ? "erro" : "recusado",
-    mensagem: resultado?.ok ? null : (resultado?.erro ?? null),
+    // Frases montadas com o que a pessoa digitou (o CPF no lugar do nome): o registro fica um ano. A mascara so pega numero
+    // que passa na conferencia, mas um id comprido pode passar por acaso: o do ML e protegido; o do Bling (279...) nao.
+    mensagem: resultado?.ok || !resultado?.erro ? null : mascararFrase(resultado.erro),
     relacionados: [...new Set(relacionados)],
-    resumo: `Pelo Claude: ${resumoDaChamada(nome, argumentos)}`,
+    resumo: mascararFrase(`Pelo Claude: ${resumoDaChamada(nome, argumentos)}`),
     depois: argumentos ?? null,
   };
 }

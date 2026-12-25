@@ -159,8 +159,8 @@ export const blocos = [
     href: "/financeiro",
     rotulo: "Financeiro",
     icone: Wallet,
-    resumo: "Custos, margens e recebimentos",
-    pronto: false,
+    resumo: "Contas a receber",
+    pronto: true,
   },
   {
     href: "/relatorios",

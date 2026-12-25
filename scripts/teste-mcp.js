@@ -100,6 +100,9 @@ const INSUMOS = ["listarInsumos"];
 // Cupom, faixa e lista de espera da Loja Integrada (05/12/2026): trabalho do dono (sem o lembrete); 3 so leem.
 const LOJA_INTEGRADA_MARKETING = ["listarCuponsLI", "criarCupomLI", "alterarCupomLI", "listarFaixasLI", "publicarFaixaLI", "removerFaixaLI", "listaDeEsperaLI"];
 const FERIAS = ["lerFerias", "agendarFerias", "desligarFerias"];
+// Contas a receber (25/12/2026): as 3 leituras lembram de anotar; as 6 que gravam sao em dois passos.
+const FINANCEIRO_LEITURA = ["resumoDasContasAReceber", "listarContasAReceber", "lerContaAReceber", "lerConfiguracaoDoFinanceiro"];
+const FINANCEIRO_ESCRITA = ["criarContaAReceber", "editarContaAReceber", "receberConta", "desfazerRecebimento", "cancelarContaAReceber", "anotarCobranca", "receberContas", "configurarFinanceiro"];
 
 async function lerRespostaMcp(resposta) {
   const texto = await resposta.text();
@@ -141,6 +144,11 @@ async function limpar() {
   // As propostas do teste da escrita do dia a dia (os itens saem junto) antes do produto e do cliente delas (Restrict).
   await prisma.propostaParaCliente.deleteMany({ where: { criadoPor: { startsWith: "zz-mcp-" } } });
   await prisma.chamadaMcp.deleteMany({ where: { login: { startsWith: "zz-mcp-" } } });
+  // As contas a receber antes da venda e do cliente delas (as baixas e cobrancas saem junto).
+  await prisma.contaFinanceira.deleteMany({ where: { OR: [{ criadoPor: { startsWith: "zz-mcp-" } }, { nomeDaPessoa: { startsWith: "ZZ-MCP" } }] } });
+  await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-MCP-" } } });
+  // Depois das contas: a baixa segura a conta bancaria (Restrict).
+  await prisma.contaBancaria.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
   await prisma.atividade.deleteMany({ where: { login: { startsWith: "zz-mcp-" } } });
   await prisma.clienteMcp.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
   await prisma.conversaIA.deleteMany({ where: { usuario: { startsWith: "zz-mcp-" } } });
@@ -808,7 +816,7 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "filtrarProdutos", "folhaDeContato", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, "consultarAtividades"].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "filtrarProdutos", "folhaDeContato", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, ...FINANCEIRO_LEITURA, ...FINANCEIRO_ESCRITA, "consultarAtividades"].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
@@ -818,7 +826,8 @@ try {
         // +1 de leitura do registro de atividades (consultarAtividades), 06/12/2026.
         // +1 de leitura das Ferias da loja (lerFerias), 15/12/2026.
         // -1 linha de instrucao: as Correcoes da descricao sairam do Rise, 25/12/2026.
-        55,
+        // +4 de leitura das Contas a receber (resumo, lista, ler e a configuracao), 25/12/2026.
+        59,
         true,
       ],
     );
@@ -1260,7 +1269,7 @@ try {
       [2, true, 1],
     );
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), quem)))?.result?.tools ?? [];
-    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !FERIAS.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
+    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !FERIAS.includes(ferramenta.name) && !FINANCEIRO_ESCRITA.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
 
     // --- as consultas do dia ---
     const { inicio } = limitesDoDia(hojeEmSaoPaulo());
@@ -2196,6 +2205,350 @@ try {
     conferir("criarCupomLI pelo servidor sem acesso: recusa com o motivo", [negado?.isError, /Central de promoções/.test(negado?.content?.[0]?.text ?? "")], [true, true]);
     conferir("resumo na Revisao do dia", [resumoDaChamada("criarCupomLI", { codigo: "natal10", confirmo: true }), resumoDaChamada("publicarFaixaLI", { nome: "Recesso" })], ["Loja Integrada: cupom NATAL10 (criou)", 'Loja Integrada: faixa "Recesso" (prévia)']);
     conferir("script da faixa: dados lidos de volta", li.lerDadosDaFaixa(li.scriptDaFaixa({ nome: "A", texto: "b", corFundo: "#000000", corTexto: "#ffffff", ate: null }))?.texto, "b");
+  }
+
+  // -------------------------------------------------------------------------
+  // Contas a receber (25/12/2026): as 9 ferramentas, com o acesso da tela; as que gravam em dois passos.
+  // -------------------------------------------------------------------------
+  {
+    console.log("\nContas a receber");
+    const { resumoDaChamada } = await import("../src/lib/mcp/consultas.js");
+    const { responderMcp } = await import("../src/lib/mcp/servidor.js");
+    let id = 9000;
+    const quem = (pode) => ({ login: "zz-mcp-fin", clienteId: null, clienteNome: "Claude", escopos: ["consultar"], familia: "zz-mcp-familia", expiraEm: new Date(Date.now() + 3600e3), administrador: false, pode });
+    const tudo = quem(() => true);
+    const sem = (...recursos) => quem((recurso) => !recursos.includes(recurso));
+    const chamar = async (nome, argumentos, autenticacao = tudo) =>
+      (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/call", { name: nome, arguments: argumentos }, { id: id++ }), autenticacao)))?.result ?? null;
+    // A recusa vem como texto, nao JSON: vira objeto vazio, e a assercao seguinte acusa o campo que faltou.
+    const lerJson = (resultado) => {
+      try {
+        return JSON.parse(resultado?.content?.[0]?.text || "{}");
+      } catch {
+        return {};
+      }
+    };
+    const erroDe = (resultado) => (resultado?.isError ? resultado.content?.[0]?.text ?? "" : null);
+    const hoje = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+    const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), tudo)))?.result?.tools ?? [];
+    const daLista = (nome) => lista.find((ferramenta) => ferramenta.name === nome);
+    conferir("contas: as 4 leituras sao so leitura", FINANCEIRO_LEITURA.map((nome) => daLista(nome)?.annotations?.readOnlyHint), [true, true, true, true]);
+    conferir("contas: as 8 que gravam tem confirmo e nao sao so leitura", FINANCEIRO_ESCRITA.filter((nome) => daLista(nome)?.annotations?.readOnlyHint !== false || !daLista(nome)?.inputSchema?.properties?.confirmo), []);
+
+    const todasAsChamadas = [
+      ["resumoDasContasAReceber", {}],
+      ["listarContasAReceber", {}],
+      ["lerContaAReceber", { conta: "CR-0001" }],
+      ["criarContaAReceber", { nome: "ZZ-MCP X", descricao: "x", valor: 1, primeiroVencimento: "2027-01-10" }],
+      ["editarContaAReceber", { conta: "CR-0001", observacoes: "x" }],
+      ["receberConta", { conta: "CR-0001" }],
+      ["desfazerRecebimento", { recebimento: "x" }],
+      ["cancelarContaAReceber", { conta: "CR-0001", motivo: "teste" }],
+      ["anotarCobranca", { conta: "CR-0001", texto: "x" }],
+      ["receberContas", { contas: ["CR-0001"] }],
+      ["lerConfiguracaoDoFinanceiro", {}],
+      ["configurarFinanceiro", { telegramHora: 9 }],
+    ];
+    for (const recurso of ["dado.financeiro", "tela.financeiro.receber"]) {
+      const passaram = [];
+      for (const [nome, argumentos] of todasAsChamadas) if (!/Este login não pode/.test(erroDe(await chamar(nome, argumentos, sem(recurso))) ?? "")) passaram.push(nome);
+      conferir(`contas: sem ${recurso} as 12 recusam`, passaram, []);
+    }
+
+    // ---- Criar
+    const CPF_FIN = "111.444.777-35";
+    await prisma.cliente.create({ data: { nome: "ZZ-MCP Devedora", tipoPessoa: "FISICA", documento: CPF_FIN, telefone: "54988990008", email: "zz-devedora@exemplo.com" } });
+    const nova = { cliente: CPF_FIN, descricao: "ZZ conserto", valor: 100.01, parcelas: 2, primeiroVencimento: "2027-01-10", forma: "Boleto", documento: "BOL-77" };
+    const previaNova = lerJson(await chamar("criarContaAReceber", nova));
+    conferir(
+      "criarContaAReceber sem confirmo: a previa lista as 2 parcelas e nada grava",
+      [previaNova.previa, previaNova.parcelas?.map((p) => [p.parcela, p.valor, p.vencimento]), previaNova.totalTexto, previaNova.cliente, await prisma.contaFinanceira.count({ where: { nomeDaPessoa: "ZZ-MCP Devedora" } })],
+      [true, [["1/2", 50, "2027-01-10"], ["2/2", 50.01, "2027-02-10"]], "R$100,01", "ZZ-MCP Devedora", 0],
+    );
+    conferir("criarContaAReceber sem cliente nem nome recusa ja na previa", /cliente ou o nome/.test(erroDe(await chamar("criarContaAReceber", { descricao: "x", valor: 10, primeiroVencimento: "2027-01-10" })) ?? ""), true);
+    conferir("criarContaAReceber sem editar a tela recusa", /Este login não pode/.test(erroDe(await chamar("criarContaAReceber", nova, quem((r, nivel) => !(r === "tela.financeiro.receber" && nivel === "editar")))) ?? ""), true);
+    const criada = lerJson(await chamar("criarContaAReceber", { ...nova, confirmo: true }));
+    const [c1, c2] = await prisma.contaFinanceira.findMany({ where: { nomeDaPessoa: "ZZ-MCP Devedora" }, orderBy: { parcela: "asc" } });
+    const cr = (conta) => `CR-${String(conta?.numero).padStart(4, "0")}`;
+    conferir("criarContaAReceber confirmada cria as 2", [criada.gravado, criada.codigos, c1?.criadoPor, c1?.documento], [true, [cr(c1), cr(c2)], "zz-mcp-fin", "BOL-77"]);
+    const atividadeDeCriar = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.criarContaAReceber" } });
+    conferir("criarContaAReceber vira uma linha com a marca das contas (a previa nao)", [atividadeDeCriar?.relacionados, await prisma.atividade.count({ where: { login: "zz-mcp-fin", acao: "mcp.criarContaAReceber" } })], [[`conta:${cr(c1)}`, `conta:${cr(c2)}`], 1]);
+
+    conferir("a linha do criarContaAReceber nao guarda o CPF do cliente no resumo", [/111\.444\.777-35/.test(JSON.stringify(atividadeDeCriar)), atividadeDeCriar?.resumo?.includes("***.***.***-35")], [false, true]);
+    conferir("a previa de criar mostra o numero do documento e as observacoes", (({ numeroDoDocumento, observacoes }) => [numeroDoDocumento, observacoes])(lerJson(await chamar("criarContaAReceber", { ...nova, observacoes: "zz entregar na portaria" }))), ["BOL-77", "zz entregar na portaria"]);
+
+    // ---- Receber
+    const semBaixar = sem("acao.financeiro.baixar");
+    conferir("receberConta sem a acao de baixar recusa", /Este login não pode/.test(erroDe(await chamar("receberConta", { conta: cr(c1) }, semBaixar)) ?? ""), true);
+    conferir("listarContasAReceber sem a acao de baixar funciona", lerJson(await chamar("listarContasAReceber", { busca: "ZZ-MCP Devedora" }, semBaixar)).total, 2);
+    conferir("receberConta com conta bancaria desconhecida lista as ativas", /não encontrada.*Banrisul.*Nubank/.test(erroDe(await chamar("receberConta", { conta: cr(c1), contaBancaria: "Itau" })) ?? ""), true);
+    const previaBaixa = lerJson(await chamar("receberConta", { conta: String(c1.numero), contaBancaria: "nubank" }));
+    conferir(
+      "receberConta sem confirmo: previa com o que falta e a data de hoje, nada grava",
+      [previaBaixa.previa, previaBaixa.faltaVista, previaBaixa.valor, previaBaixa.data, previaBaixa.contaBancaria, previaBaixa.forma, await prisma.baixaDeConta.count({ where: { contaId: c1.id } })],
+      [true, 50, 50, hoje, "Nubank", "Boleto", 0],
+    );
+    conferir("receberConta confirmada sem faltaVista recusa", /faltaVista/.test(erroDe(await chamar("receberConta", { conta: cr(c1), confirmo: true })) ?? ""), true);
+    conferir("receberConta com faltaVista errada recusa", erroDe(await chamar("receberConta", { conta: cr(c1), faltaVista: 40, confirmo: true })), "O valor que falta mudou (era R$40,00, agora R$50,00). Peça a prévia de novo. Confira os recebimentos com lerContaAReceber e mostre a nova prévia à pessoa antes de confirmar.");
+    conferir("receberConta recusada nao grava", await prisma.baixaDeConta.count({ where: { contaId: c1.id } }), 0);
+    conferir("receberConta acima do que falta recusa na previa", /passa do que falta/.test(erroDe(await chamar("receberConta", { conta: cr(c1), valor: 60 })) ?? ""), true);
+    const baixada = lerJson(await chamar("receberConta", { conta: cr(c1), valor: 20, contaBancaria: "NUBANK", faltaVista: previaBaixa.faltaVista, confirmo: true }));
+    const baixa = await prisma.baixaDeConta.findFirst({ where: { contaId: c1.id }, include: { contaBancaria: true } });
+    conferir("receberConta confirmada grava a parcial", [baixada.gravado, baixada.falta, baixada.situacao, Number(baixa?.valor), baixa?.contaBancaria?.nome, baixa?.criadoPor], [true, 30, "Parcial", 20, "Nubank", "zz-mcp-fin"]);
+    const linhaDaBaixa = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.receberConta", resultado: "ok" } });
+    conferir("receberConta confirmada vira linha mcp.receberConta com a conta", [linhaDaBaixa?.origem, linhaDaBaixa?.relacionados], ["mcp", [`conta:${cr(c1)}`]]);
+    const recusada = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.receberConta", resultado: "recusado" } });
+    conferir("a baixa recusada tambem leva a marca da conta", recusada?.relacionados, [`conta:${cr(c1)}`]);
+
+    // ---- Editar
+    const previaEdicao = lerJson(await chamar("editarContaAReceber", { conta: cr(c2), vencimento: "2027-03-05", observacoes: "zz combinado" }));
+    conferir(
+      "editarContaAReceber sem confirmo: antes e depois, nada grava",
+      [previaEdicao.previa, previaEdicao.antes, previaEdicao.depois, (await prisma.contaFinanceira.findUnique({ where: { id: c2.id } }))?.observacoes],
+      [true, { vencimento: "2027-02-10", observacoes: null }, { vencimento: "2027-03-05", observacoes: "zz combinado" }, null],
+    );
+    conferir("editarContaAReceber: valor abaixo do recebido recusa ja na previa", /menor que o já recebido/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(c1), valor: 10 })) ?? ""), true);
+    conferir("editarContaAReceber sem nada a mudar recusa", /Nada a mudar/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(c2), documento: "BOL-77" })) ?? ""), true);
+    const doML = await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "MERCADO_LIVRE", nomeDaPessoa: "ZZ-MCP ML", valor: 80, vencimento: new Date("2027-01-20T00:00:00Z"), vencimentoOriginal: new Date("2027-01-20T00:00:00Z"), criadoPor: "zz-mcp-fin" } });
+    conferir("editarContaAReceber: o valor da conta do ML recusa ja na previa", /vem do Mercado Pago/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(doML), valor: 70 })) ?? ""), true);
+    const editada = lerJson(await chamar("editarContaAReceber", { conta: cr(c2), vencimento: "2027-03-05", observacoes: "zz combinado", confirmo: true }));
+    conferir("editarContaAReceber confirmada grava", [editada.gravado, (await prisma.contaFinanceira.findUnique({ where: { id: c2.id } }))?.vencimento?.toISOString().slice(0, 10)], [true, "2027-03-05"]);
+
+    // ---- Cobranca
+    const previaCobranca = lerJson(await chamar("anotarCobranca", { conta: cr(c2), texto: "Falei com a Ana", proximoContato: "2027-01-05" }));
+    conferir("anotarCobranca sem confirmo nao grava", [previaCobranca.previa, await prisma.cobrancaDeConta.count({ where: { contaId: c2.id } })], [true, 0]);
+    conferir("anotarCobranca sem texto recusa", /Escreva o que foi falado/.test(erroDe(await chamar("anotarCobranca", { conta: cr(c2) })) ?? ""), true);
+    await chamar("anotarCobranca", { conta: cr(c2), texto: "Falei com a Ana", proximoContato: "2027-01-05", confirmo: true });
+    conferir("anotarCobranca confirmada grava com o login", (await prisma.cobrancaDeConta.findFirst({ where: { contaId: c2.id } }))?.quem, "zz-mcp-fin");
+
+    // ---- Ler, listar e resumo
+    await prisma.anexoDeConta.create({ data: { contaId: c1.id, tipo: "BOLETO", nomeOriginal: "boleto.pdf", arquivo: "0".repeat(32) + ".pdf", enviadoPor: "zz-mcp-fin" } });
+    const ficha = lerJson(await chamar("lerContaAReceber", { conta: cr(c1) }));
+    const chaves = (valor) => (Array.isArray(valor) ? valor.flatMap(chaves) : valor && typeof valor === "object" ? Object.entries(valor).flatMap(([chave, item]) => [chave, ...chaves(item)]) : []);
+    conferir(
+      "lerContaAReceber: dados, o recebimento com id, e o anexo so com tipo, nome e data",
+      [ficha.conta, ficha.cliente, ficha.valorTexto, ficha.faltaTexto, ficha.numeroDoDocumento, ficha.recebimentos?.map((r) => [r.id, r.valor, r.registradoPor]), ficha.anexos?.map((a) => Object.keys(a).sort())],
+      [cr(c1), "ZZ-MCP Devedora", "R$50,00", "R$30,00", "BOL-77", [[baixa.id, 20, "zz-mcp-fin"]], [["enviadoEm", "nome", "tipo"]]],
+    );
+    conferir("lerContaAReceber nao leva documento, telefone, e-mail nem endereco do cliente", [chaves(ficha).filter((chave) => /^(documento|cpf|cnpj|telefone|email|endereco|clienteId)/i.test(chave)), /111\.?444|54988990008|zz-devedora/.test(JSON.stringify(ficha))], [[], false]);
+    conferir("lerContaAReceber de conta que nao existe", /não encontrada/.test(erroDe(await chamar("lerContaAReceber", { conta: "CR-999999" })) ?? ""), true);
+
+    const pedidoFin = await prisma.pedidoDeVenda.create({
+      data: { origem: "MERCADO_LIVRE", canal: "MERCADO_LIVRE", idExterno: "ZZ-MCP-V1", numero: "ZZ-MCP-V1", dataDaVenda: new Date(), atualizadoNaOrigemEm: new Date(), nomeDoComprador: "ZZ-MCP ML", enderecoDeEntrega: {}, status: "PAGO", statusDaOrigem: "x", pagamento: [], envio: {}, historico: [], totalProdutos: 80, desconto: 0, freteCobrado: 0, total: 80 },
+    });
+    await prisma.contaFinanceira.update({ where: { id: doML.id }, data: { pedidoId: pedidoFin.id } });
+    const daVenda = lerJson(await chamar("listarContasAReceber", { venda: `PV${pedidoFin.numeroDaVenda}` }));
+    conferir("listarContasAReceber por venda traz a do ML mesmo sem pedir o grupo", [daVenda.total, daVenda.contas?.map((c) => [c.conta, c.venda, c.grupo])], [1, [[cr(doML), pedidoFin.numeroDaVenda, "Mercado Livre"]]]);
+    const nomes = async (argumentos) => lerJson(await chamar("listarContasAReceber", { busca: "ZZ-MCP", ...argumentos })).contas?.map((c) => c.conta);
+    conferir("listarContasAReceber sem grupo e o a prazo (com as digitadas), sem o ML", await nomes({}), [cr(c1), cr(c2)]);
+    conferir("listarContasAReceber: grupo mercadoLivre, todas e periodo", [await nomes({ grupo: "mercadoLivre" }), await nomes({ grupo: "todas" }), await nomes({ de: "2027-03-01", ate: "2027-03-31" })], [[cr(doML)], [cr(c1), cr(doML), cr(c2)], [cr(c2)]]);
+    conferir("listarContasAReceber: situacao, cliente e limite com o total", [await nomes({ situacao: "recebidas" }), lerJson(await chamar("listarContasAReceber", { cliente: CPF_FIN, limite: 1 })).total, lerJson(await chamar("listarContasAReceber", { cliente: CPF_FIN, limite: 1 })).contas?.length], [[], 2, 1]);
+    const resumo = lerJson(await chamar("resumoDasContasAReceber", {}));
+    conferir(
+      "resumoDasContasAReceber: os cinco numeros, geral e por grupo",
+      [Object.keys(resumo).sort(), Object.keys(resumo.geral ?? {}).sort(), typeof resumo.aPrazo?.aReceber?.valorTexto, resumo.geral?.recebidoNoMes?.n >= 1],
+      [["aPrazo", "geral", "lojaIntegrada", "mercadoLivre"], ["aReceber", "atrasadas", "proximos7Dias", "recebidoNoMes", "venceHoje"], "string", true],
+    );
+
+    // ---- Desfazer e cancelar
+    await chamar("receberConta", { conta: cr(c2), faltaVista: 50.01, confirmo: true });
+    conferir("receberConta de conta ja recebida diz isso na previa", /já está recebida/.test(erroDe(await chamar("receberConta", { conta: cr(c2) })) ?? ""), true);
+    conferir("desfazerRecebimento sem a acao recusa", /Este login não pode/.test(erroDe(await chamar("desfazerRecebimento", { recebimento: baixa.id }, semBaixar)) ?? ""), true);
+    conferir("cancelarContaAReceber com recebimento vivo recusa ja na previa", /Desfaça os recebimentos/.test(erroDe(await chamar("cancelarContaAReceber", { conta: cr(c1), motivo: "teste" })) ?? ""), true);
+    const previaDesfazer = lerJson(await chamar("desfazerRecebimento", { recebimento: baixa.id }));
+    conferir("desfazerRecebimento sem confirmo mostra valor, data e quem, sem desfazer", [previaDesfazer.previa, previaDesfazer.valorTexto, previaDesfazer.data, previaDesfazer.registradoPor, (await prisma.baixaDeConta.findUnique({ where: { id: baixa.id } }))?.desfeitaEm], [true, "R$20,00", hoje, "zz-mcp-fin", null]);
+    const desfeita = lerJson(await chamar("desfazerRecebimento", { recebimento: baixa.id, confirmo: true }));
+    conferir("desfazerRecebimento confirmado volta o que falta", [desfeita.gravado, desfeita.falta, Boolean((await prisma.baixaDeConta.findUnique({ where: { id: baixa.id } }))?.desfeitaEm)], [true, 50, true]);
+    conferir("desfazerRecebimento de novo recusa na previa", /já foi desfeito/.test(erroDe(await chamar("desfazerRecebimento", { recebimento: baixa.id })) ?? ""), true);
+    const linhaDoDesfazer = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.desfazerRecebimento", resultado: "ok" } });
+    conferir("desfazerRecebimento leva a marca da conta, mesmo recebendo so o id", linhaDoDesfazer?.relacionados, [`conta:${cr(c1)}`]);
+    conferir("cancelarContaAReceber sem motivo recusa", /Diga o motivo/.test(erroDe(await chamar("cancelarContaAReceber", { conta: cr(c1), confirmo: true })) ?? ""), true);
+    conferir("cancelarContaAReceber pede o nivel excluir", /Este login não pode/.test(erroDe(await chamar("cancelarContaAReceber", { conta: cr(c1), motivo: "teste" }, quem((r, nivel) => !(r === "tela.financeiro.receber" && nivel === "excluir")))) ?? ""), true);
+    const previaCancelar = lerJson(await chamar("cancelarContaAReceber", { conta: cr(c1), motivo: "lancada errada" }));
+    conferir("cancelarContaAReceber sem confirmo nao cancela", [previaCancelar.previa, (await prisma.contaFinanceira.findUnique({ where: { id: c1.id } }))?.status], [true, "ABERTA"]);
+    await chamar("cancelarContaAReceber", { conta: cr(c1), motivo: "lancada errada", confirmo: true });
+    conferir("cancelarContaAReceber confirmada cancela", (await prisma.contaFinanceira.findUnique({ where: { id: c1.id } }))?.status, "CANCELADA");
+    // ---- Conta encerrada (venda cancelada com parte recebida)
+    {
+      const encerrada = await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "A_PRAZO", nomeDaPessoa: "ZZ-MCP Encerrada", valor: 300, valorBaixado: 100, status: "QUITADA", quitadaEm: new Date(), vencimento: new Date("2026-12-10T00:00:00Z"), vencimentoOriginal: new Date("2026-12-10T00:00:00Z"), aviso: { tipo: "vendaCancelada", texto: "Venda cancelada com valor recebido: devolver ao cliente" }, baixas: { create: { valor: 100, data: new Date("2026-12-12T00:00:00Z"), criadoPor: "zz" } } }, include: { baixas: true } });
+      const lida = lerJson(await chamar("lerContaAReceber", { conta: cr(encerrada) }));
+      conferir("conta encerrada: nada a receber, com o aviso", [lida.falta, lida.recebido, lida.situacao, lida.aviso], [0, 100, "Recebida", "Venda cancelada com valor recebido: devolver ao cliente"]);
+      conferir("conta encerrada: o valor não muda", /está encerrada/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(encerrada), valor: 100 })) ?? ""), true);
+      const previa = lerJson(await chamar("editarContaAReceber", { conta: cr(encerrada), vencimento: "2026-12-11" }));
+      conferir("conta encerrada: mudar o vencimento não diz que ela reabre", [previa.situacaoDepois, previa.aviso], [undefined, "A conta deixa de acompanhar o valor e o vencimento da venda."]);
+      conferir("conta encerrada: a prévia do desfazer diz como ela fica", lerJson(await chamar("desfazerRecebimento", { recebimento: encerrada.baixas[0].id })).efeito, "A conta fica cancelada.");
+      const fim = lerJson(await chamar("desfazerRecebimento", { recebimento: encerrada.baixas[0].id, confirmo: true }));
+      conferir("conta encerrada: desfeito, fica cancelada", [fim.falta, fim.situacao], [0, "Cancelada"]);
+    }
+    // ---- Receber em lote
+    const doLote = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Lote", descricao: "ZZ lote", valor: 90, parcelas: 3, primeiroVencimento: "2027-04-10", confirmo: true })).codigos;
+    const lote = [doLote[0], doLote[1], cr(c2), "CR-999999"];
+    conferir("receberContas sem a acao de baixar recusa", /Este login não pode/.test(erroDe(await chamar("receberContas", { contas: lote }, semBaixar)) ?? ""), true);
+    const baixasAntes = await prisma.baixaDeConta.count();
+    const previaLote = lerJson(await chamar("receberContas", { contas: [...lote, doLote[0]], contaBancaria: "caixa" }));
+    conferir(
+      "receberContas sem confirmo: o que falta de cada uma, o total e as que nao podem, sem gravar",
+      [previaLote.previa, previaLote.contas?.map((c) => [c.conta, c.falta]), previaLote.totalTexto, previaLote.naoPodem, previaLote.faltasVistas, previaLote.contaBancaria, (await prisma.baixaDeConta.count()) - baixasAntes],
+      [true, [[doLote[0], 30], [doLote[1], 30]], "R$60,00", [{ conta: cr(c2), erro: "A conta já está recebida." }, { conta: "CR-999999", erro: "Conta CR-999999 não encontrada." }], [{ conta: doLote[0], valor: 30 }, { conta: doLote[1], valor: 30 }], "Caixa", 0],
+    );
+    conferir("receberContas confirmada sem faltasVistas recusa", /faltasVistas/.test(erroDe(await chamar("receberContas", { contas: lote, confirmo: true })) ?? ""), true);
+    const todasMudaram = erroDe(await chamar("receberContas", { contas: [doLote[0]], faltasVistas: [{ conta: doLote[0], valor: 5 }], confirmo: true }));
+    conferir("receberContas sem nenhuma recebida e erro com o motivo", [todasMudaram?.includes("O valor que falta mudou (era R$5,00, agora R$30,00). Peça a prévia de novo. Confira os recebimentos com lerContaAReceber e mostre a nova prévia à pessoa antes de confirmar."), (await prisma.baixaDeConta.count()) - baixasAntes], [true, 0]);
+    const emLote = lerJson(await chamar("receberContas", { contas: [...lote, doLote[2]], contaBancaria: "caixa", faltasVistas: [previaLote.faltasVistas[0], { conta: doLote[1], valor: 12 }], confirmo: true }));
+    conferir(
+      "receberContas confirmada separa recebidas e recusadas; a que nao foi vista nao entra",
+      [emLote.gravado, emLote.recebidas?.map((c) => [c.conta, c.valor]), emLote.totalTexto, emLote.recusadas?.map((c) => c.conta), /mudou/.test(emLote.recusadas?.find((c) => c.conta === doLote[1])?.erro), /faltaVista/.test(emLote.recusadas?.find((c) => c.conta === doLote[2])?.erro), (await prisma.baixaDeConta.count()) - baixasAntes],
+      [true, [[doLote[0], 30]], "R$30,00", [cr(c2), "CR-999999", doLote[2], doLote[1]], true, true, 1],
+    );
+    const linhaDoLote = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.receberContas", resultado: "ok" } });
+    conferir("receberContas vira linha com a marca das contas", doLote.every((codigo) => linhaDoLote?.relacionados?.includes(`conta:${codigo}`)), true);
+
+    // ---- Dado pessoal no texto livre: mascarado em toda resposta, gravado como digitado
+    const PESSOAL = "ligar (54) 98899-0008, fulano@exemplo.com, CPF 529.982.247-25";
+    const temPessoal = (resultado) => /98899-0008|fulano@exemplo|529\.982\.247/.test(resultado?.content?.[0]?.text ?? "");
+    const respostas = [];
+    const anotarResposta = async (nome, argumentos) => {
+      const resultado = await chamar(nome, argumentos);
+      respostas.push([nome, temPessoal(resultado), Boolean(resultado?.isError)]);
+      return resultado;
+    };
+    const comTexto = { nome: "ZZ-MCP Texto", descricao: PESSOAL, observacoes: PESSOAL, valor: 50, primeiroVencimento: "2027-05-10" };
+    await anotarResposta("criarContaAReceber", comTexto);
+    const [crTexto] = lerJson(await anotarResposta("criarContaAReceber", { ...comTexto, confirmo: true })).codigos ?? [];
+    await anotarResposta("anotarCobranca", { conta: crTexto, texto: PESSOAL });
+    await anotarResposta("anotarCobranca", { conta: crTexto, texto: PESSOAL, confirmo: true });
+    await anotarResposta("editarContaAReceber", { conta: crTexto, observacoes: "outra" });
+    const baixaPessoal = { conta: crTexto, valor: 20, observacao: PESSOAL };
+    await anotarResposta("receberConta", baixaPessoal);
+    await anotarResposta("receberConta", { ...baixaPessoal, faltaVista: 50, confirmo: true });
+    await anotarResposta("receberContas", { contas: [crTexto], observacao: PESSOAL });
+    const contaTexto = await prisma.contaFinanceira.findFirst({ where: { nomeDaPessoa: "ZZ-MCP Texto" }, include: { baixas: true, cobrancas: true } });
+    await prisma.anexoDeConta.create({ data: { contaId: contaTexto.id, tipo: "OUTRO", nomeOriginal: "fulano@exemplo.com (54) 98899-0008.pdf", arquivo: "1".repeat(32) + ".pdf" } });
+    await anotarResposta("lerContaAReceber", { conta: crTexto });
+    await anotarResposta("listarContasAReceber", { busca: crTexto });
+    await anotarResposta("desfazerRecebimento", { recebimento: contaTexto.baixas[0].id, confirmo: true });
+    await anotarResposta("cancelarContaAReceber", { conta: crTexto, motivo: PESSOAL });
+    await anotarResposta("cancelarContaAReceber", { conta: crTexto, motivo: PESSOAL, confirmo: true });
+    await anotarResposta("lerContaAReceber", { conta: crTexto });
+    conferir("nenhuma resposta leva telefone, e-mail ou CPF do texto livre", [respostas.filter(([, pessoal]) => pessoal).map(([nome]) => nome), respostas.filter(([, , erro]) => erro).map(([nome]) => nome)], [[], []]);
+    conferir("o texto continua gravado como foi digitado", [contaTexto.observacoes, contaTexto.cobrancas[0]?.texto, contaTexto.baixas[0]?.observacao], [PESSOAL, PESSOAL, PESSOAL]);
+
+    // ---- O texto mascarado nao volta para o banco: o assistente le a mascara e a regravaria por cima do dado
+    const { mascararDadosPessoais } = await import("../src/lib/riseAi/mascarar.js");
+    const [crNota] = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Nota", observacoes: PESSOAL, valor: 50, primeiroVencimento: "2027-05-10", confirmo: true })).codigos ?? [];
+    const notaNoBanco = () => prisma.contaFinanceira.findFirst({ where: { nomeDaPessoa: "ZZ-MCP Nota" }, include: { baixas: true, cobrancas: true } });
+    const lida = lerJson(await chamar("lerContaAReceber", { conta: crNota })).observacoes;
+    const escondidos = [lida, ...["(54) 98899-0008", "(54) 3333-4444", "fulano@exemplo.com", "529.982.247-25", "11.222.333/0001-81"].map((dado) => `falar ${mascararDadosPessoais(dado).texto} amanha`)];
+    const tentativas = [
+      ...escondidos.map((texto) => ["editarContaAReceber", { conta: crNota, observacoes: texto }]),
+      ["editarContaAReceber", { conta: crNota, descricao: lida }],
+      ["criarContaAReceber", { nome: "ZZ-MCP Nota", observacoes: lida, valor: 1, primeiroVencimento: "2027-05-10" }],
+      ["criarContaAReceber", { nome: "ZZ-MCP Nota", descricao: lida, valor: 1, primeiroVencimento: "2027-05-10" }],
+      ["receberConta", { conta: crNota, observacao: lida, faltaVista: 50 }],
+      ["receberContas", { contas: [crNota], observacao: lida, faltasVistas: [{ conta: crNota, valor: 50 }] }],
+      ["anotarCobranca", { conta: crNota, texto: lida }],
+      ["cancelarContaAReceber", { conta: crNota, motivo: lida }],
+    ];
+    const aceitas = [];
+    for (const [nome, argumentos] of tentativas) {
+      for (const confirmo of [false, true]) {
+        if (!/O texto traz um dado escondido/.test(erroDe(await chamar(nome, { ...argumentos, confirmo })) ?? "")) aceitas.push([nome, confirmo]);
+      }
+    }
+    conferir("texto com dado escondido e recusado na previa e na confirmacao", aceitas, []);
+    let nota = await notaNoBanco();
+    conferir("a nota original continua intacta e nada entrou", [nota.observacoes, nota.descricao, nota.status, nota.baixas.length, nota.cobrancas.length, await prisma.contaFinanceira.count({ where: { nomeDaPessoa: "ZZ-MCP Nota" } })], [PESSOAL, null, "ABERTA", 0, 0, 1]);
+    const outroCampo = lerJson(await chamar("editarContaAReceber", { conta: crNota, vencimento: "2027-06-10", confirmo: true }));
+    nota = await notaNoBanco();
+    conferir("editar outro campo da conta com telefone na nota funciona e nao toca nela", [outroCampo.gravado, nota.vencimento.toISOString().slice(0, 10), nota.observacoes], [true, "2027-06-10", PESSOAL]);
+
+    const { temDadoEscondido } = await import("../src/lib/riseAi/mascarar.js");
+    conferir(
+      "a mascara reescrita pelo assistente tambem e reconhecida; asteriscos soltos nao",
+      [["54 9****-**08", "(54)9****-**08", "54 ****-**44", "549****-**08"].filter((texto) => !temDadoEscondido(texto)), ["***", "R$ 50,00 ****", "** atenção **", "10 ****-**", "lote ****-**08"].filter(temDadoEscondido)],
+      [[], []],
+    );
+    await prisma.cliente.createMany({ data: [{ nome: "ZZ-MCP Homonimo", tipoPessoa: "FISICA" }, { nome: "ZZ-MCP Homonimo", tipoPessoa: "FISICA" }] });
+    const homonimo = erroDe(await chamar("listarContasAReceber", { cliente: "ZZ-MCP Homonimo" }, sem("dado.pessoalDoCliente"))) ?? "";
+    conferir("sem dado pessoal, dois com o mesmo nome: a recusa nao pede CPF", [/Mais de um cliente/.test(homonimo), /CPF|CNPJ/.test(homonimo), /nome completo ou use a tela/.test(homonimo)], [true, false, true]);
+    conferir("com dado pessoal continua pedindo o CPF/CNPJ", /Informe o CPF\/CNPJ/.test(erroDe(await chamar("listarContasAReceber", { cliente: "ZZ-MCP Homonimo" })) ?? ""), true);
+
+    // ---- Descricao e forma: so na conta digitada
+    const [crEdita] = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Edita", descricao: "antes", valor: 50, primeiroVencimento: "2027-05-10", confirmo: true })).codigos ?? [];
+    const editadaTexto = lerJson(await chamar("editarContaAReceber", { conta: crEdita, descricao: "depois", forma: "Pix", confirmo: true }));
+    conferir("editarContaAReceber muda descricao e forma da digitada", [editadaTexto.depois, (await prisma.contaFinanceira.findFirst({ where: { nomeDaPessoa: "ZZ-MCP Edita" }, select: { descricao: true, forma: true } }))], [{ descricao: "depois", forma: "Pix" }, { descricao: "depois", forma: "Pix" }]);
+    conferir(
+      "editarContaAReceber: descricao e forma da conta de venda sao recusadas",
+      [/vêm da venda/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(doML), descricao: "x" })) ?? ""), /vêm da venda/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(doML), forma: "Pix" })) ?? "")],
+      [true, true],
+    );
+
+    // ---- O valor novo que quita ou reabre
+    await chamar("receberConta", { conta: crEdita, valor: 20, faltaVista: 50, confirmo: true });
+    const fecha = lerJson(await chamar("editarContaAReceber", { conta: crEdita, valor: 20 }));
+    conferir("a previa da edicao avisa que o valor novo quita a conta", [fecha.situacaoDepois, /quitada/.test(fecha.aviso ?? "")], ["Recebida", true]);
+    await chamar("editarContaAReceber", { conta: crEdita, valor: 20, confirmo: true });
+    const reabre = lerJson(await chamar("editarContaAReceber", { conta: crEdita, valor: 60 }));
+    conferir("a previa da edicao avisa que o valor novo reabre a conta", [reabre.situacaoDepois, reabre.aviso?.includes("reabre"), reabre.aviso?.includes("R$40,00")], ["Parcial", true, true]);
+    conferir("valor novo que nao muda a situacao nao traz o aviso", lerJson(await chamar("editarContaAReceber", { conta: crEdita, observacoes: "zz" })).situacaoDepois, undefined);
+
+    // ---- O filtro de cliente por CPF sem o dado pessoal
+    const semPessoal = sem("dado.pessoalDoCliente");
+    const porCpf = await chamar("listarContasAReceber", { cliente: CPF_FIN }, semPessoal);
+    conferir("sem dado pessoal, o CPF nao filtra nem revela de quem e", [porCpf?.isError, /Devedora/.test(porCpf?.content?.[0]?.text ?? "")], [true, false]);
+    conferir("sem dado pessoal, o nome filtra", lerJson(await chamar("listarContasAReceber", { cliente: "ZZ-MCP Devedora", situacao: "todas" }, semPessoal)).total, 2);
+    conferir("sem dado pessoal, o CPF tambem nao serve para criar", Boolean(erroDe(await chamar("criarContaAReceber", { cliente: CPF_FIN, valor: 1, primeiroVencimento: "2027-05-10" }, semPessoal))), true);
+
+    // ---- Configuracao
+    const configDeAntes = await prisma.configFinanceira.findUnique({ where: { id: "financeiro" } });
+    try {
+      await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { telegramHora: 8, repasseLI: { pix: 1 }, desde: new Date("2026-12-01T00:00:00Z") } });
+      const lerConfig = async () => lerJson(await chamar("lerConfiguracaoDoFinanceiro", {}));
+      const inicial = await lerConfig();
+      conferir("lerConfiguracaoDoFinanceiro", [inicial.telegramHora, inicial.repasseDaLojaIntegrada, inicial.desde, inicial.contasBancarias?.find((c) => c.nome === "Caixa")], [8, { pix: 1 }, "2026-12-01", { nome: "Caixa", ativa: true }]);
+      const mudanca = { telegramHora: 9, repasseDaLojaIntegrada: [{ forma: "Cartao_Credito", dias: 30 }], contasBancarias: [{ nome: "ZZ-MCP Banco" }] };
+      const previaConfig = lerJson(await chamar("configurarFinanceiro", mudanca));
+      conferir(
+        "configurarFinanceiro sem confirmo: antes e depois, nada grava",
+        [previaConfig.previa, previaConfig.antes, previaConfig.depois, await lerConfig().then((c) => c.telegramHora), await prisma.contaBancaria.count({ where: { nome: "ZZ-MCP Banco" } })],
+        [true, { telegramHora: 8, repasseDaLojaIntegrada: { pix: 1 }, contasBancarias: [null] }, { telegramHora: 9, repasseDaLojaIntegrada: { pix: 1, cartao_credito: 30 }, contasBancarias: [{ nome: "ZZ-MCP Banco", ativa: true }] }, 8, 0],
+      );
+      conferir("configurarFinanceiro sem editar a tela recusa", /Este login não pode/.test(erroDe(await chamar("configurarFinanceiro", mudanca, quem((r, nivel) => !(r === "tela.financeiro.receber" && nivel === "editar")))) ?? ""), true);
+      await chamar("configurarFinanceiro", { ...mudanca, confirmo: true });
+      const gravada = await lerConfig();
+      conferir("configurarFinanceiro confirmado grava", [gravada.telegramHora, gravada.repasseDaLojaIntegrada, gravada.desde, gravada.contasBancarias?.some((c) => c.nome === "ZZ-MCP Banco")], [9, { pix: 1, cartao_credito: 30 }, "2026-12-01", true]);
+      const recusaDe = async (argumentos) => erroDe(await chamar("configurarFinanceiro", argumentos)) ?? "";
+      conferir(
+        "configurarFinanceiro recusa na previa o que a gravacao recusaria",
+        [
+          /0 a 23/.test(await recusaDe({ telegramHora: 24 })),
+          /0 a 60/.test(await recusaDe({ repasseDaLojaIntegrada: [{ forma: "pix", dias: 90 }] })),
+          /Já existe uma conta bancária/.test(await recusaDe({ contasBancarias: [{ nome: "nubank" }] })),
+          /Já existe uma conta bancária/.test(await recusaDe({ contasBancarias: [{ nome: "ZZ-MCP Um" }, { nome: "zz-mcp um" }] })),
+          /não pode ser desativada/.test(await recusaDe({ contasBancarias: [{ conta: "Mercado Pago", ativa: false }] })),
+          /não encontrada.*Banrisul/.test(await recusaDe({ contasBancarias: [{ conta: "ZZ-MCP Nada", ativa: false }] })),
+          /Nada a mudar/.test(await recusaDe({ telegramHora: 9 })),
+        ],
+        [true, true, true, true, true, true, true],
+      );
+      await chamar("configurarFinanceiro", { contasBancarias: [{ conta: "zz-mcp banco", nome: "ZZ-MCP Banco 2", ativa: false }], repasseDaLojaIntegrada: [{ forma: "pix", dias: null }], confirmo: true });
+      const depois = await lerConfig();
+      conferir("configurarFinanceiro renomeia, desativa e tira uma forma do repasse", [depois.contasBancarias?.find((c) => c.nome === "ZZ-MCP Banco 2"), depois.repasseDaLojaIntegrada], [{ nome: "ZZ-MCP Banco 2", ativa: false }, { cartao_credito: 30 }]);
+      // Uma falha na segunda gravacao (corrida): a resposta diz o que ja entrou.
+      const criarBancaria = prisma.contaBancaria.create;
+      prisma.contaBancaria.create = () => Promise.reject(Object.assign(new Error("zz"), { code: "P2002" }));
+      try {
+        const parcialmente = erroDe(await chamar("configurarFinanceiro", { telegramHora: 10, contasBancarias: [{ nome: "ZZ-MCP Falha" }], confirmo: true })) ?? "";
+        conferir("configurarFinanceiro diz o que ja ficou salvo quando uma conta falha", [/Já existe uma conta bancária/.test(parcialmente), /Já ficou salvo: a hora do aviso/.test(parcialmente), (await lerConfig()).telegramHora], [true, true, 10]);
+      } finally {
+        prisma.contaBancaria.create = criarBancaria;
+      }
+    } finally {
+      const { repasseLI, telegramHora, desde } = configDeAntes;
+      await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { repasseLI, telegramHora, desde } });
+    }
+    conferir("resumo das contas na Revisao do dia", [resumoDaChamada("receberConta", { conta: "CR-0001", confirmo: true }), resumoDaChamada("criarContaAReceber", { nome: "ZZ", valor: 10 })], ["contas a receber: recebimento da CR-0001 (gravou)", "contas a receber: nova conta de ZZ (prévia)"]);
   }
 
   // (os blocos das tarefas seguintes entram aqui, antes do finally)

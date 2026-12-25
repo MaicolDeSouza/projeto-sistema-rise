@@ -115,12 +115,12 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
     <>
       {pode.imprimir &&
         (ids.length > 0 ? (
-          <a href={`/api/pedidos/folha?ids=${ids.join(",")}`} target="_blank" rel="noopener" onClick={() => imprimir(ids)} aria-busy={ocupado} className={principal}>
+          <a href={`/api/pedidos/folha?ids=${ids.join(",")}`} target="_blank" rel="noopener" onClick={() => imprimir(ids)} data-tour="imprimir" aria-busy={ocupado} className={principal}>
             <Printer size={14} aria-hidden="true" />
             Imprimir folha de separação {contagem}
           </a>
         ) : (
-          <button type="button" disabled title={semMarcacao} className={`${principal} ${apagado}`}>
+          <button type="button" disabled data-tour="imprimir" title={semMarcacao} className={`${principal} ${apagado}`}>
             <Printer size={14} aria-hidden="true" />
             Imprimir folha de separação {contagem}
           </button>
@@ -144,6 +144,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
     <button
       type="button"
       onClick={() => setConferindo(true)}
+      data-tour="conferir"
       className="inline-flex items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 py-1 text-xs font-medium whitespace-nowrap text-texto transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
     >
       <ScanBarcode size={14} aria-hidden="true" />

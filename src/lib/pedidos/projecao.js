@@ -5,6 +5,7 @@
  * - Sem `dado.pessoalDoCliente` (ver): sai o documento, o telefone, o e-mail e o endereco do comprador e do cliente.
  * - Sem `dado.custo` (ver): sai a estimativa, o real, os lucros, o Mercado Pago e o custo congelado de cada item.
  * - Sem `dado.localizacao` (ver): sai a localizacao do produto de cada item.
+ * - Sem `dado.financeiro` (ver): saem as contas a receber da venda.
  *
  * Sem imports: `pode(id, nivel)` e o da sessao de Acessos.
  */
@@ -16,8 +17,10 @@ export function projetarPedido(pedido, pode) {
   const vePessoal = pode("dado.pessoalDoCliente", "ver");
   const veCusto = pode("dado.custo", "ver");
   const veLocal = pode("dado.localizacao", "ver");
-  if (vePessoal && veCusto && veLocal) return pedido;
+  const veFinanceiro = pode("dado.financeiro", "ver");
+  if (vePessoal && veCusto && veLocal && veFinanceiro) return pedido;
   const copia = { ...pedido };
+  if (!veFinanceiro) delete copia.contas;
   if (!vePessoal) {
     // `emailsDaNota` (24/12/2026): os e-mails que recebem o XML e o DANFE sao dado pessoal como o e-mail do cliente.
     Object.assign(copia, { documentoDoComprador: null, telefoneDoComprador: null, emailDoComprador: null, enderecoDeEntrega: null, emailsDaNota: null });
