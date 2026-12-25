@@ -183,7 +183,7 @@ export const cobrancaParaTela = (cobranca) => ({
   proximoContato: dataISO(cobranca.proximoContato),
 });
 
-const anexoParaTela = (anexo) => ({
+export const anexoParaTela = (anexo) => ({
   id: anexo.id,
   tipo: anexo.tipo,
   nomeOriginal: anexo.nomeOriginal,

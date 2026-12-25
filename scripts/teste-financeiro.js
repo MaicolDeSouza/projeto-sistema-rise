@@ -1,4 +1,6 @@
 import "dotenv/config";
+import { rm } from "node:fs/promises";
+import path from "node:path";
 
 /**
  * Testes das contas a receber (spec 2026-12-25-contas-a-receber-design.md). SEM rede.
@@ -26,7 +28,13 @@ function conferir(nome, obtido, esperado) {
 /** Contas antes dos pedidos: o pedido apagado so solta a conta (SetNull), e ela ficaria orfa no banco. */
 async function limpar() {
   const pedidos = { OR: [{ numero: { startsWith: "ZZ-FIN-" } }, { nomeDoComprador: { startsWith: "ZZ FIN" } }] };
-  await prisma.contaFinanceira.deleteMany({ where: { OR: [{ pedido: pedidos }, { nomeDaPessoa: { startsWith: "ZZ FIN" } }] } });
+  const dasContas = { OR: [{ pedido: pedidos }, { nomeDaPessoa: { startsWith: "ZZ FIN" } }] };
+  // A pasta dos anexos nao sai junto com a linha no banco.
+  const { RAIZ_FINANCEIRO } = await import("../src/lib/financeiro/arquivos.js");
+  for (const { id } of await prisma.contaFinanceira.findMany({ where: dasContas, select: { id: true } })) {
+    await rm(path.join(RAIZ_FINANCEIRO, id), { recursive: true, force: true });
+  }
+  await prisma.contaFinanceira.deleteMany({ where: dasContas });
   await prisma.reclamacaoML.deleteMany({ where: { id: { startsWith: "ZZ-FIN-" } } });
   await prisma.propostaParaCliente.deleteMany({ where: { pedidoDeVendaBlingId: { startsWith: "ZZ-FIN-" } } });
   await prisma.rascunhoDeVenda.deleteMany({ where: { blingPedidoId: { startsWith: "ZZ-FIN-" } } });
@@ -999,6 +1007,83 @@ try {
       const { repasseLI, telegramHora, desde } = guardada;
       await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { repasseLI, telegramHora, desde } });
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Anexos
+  // -------------------------------------------------------------------------
+  {
+    const A = await import("../src/lib/financeiro/arquivos.js");
+    const rota = await import("../src/app/api/financeiro/anexos/[id]/route.js");
+    const { readdir, readFile } = await import("node:fs/promises");
+    const PDF = Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+    const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0]);
+    const pastaDe = (contaId) => readdir(`${A.RAIZ_FINANCEIRO}/${contaId}`).catch(() => []);
+    const anexar = (contaId, mais = {}) => A.anexarNaConta(contaId, { bytes: PDF, nomeOriginal: "boleto.pdf", tipo: "BOLETO", ...mais }, QUEM);
+    const [aberta, quitada, cancelada] = (await B.criarContasManuais({ nome: "ZZ FIN Anexos", valor: 30, primeiroVencimento: HOJE, parcelas: 3 }, QUEM)).contas;
+    await prisma.contaFinanceira.update({ where: { id: quitada.id }, data: { status: "QUITADA" } });
+    await prisma.contaFinanceira.update({ where: { id: cancelada.id }, data: { status: "CANCELADA" } });
+
+    const primeiro = await anexar(aberta.id);
+    conferir("anexa na aberta", [primeiro.ok, primeiro.anexo?.tipo, primeiro.anexo?.nomeOriginal, primeiro.anexo?.enviadoPor], [true, "BOLETO", "boleto.pdf", QUEM]);
+    conferir("o anexo sai no mesmo formato do lerConta", (await B.lerConta(aberta.id)).anexos, [primeiro.anexo]);
+    conferir(
+      "anexa na quitada e na cancelada",
+      [(await anexar(quitada.id, { bytes: JPG, tipo: "COMPROVANTE", nomeOriginal: "pix.jpg" })).ok, (await anexar(cancelada.id, { bytes: PNG, tipo: "OUTRO", nomeOriginal: "x.png" })).ok],
+      [true, true],
+    );
+
+    conferir("texto com nome .pdf", await anexar(aberta.id, { bytes: Buffer.from("so texto") }), { ok: false, erro: "Envie o anexo em PDF, JPG ou PNG." });
+    conferir("zip nao entra", (await anexar(aberta.id, { bytes: Buffer.from([0x50, 0x4b, 0x03, 0x04]), nomeOriginal: "a.docx" })).erro, "Envie o anexo em PDF, JPG ou PNG.");
+    conferir("vazio", await anexar(aberta.id, { bytes: Buffer.alloc(0) }), { ok: false, erro: "Nenhum arquivo enviado." });
+    conferir("acima de 20 MB", (await anexar(aberta.id, { bytes: Buffer.concat([PDF, Buffer.alloc(20 * 1024 * 1024)]) })).erro, "boleto.pdf tem 20.0 MB; o limite é 20 MB.");
+    conferir("tipo desconhecido", await anexar(aberta.id, { tipo: "NOTA" }), { ok: false, erro: "Escolha o tipo do anexo." });
+    conferir("conta que nao existe", await anexar("zznaoexiste1234"), { ok: false, erro: "Conta não encontrada." });
+    conferir("conta com id de caminho nao grava nada", [(await anexar("../../zz")).erro, await readdir(`${A.RAIZ_FINANCEIRO}/../../zz`).catch(() => null)], ["Conta não encontrada.", null]);
+    conferir("recusados nao deixam arquivo", (await pastaDe(aberta.id)).length, 1);
+
+    const escapou = await anexar(aberta.id, { nomeOriginal: "../../.env" });
+    const linha = await prisma.anexoDeConta.findUnique({ where: { id: escapou.anexo.id } });
+    conferir("nome do disco e gerado", /^[0-9a-f]{32}\.pdf$/.test(linha.arquivo), true);
+    conferir("fica na pasta da conta", (await pastaDe(aberta.id)).includes(linha.arquivo), true);
+    conferir("o conteudo e o enviado", (await readFile(A.caminhoDoAnexo(linha))).equals(PDF), true);
+    let recusou = false;
+    try {
+      A.caminhoDoAnexo({ contaId: aberta.id, arquivo: "../../.env" });
+    } catch {
+      recusou = true;
+    }
+    conferir("caminho fora do formato", recusou, true);
+
+    const baixar = (id) => rota.GET(new Request("http://localhost/x"), { params: Promise.resolve({ id }) });
+    const resposta = await baixar(primeiro.anexo.id);
+    conferir(
+      "download",
+      [resposta.status, ...["Content-Type", "Content-Length", "Content-Disposition", "Cache-Control", "X-Content-Type-Options"].map((h) => resposta.headers.get(h))],
+      [200, "application/pdf", String(PDF.length), `inline; filename="boleto.pdf"; filename*=UTF-8''boleto.pdf`, "private, no-store", "nosniff"],
+    );
+    conferir("download traz os bytes", Buffer.from(await resposta.arrayBuffer()).equals(PDF), true);
+    conferir("download do que nao existe", (await baixar("zz-nao-existe")).status, 404);
+    process.env.RISE_SIMULAR_LOGIN = "zz-fin-sem-acesso";
+    try {
+      const negada = await baixar(primeiro.anexo.id);
+      conferir("download sem acesso", [negada.status, await negada.text()], [403, ""]);
+    } finally {
+      delete process.env.RISE_SIMULAR_LOGIN;
+    }
+
+    conferir("excluir", await A.excluirAnexo(primeiro.anexo.id, QUEM), { ok: true });
+    conferir("excluiu linha e arquivo", [await prisma.anexoDeConta.count({ where: { id: primeiro.anexo.id } }), (await pastaDe(aberta.id)).length], [0, 1]);
+    conferir("excluir de novo", await A.excluirAnexo(primeiro.anexo.id, QUEM), { ok: false, erro: "Anexo não encontrado." });
+    conferir("excluir sem id nao apaga nada", [(await A.excluirAnexo(undefined, QUEM)).ok, await prisma.anexoDeConta.count({ where: { contaId: aberta.id } })], [false, 1]);
+    await rm(A.caminhoDoAnexo(linha));
+    conferir("arquivo sumido: download 404 e exclusao passa", [(await baixar(linha.id)).status, (await A.excluirAnexo(linha.id, QUEM)).ok], [404, true]);
+
+    // Dois envios na vaga 20: so um entra, e o recusado nao deixa arquivo.
+    await prisma.anexoDeConta.createMany({ data: Array.from({ length: 19 }, () => ({ contaId: aberta.id, tipo: "OUTRO", arquivo: `${"0".repeat(32)}.pdf`, nomeOriginal: "x.pdf" })) });
+    const juntos = await Promise.all([anexar(aberta.id), anexar(aberta.id)]);
+    conferir("maximo de 20", [juntos.map((r) => r.ok).sort(), juntos.find((r) => !r.ok)?.erro, (await pastaDe(aberta.id)).length], [[false, true], "Esta conta já tem 20 anexos.", 1]);
   }
 
   // -------------------------------------------------------------------------
