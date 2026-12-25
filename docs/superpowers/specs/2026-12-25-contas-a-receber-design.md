@@ -53,7 +53,7 @@ Linha-guia da tela: o operador precisa ver primeiro **o que está atrasado e o q
 | **A prazo** (pedido do Bling: proposta, venda digitada, rascunho de venda) | o cliente, por boleto/Pix/transferência | o valor da parcela | o da parcela | **manual** |
 | **Mercado Livre** | o Mercado Pago | o líquido que o Mercado Pago credita (`mercadoPago.liquido`); antes dessa leitura, total − comissão − tarifa − frete do lucro real/estimado | a data de liberação (`mercadoPago.liberacao`); antes dela, data da venda | **automática** quando `mercadoPago.liberado` |
 | **Loja Integrada, cartão** | o **Mercado Pago** (a mesma conta do ML; dono em 25/12/2026: "pode pegar por lá") | o líquido que o Mercado Pago credita | a liberação do Mercado Pago | **automática** quando liberado, como no ML |
-| **Loja Integrada, Pix** | o **Pagali** (pagamentos da LI) | o valor pago menos a taxa das "Taxas de venda" da LI | data do pagamento aprovado + prazo configurável (padrão 0 dia) | automática pela API do Pagali se o dono conseguir a chave; senão **manual em lote** (ver 4.1) |
+| **Loja Integrada, Pix e boleto** | o **Pagali** (pagamentos da LI) | o valor pago menos a taxa das "Taxas de venda" da LI | data do pagamento aprovado + prazo configurável (padrão 0 dia) | automática pela API do Pagali se o dono conseguir a chave; senão **manual em lote** (ver 4.1) |
 
 A lista abre no filtro **A prazo**: é onde há cobrança. ML e LI são conferência.
 
@@ -82,12 +82,16 @@ Pedido do Bling "à vista" (uma parcela, vence no dia) também é conta a prazo:
   `isAutoTransfer` e `status`), `/v1/balance` e `/v1/operations/statement` (extrato em csv/xlsx). Valores em centavos, datas
   em UTC. Autenticação `Authorization: Bearer {apiKey}.{apiSecret}`; a chave se cria "pelo dashboard" ou por
   `POST /v1/auth/api-keys` (papéis merchant, custom, integration; pede código de verificação e sessão do usuário).
-  **Não se sabe:** se o lojista da Loja Integrada consegue criar essa chave (o painel do Pagali fica dentro da LI) e se o
-  `externalId` da transação é o número do pedido da LI. **Medição antes de construir:** o dono procura "chave de API" no
-  painel do Pagali; com a chave (guardada cifrada em `Conexao`, nunca no chat), ler 2 ou 3 Pix reais, só GET, na VPS.
-  Dando certo: conector novo `src/lib/integracoes/pagali.js` (só GET), a conta do Pix usa o `payable` (valor líquido = `amount`
-  − `fee`, vencimento = `paymentDate`, baixa automática quando `paid`), como o Mercado Pago. Sem chave: Pix da LI segue
-  baixa manual em lote.
+  **O lojista CRIA a chave** (print do dono em 25/12/2026: painel do Pagali › Configurações avançadas › Chaves de API ›
+  "Gerar nova chave"; a tela diz "acessar dados sobre pedidos, saques, extratos"; já existe lá a chave "Integração com
+  Loja Integrada", que não é nossa e não se mexe). **O Pagali também faz os BOLETOS da LI** (dono, mesmo dia): Pix e boleto
+  da LI seguem a mesma regra (`method` pix ou boleto).
+  **Não se sabe:** se o `externalId` da transação é o número do pedido da LI (senão, casar por valor, data e CPF/CNPJ).
+  **Ordem no plano:** (1) cartão "Pagali" em Integrações, onde o dono cola a chave e o segredo (cifrados em `Conexao`,
+  serviço novo `PAGALI`; nunca no chat nem no `.env`), com "Testar" = `GET /v1/balance`; (2) medição de 2 ou 3 transações
+  reais, só GET, na VPS; (3) conector `src/lib/integracoes/pagali.js` (só GET, auditado em `LogIntegracao`) e a conta de
+  Pix/boleto pelo `payable` (líquido = `amount` − `fee`, vencimento = `paymentDate`, baixa automática quando `paid`), como o
+  Mercado Pago. Enquanto não houver chave ou a medição falhar: baixa manual em lote.
 - Como separar cartão de Pix: `pagamento[].tipo`/`forma` do pedido da LI (medir os códigos reais na mesma tarefa).
 
 ## 5. Banco (uma migration, aditiva)
