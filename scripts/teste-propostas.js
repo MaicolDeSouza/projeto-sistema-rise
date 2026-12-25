@@ -781,6 +781,13 @@ try {
   const empresaFalsa = { razaoSocial: "ZZ Empresa", nomeFantasia: "ZZ Loja", cnpj: "00.000.000/0001-00", endereco: "Rua", cidade: "Caxias", uf: "RS", cep: "95000-000", telefone: "5432900870", celular: "54981222300", whatsappTecnico: "54996050390", site: "www.4hobby.com.br", email: "contato@4hobby.com.br" };
   const conteudo = conteudoDaProposta(paraPdf, empresaFalsa);
   const tudo = JSON.stringify(conteudo);
+  // A IE da 4hobby numa linha propria, ACIMA do CNPJ, no PDF e no link (pedido do dono em 25/12/2026); vazia, nao sai.
+  const comIe = conteudoDaProposta(paraPdf, { ...empresaFalsa, inscricaoEstadual: " 029/0123456 " });
+  conferir(
+    "PDF e link: a inscrição estadual sai acima do CNPJ; vazia, não sai",
+    [comIe.empresa.slice(-2), htmlDaProposta(paraPdf, { ...empresaFalsa, inscricaoEstadual: "029/0123456" }).includes("IE: 029/0123456<br>CNPJ: 00.000.000/0001-00"), conteudo.empresa.at(-1), conteudo.empresa.some((linha) => /^IE:/.test(linha))],
+    [["IE: 029/0123456", "CNPJ: 00.000.000/0001-00"], true, "CNPJ: 00.000.000/0001-00", false],
+  );
   conferir(
     "PDF: descricao do cliente e codigo do Rise, OC e frete com explicacao",
     [conteudo.itens[0].celulas.descricao, conteudo.itens[0].celulas.codigo, /OC-77/.test(tudo), /^CIF/.test(conteudo.faixa[3][1]), conteudo.colunas.find((c) => c.chave === "codigo")?.titulo],

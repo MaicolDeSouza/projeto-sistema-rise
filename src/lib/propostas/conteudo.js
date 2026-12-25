@@ -49,7 +49,10 @@ function dadosDaEmpresa(empresa) {
       cidade,
       // "CEP:", "CNPJ:" e "IE:" com dois pontos (pedido do dono em 17/11/2026).
       empresa.cep ? `CEP: ${empresa.cep}` : null,
-      [`CNPJ: ${empresa.cnpj}`, empresa.inscricaoEstadual ? `IE: ${empresa.inscricaoEstadual}` : null].filter(Boolean).join(" · "),
+      // A IE numa linha propria, ACIMA do CNPJ (pedido do dono em 25/12/2026: "colocar acima do CNPJ, tanto na venda
+      // quanto na proposta quanto no link"); ate ali ia no fim da linha do CNPJ. Campo vazio no cadastro = sem a linha.
+      String(empresa.inscricaoEstadual ?? "").trim() ? `IE: ${String(empresa.inscricaoEstadual).trim()}` : null,
+      `CNPJ: ${empresa.cnpj}`,
     ].filter(Boolean),
     site: site ? { texto: site, url: /^https?:\/\//i.test(site) ? site : `https://${site}` } : null,
   };

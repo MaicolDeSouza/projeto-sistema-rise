@@ -1,9 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { CircleCheck } from "lucide-react";
 
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import Card from "@/components/ui/Card";
+import { esquecerVendaSalva, vendaAcabouDeSerSalva } from "@/lib/pedidos/avisoDeSalvo";
+
+import { JanelaDesfazerEdicao } from "./rascunho/JanelasDoRascunho";
 
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
@@ -16,6 +20,52 @@ import { VendedorDaVenda } from "./ExtrasDaVenda";
 import { ABA_DO_AVISO, AVISOS_GRAVES, TEXTO_DO_AVISO } from "./textos";
 
 const semErro = () => false;
+const semAviso = () => () => {};
+const TEMPO_DO_SALVO_MS = 15000;
+
+/**
+ * "Salvo. Desfazer": a linha discreta logo depois de um Salvar (25/12/2026). O Salvar grava direto, sem janela (pedido do
+ * dono), e a venda e relida; a marca vem da sessao do navegador (`avisoDeSalvo`) e a ultima alteracao, do servidor. Some
+ * sozinha; depois disso o Desfazer continua nos tres pontinhos ("Ultima alteracao"). Desfazer escreve no Bling: pergunta.
+ */
+function AvisoDeSalvo({ pedido, ultima }) {
+  const marcado = useSyncExternalStore(semAviso, () => vendaAcabouDeSerSalva(pedido.id), semErro);
+  const [sumiu, setSumiu] = useState(false);
+  const [janela, setJanela] = useState(false);
+  useEffect(() => {
+    if (!marcado) return undefined;
+    const relogio = setTimeout(() => {
+      esquecerVendaSalva();
+      setSumiu(true);
+    }, TEMPO_DO_SALVO_MS);
+    return () => clearTimeout(relogio);
+  }, [marcado]);
+  if (!marcado || !ultima || ultima.desfeita) return null;
+  return (
+    <>
+      {!sumiu && (
+        <p role="status" className="mb-3 flex items-center gap-2 text-sm text-emerald-700">
+          <CircleCheck size={15} aria-hidden="true" /> Salvo.
+          <button type="button" onClick={() => setJanela(true)} className="font-semibold underline underline-offset-2 hover:text-emerald-900">
+            Desfazer
+          </button>
+        </p>
+      )}
+      {janela && (
+        <JanelaDesfazerEdicao
+          numero={ultima.numero}
+          venda={pedido.numeroDaVenda}
+          totalAntes={null}
+          aoFechar={() => setJanela(false)}
+          aoDesfazer={() => {
+            esquecerVendaSalva();
+            window.location.reload();
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 /**
  * A tela de um pedido de venda (spec 5.10): os avisos no topo, as abas lado a lado (todas montadas, so escondidas, no
@@ -67,6 +117,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
 
   return (
     <>
+      <AvisoDeSalvo pedido={pedido} ultima={edicao?.ultima ?? null} />
       {avisos.length > 0 && (
         <ul className="mb-4 space-y-1.5">
           {avisos.map((chave) => {
@@ -115,7 +166,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
 
       <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
 
-      {/* O Vendedor no canto direito do topo, numa linha (pedido do dono em 24/12/2026); ate ali ficava no cartao Cliente. */}
+      {/* O Vendedor no topo, na linha logo abaixo dos botoes e alinhado com eles (pedido do dono em 25/12/2026). */}
       {(pode.editar || pedido.vendedor) && (
         <NoTopo onde="fim">
           <VendedorDaVenda pedidoId={pedido.id} vendedor={pedido.vendedor} podeEditar={Boolean(pode.editar)} emLinha />

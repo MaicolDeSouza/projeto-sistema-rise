@@ -8,7 +8,7 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 
-import { abreviarPagamento, dataCompleta, diaMes, hora, linhasDoMercadoPago, moedaComSinal, moeda } from "./formato";
+import { abreviarPagamento, dataCompleta, diaMes, hora, moedaComSinal, moeda } from "./formato";
 import CopiarCodigo from "./CopiarCodigo";
 import { DescricaoDiversos, FotosDaVenda } from "./DiversosDaVenda";
 import FiltroDaColuna from "./FiltroDaColuna";
@@ -43,50 +43,49 @@ function lucroDaLinha(linha) {
   if (linha.status === "CANCELADO") return null;
   // Sem "~" e sempre o lucro REAL (pedido do dono em 09/11/2026, Opcao 1): a comissao e o frete que o ML informou; o estimado
   // so quando o real ainda nao existe (item sem custo). Divergencia (do estimado ou do Mercado Pago): o "!" ao lado.
-  const mp = linha.mercadoPago ?? null;
-  const conferido = mp?.estado === "bate" && linha.lucroReal !== null && linha.status !== "DEVOLVIDO";
   const temReal = linha.lucroReal !== null && linha.lucroReal !== undefined;
   const valor = temReal ? linha.lucroReal : linha.lucroEstimado;
   const divergente = linha.avisos?.includes("lucroDivergente") || linha.avisos?.includes("lucroDiferenteDoMercadoPago");
   if (valor === null || valor === undefined) return null;
   const negativo = valor < 0;
-  const titulo =
-    linha.status === "DEVOLVIDO"
-      ? "Devolvido: a venda saiu do balanço e o frete de retorno fica como prejuízo"
-      : !temReal
-        ? "Lucro estimado (o real ainda não saiu: item sem custo)"
-        : conferido
-          ? "Lucro real"
-          : linha.lucroFechado
-            ? "Lucro real (fechado)"
-            : `Lucro real até agora${linha.lucroEstimado !== null && linha.lucroEstimado !== undefined ? `; estimado: ${moeda.format(linha.lucroEstimado)}` : ""}`;
-  const dica = [titulo, linha.avisos?.includes("lucroDivergente") ? "O real está diferente do estimado." : null, ...linhasDoMercadoPago(mp)].filter(Boolean);
-  const cor = negativo ? "text-red-600" : valor > 0 ? "text-emerald-700" : "text-suave";
   // O % embaixo (pedido do dono em 05/11/2026) e a MARGEM: lucro ÷ receita dos produtos (desde 23/12/2026, pedido do dono:
   // "Quero que mude tudo para margem"; era o markup, lucro ÷ custo total). O devolvido saiu do balanco (receita zero) e nao tem %.
   const receita = linha.totalProdutos ?? linha.total;
   const custoTotal = receita - valor;
   const percentual = linha.status !== "DEVOLVIDO" && receita > 0 && custoTotal > 0 ? (valor / receita) * 100 : null;
-  return { valor, percentual, dica, cor, negativo, divergente };
+  // A bolha simples (pedido do dono em 25/12/2026): real, estimado e, na divergencia, a diferenca entre os dois. A
+  // divergencia so com o Mercado Pago (sem estimado a comparar) sai por extenso.
+  const estimado = linha.lucroEstimado ?? null;
+  const diferenca = divergente && temReal && estimado !== null && linha.avisos?.includes("lucroDivergente") ? Math.round((linha.lucroReal - estimado) * 100) / 100 : null;
+  return { percentual, negativo, divergente, real: temReal ? linha.lucroReal : null, estimado, diferenca };
 }
 
-/** O olho ao lado do Total: passar o mouse (ou clicar) abre o lucro, a margem e as explicacoes; o "!" e a divergencia. */
+const corDoValor = (valor) => (valor < 0 ? "text-red-600" : valor > 0 ? "text-emerald-700" : "text-suave");
+
+/**
+ * O olho ao lado do Total: passar o mouse (ou clicar) abre o lucro; o "!" e a divergencia. Desde 25/12/2026 (pedido do
+ * dono: "deixar mais claro, esta muito escuro, e mais simples: lucro real, lucro estimado e se houve divergencia") a
+ * bolha e clara e tem so tres linhas, com a margem depois de uma barra ("deixar a margem mas separar por /").
+ */
 function OlhoDoLucro({ lucro }) {
+  const margem = lucro.percentual !== null ? ` / ${lucro.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%` : "";
+  const linhaDaBolha = (rotulo, valor, cor) => (
+    <span className="flex items-baseline justify-between gap-5">
+      <span className="text-suave">{rotulo}</span>
+      <span className={`font-semibold tabular-nums ${cor}`}>{valor}</span>
+    </span>
+  );
   const texto = (
-    <>
-      <span className={`block font-semibold tabular-nums ${lucro.cor}`}>
-        Lucro {moedaComSinal(lucro.valor)}
-        {lucro.percentual !== null && ` · margem ${lucro.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`}
-      </span>
-      {lucro.dica.map((linhaDaDica) => (
-        <span key={linhaDaDica} className="block">
-          {linhaDaDica}
-        </span>
-      ))}
-    </>
+    <span className="block space-y-0.5 text-xs">
+      {lucro.real !== null && linhaDaBolha("Lucro real", `${moedaComSinal(lucro.real)}${margem}`, corDoValor(lucro.real))}
+      {lucro.estimado !== null && linhaDaBolha("Lucro estimado", `${moedaComSinal(lucro.estimado)}${lucro.real === null ? margem : ""}`, corDoValor(lucro.estimado))}
+      {lucro.diferenca !== null
+        ? linhaDaBolha("Divergência", moedaComSinal(lucro.diferenca), "text-amber-700")
+        : lucro.divergente && linhaDaBolha("Divergência", "com o Mercado Pago", "text-amber-700")}
+    </span>
   );
   return (
-    <BolhaDeAjuda variante="inline" largura="max-w-72" texto={texto}>
+    <BolhaDeAjuda variante="inline" largura="max-w-72" clara texto={texto}>
       <span className="relative inline-flex text-suave transition-colors hover:text-texto" aria-label="Ver o lucro da venda">
         <Eye size={15} aria-hidden="true" />
         {lucro.divergente && (

@@ -15,15 +15,15 @@ const noServidor = () => null;
  */
 export function LugarDasAcoesNoTopo() {
   return (
-    // Os botoes a esquerda e o `fim` (o Vendedor da venda, pedido do dono em 24/12/2026) encostado na direita, na mesma linha.
-    <div className="flex max-w-full min-w-0 grow flex-wrap items-center justify-between gap-x-4 gap-y-2">
+    // Os botoes numa linha e o `fim` (o Vendedor da venda) SEMPRE na linha de baixo, comecando na mesma borda esquerda do
+    // primeiro botao (pedido do dono em 25/12/2026: "alinhar esse a esquerda da linha logo abaixo do salvar"; em 24/12
+    // ele ficava encostado na direita da mesma linha).
+    <div className="flex max-w-full min-w-0 grow flex-col items-start gap-2">
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <div id={ID.principal} className="contents" />
         <div id={ID.barra} className="contents" />
       </div>
-      {/* `ml-auto`: quando a barra nao cabe e o Vendedor desce de linha (1366 px, botao "Abrir no Mercado Livre"),
-          ele continua encostado na direita, como o dono pediu. */}
-      <div id={ID.fim} className="ml-auto flex items-center" />
+      <div id={ID.fim} className="flex items-center empty:hidden" />
     </div>
   );
 }
