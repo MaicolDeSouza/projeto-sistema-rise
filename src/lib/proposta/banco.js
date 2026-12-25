@@ -11,9 +11,6 @@ import { semAncestraisRedundantes } from "@/lib/canaisDeVenda/li/categorias";
 import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { listarCategoriasDaLI, textoDoErroLI } from "@/lib/canaisDeVenda/li/leitura";
 import { tituloSeoPadrao } from "@/lib/canaisDeVenda/li/seo";
-import { aplicarCorrecoes } from "@/lib/ia/correcoes";
-import { lerCorrecoesAtivas, somarUsos } from "@/lib/ia/correcoesBanco";
-import { listarPromptsDaDescricao } from "@/lib/ia/promptsDescricao";
 import { normalizarDescricao } from "@/lib/ia/revisaoDescricao";
 
 import { decisoesDosCampos, SECOES_APLICAVEIS, valoresDaProposta } from "./aplicar";
@@ -88,16 +85,6 @@ async function gravarArquivo(sku, nome, bytes, criados) {
 }
 
 /**
- * O nome do prompt da descricao como a biblioteca o guarda, achado como `lerParaProposta` acha (pelo id, ou pelo nome sem
- * caixa): o escopo das Correcoes da descricao e o nome exato. Prompt que nao existe fica como veio (so as de todas valem).
- */
-async function nomeDoPromptPedido(pedido) {
-  const alvo = pedido.toLocaleLowerCase("pt-BR");
-  const achado = (await listarPromptsDaDescricao()).find((prompt) => prompt.id === pedido || prompt.nome.toLocaleLowerCase("pt-BR") === alvo);
-  return achado?.nome ?? pedido;
-}
-
-/**
  * @param {string} sku
  * @param {{ secao: string, conteudo: any }} plano
  * @param {{ bytes?: Map<string, Buffer> }} [opcoes] bytes das fotos e PDFs novos, pelo id da candidata ou do documento
@@ -139,13 +126,7 @@ export async function gravarProposta(sku, plano, { bytes = new Map(), testarLink
   // A descricao da conversa segue as regras do texto da loja, como a da IA do Rise (pedidos do dono em 03/11/2026): linha em
   // branco depois do titulo e o valor de cada especificacao com maiuscula.
   if (validado.secao === "descricao") {
-    // Depois das regras fixas, as Correcoes da descricao do dono (spec 2026-11-07): as de todas as descricoes e as do prompt
-    // que a conversa diz ter usado. A instrucao ja foi na leitura; aqui o Rise garante o texto gravado.
-    const pedido = typeof plano.conteudo?.prompt === "string" ? plano.conteudo.prompt.trim() : "";
-    const promptNome = pedido ? await nomeDoPromptPedido(pedido) : null;
-    const { texto, aplicadas } = aplicarCorrecoes(normalizarDescricao(plano.conteudo.texto), await lerCorrecoesAtivas({ promptNome }));
-    plano = { ...plano, conteudo: { ...plano.conteudo, texto } };
-    await somarUsos(aplicadas);
+    plano = { ...plano, conteudo: { ...plano.conteudo, texto: normalizarDescricao(plano.conteudo.texto) } };
   }
 
   // O EAN da proposta e SEMPRE o interno do Rise (dono, 23/10/2026: "sempre gerar EAN, independente se tem ou nao"): a

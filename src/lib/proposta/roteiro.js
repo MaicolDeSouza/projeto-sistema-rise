@@ -23,7 +23,9 @@
 // mude tudo para margem. Nao usar mais markup", mantendo os numeros: opcoes 60, 70 e 80%, piso de 30%, aviso abaixo de 60%).
 import { ESTILO_DOS_PARAGRAFOS } from "../ia/estiloDosParagrafos";
 
-export const VERSAO_DO_ROTEIRO = "19";
+// "20" em 25/12/2026: as Correcoes da descricao sairam do Rise (pedido do dono: "nao tem sido efetivo. Excluir essa
+// funcionalidade"); lerParaProposta nao devolve mais "correcoes" e o texto gravado nao e mais trocado.
+export const VERSAO_DO_ROTEIRO = "20";
 
 export const ROTEIRO = `ROTEIRO DA PROPOSTA DE PRODUTO (Rise / 4hobby), versão ${VERSAO_DO_ROTEIRO}
 
@@ -78,9 +80,7 @@ ${ESTILO_DOS_PARAGRAFOS}
   de fora, mesmo com fonte (ex.: Espaçamento dos Pinos, Regulador de Tensão).
 - Divergência entre lojas: decida e registre (campo, opções com as lojas, a escolhida e o porquê).
 - Texto de propaganda não entra nas especificações.
-- Aplique as Correções da descrição que lerParaProposta devolve em "correcoes" (TROCA: escreva sempre o "certo", nunca
-  o "errado"; REGRA: siga a instrução); elas valem mesmo que o prompt diga outra coisa. O Rise aplica as TROCAs no texto
-  gravado de qualquer jeito; a instrução é para o texto já nascer certo. Em "prompt" grave o nome do prompt que usou.
+- Em "prompt" grave o nome do prompt que usou.
 conteudo: { "texto", "prompt", "divergencias": [{ "campo", "opcoes": [{ "valor", "lojas": [] }], "escolhida", "motivo" }],
   "pesquisadas": [{ "linha", "fonte" }], "interrogacoes": [] }
 

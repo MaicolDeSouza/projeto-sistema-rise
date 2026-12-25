@@ -18,8 +18,8 @@ import { FERRAMENTAS_DE_FRETE_ESCRITA } from "./frete.js";
 const FUSO = "America/Sao_Paulo";
 const ANOTAR = "anotarDuvida";
 // A proposta de cadastro nao e duvida de atendimento: aparece na lista, mas nao espera anotacao (spec 2026-10-21).
-// As Correcoes da descricao (07/11/2026) tambem: o dono dita, nao e duvida. E o roteiro da analise de fornecedor (07/11/2026).
-const DA_PROPOSTA = new Set(["roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "lerParaProposta", "lerProposta", "baixarCandidatas", "folhaDeContato", "gravarSecao", "situacaoDoProduto", "lerParaPropostaML", "lerCategoriaML", "gravarPropostaML", "gravarCorrecaoDaDescricao", "listarCorrecoesDaDescricao", "desligarCorrecaoDaDescricao", ...FERRAMENTAS_DO_ESTOQUE.map((ferramenta) => ferramenta.nome), ...FERRAMENTAS_DE_FRETE_ESCRITA.map((ferramenta) => ferramenta.nome)]);
+// E o roteiro da analise de fornecedor (07/11/2026).
+const DA_PROPOSTA = new Set(["roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "lerParaProposta", "lerProposta", "baixarCandidatas", "folhaDeContato", "gravarSecao", "situacaoDoProduto", "lerParaPropostaML", "lerCategoriaML", "gravarPropostaML", ...FERRAMENTAS_DO_ESTOQUE.map((ferramenta) => ferramenta.nome), ...FERRAMENTAS_DE_FRETE_ESCRITA.map((ferramenta) => ferramenta.nome)]);
 const JANELA_MS = 30 * 60 * 1000;
 const hora = (data) => new Intl.DateTimeFormat("pt-BR", { timeZone: FUSO, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(data);
 
@@ -56,9 +56,6 @@ const RESUMOS = {
   sincronizarComLojaIntegrada: (a) => `Loja Integrada: sincronizou ${a.sku}`,
   criarProduto: (a) => `criou produto: ${a.nome}`,
   criarKit: (a) => `criou kit: ${a.nome}`,
-  gravarCorrecaoDaDescricao: (a) => `correção da descrição: ${a.tipo === "REGRA" ? a.certo : `${a.errado} → ${a.certo}`}`,
-  listarCorrecoesDaDescricao: () => "correções da descrição: lista",
-  desligarCorrecaoDaDescricao: (a) => `correção da descrição ${a.id}: desligou`,
   lerFerias: () => "férias da loja",
   agendarFerias: (a) => `férias ${a.canal === "lojaIntegrada" ? "da LI" : "do ML"}: ${a.ultimoDiaDePostagem} a ${a.volta}${a.modo ? ` (${a.modo})` : ""} (${a.confirmo ? "agendou" : "prévia"})`,
   desligarFerias: (a) => `férias ${a.canal === "lojaIntegrada" ? "da LI" : "do ML"}: desligar (${a.confirmo ? "desligou" : "prévia"})`,

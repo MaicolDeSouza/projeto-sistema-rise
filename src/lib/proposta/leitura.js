@@ -3,8 +3,6 @@ import { clienteLI } from "@/lib/canaisDeVenda/li/cliente";
 import { listarCategoriasDaLI, textoDoErroLI } from "@/lib/canaisDeVenda/li/leitura";
 import { seoDosConcorrentes } from "@/lib/canaisDeVenda/li/seoConcorrentes";
 import { prisma } from "@/lib/db";
-import { blocoDeCorrecoes } from "@/lib/ia/correcoes";
-import { lerCorrecoesAtivas } from "@/lib/ia/correcoesBanco";
 import { listarPromptsDaDescricao } from "@/lib/ia/promptsDescricao";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
@@ -99,19 +97,6 @@ function promptPedido(prompts, pedido) {
 }
 
 /**
- * As Correcoes da descricao que valem para a proposta (spec 2026-11-07): as de todas as descricoes e as do prompt pedido,
- * pelo NOME exato que ele tem na biblioteca (a conversa pode ter pedido pelo id ou com outra caixa). A instrucao e o
- * mesmo bloco que a IA do Rise recebe depois do prompt.
- */
-async function correcoesDaProposta(promptNome) {
-  const itens = await lerCorrecoesAtivas({ promptNome });
-  return {
-    itens: itens.map(({ id, tipo, errado, certo, explicacao, promptNome: escopo }) => ({ id, tipo, errado, certo, explicacao, promptNome: escopo })),
-    instrucao: blocoDeCorrecoes(itens).texto,
-  };
-}
-
-/**
  * O que a proposta das categorias e do SEO da Loja Integrada precisa (25/10/2026): a arvore AO VIVO da loja (so GET) e o
  * SEO que os concorrentes salvos publicam. Loja fora do ar nao derruba a leitura: volta `erro` e a conversa avisa o dono.
  */
@@ -197,7 +182,6 @@ export async function lerParaProposta(sku, { prompt = null } = {}) {
     lojaIntegrada,
     prompts: prompts.map((item) => ({ nome: item.nome, padrao: item.padrao })),
     promptTexto: escolhido?.texto ?? null,
-    correcoes: await correcoesDaProposta(escolhido?.nome ?? null),
     proposta: proposta ? { secoes: Object.keys(proposta.secoes ?? {}), naoAplicadas: proposta.naoAplicadas } : null,
   };
 }

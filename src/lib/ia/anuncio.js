@@ -13,8 +13,6 @@ import { PADRAO_TITULO } from "./padraoTitulo";
 import { integrarDecisoes } from "./decisoes";
 import { idDaCaracteristica, identificarDivergencias, lojasDaCaracteristica, lojasQueTrazem, origemSemLoja } from "./divergencias";
 import { compactarUnidades, formatarLinhaTecnica, maiusculaNoValor, normalizarTerminologiaEletrica } from "./revisaoDescricao";
-import { aplicarCorrecoes, instrucoesComCorrecoes } from "./correcoes";
-import { lerCorrecoesAtivas, somarUsos } from "./correcoesBanco";
 import { ESTILO_DOS_PARAGRAFOS } from "./estiloDosParagrafos";
 import { criarFetchDaOpenAI } from "./gptComoAnthropic";
 import { ehModeloGpt } from "./modelosDaDescricao";
@@ -717,16 +715,8 @@ function textoMontado({
   return linhas.join("\n");
 }
 
-/**
- * O texto montado com as Correcoes da descricao do dono (spec 2026-11-07), aplicadas UMA vez no texto final, depois das
- * regras fixas (`textoPuro`, `maiusculaNoValor`). Devolve tambem quantas vezes cada TROCA trocou, para os usos.
- */
-export function montarDescricaoComUsos({ correcoes = [], ...partes }) {
-  return aplicarCorrecoes(textoMontado(partes), correcoes);
-}
-
 export function montarDescricao(partes) {
-  return montarDescricaoComUsos(partes).texto;
+  return textoMontado(partes);
 }
 
 /**
@@ -743,27 +733,14 @@ export async function gerarDescricao(
   ids,
   {
     titulo = "", sku = "", medidas = {}, marca = "", modelo = "", descricao = "", pecas = [], modeloIA = MODELO,
-    promptNome = null, correcoes = null,
   } = {},
   instrucoes = PROMPT_DESCRICAO_PADRAO,
   gasto = null,
 ) {
-  // As Correcoes da descricao do dono (spec 2026-11-07): as de todas as descricoes e as do prompt escolhido na janela.
-  // Vao na instrucao (o texto ja nasce certo) e nas TROCAs do texto final. `correcoes` e a lista pronta (testes); sem a
-  // tabela (banco antigo), a geracao segue sem elas.
-  let listaDeCorrecoes = correcoes;
-  if (!listaDeCorrecoes) {
-    try {
-      listaDeCorrecoes = await lerCorrecoesAtivas({ promptNome });
-    } catch (erro) {
-      console.error("Falha ao ler as correcoes da descricao:", erro.message);
-      listaDeCorrecoes = [];
-    }
-  }
   // A chave que liga a linha do texto a loja de origem passa pelas mesmas regras do texto, senao a linha corrigida
   // ("- Tensao: 5V;") nao acharia a loja.
   const chaveDaLinha = (nome, valor) =>
-    aplicarCorrecoes(formatarLinhaTecnica(`- ${semPontuacaoFinal(nome)}: ${semPontuacaoFinal(valor)};`), listaDeCorrecoes).texto;
+    formatarLinhaTecnica(`- ${semPontuacaoFinal(nome)}: ${semPontuacaoFinal(valor)};`);
   // Kit (pedido do dono em 10/10/2026): as pecas entram como referencia, e os Itens inclusos saem delas.
   const doKit = await lerPecasParaDescricao(pecas);
   const temLojas = (ids ?? []).length > 0;
@@ -811,7 +788,7 @@ export async function gerarDescricao(
       tarefa: "descricao",
       modelo: modeloIA,
       quantidade,
-      sistema: blocosDoSistema(SISTEMA, instrucoesComCorrecoes(instrucoes, listaDeCorrecoes)),
+      sistema: blocosDoSistema(SISTEMA, instrucoes),
       pedido: blocosDoPedido(
         pedido,
         longos.length > 0
@@ -849,7 +826,7 @@ export async function gerarDescricao(
     for (const campo of ["comprimentoCm", "larguraCm", "alturaCm"]) medidasFinais[campo] = null;
   }
   if (idsDivergentes.has("peso")) medidasFinais.pesoKg = null;
-  const { texto: textoFinal, aplicadas } = montarDescricaoComUsos({
+  const textoFinal = montarDescricao({
     titulo,
     sku,
     paragrafos,
@@ -857,10 +834,7 @@ export async function gerarDescricao(
     itensInclusos:
       doKit.itens.length > 0 ? doKit.itens : Array.isArray(conteudo.itensInclusos) ? conteudo.itensInclusos : [],
     medidas: medidasFinais,
-    correcoes: listaDeCorrecoes,
   });
-  // Sem esperar: os usos sao so informacao da tela de gestao (somarUsos nunca lanca).
-  void somarUsos(aplicadas);
   // A loja de cada linha comum (nome da loja no fim da linha): chave = a linha como aparece no texto. As do kit
   // (pecas) nao entram: so loja de verdade. Sem loja confirmada pelo texto, a linha fica fora do mapa. Item da IA que
   // virou quadro ou linha resolvida nao conta aqui (a linha dele e outra); as lojas da resolvida vem das opcoes.

@@ -8,7 +8,6 @@ import { FERRAMENTA_ANOTAR } from "./anotacoes.js";
 import { FERRAMENTAS_DE_CADASTRO } from "./cadastros.js";
 import { FERRAMENTAS_DE_CANAIS } from "./canais.js";
 import { FERRAMENTAS_DE_COMPRAS_ESCRITA, FERRAMENTAS_DE_COMPRAS_LEITURA } from "./compras.js";
-import { FERRAMENTAS_DE_CORRECOES } from "./correcoes.js";
 import { FERRAMENTAS_DO_ESTOQUE } from "./estoque.js";
 import { FERRAMENTAS_DE_ESTUDOS } from "./estudos.js";
 import { FERRAMENTAS_DE_FRETE_ESCRITA, FERRAMENTAS_DE_FRETE_LEITURA } from "./frete.js";
@@ -52,7 +51,6 @@ export const INSTRUCOES = [
   "Nunca invente produto, preço, estoque ou especificação: se a ferramenta não trouxer, diga que não achou no Rise.",
   "Para montar a proposta de cadastro de um produto, chame primeiro roteiroDaProposta e siga o roteiro (lerParaProposta, baixarCandidatas, folhaDeContato e gravarSecao, nessa ordem, e confira com lerProposta); a proposta nunca altera o produto (o dono aplica e confere na tela) e não precisa de anotarDuvida.",
   "Para escolher os fornecedores e concorrentes de um produto (antes da proposta), chame roteiroDaProposta com canal \"referencias\" e siga o roteiro; marcarReferencias deixa os escolhidos marcados para o dono conferir na lupa.",
-  "Correções da descrição: quando o dono corrigir um detalhe do texto (\"escreva 5V, não 5 V\") e pedir para guardar, grave com gravarCorrecaoDaDescricao; nunca grave uma por conta própria. lerParaProposta devolve em \"correcoes\" as que valem para a proposta.",
   "Para a proposta de ANÚNCIO de um produto (Loja Integrada ou Mercado Livre), chame primeiro situacaoDoProduto, diga à pessoa o próximo passo e então roteiroDaProposta com canal \"li\" ou \"ml\", e siga o roteiro; a proposta só preenche o rascunho do anúncio no Rise (o dono revisa e envia).",
   "Sincronizar canais: sincronizarComBling e sincronizarComLojaIntegrada ESCREVEM no Bling e na Loja Integrada (o mesmo que os ícones B e LI da lista de Produtos). Chame só quando situacaoDoProduto indicar o passo E a pessoa pedir, e diga a ela o que vai fazer antes. Se uma delas devolver ok falso com aviso, não tente de novo: a pessoa confere no Bling ou na loja primeiro.",
   "Compras: produtosAbaixoDoMinimo, listarPedidosDeCompra e lerPedidoDeCompra leem; montarPedidoDeCompra cria ou completa o RASCUNHO do fornecedor com os dados que a pessoa passar (mostre o pedido devolvido); mudarSituacaoDoPedidoDeCompra (enviar, cancelar, finalizar) só quando a pessoa pedir com todas as letras. Lançar estoque recebido é só na tela do Rise.",
@@ -83,7 +81,6 @@ const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FE
 // A proposta de anuncio (spec 2026-10-23) entra junto com a de produto: mesmo registro, sem o lembrete.
 // A marcacao das referencias (25/10/2026) vai junto: etapa de antes da proposta, sem o lembrete.
 // O pedido de compra montado pela conversa (26/10/2026) tambem: cada uma traz as proprias anotacoes de escrita.
-// As Correcoes da descricao (07/11/2026) tambem: o dono dita, nao e duvida de atendimento.
 // O roteiro da analise de lista de fornecedor (07/11/2026) tambem: e trabalho do dono, como o roteiro da proposta.
 // O estudo de viabilidade (12/11/2026) tambem: o Claude Desktop estuda a fila do Scraper e so escreve no proprio estudo.
 // Sincronizar com o Bling e com a Loja Integrada (10/11/2026): as duas UNICAS que escrevem em sistema de fora; cada uma
@@ -98,7 +95,6 @@ const PROPOSTAS = [
   ...FERRAMENTAS_DE_CANAIS,
   ...FERRAMENTAS_DE_REFERENCIAS,
   ...FERRAMENTAS_DE_COMPRAS_ESCRITA,
-  ...FERRAMENTAS_DE_CORRECOES,
   ...FERRAMENTAS_DA_ANALISE_DE_FORNECEDOR,
   ...FERRAMENTAS_DE_ESTUDOS,
   ...FERRAMENTAS_DO_ESTOQUE,
