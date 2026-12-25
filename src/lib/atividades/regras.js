@@ -18,7 +18,7 @@ const MAXIMO_DO_PAR = 8192;
 const CHAVE_DE_SEGREDO = /senha|token|segredo|chave|secret|password/i;
 // Chaves de CODIGO nao passam pela mascara: medido em 06/12/2026, ela le "MLB7933718444" como telefone e a copia do
 // produto excluido perderia justamente o que o dono procura.
-const CHAVE_DE_CODIGO = /^(sku|skus|ean|gtin|codigo|codigos|idExterno|mlb|ncm|cest|numero|numeroDoDocumento|id|alvoCodigo)$/i;
+const CHAVE_DE_CODIGO = /^(sku|skus|ean|gtin|codigo|codigos|idExterno|mlb|itemId|ncm|cest|numero|numeroDoDocumento|id|alvoCodigo)$/i;
 
 /** "produto:101001" — a marca que a busca por codigo acha. Codigo vazio nao vira marca. */
 export function marca(tipo, codigo) {

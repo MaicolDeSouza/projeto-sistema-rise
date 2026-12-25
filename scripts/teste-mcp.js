@@ -2477,6 +2477,17 @@ try {
     nota = await notaNoBanco();
     conferir("editar outro campo da conta com telefone na nota funciona e nao toca nela", [outroCampo.gravado, nota.vencimento.toISOString().slice(0, 10), nota.observacoes], [true, "2027-06-10", PESSOAL]);
 
+    const { temDadoEscondido } = await import("../src/lib/riseAi/mascarar.js");
+    conferir(
+      "a mascara reescrita pelo assistente tambem e reconhecida; asteriscos soltos nao",
+      [["54 9****-**08", "(54)9****-**08", "54 ****-**44", "549****-**08"].filter((texto) => !temDadoEscondido(texto)), ["***", "R$ 50,00 ****", "** atenção **", "10 ****-**", "lote ****-**08"].filter(temDadoEscondido)],
+      [[], []],
+    );
+    await prisma.cliente.createMany({ data: [{ nome: "ZZ-MCP Homonimo", tipoPessoa: "FISICA" }, { nome: "ZZ-MCP Homonimo", tipoPessoa: "FISICA" }] });
+    const homonimo = erroDe(await chamar("listarContasAReceber", { cliente: "ZZ-MCP Homonimo" }, sem("dado.pessoalDoCliente"))) ?? "";
+    conferir("sem dado pessoal, dois com o mesmo nome: a recusa nao pede CPF", [/Mais de um cliente/.test(homonimo), /CPF|CNPJ/.test(homonimo), /nome completo ou use a tela/.test(homonimo)], [true, false, true]);
+    conferir("com dado pessoal continua pedindo o CPF/CNPJ", /Informe o CPF\/CNPJ/.test(erroDe(await chamar("listarContasAReceber", { cliente: "ZZ-MCP Homonimo" })) ?? ""), true);
+
     // ---- Descricao e forma: so na conta digitada
     const [crEdita] = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Edita", descricao: "antes", valor: 50, primeiroVencimento: "2027-05-10", confirmo: true })).codigos ?? [];
     const editadaTexto = lerJson(await chamar("editarContaAReceber", { conta: crEdita, descricao: "depois", forma: "Pix", confirmo: true }));

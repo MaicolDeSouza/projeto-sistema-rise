@@ -51,7 +51,8 @@ const TIPOS = [
     nome: "telefone",
     padrao: TELEFONE,
     vale: telefoneValido,
-    escondido: /\(\d{2}\) 9?\*{4}-\*\*\d{2}/,
+    // Com ou sem parenteses e espaco: o assistente reescreve a mascara ao citar.
+    escondido: /\d{2}\)?\s*9?\*{4}-\*\*\d{2}/,
     mascara: (trecho) => {
       const digitos = digitosDoTelefone(trecho);
       const numero = digitos.slice(2);

@@ -73,7 +73,9 @@ export async function acharCliente(referencia, { opcional = false, soPorNome = f
     if (opcional) return null;
     throw new ErroDeFerramenta(`Cliente "${texto}" não encontrado. Procure com listarClientes ou cadastre com cadastrarCliente.`);
   }
-  throw new ErroDeFerramenta(`Mais de um cliente com "${texto}": ${parecidos.map((c) => c.nome).join("; ")}. Informe o CPF/CNPJ.`);
+  // Sem o dado pessoal o CPF/CNPJ nao e aceito: pedi-lo seria um beco sem saida.
+  const comoEscolher = soPorNome ? "Informe o nome completo ou use a tela do Rise." : "Informe o CPF/CNPJ.";
+  throw new ErroDeFerramenta(`Mais de um cliente com "${texto}": ${parecidos.map((c) => c.nome).join("; ")}. ${comoEscolher}`);
 }
 
 /** O cliente para mostrar: sem o documento para quem nao ve dado pessoal. */

@@ -79,6 +79,16 @@ const comCpf = atividadeDaChamadaMcp({
 });
 conferir("mcp: o resumo mascara o CPF", [comCpf?.resumo?.includes("111.444.777-35"), comCpf?.resumo?.includes("***.***.***-35")], [false, true]);
 conferir("mcp: a mensagem mascara o CPF e nao estraga os codigos", comCpf?.mensagem, "Nenhum cliente com o documento ***.***.***-35. CR-0012, venda 2000019705429742, pedido 27516123587, código 2000001001011.");
+const comMlb = atividadeDaChamadaMcp({
+  nome: "criarContaAReceber",
+  argumentos: { nome: "MLB7933718444 (54) 98899-0008 111.444.777-35 mlb5298650152", confirmo: true },
+  resultado: { ok: false, erro: "O anúncio MLB7933718444 já está no Rise; CPF 111.444.777-35, fone 54988990008, anúncio MLB7933718444." },
+  gravadora: true,
+  temConfirmo: true,
+});
+conferir("mcp: o codigo do anuncio do ML sobrevive no resumo, e o telefone e o CPF ao lado saem", comMlb?.resumo, "Pelo Claude: contas a receber: nova conta de MLB7933718444 (54) 9****-**08 ***.***.***-35 mlb5298650152 (criou)");
+conferir("mcp: o codigo do anuncio do ML sobrevive na mensagem", comMlb?.mensagem, "O anúncio MLB7933718444 já está no Rise; CPF ***.***.***-35, fone (54) 9****-**08, anúncio MLB7933718444.");
+conferir("limitar: itemId e codigo", regras.limitar({ itemId: "MLB7933718444" }), { itemId: "MLB7933718444" });
 const deItens = atividadeDaChamadaMcp({
   nome: "montarPedidoDeCompra",
   argumentos: { fornecedor: "X", itens: [{ sku: "A1" }, { codigo: "B2" }] },

@@ -54,6 +54,16 @@ function contas(nome, argumentos, resultado) {
   return [...[...codigos, ...doLote].map((codigo) => marca("conta", codigo)), ...[dados?.venda, ...(dados?.vendas ?? [])].map((venda) => marca("pedidoDeVenda", venda))];
 }
 
+// O codigo do anuncio do ML tem 10 digitos depois do MLB, e um deles pode passar por telefone: "MLB(79) ****-**44".
+const CODIGO_DO_ML = /(MLB\d+)/i;
+
+/** Mascara o dado pessoal de uma frase sem tocar nos codigos do ML (nos pedacos impares do `split` ficam os codigos). */
+const mascararFrase = (frase) =>
+  String(frase)
+    .split(CODIGO_DO_ML)
+    .map((pedaco, i) => (i % 2 ? pedaco : mascararDadosPessoais(pedaco).texto))
+    .join("");
+
 /**
  * A linha de uma chamada do MCP, ou null quando ela nao muda nada.
  * @param {{ nome: string, argumentos: object, resultado: { ok: boolean, erro?: string, resultado?: any }, gravadora: boolean, temConfirmo: boolean }} chamada
@@ -67,11 +77,11 @@ export function atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora, 
     origem: "mcp",
     // Falha do proprio Rise (nao a regra da ferramenta recusando) e "erro", como na tela: o dono le o recusado como erro da pessoa.
     resultado: resultado?.ok ? "ok" : resultado?.interno ? "erro" : "recusado",
-    // Frases montadas com o que a pessoa digitou (o CPF no lugar do nome): o registro fica um ano. Os codigos do Rise
-    // nao passam na conferencia de CPF/CNPJ/telefone e ficam como estao.
-    mensagem: resultado?.ok || !resultado?.erro ? null : mascararDadosPessoais(resultado.erro).texto,
+    // Frases montadas com o que a pessoa digitou (o CPF no lugar do nome): o registro fica um ano. A mascara so pega numero
+    // que passa na conferencia, mas um id comprido pode passar por acaso: o do ML e protegido; o do Bling (279...) nao.
+    mensagem: resultado?.ok || !resultado?.erro ? null : mascararFrase(resultado.erro),
     relacionados: [...new Set(relacionados)],
-    resumo: mascararDadosPessoais(`Pelo Claude: ${resumoDaChamada(nome, argumentos)}`).texto,
+    resumo: mascararFrase(`Pelo Claude: ${resumoDaChamada(nome, argumentos)}`),
     depois: argumentos ?? null,
   };
 }
