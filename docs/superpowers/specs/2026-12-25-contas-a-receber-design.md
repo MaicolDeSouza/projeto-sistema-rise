@@ -53,7 +53,7 @@ Linha-guia da tela: o operador precisa ver primeiro **o que está atrasado e o q
 | **A prazo** (pedido do Bling: proposta, venda digitada, rascunho de venda) | o cliente, por boleto/Pix/transferência | o valor da parcela | o da parcela | **manual** |
 | **Mercado Livre** | o Mercado Pago | o líquido que o Mercado Pago credita (`mercadoPago.liquido`); antes dessa leitura, total − comissão − tarifa − frete do lucro real/estimado | a data de liberação (`mercadoPago.liberacao`); antes dela, data da venda | **automática** quando `mercadoPago.liberado` |
 | **Loja Integrada, cartão** | o **Mercado Pago** (a mesma conta do ML; dono em 25/12/2026: "pode pegar por lá") | o líquido que o Mercado Pago credita | a liberação do Mercado Pago | **automática** quando liberado, como no ML |
-| **Loja Integrada, Pix** | o **Pagali** (pagamentos da LI) | o valor pago menos a taxa das "Taxas de venda" da LI | data do pagamento aprovado + prazo configurável (padrão 0 dia) | **manual em lote**, até haver leitura do Pagali (ver 4.1) |
+| **Loja Integrada, Pix** | o **Pagali** (pagamentos da LI) | o valor pago menos a taxa das "Taxas de venda" da LI | data do pagamento aprovado + prazo configurável (padrão 0 dia) | automática pela API do Pagali se o dono conseguir a chave; senão **manual em lote** (ver 4.1) |
 
 A lista abre no filtro **A prazo**: é onde há cobrança. ML e LI são conferência.
 
@@ -74,9 +74,20 @@ Pedido do Bling "à vista" (uma parcela, vence no dia) também é conta a prazo:
   valor. A primeira tarefa do plano é essa medição em 2 ou 3 pedidos reais de cartão. Achado, a conta usa
   `resumoDoMercadoPago` igual ao ML e guarda o resumo no pedido (`PedidoDeVenda.mercadoPago`). Não achado, o cartão da LI
   cai na regra do Pix (manual em lote) e o documento é atualizado.
-- **Pix pelo Pagali:** existe documentação pública em `docs.pagali.com.br` (OpenAPI), **ainda não lida** (o ambiente
-  desta sessão não alcança o site). Não se sabe se o lojista tem credencial de API nem se há extrato/saques. Até ser
-  conferido, Pix da LI é baixa manual em lote. Se houver leitura, vira uma tarefa própria (conector novo, só GET).
+- **Pix pelo Pagali: a API EXISTE** (documentação pública lida em 25/12/2026, `docs.pagali.com.br`, OpenAPI 3.1 "InfraPSP",
+  servidor `https://api.pagali.com.br`; nada foi chamado de verdade). O que ela descreve, só GET:
+  `/v1/transactions` (filtros `externalId`, `externalSaleChannel`, `method`, `status`, `createdAtGte/Lte`; a transação tem
+  `amount`, `status`, `paidAt`, `method` pix/credit_card/boleto, `externalId`), `/v1/payables` (o que entra na conta: `amount`,
+  `fee`, `paymentDate`, `status` waiting_funds/paid/canceled, `transactionId`, `transferId`), `/v1/transfers` (os saques, com
+  `isAutoTransfer` e `status`), `/v1/balance` e `/v1/operations/statement` (extrato em csv/xlsx). Valores em centavos, datas
+  em UTC. Autenticação `Authorization: Bearer {apiKey}.{apiSecret}`; a chave se cria "pelo dashboard" ou por
+  `POST /v1/auth/api-keys` (papéis merchant, custom, integration; pede código de verificação e sessão do usuário).
+  **Não se sabe:** se o lojista da Loja Integrada consegue criar essa chave (o painel do Pagali fica dentro da LI) e se o
+  `externalId` da transação é o número do pedido da LI. **Medição antes de construir:** o dono procura "chave de API" no
+  painel do Pagali; com a chave (guardada cifrada em `Conexao`, nunca no chat), ler 2 ou 3 Pix reais, só GET, na VPS.
+  Dando certo: conector novo `src/lib/integracoes/pagali.js` (só GET), a conta do Pix usa o `payable` (valor líquido = `amount`
+  − `fee`, vencimento = `paymentDate`, baixa automática quando `paid`), como o Mercado Pago. Sem chave: Pix da LI segue
+  baixa manual em lote.
 - Como separar cartão de Pix: `pagamento[].tipo`/`forma` do pedido da LI (medir os códigos reais na mesma tarefa).
 
 ## 5. Banco (uma migration, aditiva)
@@ -231,7 +242,7 @@ Quem recebe: quem já recebe os avisos (regra da C1) **e** tem `dado.financeiro`
 ## 11. Decisões desta sessão (o dono não ditou; conferir)
 
 1. Conta do ML pelo **líquido** do Mercado Pago, não pelo total da venda.
-2. Loja Integrada: cartão pelo Mercado Pago (automático, a medir) e Pix pelo Pagali (manual em lote até conferir a API).
+2. Loja Integrada: cartão pelo Mercado Pago (automático, a medir) e Pix pelo Pagali (API existe; automático se houver chave, senão manual em lote).
 3. Carga inicial: ML e LI desde **01/12/2026**; a prazo desde 01/11/2026 (tudo o que o Rise tem), as vencidas entrando abertas.
 4. Cadastro pequeno de **contas bancárias** (Banrisul, Nubank, Mercado Pago, Caixa) para dizer onde o dinheiro entrou
    (vai servir ao fluxo de caixa).
