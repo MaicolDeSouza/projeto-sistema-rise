@@ -86,6 +86,10 @@ Pedido do Bling "à vista" (uma parcela, vence no dia) também é conta a prazo:
   "Gerar nova chave"; a tela diz "acessar dados sobre pedidos, saques, extratos"; já existe lá a chave "Integração com
   Loja Integrada", que não é nossa e não se mexe). **O Pagali também faz os BOLETOS da LI** (dono, mesmo dia): Pix e boleto
   da LI seguem a mesma regra (`method` pix ou boleto).
+  **Chave colada em 25/12/2026 (dono, no cartão da VPS; "Salvar e testar" deu certo):** o painel entrega **um código só, no
+  formato `chave.segredo`**; antes do ponto é a Chave e depois do ponto é o Segredo (os dois campos do cartão). O painel **não
+  ofereceu chave só de leitura nem restrição por IP**: a chave em uso é a normal, que também saca. A proteção fica do lado do
+  Rise (conector só GET, base fixa, segredo cifrado e fora dos logs).
   **Não se sabe:** se o `externalId` da transação é o número do pedido da LI (senão, casar por valor, data e CPF/CNPJ).
   **Ordem no plano:** (1) cartão "Pagali" em Integrações, onde o dono cola a chave e o segredo (cifrados em `Conexao`,
   serviço novo `PAGALI`; nunca no chat nem no `.env`), com "Testar" = `GET /v1/balance`; (2) medição de 2 ou 3 transações

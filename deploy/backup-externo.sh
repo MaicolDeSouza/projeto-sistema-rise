@@ -2,7 +2,7 @@
 # Camada 2 do backup na VPS: copia para fora (Cloudflare R2), cron as 03:30, depois do backup das 03:00.
 #   - o dump do dia vai para banco/diario (guarda 30 dias) e, uma vez por MES, tambem para banco/mensal (12
 #     meses): o historico das fotos mensais de preco sobrevive a um disco perdido;
-#   - dados/produtos, dados/coleta e as pastas de anexos (contas, compras, propostas, clientes, notas fiscais, estudos de
+#   - dados/produtos, dados/coleta e as pastas de anexos (contas, vendas, compras, propostas, clientes, notas fiscais, estudos de
 #     importacao, logo e fotos avulsas) sao espelhados; o que foi apagado ou trocado aqui vai para
 #     apagados/<data> no R2 e fica 30 dias, para uma exclusao por engano nao sumir tambem da copia.
 set -euo pipefail
@@ -46,7 +46,7 @@ for PASTA in produtos coleta; do
 done
 # Os anexos das telas. Cada pasta so nasce no primeiro arquivo: sem o teste, o sync de uma que ainda nao existe falharia
 # e a copia inteira daria erro todo dia. Pasta nova de anexo em dados/ entra nesta lista.
-for PASTA in financeiro compras propostas clientes notas importacao empresa rascunhos-de-venda pecas-manuais; do
+for PASTA in financeiro vendas-anexos compras propostas clientes notas importacao empresa rascunhos-de-venda pecas-manuais; do
   if [ -d "dados/${PASTA}" ]; then
     rclone sync "dados/${PASTA}" "${REMOTO}/${PASTA}" --backup-dir "${REMOTO}/apagados/${HOJE}/${PASTA}"
   fi

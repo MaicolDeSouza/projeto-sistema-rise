@@ -7294,13 +7294,21 @@ pagamento; venda da LI em cartão cai no Mercado Pago (a mesma conta do ML) e a 
   trava da linha; clique duplo ou resposta perdida cai em "mudou". Tela nova que grava dinheiro segue isso.
 - **Acessos:** tudo pede `dado.financeiro`; `tela.financeiro.receber` (ver, editar, excluir = cancelar qualquer conta sem recebimento vivo) e
   `acao.financeiro.baixar` (receber e desfazer). Anexos em `dados/financeiro/`, servidos só com login. O backup externo copia
-  essa pasta e as outras de anexos desde 25/12/2026 (pedido do dono; ver "Backups, 3 camadas").
+  essa pasta e as outras de anexos desde 25/12/2026 (pedido do dono; ver "Backups, 3 camadas"). **`dados/vendas-anexos`** (os
+  anexos das vendas, que tinham ficado de fora) entrou na lista no mesmo dia, **SEM deploy: vale a partir do próximo "sobe"**;
+  testado no PC com um rclone falso (pasta presente = copiada; ausente = pulada sem erro; rclone que falha = a cópia inteira
+  acusa falha). A cópia das 03:30 de 25/12 terminou sem erro, mas rodou ANTES dos deploys do dia: a 1ª com as pastas novas é
+  a de 26/12 (conferir `~/logs/cron.log`). Na VPS, em 25/12, `dados/financeiro` e `dados/vendas-anexos` ainda não existiam
+  (nenhum anexo enviado).
 - **MCP** (`src/lib/mcp/financeiro.js`, 12 ferramentas, dois passos): só os anexos ficam de fora. Texto livre sai com telefone,
   e-mail e CPF mascarados, e texto com a máscara é recusado na gravação (senão ela apagaria o dado de verdade).
 - **Pagali** (`src/lib/integracoes/pagali.js`): só GET, base fixa, sem seguir redirecionamento. **A chave normal também saca
-  dinheiro:** o dono cria uma só de leitura e só para o IP da VPS, e a cola no cartão, nunca no chat.
+  dinheiro:** o dono cria uma só de leitura e só para o IP da VPS, e a cola no cartão, nunca no chat. **Colada na VPS em 25/12/2026, com o
+  "Salvar e testar" ok.** O painel do Pagali mostra **um código só, `chave.segredo`**: o que vem antes do ponto vai no campo
+  Chave e o que vem depois, no Segredo. **Não apareceu opção de só leitura nem de restringir por IP:** a chave guardada é a
+  normal (a que também saca), então o cuidado é o do Rise (só GET, cifrada em `Conexao`, nunca em log nem em chat).
 - **Depois do "sobe":** (1) deploy com backup (FEITO em 25/12/2026, commit `49792581`; as 6 respostas de fora ok); (2) carga na VPS: `--reler`, `--simular`, mostrar os números e `--confirmo` com o
-  ok (repetir minutos depois: deve criar 0); (3) dar os acessos; (4) a chave do Pagali no cartão; (5) medição só GET (tarefa
+  ok (repetir minutos depois: deve criar 0); (3) dar os acessos; (4) a chave do Pagali no cartão (FEITO em 25/12/2026); (5) medição só GET (tarefa
   14 do plano) e, se bater, a baixa automática da LI (tarefa 15).
 - **Voltar à versão anterior** depois de guardar a chave do Pagali: antes, `DELETE FROM "Conexao" WHERE servico='PAGALI'` (a imagem
   velha não conhece o valor do enum e Integrações quebra). As vendas lidas durante a volta ficam sem conta: rodar `--confirmo` de
@@ -9395,7 +9403,7 @@ frente de tudo. Spec: `docs/superpowers/specs/2026-10-07-migracao-vps-hostinger-
 - **Travas:** o `.env` da VPS tem as mesmas do PC (`BLING_ESCRITA` só para o 100101; `PHOTOROOM_COMPRA` e
   `NANO_BANANA_GERACAO` ligadas); `ML_PUBLICACAO` e `LI_ESCRITA` desligadas.
 - **Backups, 3 camadas:** (1) 03:00, `deploy/backup-diario.sh` = `npm run backup` dentro do `app` (guarda 4,
-  `BACKUP_MANTER`); (2) 03:30, `deploy/backup-externo.sh` copia o dump e espelha `dados/produtos`, `dados/coleta` e as pastas de anexos (`financeiro`,
+  `BACKUP_MANTER`); (2) 03:30, `deploy/backup-externo.sh` copia o dump e espelha `dados/produtos`, `dados/coleta` e as pastas de anexos (`financeiro`, `vendas-anexos`,
   `compras`, `propostas`, `clientes`, `notas`, `importacao`, `empresa`, `rascunhos-de-venda`, `pecas-manuais`; **pasta nova de
   anexo em `dados/` entra na lista do script**) para o
   Cloudflare R2 (bucket `rise-backup`: `banco/diario` 30 dias, `banco/mensal` 12 meses, o primeiro do mês que der certo,
