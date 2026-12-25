@@ -121,6 +121,8 @@ export const ROTULOS_DAS_ACOES = {
   "conta.excluirAnexo": "Excluir anexo da conta",
   "conta.bancaria": "Conta bancária",
   "conta.config": "Configuração do Financeiro",
+  "integracao.pagali.guardar": "Guardar a chave do Pagali",
+  "integracao.pagali.remover": "Remover a chave do Pagali",
 };
 
 export function rotuloDaAcao(acao) {

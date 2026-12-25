@@ -236,7 +236,7 @@ console.log(`Restaurado em ${((Date.now() - inicio) / 1000).toFixed(1)} s`);
 
 // 7. Tokens que rotacionam: os do dump saem; os do PC (passo 5) voltam.
 if (argumentos.has("manter-conexoes")) {
-  console.log("Conexao mantidas (--manter-conexoes): ML e Bling continuam com os tokens do dump.");
+  console.log("Conexao mantidas (--manter-conexoes): ML, Bling e Pagali continuam com os do dump.");
 } else {
   const apagadas = await consultar(alvo, sqlLimparConexoes());
   for (const linha of doPc.manter) {
@@ -245,7 +245,7 @@ if (argumentos.has("manter-conexoes")) {
   }
   const voltaram = doPc.manter.map((linha) => linha.servico);
   console.log(
-    `Conexao do ML e do Bling do dump apagadas: ${apagadas.rowCount}.` +
+    `Conexao do ML, do Bling e do Pagali do dump apagadas: ${apagadas.rowCount}.` +
       (voltaram.length ? ` As do PC voltaram: ${voltaram.join(", ")}.` : ""),
   );
   for (const { servico, motivo } of doPc.descartar) {

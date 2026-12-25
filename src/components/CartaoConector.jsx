@@ -15,6 +15,8 @@ import {
 
 import Card from "./ui/Card";
 import Badge from "./ui/Badge";
+import BolhaDeAjuda from "./ui/BolhaDeAjuda";
+import Pergunta from "./compras/Pergunta";
 import {
   desconectarAction,
   ligarNotificacoesLIAcao,
@@ -55,6 +57,7 @@ export default function CartaoConector({
 }) {
   const [pendente, iniciarTransicao] = useTransition();
   const [resultado, setResultado] = useState(null);
+  const [perguntando, setPerguntando] = useState(false);
 
   const status = conexao?.status ?? "NAO_CONFIGURADO";
   const conectado = status === "CONECTADO";
@@ -70,9 +73,10 @@ export default function CartaoConector({
   }
 
   function aoDesconectar() {
+    setPerguntando(false);
     iniciarTransicao(async () => {
-      await desconectarAction(conector.id);
-      setResultado(null);
+      const resposta = await desconectarAction(conector.id);
+      setResultado(resposta?.ok === false ? resposta : null);
     });
   }
 
@@ -192,12 +196,12 @@ export default function CartaoConector({
         <form action={aoSalvar} className="mt-4 space-y-3">
           {conector.campos.map((campo) => (
             <div key={campo.nome}>
-              <label
-                htmlFor={`${conector.id}-${campo.nome}`}
-                className="block text-xs font-medium"
-              >
-                {campo.rotulo}
-              </label>
+              <div className="flex items-center gap-1.5">
+                <label htmlFor={`${conector.id}-${campo.nome}`} className="block text-xs font-medium">
+                  {campo.rotulo}
+                </label>
+                {campo.detalhe && <BolhaDeAjuda variante="inline" texto={campo.detalhe} />}
+              </div>
               <input
                 id={`${conector.id}-${campo.nome}`}
                 name={campo.nome}
@@ -206,6 +210,7 @@ export default function CartaoConector({
                 className="mt-1 w-full rounded border border-borda px-2 py-1.5 text-sm focus:border-acento focus:outline-none"
               />
               <p className="mt-1 text-[11px] text-suave">{campo.ajuda}</p>
+              {campo.aviso && <p className="mt-1 text-[11px] font-medium text-pretty text-amber-800">{campo.aviso}</p>}
             </div>
           ))}
           <button
@@ -245,7 +250,7 @@ export default function CartaoConector({
             </button>
             <button
               type="button"
-              onClick={aoDesconectar}
+              onClick={conector.aoDesconectar ? () => setPerguntando(true) : aoDesconectar}
               disabled={pendente}
               className="inline-flex items-center gap-1.5 rounded border border-borda px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
             >
@@ -284,6 +289,12 @@ export default function CartaoConector({
           </a>
         )}
       </div>
+
+      {perguntando && (
+        <Pergunta titulo={conector.aoDesconectar.titulo} confirmar="Desconectar" destrutiva aoConfirmar={aoDesconectar} aoRecuar={() => setPerguntando(false)}>
+          {conector.aoDesconectar.texto}
+        </Pergunta>
+      )}
     </Card>
   );
 }

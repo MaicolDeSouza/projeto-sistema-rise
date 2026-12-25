@@ -398,6 +398,7 @@ const ACOES_QUE_REGISTRAM = {
   "src/app/produtos/acoes-bling.js": ["sincronizarComBling", "cadastrarProdutoNoBling", "enviarEstoqueAoBling"],
   "src/app/produtos/acoes-li.js": ["sincronizarComLI", "cadastrarProdutoNaLI", "completarCadastroNaLI"],
   "src/app/financeiro/receber/acoes.js": ["receberContaAcao", "receberContasAcao", "desfazerBaixaAcao", "criarContasAcao", "editarContaAcao", "cancelarContaAcao", "anotarCobrancaAcao", "anexarAcao", "excluirAnexoAcao", "salvarContaBancariaAcao", "salvarConfigFinanceiraAcao"],
+  "src/app/integracoes/acoes.js": ["salvarChavesAction", "desconectarAction"],
 };
 const semRegistro = [];
 for (const [arquivo, nomes] of Object.entries(ACOES_QUE_REGISTRAM)) {
@@ -408,7 +409,7 @@ for (const [arquivo, nomes] of Object.entries(ACOES_QUE_REGISTRAM)) {
     if (!corpo.includes("comAtividade(")) semRegistro.push(`${arquivo}:${nome}`);
   }
 }
-conferir("guarda: as acoes de Produtos e do Financeiro registram", semRegistro, []);
+conferir("guarda: as acoes de Produtos, do Financeiro e da chave do Pagali registram", semRegistro, []);
 
 // --- --manter: um conjunto variado para conferir a tela Configuracoes > Atividades --------------------------------------
 if (MANTER) {

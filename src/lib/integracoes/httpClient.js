@@ -60,7 +60,12 @@ function resumir(valor, limite = 1500) {
  * "Bearer" na frente; a API que repete a chave no meio de uma frase ("invalid api key abc") passaria por ele.
  */
 function semSegredos(texto, segredos) {
-  return segredos.filter(Boolean).reduce((limpo, segredo) => limpo.replaceAll(segredo, "***"), String(texto ?? ""));
+  // Dentro de um JSON o mesmo valor pode vir escapado (aspas, e a barra como "\/").
+  const formas = segredos.filter(Boolean).flatMap((segredo) => {
+    const escapado = JSON.stringify(segredo).slice(1, -1);
+    return [segredo, escapado, escapado.replaceAll("/", "\\/")];
+  });
+  return formas.reduce((limpo, forma) => limpo.replaceAll(forma, "***"), String(texto ?? ""));
 }
 
 /** Grava o log sem nunca derrubar a chamada que o originou. */

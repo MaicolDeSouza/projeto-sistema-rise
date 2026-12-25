@@ -6,9 +6,12 @@ import "dotenv/config";
  *
  *   npm run teste:pagali
  *
- * So escreve a Conexao PAGALI (devolvida no fim, se o dono ja a tiver) e as linhas de LogIntegracao da propria rodada,
- * apagadas no fim.
+ * So escreve a Conexao PAGALI (devolvida no fim, se o dono ja a tiver), o usuario zz-pagali e as linhas de LogIntegracao e
+ * de Atividade da propria rodada, apagados no fim.
  */
+
+// As acoes da tela rodam aqui sem o Next: ver o mesmo trecho no teste-atividades.
+globalThis.AsyncLocalStorage = (await import("node:async_hooks")).AsyncLocalStorage;
 
 const { register } = await import("node:module");
 const { pathToFileURL } = await import("node:url");
@@ -46,17 +49,23 @@ process.env.PAGALI_URL = falso.url;
 
 const pagali = await import("../src/lib/integracoes/pagali.js");
 const { clientePagali, conector, enderecoDoPagali, lerRecebiveisPagali, lerTransacoesPagali, salvarCredenciais, testarPagali } = pagali;
-const { desconectar, lerConexao, lerSegredo, listarConexoes, registrarTeste } = await import("../src/lib/integracoes/conexoes.js");
+const { desconectar, lerConexao, lerSegredo, listarConexoes, registrarTeste, salvarConexao } = await import("../src/lib/integracoes/conexoes.js");
 const { conectores, obterConector } = await import("../src/lib/integracoes/registro.js");
 const { prisma } = await import("../src/lib/db.js");
 
 const conexaoDoDono = await prisma.conexao.findUnique({ where: { servico: "PAGALI" } });
 const inicio = new Date();
 const linhasDoLog = () => prisma.logIntegracao.findMany({ where: { servico: "PAGALI", criadoEm: { gte: inicio } }, orderBy: { criadoEm: "asc" } });
+const doLogDeAtividades = { acao: { startsWith: "integracao.pagali." }, quando: { gte: inicio } };
+const limparLogin = async () => {
+  await prisma.usuarioRise.deleteMany({ where: { login: "zz-pagali" } });
+  await prisma.funcaoRise.deleteMany({ where: { nome: "ZZ Pagali" } });
+};
 const limparConexao = () => prisma.conexao.deleteMany({ where: { servico: "PAGALI" } });
 
 try {
   await limparConexao();
+  await limparLogin();
 
   // --- sem credencial ---------------------------------------------------------------------------------------------
   conferir("sem chave: o teste diz para cadastrar, sem lancar", await testarPagali(), { ok: false, erro: "Pagali não conectado. Cole a chave e o segredo em Integrações." });
@@ -94,7 +103,24 @@ try {
   conferir("PAGALI_URL so vale nesta maquina (o teste)", enderecoDoPagali({ PAGALI_URL: "http://127.0.0.1:4000" }), "http://127.0.0.1:4000");
   conferir("PAGALI_URL de outro servidor e ignorado: a credencial iria para la", ["https://exemplo.invalid", "http://127.0.0.1.exemplo.invalid", "http://127.0.0.1@exemplo.invalid", "lixo"].map((PAGALI_URL) => enderecoDoPagali({ PAGALI_URL })), Array(4).fill("https://api.pagali.com.br"));
 
-  // Redirecionamento: a credencial nao acompanha para outro servidor.
+  // --- trocar a chave: a nova e testada ANTES de ocupar o lugar da que funciona -------------------------------------
+  const guardada = async () => (await lerSegredo("PAGALI"))?.apiSecret;
+  const NOVO = "zzSegredoNovoQueNaoPodeVazar";
+  const trocar = (apiSecret) => lancou(() => salvarCredenciais({ apiKey: CHAVE, apiSecret }));
+  conferir("chave nova recusada nao apaga a boa", [await trocar(NOVO), await guardada() === SEGREDO], ["A chave nova foi recusada; a anterior continua valendo.", true]);
+  await registrarTeste("PAGALI", { ok: false, conta: null, erro: "Não foi possível falar com o Pagali. Tente de novo mais tarde." });
+  falso.responderCom(400, {});
+  conferir("sem conseguir testar a nova, a boa fica", [await trocar(NOVO), await guardada() === SEGREDO], ["O Pagali respondeu com erro (HTTP 400). Tente de novo mais tarde. A chave anterior continua guardada.", true]);
+  await registrarTeste("PAGALI", { ok: false, conta: null, erro: "Chave do Pagali recusada." });
+  conferir("a anterior ja recusada: nao diz que ela vale", [await trocar(NOVO), await guardada() === SEGREDO], ["A chave nova também foi recusada.", true]);
+  falso.responderCom(400, {});
+  conferir("a anterior ja recusada da lugar a nova, mesmo sem teste", [await trocar(NOVO), await guardada() === NOVO], [null, true]);
+  await limparConexao();
+  conferir("a primeira chave, recusada, nao e guardada", [await trocar(NOVO), await guardada() ?? null], ["Chave do Pagali recusada.", null]);
+  falso.responderCom(400, {});
+  conferir("a primeira chave, com o Pagali com problema, e guardada (o segredo so aparece uma vez)", [await trocar(SEGREDO), await guardada() === SEGREDO], [null, true]);
+
+  // --- redirecionamento: a credencial nao acompanha para outro servidor.
   const noOutro = [];
   const outro = http.createServer((pedido, resposta) => {
     noOutro.push(pedido.headers.authorization ?? "sem authorization");
@@ -120,15 +146,21 @@ try {
   conferir("o saldo e dado financeiro: a acao o corta de quem nao ve", conector.detalheExige, "dado.financeiro");
 
   // --- chave errada, com a API repetindo a credencial na resposta ---------------------------------------------------
-  const ERRADO = "zzSegredoErradoQueTambemNaoPodeVazar";
-  await salvarCredenciais({ apiKey: CHAVE, apiSecret: ERRADO });
+  const ERRADO = "zz/Segredo+ErradoQueTambemNaoPodeVazar";
+  await registrarTeste("PAGALI", await conector.testar());
+  conferir("com o teste bom o cartao mostra a conta", (await lerConexao("PAGALI")).contaExterna, "Chave válida");
+  await salvarConexao("PAGALI", { segredo: { apiKey: CHAVE, apiSecret: ERRADO } });
+  falso.responderCom(401, `{"code":"UNAUTHORIZED","message":"bad ${ERRADO.replaceAll("/", "\\/")}"}`);
+  await testarPagali();
   const recusado = await conector.testar();
-  conferir("401 vira mensagem clara", recusado, { ok: false, erro: "Chave do Pagali recusada.", latenciaMs: recusado.latenciaMs });
+  conferir("401 vira mensagem clara", recusado, { ok: false, erro: "Chave do Pagali recusada.", conta: null, latenciaMs: recusado.latenciaMs });
   await registrarTeste("PAGALI", recusado);
   const comErro = await lerConexao("PAGALI");
   conferir("a chave recusada fica guardada (o segredo so aparece uma vez no Pagali) e a tela sabe disso", [comErro.status, Boolean(comErro.conectadoEm), (await lerSegredo("PAGALI"))?.apiSecret === ERRADO], ["ERRO", true, true]);
+  conferir("e a conta some: 'Chave válida' nunca fica ao lado de 'Erro'", comErro.contaExterna, null);
   await salvarCredenciais({ apiKey: CHAVE, apiSecret: SEGREDO });
-  conferir("colar de novo limpa o erro antigo", [(await lerConexao("PAGALI")).status, (await lerConexao("PAGALI")).ultimoErro], ["CONECTADO", null]);
+  const colada = await lerConexao("PAGALI");
+  conferir("colar de novo limpa o erro e a conta antigos", [colada.status, colada.ultimoErro, colada.contaExterna], ["CONECTADO", null, null]);
 
   // --- leituras ----------------------------------------------------------------------------------------------------
   const transacoes = await lerTransacoesPagali({ externalId: "1420", de: new Date("2026-12-20T03:00:00Z"), ate: new Date("2026-12-22T02:59:59Z"), metodo: ["pix", "boleto"], pagina: 1 });
@@ -152,9 +184,63 @@ try {
   falso.responderCom(200, { inesperado: true });
   conferir("lista em outro formato lanca", await lancou(() => lerRecebiveisPagali()), "O Pagali respondeu num formato inesperado.");
 
+  // --- periodo: a API aceita no maximo 365 dias, e supoe a ponta que falta ------------------------------------------
+  await lerTransacoesPagali({ ate: new Date("2026-06-01T03:00:00Z") });
+  conferir("so `ate`: o Rise manda o comeco, 365 dias antes", [falso.ultimo().query.createdAtGte, falso.ultimo().query.createdAtLte], ["2025-06-01T03:00:00.000Z", "2026-06-01T03:00:00.000Z"]);
+  const semPedido = falso.pedidos.length;
+  conferir("mais de 365 dias", await lancou(() => lerRecebiveisPagali({ de: new Date("2025-01-01"), ate: new Date("2026-01-02") })), "O Pagali lê no máximo 365 dias por vez.");
+  conferir("so `de`, ha mais de um ano", await lancou(() => lerRecebiveisPagali({ de: new Date(Date.now() - 366 * 86400000) })), "O Pagali lê no máximo 365 dias por vez.");
+  conferir("fim antes do comeco", await lancou(() => lerTransacoesPagali({ de: new Date("2026-02-01"), ate: new Date("2026-01-01") })), "Período inválido para o Pagali.");
+  conferir("data que nao e data", await lancou(() => lerTransacoesPagali({ de: "ontem" })), "Período inválido para o Pagali.");
+  conferir("periodo ruim nem sai para a rede", falso.pedidos.length, semPedido);
+
   // --- credencial de outra ENCRYPTION_KEY (a copia do banco da VPS no PC) ---------------------------------------------
   await prisma.conexao.update({ where: { servico: "PAGALI" }, data: { segredoCifrado: "AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA" } });
   conferir("chave guardada que nao abre", await testarPagali(), { ok: false, erro: "Não foi possível abrir a chave guardada do Pagali. Desconecte e cole de novo em Integrações." });
+  await salvarCredenciais({ apiKey: CHAVE, apiSecret: SEGREDO });
+
+  // --- as acoes da tela ------------------------------------------------------------------------------------------------
+  const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
+  const noNext = (trabalho) => workAsyncStorage.run({ route: "/teste-pagali", incrementalCache: {} }, trabalho);
+  const acoes = await import("../src/app/integracoes/acoes.js");
+  const formulario = (apiSecret) => {
+    const dados = new FormData();
+    dados.set("apiKey", CHAVE);
+    dados.set("apiSecret", apiSecret);
+    return dados;
+  };
+  const atividades = async () => (await prisma.atividade.findMany({ where: doLogDeAtividades, orderBy: { quando: "asc" } })).map((l) => [l.login, l.acao, l.resultado, l.resumo, l.mensagem]);
+
+  const pelaTela = await noNext(() => acoes.salvarChavesAction("PAGALI", formulario(SEGREDO)));
+  conferir("Salvar e testar pela tela", [pelaTela.ok, pelaTela.detalhe], [true, "Saldo disponível: R$123,45"]);
+  conferir("chave nova recusada pela tela", await noNext(() => acoes.salvarChavesAction("PAGALI", formulario(NOVO))), { ok: false, erro: "A chave nova foi recusada; a anterior continua valendo." });
+
+  // Quem mexe em Integracoes mas nao ve dado financeiro: conecta e testa, sem saber o saldo.
+  const papel = await prisma.funcaoRise.create({ data: { nome: "ZZ Pagali", permissoes: { create: [{ recurso: "tela.configuracoes", nivel: "ver" }, { recurso: "tela.integracoes", nivel: "editar" }] } } });
+  await prisma.usuarioRise.create({ data: { login: "zz-pagali", nome: "ZZ Pagali", funcoes: { create: { funcaoId: papel.id } } } });
+  process.env.RISE_SIMULAR_LOGIN = "zz-pagali";
+  const semDado = [await noNext(() => acoes.testarConexao("PAGALI")), await noNext(() => acoes.salvarChavesAction("PAGALI", formulario(SEGREDO)))];
+  conferir("sem dado.financeiro o saldo nao sai nem no Testar nem no Salvar", [semDado.map((r) => [r.ok, r.detalhe]), JSON.stringify(semDado).includes("123")], [[[true, null], [true, null]], false]);
+  await prisma.permissaoDaFuncao.updateMany({ where: { funcaoId: papel.id, recurso: "tela.integracoes" }, data: { nivel: "ver" } });
+  const soVe = [await noNext(() => acoes.salvarChavesAction("PAGALI", formulario(NOVO))), await noNext(() => acoes.desconectarAction("PAGALI"))];
+  delete process.env.RISE_SIMULAR_LOGIN;
+  conferir("quem so ve nao guarda nem remove", [soVe.map((r) => r.ok), await guardada() === SEGREDO], [[false, false], true]);
+  conferir("remover pela tela", [(await noNext(() => acoes.desconectarAction("PAGALI"))).ok, await guardada() ?? null], [true, null]);
+
+  const linhas = await atividades();
+  const negada = soVe[0].erro;
+  conferir("registro de atividades: quem guardou e quem removeu", linhas, [
+    ["pc", "integracao.pagali.guardar", "ok", "Chave do Pagali guardada", null],
+    ["pc", "integracao.pagali.guardar", "recusado", "Tentou guardar a chave do Pagali", "A chave nova foi recusada; a anterior continua valendo."],
+    ["zz-pagali", "integracao.pagali.guardar", "ok", "Chave do Pagali guardada", null],
+    ["zz-pagali", "integracao.pagali.guardar", "recusado", "Tentou guardar a chave do Pagali", negada],
+    ["zz-pagali", "integracao.pagali.remover", "recusado", "Tentou remover a chave do Pagali", negada],
+    ["pc", "integracao.pagali.remover", "ok", "Chave do Pagali removida", null],
+  ]);
+  const { ROTULOS_DAS_ACOES } = await import("../src/lib/atividades/regras.js");
+  conferir("com rotulo na tela de Atividades", ["integracao.pagali.guardar", "integracao.pagali.remover"].map((a) => Boolean(ROTULOS_DAS_ACOES[a])), [true, true]);
+  await noNext(() => acoes.desconectarAction("LIGHTBURN_INEXISTENTE")).catch(() => null);
+  conferir("os outros conectores continuam fora do registro", (await atividades()).length, linhas.length);
   await salvarCredenciais({ apiKey: CHAVE, apiSecret: SEGREDO });
 
   // --- fora do ar ----------------------------------------------------------------------------------------------------
@@ -167,8 +253,10 @@ try {
   const textoDoLog = JSON.stringify(log);
   conferir("toda leitura foi auditada", [log.length >= falso.pedidos.length, [...new Set(log.map((l) => l.metodo))]], [true, ["GET"]]);
   conferir("o log guarda o motivo da recusa com a credencial mascarada", log.some((l) => l.statusHttp === 401 && /invalid api key \*\*\*/.test(l.erro ?? "")), true);
-  const proibidos = [CHAVE, SEGREDO, ERRADO];
-  conferir("LogIntegracao sem a chave nem o segredo", proibidos.filter((s) => textoDoLog.includes(s)), []);
+  const proibidos = [CHAVE, SEGREDO, ERRADO, ERRADO.replaceAll("/", "\\/"), NOVO];
+  const textoDasAtividades = JSON.stringify(await prisma.atividade.findMany({ where: doLogDeAtividades }));
+  conferir("registro de atividades sem a chave nem o segredo", proibidos.filter((s) => textoDasAtividades.includes(s)), []);
+  conferir("LogIntegracao sem a chave nem o segredo", proibidos.filter((s) => [s, JSON.stringify(s).slice(1, -1)].some((forma) => textoDoLog.includes(forma))), []);
   conferir("LogIntegracao sem os dados do comprador nem o saldo", [CLIENTE_DO_FALSO.documentNumber, CLIENTE_DO_FALSO.email, "12345"].filter((s) => textoDoLog.includes(s)), []);
   conferir("console sem a chave nem o segredo", proibidos.filter((s) => noConsole.join("\n").includes(s)), []);
 
@@ -176,9 +264,19 @@ try {
   const paraTela = JSON.stringify([conector, [...(await listarConexoes()).values()]]);
   conferir("a tela recebe so metadados", proibidos.filter((s) => paraTela.includes(s)).concat(paraTela.includes("segredoCifrado") ? ["segredoCifrado"] : []), []);
 
+  // --- diagnostico pelo terminal ---------------------------------------------------------------------------------------
+  const { paraDiagnostico } = await import("../src/lib/integracoes/registro.js");
+  conferir("diagnostico: com chave, testa sem o saldo", await paraDiagnostico(conector).then((r) => [r.pular, r.semDetalhe]), [false, true]);
+  await desconectar("PAGALI");
+  conferir("diagnostico: sem chave, nao testa (gravaria um erro numa conexao que ninguem pediu)", (await paraDiagnostico(conector)).pular, true);
+  conferir("diagnostico: os outros como sempre", await paraDiagnostico(obterConector("BLING")), { pular: false, semDetalhe: false });
+  await salvarCredenciais({ apiKey: CHAVE, apiSecret: SEGREDO });
+
   // --- cartao ----------------------------------------------------------------------------------------------------------
   conferir("o Pagali esta no registro das integracoes", [conectores.includes(conector), obterConector("PAGALI") === conector, conector.tipoAuth], [true, true, "chaves_estaticas"]);
   conferir("os dois campos sao escondidos na digitacao", conector.campos.map((c) => [c.nome, c.tipo]), [["apiKey", "password"], ["apiSecret", "password"]]);
+  conferir("o cartao pede uma chave so de leitura, a vista", /só de leitura.*IP do servidor.*saca dinheiro/.test(conector.campos[0].aviso ?? ""), true);
+  conferir("desconectar pergunta e avisa que a chave segue valendo no Pagali", /continua valendo no Pagali até você revogá-la/.test(conector.aoDesconectar?.texto ?? ""), true);
   const { coletarSaude } = await import("../src/lib/saude/coletar.js");
   const naSaude = (await coletarSaude()).grupos.flatMap((g) => g.itens).find((i) => i.id === "integracao-PAGALI");
   conferir("a Saude do Rise mostra o Pagali", [naSaude?.rotulo, naSaude?.caminho], ["Pagali", "/integracoes"]);
@@ -188,7 +286,10 @@ try {
   const naSaudeDepois = (await coletarSaude()).grupos.flatMap((g) => g.itens).find((i) => i.id === "integracao-PAGALI");
   conferir("sem a chave o Pagali nao fica vermelho (e opcional)", naSaudeDepois?.estado, "aguardando");
 } finally {
+  delete process.env.RISE_SIMULAR_LOGIN;
   await limparConexao();
+  await limparLogin();
+  await prisma.atividade.deleteMany({ where: doLogDeAtividades });
   if (conexaoDoDono) await prisma.conexao.create({ data: conexaoDoDono });
   await prisma.logIntegracao.deleteMany({ where: { servico: "PAGALI", criadoEm: { gte: inicio } } });
   await falso.fechar();

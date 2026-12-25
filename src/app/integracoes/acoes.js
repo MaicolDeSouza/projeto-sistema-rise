@@ -4,6 +4,7 @@ import { negarSemAcessos, podeAgora } from "@/lib/acessos/servidor";
 
 import { revalidatePath } from "next/cache";
 
+import { comAtividade } from "@/lib/atividades/banco";
 import { gerarChaveDaExtensao } from "@/lib/compras/aliexpress/chave";
 import { gerarChaveDaExtensao as gerarChaveDaExtensaoLightBurn } from "@/lib/ferramentas/licencas/chave";
 import { marcarFornecedorDoAliExpress } from "@/lib/compras/aliexpress/fornecedor";
@@ -44,9 +45,22 @@ export async function testarConexao(servicoId) {
   return resultado;
 }
 
+/**
+ * A chave do Pagali pode mover dinheiro: guardar e remover vao para o registro de atividades (quem e quando, nunca o valor).
+ * Os outros conectores seguem sem registro.
+ */
+const registraChave = (servicoId) => servicoId === "PAGALI";
+const descritorDaChave = (feito, tentou) => ({ linha: (resultado) => ({ resumo: resultado?.ok ? feito : tentou }) });
+
 export async function salvarChavesAction(servicoId, formData) {
-  const negado = await negarSemAcessos(["tela.integracoes", "editar"]);
-  if (negado) return negado;
+  const guardar = async () => (await negarSemAcessos(["tela.integracoes", "editar"])) ?? guardarChaves(servicoId, formData);
+  // So o guardar entra no registro: o teste que vem depois pode falhar com a chave ja guardada.
+  const guardado = registraChave(servicoId) ? await comAtividade("integracao.pagali.guardar", descritorDaChave("Chave do Pagali guardada", "Tentou guardar a chave do Pagali"), guardar) : await guardar();
+  if (!guardado.ok) return guardado;
+  return testarConexao(servicoId);
+}
+
+async function guardarChaves(servicoId, formData) {
   const conector = obterConector(servicoId);
   const salvar = conector?.salvarCredenciais ?? conector?.salvarChaves;
   if (!salvar) {
@@ -75,12 +89,15 @@ export async function salvarChavesAction(servicoId, formData) {
   }
 
   revalidatePath("/integracoes");
-  return testarConexao(servicoId);
+  return { ok: true };
 }
 
 export async function desconectarAction(servicoId) {
-  const negado = await negarSemAcessos(["tela.integracoes", "editar"]);
-  if (negado) return negado;
+  const remover = async () => (await negarSemAcessos(["tela.integracoes", "editar"])) ?? removerChaves(servicoId);
+  return registraChave(servicoId) ? comAtividade("integracao.pagali.remover", descritorDaChave("Chave do Pagali removida", "Tentou remover a chave do Pagali"), remover) : remover();
+}
+
+async function removerChaves(servicoId) {
   await desconectar(servicoId);
   revalidatePath("/integracoes");
   return { ok: true };
