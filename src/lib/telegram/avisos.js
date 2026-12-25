@@ -17,6 +17,7 @@ import { situacaoDoSaldo } from "@/lib/frete/saldo";
 import { aCaminhoDosProdutos } from "@/lib/compras/banco";
 import { entraNaListaDeMinimo } from "@/lib/compras/regras";
 import { avisosDasFerias } from "@/lib/ferias/avisos";
+import { avisoDasContasAReceber } from "@/lib/financeiro/avisos";
 import { dadosDoAvisoDeFalha } from "@/lib/promocoes/falha";
 import { listarParaCentral } from "@/lib/promocoes/lista";
 import { DIAS_PARADO } from "@/lib/promocoes/regras";
@@ -93,7 +94,10 @@ export function janelaDoResumo(dia) {
   return { inicio: new Date(fim.getTime() - UM_DIA_MS), fim };
 }
 
-/** Quem recebe: usuario ativo, com chat vinculado e com a aba Canais (nao delegavel: o Administrador). */
+/**
+ * Quem recebe: usuario ativo, com chat vinculado e com a aba Canais (nao delegavel: o Administrador). `financeiro` diz
+ * quem tambem pode ver dinheiro a receber (o aviso das contas exige os dois).
+ */
 export async function destinatarios({ env = process.env } = {}) {
   const usuarios = await prisma.usuarioRise.findMany({
     where: { ativo: true, telegramChatId: { not: null } },
@@ -103,7 +107,7 @@ export async function destinatarios({ env = process.env } = {}) {
   const lista = [];
   for (const usuario of usuarios) {
     const sessao = await permissoesDoLogin(usuario.login, { env });
-    if (sessao.pode("riseAi.configuracoes.canais", "ver")) lista.push({ login: usuario.login, chatId: usuario.telegramChatId });
+    if (sessao.pode("riseAi.configuracoes.canais", "ver")) lista.push({ login: usuario.login, chatId: usuario.telegramChatId, financeiro: sessao.pode("dado.financeiro", "ver") });
   }
   return lista;
 }
@@ -637,7 +641,13 @@ async function relatoriosDeParadosDevidos({ agora }) {
   return [{ chave: `produtos-parados:${domingo}`, dados }];
 }
 
+async function contasAReceberDevidas({ agora }) {
+  const aviso = await avisoDasContasAReceber({ agora });
+  return aviso ? [{ chave: aviso.chave, dados: aviso.dados }] : [];
+}
+
 const CALCULO = {
+  contasAReceber: contasAReceberDevidas,
   produtosParados: relatoriosDeParadosDevidos,
   novaVenda: novasVendas,
   clienteBloqueado: vendasDeClienteBloqueado,
@@ -668,8 +678,10 @@ export function avisosDevidos(tipo, contexto) {
 }
 
 /** O caminho do botao "Abrir no Rise", tirado da chave (o texto gravado nao guarda o link). */
-export function caminhoDoAviso(chave) {
+export function caminhoDoAviso(chave, texto = "") {
   const [fato, id] = chave.split(":");
+  // A chave e uma por dia: se ha atrasada, quem diz e a 1a linha do proprio aviso (os nomes vem depois dela).
+  if (fato === "contas-receber") return `/financeiro/receber?situacao=${texto.split("\n")[0].includes("atrasada") ? "atrasadas" : "hoje"}`;
   if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao" || fato === "email-nota" || fato === "cliente-bloqueado") return `/pedidos/${id}`;
   if (fato === "produto-zerou") return `/produtos/${id}`;
   if (fato === "orcamento") return "/rise-ai/configuracoes";
@@ -705,6 +717,8 @@ export async function rodarAvisosDoTelegram({ agora = Date.now(), env = process.
 
     for (const tipo of TIPOS_DE_AVISO) {
       if (!config.telegram.avisos?.[tipo]) continue;
+      // So o aviso das contas a receber exige tambem o dado Financeiro.
+      const paraQuem = tipo === "contasAReceber" ? quem.filter((destino) => destino.financeiro) : quem;
       const devidos = await avisosDevidos(tipo, { agora, config });
       if (devidos.length === 0) continue;
       // Produto zerado vai DENTRO do resumo das 20h, e nao numa mensagem por produto (pedido do dono em 22/11/2026): a
@@ -715,7 +729,7 @@ export async function rodarAvisosDoTelegram({ agora = Date.now(), env = process.
       await prisma.avisoTelegram.createMany({
         data: devidos.flatMap(({ chave, dados }) => {
           const { texto } = mensagemDoAviso(tipo, dados);
-          return quem.map(({ chatId }) => ({ chave: `${chave}:${chatId}`, tipo, chatId, texto, ...tratada }));
+          return paraQuem.map(({ chatId }) => ({ chave: `${chave}:${chatId}`, tipo, chatId, texto, ...tratada }));
         }),
         skipDuplicates: true,
       });
@@ -731,7 +745,7 @@ export async function rodarAvisosDoTelegram({ agora = Date.now(), env = process.
     let falhas = 0;
     for (const [indice, aviso] of pendentes.entries()) {
       if (indice > 0) await esperar(pausaMs);
-      const opcoes = { caminho: caminhoDoAviso(aviso.chave), limiteDeLinhas: limiteDeLinhasDoTipo(aviso.tipo), rotulo: ROTULO_DO_BOTAO[aviso.tipo] };
+      const opcoes = { caminho: caminhoDoAviso(aviso.chave, aviso.texto), limiteDeLinhas: limiteDeLinhasDoTipo(aviso.tipo), rotulo: ROTULO_DO_BOTAO[aviso.tipo] };
       let resposta = null;
       if (aviso.tipo === "novaVenda") {
         const fotos = await fotosDaVenda(aviso.chave.split(":")[1], { lerFoto }).catch(() => []);

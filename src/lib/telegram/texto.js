@@ -25,9 +25,12 @@ export const MAXIMO_DE_ZERADOS_DO_RESUMO = 15;
 export const LIMITE_DE_LINHAS_DO_RESUMO = MAXIMO_DE_CANAIS_DO_RESUMO + 5 + 1 + MAXIMO_DE_ZERADOS_DO_RESUMO + 2;
 /// O relatorio de parados (04/12/2026): titulo, total, novos, cabecalho + 10 produtos, cabecalho + 5 sem venda + "e mais N".
 export const LIMITE_DE_LINHAS_DOS_PARADOS = 22;
-const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO, produtosParados: LIMITE_DE_LINHAS_DOS_PARADOS };
+/// Contas a receber (25/12/2026): os totais, ate 5 contas e "e mais N".
+export const MAXIMO_DE_CONTAS_DO_AVISO = 5;
+export const LIMITE_DE_LINHAS_DAS_CONTAS = MAXIMO_DE_CONTAS_DO_AVISO + 2;
+const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO, produtosParados: LIMITE_DE_LINHAS_DOS_PARADOS, contasAReceber: LIMITE_DE_LINHAS_DAS_CONTAS };
 
-/** Quantas linhas o aviso de um tipo pode ter: 4, menos a nova venda (lista os itens) e o resumo do dia (as vendas). */
+/** Quantas linhas o aviso de um tipo pode ter: 4, menos os que listam (venda, resumo, parados, contas a receber). */
 export function limiteDeLinhasDoTipo(tipo) {
   return LIMITE_POR_TIPO[tipo] ?? LIMITE_DE_LINHAS;
 }
@@ -159,8 +162,31 @@ const FERIAS = {
   desligarModo: ({ hoje }) => ["Férias da loja: desligue o modo férias no Mercado Livre", hoje ? "A loja voltou hoje." : "As férias foram desligadas no Rise."],
 };
 
+const quantoFalta = (dias) => (dias <= 0 ? "hoje" : tantos(dias, "dia", "dias"));
+
+/**
+ * "Contas a receber: 1 vence hoje (R$380,00) · 3 atrasadas (R$1.240,00)" (so a parte que existe), as 5 mais atrasadas e
+ * "e mais N". Os valores sao o que FALTA. O botao abre as atrasadas; sem nenhuma, o que vence hoje.
+ */
+function contasAReceber({ hoje, atrasadas, contas = [] }) {
+  const partes = [
+    hoje?.n > 0 ? `${tantos(hoje.n, "vence", "vencem")} hoje (${emDinheiro(hoje.valor)})` : "",
+    atrasadas?.n > 0 ? `${tantos(atrasadas.n, "atrasada", "atrasadas")} (${emDinheiro(atrasadas.valor)})` : "",
+  ];
+  const resto = contas.length - MAXIMO_DE_CONTAS_DO_AVISO;
+  return {
+    linhas: [
+      `Contas a receber: ${partes.filter(Boolean).join(" · ")}`,
+      ...contas.slice(0, MAXIMO_DE_CONTAS_DO_AVISO).map((conta) => `• ${trechoSeguro(conta.nome, 60)} · ${emDinheiro(conta.valor)} · ${quantoFalta(conta.dias)}`),
+      resto > 0 ? `e mais ${resto}` : "",
+    ],
+    caminho: `/financeiro/receber?situacao=${atrasadas?.n > 0 ? "atrasadas" : "hoje"}`,
+  };
+}
+
 /** Cada tipo monta as linhas e diz para onde o botao "Abrir no Rise" leva. `dados` vem de quem calculou o aviso. */
 const TIPOS = {
+  contasAReceber,
   ferias: (dados) => ({
     linhas: (FERIAS[dados.fato] ?? (() => ["Férias da loja"]))(dados),
     caminho: dados.fato === "venda" ? `/pedidos/${dados.pedidoId}` : "/canais-de-venda/ferias",
