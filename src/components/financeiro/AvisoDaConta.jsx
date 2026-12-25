@@ -1,6 +1,8 @@
+import { avisoGrave } from "@/lib/financeiro/regras";
+
 /** O "!" da conta. Vermelho so quando ha dinheiro do cliente para devolver. */
 export default function AvisoDaConta({ aviso }) {
-  const grave = aviso.tipo === "vendaCancelada";
+  const grave = avisoGrave(aviso);
   return (
     <span
       role="img"

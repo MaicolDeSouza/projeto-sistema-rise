@@ -2395,6 +2395,18 @@ try {
     conferir("cancelarContaAReceber sem confirmo nao cancela", [previaCancelar.previa, (await prisma.contaFinanceira.findUnique({ where: { id: c1.id } }))?.status], [true, "ABERTA"]);
     await chamar("cancelarContaAReceber", { conta: cr(c1), motivo: "lancada errada", confirmo: true });
     conferir("cancelarContaAReceber confirmada cancela", (await prisma.contaFinanceira.findUnique({ where: { id: c1.id } }))?.status, "CANCELADA");
+    // ---- Conta encerrada (venda cancelada com parte recebida)
+    {
+      const encerrada = await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "A_PRAZO", nomeDaPessoa: "ZZ-MCP Encerrada", valor: 300, valorBaixado: 100, status: "QUITADA", quitadaEm: new Date(), vencimento: new Date("2026-12-10T00:00:00Z"), vencimentoOriginal: new Date("2026-12-10T00:00:00Z"), aviso: { tipo: "vendaCancelada", texto: "Venda cancelada com valor recebido: devolver ao cliente" }, baixas: { create: { valor: 100, data: new Date("2026-12-12T00:00:00Z"), criadoPor: "zz" } } }, include: { baixas: true } });
+      const lida = lerJson(await chamar("lerContaAReceber", { conta: cr(encerrada) }));
+      conferir("conta encerrada: nada a receber, com o aviso", [lida.falta, lida.recebido, lida.situacao, lida.aviso], [0, 100, "Recebida", "Venda cancelada com valor recebido: devolver ao cliente"]);
+      conferir("conta encerrada: o valor não muda", /está encerrada/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(encerrada), valor: 100 })) ?? ""), true);
+      const previa = lerJson(await chamar("editarContaAReceber", { conta: cr(encerrada), vencimento: "2026-12-11" }));
+      conferir("conta encerrada: mudar o vencimento não diz que ela reabre", [previa.situacaoDepois, previa.aviso], [undefined, "A conta deixa de acompanhar o valor e o vencimento da venda."]);
+      conferir("conta encerrada: a prévia do desfazer diz como ela fica", lerJson(await chamar("desfazerRecebimento", { recebimento: encerrada.baixas[0].id })).efeito, "A conta fica cancelada.");
+      const fim = lerJson(await chamar("desfazerRecebimento", { recebimento: encerrada.baixas[0].id, confirmo: true }));
+      conferir("conta encerrada: desfeito, fica cancelada", [fim.falta, fim.situacao], [0, "Cancelada"]);
+    }
     // ---- Receber em lote
     const doLote = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Lote", descricao: "ZZ lote", valor: 90, parcelas: 3, primeiroVencimento: "2027-04-10", confirmo: true })).codigos;
     const lote = [doLote[0], doLote[1], cr(c2), "CR-999999"];

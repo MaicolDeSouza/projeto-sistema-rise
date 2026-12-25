@@ -135,13 +135,22 @@ Uma função só, `sincronizarContasDoPedido(pedidoId, tx)` (`src/lib/financeiro
   - existe, `ABERTA`, sem baixa e sem `editadaAMao` → atualiza valor, vencimento, forma e cliente;
   - existe com baixa ou `editadaAMao` e o valor/vencimento esperado mudou → **não mexe** e grava o `aviso`
     ("a venda mudou: parcela de R$X para R$Y");
-  - conta que sobrou (a venda passou a ter menos parcelas): sem baixa → `CANCELADA`; com baixa → fica, com `aviso`.
-- **Venda cancelada ou devolvida:** contas sem baixa → `CANCELADA`; com baixa → ficam, com o aviso
-  "venda cancelada com valor recebido: devolver ao cliente" (grave, vermelho).
+  - conta que sobrou (a venda passou a ter menos parcelas): sem baixa → `CANCELADA`; com baixa → **encerrada** (abaixo),
+    com o aviso "a venda mudou: esta parcela não existe mais".
+- **Venda cancelada ou devolvida:** contas sem baixa → `CANCELADA`; com baixa → **encerradas**, com o aviso
+  "venda cancelada com valor recebido: devolver ao cliente" (grave, vermelho). **No Mercado Livre** o aviso é outro, âmbar:
+  "Venda cancelada ou devolvida: o Mercado Livre devolve ao cliente. Confira o estorno no Mercado Pago." (quem devolve é o
+  ML; obedecer ao outro aviso pagaria o cliente duas vezes). Quando o Mercado Pago mostra o estorno, a baixa automática cai e
+  a conta é cancelada; enquanto não mostra, a venda continua na fila de releitura dele (a cada 6 h, até 60 dias da venda).
+- **Conta encerrada** (decisão da revisão final): a venda ou a parcela acabou com dinheiro já recebido. Fica `QUITADA` com o
+  "!", mesmo que só parte do valor tenha entrado: conta recebida ou cancelada **nunca mostra falta** (lista, topo, cartão,
+  Telegram, aba da venda, MCP), senão o Rise cobraria quem a loja deve. O valor dela não se edita. Desfazer o último
+  recebimento (o dono devolveu o dinheiro) a deixa `CANCELADA`; com outro ainda vivo, segue encerrada. Se a venda volta a
+  valer, ela reabre com o que falta.
 - **Carrinho do ML juntado:** as contas das vendas absorvidas passam para a venda que fica (como reclamações e licenças).
 - **ML:** uma conta por venda (não por pagamento). Valor e vencimento seguem o Mercado Pago a cada leitura enquanto não
   quitada. `liberado` → cria a `BaixaDeConta` automática (data = liberação, conta bancária "Mercado Pago") e quita.
-  `estornado` → desfaz a baixa automática e cancela, com aviso. Baixa automática nunca é criada duas vezes (confere
+  `estornado` → desfaz a baixa automática e cancela, com aviso (com baixa à mão, encerra). Baixa automática nunca é criada duas vezes (confere
   antes; o único parcial e a transação seguram).
 - **Idempotência:** rodar duas vezes seguidas não muda nada nem sobe `atualizadoEm` (comparar antes de escrever, como
   o resto do Rise).
@@ -224,7 +233,7 @@ Quem recebe: quem já recebe os avisos (regra da C1) **e** tem `dado.financeiro`
 ## 10. Acessos, MCP e onde mora
 
 - Recursos novos: `tela.financeiro.receber` (ver = lista e anexos; editar = criar, editar, anexar, anotar cobrança;
-  excluir = cancelar conta manual) e `acao.financeiro.baixar` (receber e desfazer). Tudo exige também `dado.financeiro`.
+  excluir = cancelar qualquer conta sem recebimento vivo) e `acao.financeiro.baixar` (receber e desfazer). Tudo exige também `dado.financeiro`.
   Delegáveis; a função Atendimento não ganha na semeadura.
 - Rota de download `/api/financeiro/anexos/<id>` (403 sem acesso, `no-store`, `fluxoDeArquivo`).
 - **MCP com acesso a tudo o que a tela faz** (regra do dono em 25/12/2026, agora no CLAUDE.md), em

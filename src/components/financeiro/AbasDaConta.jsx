@@ -8,7 +8,7 @@ import { CLASSE_BOTAO } from "@/components/ferramentas/licencas/formato";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import EscolhaEntreOpcoes from "@/components/ui/EscolhaEntreOpcoes";
 import { emDinheiro } from "@/lib/dinheiro";
-import { valorEditavel } from "@/lib/financeiro/regras";
+import { porQueOValorNaoMuda } from "@/lib/financeiro/regras";
 import { dataBR, somarDias } from "@/lib/propostas/regras";
 
 import { CAMPO, Campo, CampoDeDinheiro, Dado } from "./Campos";
@@ -31,7 +31,7 @@ const UM_TERCO = "sm:col-span-2";
 /** Na conta de venda, cliente, descricao e forma vem dela: a releitura da venda desfaria a edicao. */
 export function AbaDados({ conta, campos, editar, ocupado, acesso, aoMudar }) {
   const daVenda = conta.origem === "VENDA";
-  const mudaValor = editar && valorEditavel(conta);
+  const valorTravado = porQueOValorNaoMuda(conta);
   const comOriginal = conta.vencimentoOriginal !== campos.vencimento;
 
   return (
@@ -61,7 +61,7 @@ export function AbaDados({ conta, campos, editar, ocupado, acesso, aoMudar }) {
         </Dado>
       )}
 
-      {mudaValor ? (
+      {editar && !valorTravado ? (
         <Campo rotulo="Valor" className={UM_TERCO}>
           <CampoDeDinheiro valor={campos.valor} aoMudar={(texto) => aoMudar("valor", texto)} />
         </Campo>
@@ -69,7 +69,7 @@ export function AbaDados({ conta, campos, editar, ocupado, acesso, aoMudar }) {
         <Dado rotulo="Valor" className={UM_TERCO}>
           <span className="flex items-center gap-1.5 tabular-nums">
             {emDinheiro(conta.valor)}
-            {editar && <BolhaDeAjuda variante="inline" texto="O valor desta conta vem do Mercado Pago." />}
+            {editar && <BolhaDeAjuda variante="inline" texto={valorTravado} />}
           </span>
         </Dado>
       )}

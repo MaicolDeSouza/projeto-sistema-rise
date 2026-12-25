@@ -22,7 +22,7 @@ import {
   salvarConfigFinanceira,
   salvarContaBancaria,
 } from "@/lib/financeiro/banco";
-import { centavos, contaParaTela, diaDe, falta, numeroDaConta, numeroDigitado, parcelasManuais, situacaoDaConta, statusPeloRecebido, validarBaixa, validarContaManual } from "@/lib/financeiro/regras";
+import { centavos, contaParaTela, diaDe, efeitoDoDesfazer, falta, numeroDaConta, numeroDigitado, parcelasManuais, situacaoDaConta, statusPeloRecebido, validarBaixa, validarContaManual } from "@/lib/financeiro/regras";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 import { mascararDadosPessoais, temDadoEscondido } from "@/lib/riseAi/mascarar";
@@ -217,7 +217,7 @@ const DIGITADOS = new Set(["descricao", "forma", "observacoes"]);
 function efeitoDoValor(antes, depois, hoje) {
   const status = statusPeloRecebido(depois);
   if ((status === "QUITADA") === (antes.status === "QUITADA")) return {};
-  const aviso = status === "QUITADA" ? "Com esse valor a conta fica quitada." : `Com esse valor a conta reabre: volta a faltar ${emDinheiro(falta(depois))}.`;
+  const aviso = status === "QUITADA" ? "Com esse valor a conta fica quitada." : `Com esse valor a conta reabre: volta a faltar ${emDinheiro(falta({ ...depois, status }))}.`;
   return { situacaoDepois: situacaoDaConta({ ...depois, status }, hoje).texto, aviso };
 }
 
@@ -465,7 +465,7 @@ export async function desfazerRecebimento({ recebimento, confirmo }, { pode, usu
     registradoPor: baixa.criadoPor,
     registradoEm: baixa.criadoEm,
   };
-  if (!confirmo) return previa(resumo);
+  if (!confirmo) return previa({ ...resumo, efeito: efeitoDoDesfazer(contaParaTela(baixa.conta), baixa.valor) });
   const { conta } = exigirOk(await desfazerBaixa(baixa.id, usuario));
   return { gravado: true, ...resumo, ...dinheiro("falta", conta.falta), situacao: situacaoDaConta(conta, hojeEmSaoPaulo()).texto };
 }

@@ -32,13 +32,28 @@ export function numeroDigitado(texto) {
   return Number(numero) || null;
 }
 
-const faltaEmCentavos = (conta) => Math.max(0, centavos(conta.valor) - centavos(conta.valorBaixado));
+// Conta fechada (recebida ou cancelada) nao cobra nada, mesmo com menos recebido que o valor: a da venda cancelada depois de uma
+// parte recebida mandaria cobrar um cliente a quem a loja deve.
+const faltaEmCentavos = (conta) => (["QUITADA", "CANCELADA"].includes(conta.status) ? 0 : Math.max(0, centavos(conta.valor) - centavos(conta.valorBaixado)));
 
 export const falta = (conta) => faltaEmCentavos(conta) / 100;
 
-/** O status de uma conta viva pelo que ja entrou nela: a baixa, o Desfazer e a edicao do valor decidem por aqui. */
-export function statusPeloRecebido({ valor, valorBaixado }) {
+// Os avisos (`doPedido.js`) de que a venda, ou a parcela, acabou com dinheiro ja recebido.
+const AVISOS_QUE_ENCERRAM = new Set(["vendaCancelada", "devolvidaML", "estornado", "parcelaSobrou"]);
+
+/** A venda desta conta acabou: o que entrou fica anotado, e nao ha mais nada a receber dela. */
+export const contaEncerrada = (conta) => AVISOS_QUE_ENCERRAM.has(conta.aviso?.tipo);
+
+/** So este pede uma acao com dinheiro: a loja deve ao cliente. No Mercado Livre quem devolve e ele (`devolvidaML`). */
+export const avisoGrave = (aviso) => aviso?.tipo === "vendaCancelada";
+
+/**
+ * O status da conta pelo que ja entrou nela: a baixa, o Desfazer, a edicao e a releitura da venda decidem por aqui. A encerrada
+ * fica recebida enquanto houver dinheiro nela e cancelada quando o ultimo recebimento se desfaz; nunca volta a ser cobrada.
+ */
+export function statusPeloRecebido({ valor, valorBaixado, aviso = null }) {
   const recebido = centavos(valorBaixado);
+  if (contaEncerrada({ aviso })) return recebido > 0 ? "QUITADA" : "CANCELADA";
   if (recebido >= centavos(valor)) return "QUITADA";
   return recebido > 0 ? "PARCIAL" : "ABERTA";
 }
@@ -95,15 +110,26 @@ export function parcelasManuais({ valor, parcelas, primeiroVencimento }) {
   }));
 }
 
-/**
- * O valor da conta pode ser mudado a mao? `conta` como `contaParaTela` a devolve. O do ML e o que o Mercado Pago credita: mudado
- * a mao, a baixa automatica registraria dinheiro que nunca entrou. A excecao e o estorno parcial, em que o Rise nao sabe quanto
- * sobrou nem da baixa sozinho. Com baixa automatica viva, nunca: ela ja e o valor.
- */
-export function valorEditavel(conta) {
-  if (conta.status === "CANCELADA" || conta.temBaixaAutomatica) return false;
-  return conta.grupo !== "MERCADO_LIVRE" || conta.aviso?.tipo === "estornoParcial";
+/** O que acontece com a conta se este recebimento (de `valor` reais) for desfeito: a pergunta da tela e a previa do MCP. */
+export function efeitoDoDesfazer(conta, valor) {
+  const status = statusPeloRecebido({ ...conta, valorBaixado: (centavos(conta.valorBaixado) - centavos(valor)) / 100 });
+  if (status === "CANCELADA") return "A conta fica cancelada.";
+  return contaEncerrada(conta) ? "A conta continua encerrada, com o aviso." : "O valor volta a faltar na conta.";
 }
+
+/**
+ * Por que o valor da conta nao pode ser mudado a mao; null = pode. `conta` como `contaParaTela` a devolve. O do ML e o que o
+ * Mercado Pago credita: mudado a mao, a baixa automatica registraria dinheiro que nunca entrou. A excecao e o estorno parcial, em
+ * que o Rise nao sabe quanto sobrou nem da baixa sozinho. Com baixa automatica viva, nunca: ela ja e o valor.
+ */
+export function porQueOValorNaoMuda(conta) {
+  if (conta.status === "CANCELADA") return "A conta está cancelada.";
+  if (contaEncerrada(conta)) return "A conta está encerrada: não há mais nada a receber dela.";
+  if (conta.temBaixaAutomatica || (conta.grupo === "MERCADO_LIVRE" && conta.aviso?.tipo !== "estornoParcial")) return "O valor desta conta vem do Mercado Pago.";
+  return null;
+}
+
+export const valorEditavel = (conta) => porQueOValorNaoMuda(conta) === null;
 
 const MAXIMO_DE_PARCELAS = 60;
 const LIMITES = {

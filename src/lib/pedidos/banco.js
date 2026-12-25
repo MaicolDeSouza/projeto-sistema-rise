@@ -1202,6 +1202,9 @@ const JANELA_DO_MERCADO_PAGO_MS = 60 * 24 * 60 * 60 * 1000;
 /** Em mediacao o dinheiro fica preso bem mais tempo que isso. */
 const JANELA_DA_MEDIACAO_MS = 180 * 24 * 60 * 60 * 1000;
 
+const ESPERA_O_ESTORNO = Prisma.sql`"mercadoPago" IS NOT NULL AND EXISTS (
+  SELECT 1 FROM "ContaFinanceira" c WHERE c."pedidoId" = "PedidoDeVenda".id AND c.status <> 'CANCELADA' AND c.aviso->>'tipo' = 'devolvidaML')`;
+
 /**
  * Pedidos do ML para reler o Mercado Pago (09/11/2026): os que ainda nao tem o que o Mercado Pago creditou e os de dinheiro
  * ainda nao liberado (um estorno ou ajuste de frete muda o valor ate la). A rotina so le o que mudou no ML, e a liberacao do
@@ -1209,6 +1212,9 @@ const JANELA_DA_MEDIACAO_MS = 180 * 24 * 60 * 60 * 1000;
  *
  * O resumo lido em mediacao (25/12/2026) entra mesmo cancelado ou com `liberado` (que ali e so o do frete), a cada 6 h e por
  * 180 dias da venda em vez de 60: a conta a receber fica parada enquanto ele disser isso, e so uma leitura nova a solta.
+ *
+ * A venda cancelada ou devolvida com a conta esperando o estorno (aviso `devolvidaML`) tambem entra, mesmo ja liberada: so a
+ * leitura do estorno tira o aviso e a baixa automatica.
  */
 export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = new Date(), idsExternos = null } = {}) {
   const instante = new Date(agora).getTime();
@@ -1222,11 +1228,11 @@ export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = ne
     SELECT id, origem::text AS origem, "idExterno"
     FROM "PedidoDeVenda"
     WHERE origem = 'MERCADO_LIVRE'
-      AND (status <> 'CANCELADO' OR "mercadoPago"->>'emMediacao' = 'true')
+      AND (status <> 'CANCELADO' OR "mercadoPago"->>'emMediacao' = 'true' OR (${ESPERA_O_ESTORNO}))
       AND ("dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
         OR ("mercadoPago"->>'emMediacao' = 'true' AND "dataDaVenda" >= ${new Date(instante - JANELA_DA_MEDIACAO_MS)}))
       AND ("mercadoPago" IS NULL
-        OR ((COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' OR "mercadoPago"->>'emMediacao' = 'true') AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
+        OR ((COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' OR "mercadoPago"->>'emMediacao' = 'true' OR (${ESPERA_O_ESTORNO})) AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
       ${soEstes}
     ORDER BY ("mercadoPago" IS NULL) DESC, COALESCE("mercadoPago"->>'lidoEm', '') ASC, id ASC
     LIMIT ${limite}`;

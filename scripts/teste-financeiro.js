@@ -442,7 +442,7 @@ try {
     await conferirParado("sobra com baixa", v.id);
 
     await mudarVenda(v.id, { status: "CANCELADO" });
-    conferir("venda cancelada", [await sincronizar(v.id), await resumoDe(v.id)], [{ ...ZERO, canceladas: 1, avisos: 1 }, [[1, 125, "CANCELADA", null], [2, 120, "PARCIAL", "vendaCancelada"], [3, 100, "CANCELADA", null]]]);
+    conferir("venda cancelada", [await sincronizar(v.id), await resumoDe(v.id)], [{ ...ZERO, canceladas: 1, avisos: 1 }, [[1, 125, "CANCELADA", null], [2, 120, "QUITADA", "vendaCancelada"], [3, 100, "CANCELADA", null]]]);
     conferir("texto da venda cancelada", (await contasDe(v.id))[1].aviso?.texto, "Venda cancelada com valor recebido: devolver ao cliente");
     await conferirParado("venda cancelada", v.id);
     await mudarVenda(v.id, { status: "PAGO", pagamento: parcelasBling(100, 120) });
@@ -487,13 +487,13 @@ try {
     // Venda cancelada depois de receber uma parte: a loja deve ao cliente, e nao o contrario.
     await mudarVenda(v.id, { status: "CANCELADO" });
     await sincronizar(v.id);
-    conferir("venda cancelada com valor recebido leva o aviso", (await lerPedidoDeVenda(v.id)).contas.map((c) => [c.parcela, c.status, c.falta, c.aviso?.tipo, c.aviso?.texto]), [[2, "PARCIAL", 60, "vendaCancelada", "Venda cancelada com valor recebido: devolver ao cliente"]]);
+    conferir("venda cancelada com valor recebido leva o aviso", (await lerPedidoDeVenda(v.id)).contas.map((c) => [c.parcela, c.status, c.falta, c.aviso?.tipo, c.aviso?.texto]), [[2, "QUITADA", 0, "vendaCancelada", "Venda cancelada com valor recebido: devolver ao cliente"]]);
 
     // A cancelada pela releitura fica no banco, mas a venda mostra a que vale; a cancelada pelo dono continua a vista.
     await prisma.contaFinanceira.updateMany({ where: { id: criadas[0].id }, data: { status: "CANCELADA" } });
     await prisma.contaFinanceira.updateMany({ where: { id: criadas[2].id }, data: { status: "CANCELADA", canceladaAMao: true } });
     const parcelasDe = async () => (await lerPedidoDeVenda(v.id)).contas.map((c) => [c.parcela, c.status]);
-    conferir("a cancelada pela releitura some da venda", await parcelasDe(), [[2, "PARCIAL"], [3, "CANCELADA"]]);
+    conferir("a cancelada pela releitura some da venda", await parcelasDe(), [[2, "QUITADA"], [3, "CANCELADA"]]);
     await prisma.contaFinanceira.updateMany({ where: { id: criadas[1].id }, data: { status: "CANCELADA" } });
     conferir("com todas canceladas, todas aparecem", await parcelasDe(), [[1, "CANCELADA"], [2, "CANCELADA"], [3, "CANCELADA"]]);
   }
@@ -572,7 +572,7 @@ try {
     conferir("liberado com parte ja recebida a mao: a automatica e so do que falta", (await contasDe(v.id)).map((c) => [c.status, Number(c.valorBaixado), c.baixas.map((b) => Number(b.valor))]), [["QUITADA", 100, [30, 70]]]);
     await mudarVenda(v.id, { mercadoPago: estornadoNoMP });
     await sincronizar(v.id);
-    conferir("estornado com baixa a mao: so a automatica se desfaz", (await contasDe(v.id)).map((c) => [c.status, Number(c.valorBaixado), c.quitadaEm, c.aviso?.tipo]), [["PARCIAL", 30, null, "estornado"]]);
+    conferir("estornado com baixa a mao: so a automatica se desfaz", (await contasDe(v.id)).map((c) => [c.status, Number(c.valorBaixado), c.quitadaEm, c.aviso?.tipo]), [["QUITADA", 30, AGORA, "estornado"]]);
     await conferirParado("estornado com baixa a mao", v.id);
 
     // O fluxo da tentativa cancelada, do resumo ate a baixa.
@@ -731,12 +731,35 @@ try {
       id = await juntar("H", [mp(40, false), mp(60, false)], mp(100, false), async ([a]) => prisma.contaFinanceira.updateMany({ where: { pedidoId: a.id }, data: { status: "CANCELADA", canceladaAMao: true } }));
       conferir("carrinho com a venda que fica cancelada a mao", await resumoDe(id), [[2, 40, "CANCELADA", null], [3, 60, "CANCELADA", null], [1, 100, "ABERTA", null]]);
 
+      // A absorvida estava encerrada (cancelada no ML com parte recebida): no carrinho ela volta a valer pelo que falta.
+      id = await juntar("J", [mp(40, false), mp(60, false)], mp(100, true), async ([, b]) => {
+        await baixar((await contasDe(b.id))[0], 25);
+        await mudarVenda(b.id, { status: "CANCELADO" });
+        await sincronizar(b.id);
+        conferir("carrinho J: a absorvida estava encerrada", await resumoDe(b.id), [[1, 60, "QUITADA", "devolvidaML"]]);
+      });
+      conferir("carrinho com a absorvida encerrada: nenhum dinheiro se perde", (await contasDe(id)).map((c) => [c.status, Number(c.valor), c.baixas.map((x) => Number(x.valor))]), [["QUITADA", 40, [40]], ["QUITADA", 60, [25, 35]]]);
+
       id = await juntar("I", [mp(40, true)], mp(100, false));
       conferir("carrinho com um pedido so gravado, ja recebido", await resumoDe(id), [[2, 40, "QUITADA", "carrinhoJuntado"], [1, 60, "ABERTA", null]]);
       conferir("nenhuma conta ficou sem venda", await prisma.contaFinanceira.count({ where: { origem: "VENDA", pedidoId: null, nomeDaPessoa: { startsWith: "ZZ FIN" } } }), 0);
     } finally {
       await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { desde: guardada.desde } });
     }
+  }
+
+  {
+    const conta = (mais) => ({ status: "QUITADA", valor: 300, valorBaixado: 100, grupo: "A_PRAZO", aviso: null, ...mais });
+    conferir("conta encerrada (recebida ou cancelada) nunca mostra falta", ["ABERTA", "PARCIAL", "QUITADA", "CANCELADA"].map((status) => R.falta(conta({ status }))), [200, 200, 0, 0]);
+    const tipos = ["vendaCancelada", "devolvidaML", "estornado", "parcelaSobrou", "vendaMudou", "estornoParcial", "carrinhoJuntado"];
+    conferir("status pelo recebido: o aviso que encerra a conta manda", tipos.map((tipo) => R.statusPeloRecebido(conta({ aviso: { tipo } }))), [...Array(4).fill("QUITADA"), ...Array(3).fill("PARCIAL")]);
+    conferir("encerrada sem recebimento: cancelada", R.statusPeloRecebido(conta({ valorBaixado: 0, aviso: { tipo: "vendaCancelada" } })), "CANCELADA");
+    conferir("so a venda cancelada fora do ML e grave", tipos.filter((tipo) => R.avisoGrave({ tipo })), ["vendaCancelada"]);
+    conferir(
+      "o que o Desfazer faz com a conta",
+      [R.efeitoDoDesfazer(conta({ status: "PARCIAL" }), 100), R.efeitoDoDesfazer(conta({ aviso: { tipo: "vendaCancelada" } }), 100), R.efeitoDoDesfazer(conta({ aviso: { tipo: "vendaCancelada" } }), 40)],
+      ["O valor volta a faltar na conta.", "A conta fica cancelada.", "A conta continua encerrada, com o aviso."],
+    );
   }
 
   // -------------------------------------------------------------------------
@@ -925,7 +948,7 @@ try {
     conferir("editar o valor da conta de venda", [mudada.ok, mudada.conta.valor, soTiposSimples(mudada)], [true, 120, true]);
     conferir("editar o valor marca, zera a base e tira o aviso", await editada(c.id), [120, HOJE, HOJE, true, null, null]);
 
-    c = await deVenda({ aviso: { ...vendaMudou, tipo: "vendaCancelada" } });
+    c = await deVenda({ status: "QUITADA", valorBaixado: 100, aviso: { ...vendaMudou, tipo: "vendaCancelada" } });
     await B.editarConta(c.id, { vencimento: "2027-01-10" }, QUEM);
     conferir("editar o vencimento guarda o original e o outro aviso", await editada(c.id), [100, "2027-01-10", HOJE, true, null, "vendaCancelada"]);
 
@@ -1045,6 +1068,142 @@ try {
     conferir("cancelar a conta de venda", (await B.cancelarConta(d.id, "pedido excluído no Bling", QUEM)).conta.status, "CANCELADA");
     await sincronizar(w.id);
     conferir("a cancelada a mao nao renasce", await resumoDe(w.id), [[1, 100, "CANCELADA", null]]);
+  }
+  {
+    // Conta encerrada (R29): a venda acabou e o que entrou fica anotado, mas a loja nao tem mais nada a receber dela.
+    const { avisoDasContasAReceber } = await import("../src/lib/financeiro/avisos.js");
+    const { lerPedidoDeVenda } = await import("../src/lib/pedidos/banco.js");
+    const vencidas = (...valores) => valores.map((valor) => ({ forma: "Boleto", valor, vencimento: "2026-12-10" }));
+    const topo = async () => { const { atrasadas, aReceber } = await B.resumoDasContas({ grupo: ["A_PRAZO", "OUTRO"] }, hojeDoTeste); return [atrasadas, aReceber]; };
+    const noTelegram = async () => ((await avisoDasContasAReceber({ agora: AGORA }))?.dados.contas ?? []).filter((c) => c.nome === "ZZ FIN Encerrada").map((c) => c.valor);
+    const linha = async (id) => { const { contas } = await B.listarContas({ pedidoId: id, situacao: "todas", ordenar: "falta", direcao: "desc" }, hojeDoTeste); return contas.map((c) => [c.status, c.falta, c.valorBaixado, R.situacaoDaConta(c, HOJE).chave, c.aviso?.tipo ?? null]); };
+    const vendida = async (...valores) => { const v = await criarVenda("BLING", { nomeDoComprador: "ZZ FIN Encerrada", pagamento: vencidas(...valores), total: valores.reduce((a, b) => a + b, 0) }); await sincronizar(v.id); return v; };
+
+    const antes = await topo();
+    let v = await vendida(300);
+    let [c] = await contasDe(v.id);
+    await receber(c.id, 100);
+    conferir("antes de cancelar: cobra o que falta", [await noTelegram(), await linha(v.id)], [[200], [["PARCIAL", 200, 100, "ATRASADA", null]]]);
+    await mudarVenda(v.id, { status: "CANCELADO" });
+    await sincronizar(v.id);
+    conferir("cancelada com parte recebida: encerrada, sem nada a receber", await linha(v.id), [["QUITADA", 0, 100, "RECEBIDA", "vendaCancelada"]]);
+    conferir("cancelada: a data de quando encerrou", (await contasDe(v.id))[0].quitadaEm, AGORA);
+    conferir("cancelada: nem o topo nem o Telegram cobram", [await topo(), await noTelegram()], [antes, []]);
+    conferir("cancelada: a aba da venda", (await lerPedidoDeVenda(v.id)).contas.map((x) => [x.status, x.falta, x.aviso?.tipo]), [["QUITADA", 0, "vendaCancelada"]]);
+    await conferirParado("cancelada com parte recebida", v.id);
+    conferir("encerrada nao recebe mais", [(await receber(c.id, 1)).ok, (await receberContas([c.id], { data: HOJE }, QUEM, hojeDoTeste)).erro], [false, "A conta já está recebida."]);
+    conferir("encerrada: o valor nao se edita", [R.valorEditavel(await B.lerConta(c.id)), await B.editarConta(c.id, { valor: 100 }, QUEM)], [false, { ok: false, erro: "A conta está encerrada: não há mais nada a receber dela." }]);
+    conferir("encerrada: anotar documento, observacao ou vencimento nao a reabre", [(await B.editarConta(c.id, { documento: "zz", observacoes: "devolvi por Pix", vencimento: "2026-12-11" }, QUEM)).ok, await linha(v.id)], [true, [["QUITADA", 0, 100, "RECEBIDA", "vendaCancelada"]]]);
+    await conferirParado("encerrada editada", v.id);
+    await prisma.contaFinanceira.update({ where: { id: c.id }, data: { editadaAMao: false, valorDaVenda: 300, vencimento: new Date("2026-12-10T00:00:00Z") } });
+
+    await mudarVenda(v.id, { status: "PAGO" });
+    await sincronizar(v.id);
+    conferir("a venda voltou: falta o resto de novo", [await linha(v.id), (await contasDe(v.id))[0].quitadaEm, await noTelegram()], [[["PARCIAL", 200, 100, "ATRASADA", null]], null, [200]]);
+    await conferirParado("a venda voltou", v.id);
+    await mudarVenda(v.id, { status: "DEVOLVIDO" });
+    await sincronizar(v.id);
+    conferir("devolvida no Bling: a loja devolve ao cliente", await linha(v.id), [["QUITADA", 0, 100, "RECEBIDA", "vendaCancelada"]]);
+
+    // O dono devolveu o dinheiro e desfez o recebimento: acabou. A venda cancelada pode nunca mais ser relida.
+    const desfeita = await desfazerBaixa((await contasDe(v.id))[0].baixas[0].id, QUEM);
+    conferir("desfazer o ultimo recebimento da cancelada: a conta fica cancelada", [desfeita.ok, desfeita.conta.status, desfeita.conta.falta, desfeita.conta.valorBaixado, desfeita.conta.quitadaEm, desfeita.conta.aviso, desfeita.conta.canceladaAMao], [true, "CANCELADA", 0, 0, null, null, false]);
+    conferir("desfeita: ninguem cobra", [await topo(), await noTelegram()], [antes, []]);
+    await conferirParado("cancelada e desfeita", v.id);
+    await mudarVenda(v.id, { status: "PAGO" });
+    await sincronizar(v.id);
+    conferir("desfeita e a venda voltou: nasce outra conta, inteira", (await linha(v.id)).sort(), [["ABERTA", 300, 0, "ATRASADA", null], ["CANCELADA", 0, 0, "CANCELADA", null]]);
+
+    // Dois recebimentos: desfazer um deixa a conta encerrada, com o aviso do que ainda se deve ao cliente.
+    v = await vendida(300);
+    [c] = await contasDe(v.id);
+    await receber(c.id, 100);
+    await receber(c.id, 200);
+    await mudarVenda(v.id, { status: "CANCELADO" });
+    await sincronizar(v.id);
+    conferir("cancelada recebida por inteiro", await linha(v.id), [["QUITADA", 0, 300, "RECEBIDA", "vendaCancelada"]]);
+    const [uma, outra] = (await contasDe(v.id))[0].baixas;
+    await desfazerBaixa(uma.id, QUEM);
+    conferir("desfazer um dos dois: segue encerrada, com o aviso", await linha(v.id), [["QUITADA", 0, 200, "RECEBIDA", "vendaCancelada"]]);
+    await conferirParado("desfeito um dos dois", v.id);
+    await desfazerBaixa(outra.id, QUEM);
+    conferir("desfazer o outro: cancelada", await linha(v.id), [["CANCELADA", 0, 0, "CANCELADA", null]]);
+
+    // A venda passou a ter menos parcelas, e a que saiu ja tinha recebimento.
+    v = await vendida(100, 100);
+    const segunda = (await contasDe(v.id))[1];
+    await receber(segunda.id, 40);
+    await mudarVenda(v.id, { pagamento: vencidas(100) });
+    await sincronizar(v.id);
+    conferir("parcela que nao existe mais: encerrada", await resumoDe(v.id), [[1, 100, "ABERTA", null], [2, 100, "QUITADA", "parcelaSobrou"]]);
+    conferir("parcela que nao existe mais: ninguem cobra", await noTelegram(), [300, 100]);
+    await conferirParado("parcela que nao existe mais", v.id);
+    await mudarVenda(v.id, { pagamento: vencidas(100, 100) });
+    await sincronizar(v.id);
+    conferir("a parcela voltou: falta o resto", await resumoDe(v.id), [[1, 100, "ABERTA", null], [2, 100, "PARCIAL", null]]);
+  }
+  {
+    // Venda do ML cancelada ou devolvida: quem devolve ao cliente e o Mercado Livre. Mandar o dono pagar seria pagar duas vezes.
+    const DEVOLVE_O_ML = "Venda cancelada ou devolvida: o Mercado Livre devolve ao cliente. Confira o estorno no Mercado Pago.";
+    const fim = async (v) => (await contasDe(v.id)).map((c) => [c.status, Number(c.valorBaixado), c.aviso?.tipo ?? null]);
+    const parcialNoMP = { ...liberadoNoMP, estornado: true, estornoParcial: true };
+    for (const status of ["CANCELADO", "DEVOLVIDO"]) {
+      const v = await criarVenda("MERCADO_LIVRE", { mercadoPago: liberadoNoMP });
+      await sincronizar(v.id);
+      await mudarVenda(v.id, { status });
+      await sincronizar(v.id);
+      conferir(`ML ${status} antes do estorno`, [await fim(v), (await contasDe(v.id))[0].aviso.texto], [[["QUITADA", 41.3, "devolvidaML"]], DEVOLVE_O_ML]);
+      await conferirParado(`ML ${status}`, v.id);
+      await mudarVenda(v.id, { mercadoPago: parcialNoMP });
+      await sincronizar(v.id);
+      conferir(`ML ${status} com estorno parcial: o mesmo aviso`, await fim(v), [["QUITADA", 41.3, "devolvidaML"]]);
+      await mudarVenda(v.id, { mercadoPago: estornadoNoMP });
+      await sincronizar(v.id);
+      conferir(`ML ${status}: o Mercado Pago mostrou o estorno, o aviso troca e a baixa cai`, await fim(v), [["CANCELADA", 0, "estornado"]]);
+      await conferirParado(`ML ${status} estornada`, v.id);
+    }
+
+    // Recebida em parte a mao: encerra igual, e o estorno tira a cobranca do aviso.
+    const v = await criarVenda("MERCADO_LIVRE", { mercadoPago: { ...liberadoNoMP, liberado: false } });
+    await sincronizar(v.id);
+    await receber((await contasDe(v.id))[0].id, 10);
+    await mudarVenda(v.id, { status: "DEVOLVIDO" });
+    await sincronizar(v.id);
+    conferir("ML devolvida com parte recebida a mao", await fim(v), [["QUITADA", 10, "devolvidaML"]]);
+    await mudarVenda(v.id, { status: "ENTREGUE" });
+    await sincronizar(v.id);
+    conferir("ML que voltou a valer: falta o resto", await fim(v), [["PARCIAL", 10, null]]);
+    await mudarVenda(v.id, { mercadoPago: liberadoNoMP });
+    await sincronizar(v.id);
+    conferir("e quita com o que faltava", [await fim(v), (await contasDe(v.id))[0].baixas.map((b) => Number(b.valor))], [[["QUITADA", 41.3, null]], [10, 31.3]]);
+    await mudarVenda(v.id, { status: "DEVOLVIDO", mercadoPago: estornadoNoMP });
+    await sincronizar(v.id);
+    conferir("ML devolvida e estornada: so fica a de mao", await fim(v), [["QUITADA", 10, "estornado"]]);
+    await conferirParado("ML devolvida e estornada com baixa a mao", v.id);
+    const aMao = (await contasDe(v.id))[0].baixas.find((b) => !b.automatica);
+    await desfazerBaixa(aMao.id, QUEM);
+    conferir("desfeita a de mao: cancelada", await fim(v), [["CANCELADA", 0, "estornado"]]);
+
+    const li = await criarVenda("LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "pix" }] });
+    await sincronizar(li.id);
+    await receber((await contasDe(li.id))[0].id, 99);
+    await mudarVenda(li.id, { status: "CANCELADO" });
+    await sincronizar(li.id);
+    conferir("LI cancelada: a loja devolve ao cliente", [await fim(li), (await contasDe(li.id))[0].aviso.texto], [[["QUITADA", 99, "vendaCancelada"]], "Venda cancelada com valor recebido: devolver ao cliente"]);
+
+    // A devolvida que espera o estorno continua na fila de releitura do Mercado Pago, mesmo cancelada e com o dinheiro liberado.
+    const { pedidosParaConferirNoMercadoPago } = await import("../src/lib/pedidos/banco.js");
+    const espera = await criarVenda("MERCADO_LIVRE", { mercadoPago: { ...liberadoNoMP, lidoEm: "2026-12-25T00:00:00.000Z" } });
+    await sincronizar(espera.id);
+    const naFila = async () => (await pedidosParaConferirNoMercadoPago({ agora: AGORA, idsExternos: [espera.idExterno] })).length;
+    const passos = [await naFila()];
+    await mudarVenda(espera.id, { status: "CANCELADO" });
+    await sincronizar(espera.id);
+    passos.push(await naFila());
+    await mudarVenda(espera.id, { mercadoPago: { ...estornadoNoMP, lidoEm: "2026-12-25T00:00:00.000Z" } });
+    await sincronizar(espera.id);
+    passos.push(await naFila());
+    conferir("fila do Mercado Pago: entra quando a venda e cancelada e sai com o estorno", passos, [0, 1, 0]);
   }
   {
     const c = await criarConta({ aviso: { tipo: "vendaMudou", texto: "x", em: "2026-12-20T00:00:00.000Z" } });
@@ -1171,7 +1330,7 @@ try {
     // A linha.
     await prisma.anexoDeConta.create({ data: { contaId: alvo.id, tipo: "BOLETO", arquivo: "zz.pdf", nomeOriginal: "boleto.pdf" } });
     const [linha] = (await listar({ busca: `CR-${alvo.numero}` })).contas;
-    conferir("a linha", [linha.codigo, linha.temAnexo, linha.falta, linha.pedido, linha.cliente, linha.vencimento, soTiposSimples(linha)], [R.numeroDaConta(alvo.numero), true, 100, { id: venda.id, numeroDaVenda: venda.numeroDaVenda }, { id: clienteDoTeste.id, nome: "ZZ FIN Escola" }, "2026-01-05", true]);
+    conferir("a linha", [linha.codigo, linha.temAnexo, linha.falta, linha.pedido, linha.cliente, linha.vencimento, soTiposSimples(linha)], [R.numeroDaConta(alvo.numero), true, 0, { id: venda.id, numeroDaVenda: venda.numeroDaVenda }, { id: clienteDoTeste.id, nome: "ZZ FIN Escola" }, "2026-01-05", true]);
     conferir("sem anexo", (await listar({ busca: `CR-${alta.numero}` })).contas[0].temAnexo, false);
     conferir("pela venda", (await B.listarContas({ pedidoId: venda.id, situacao: "todas" }, hojeDoTeste)).contas.some((c) => c.id === alvo.id), true);
     const inteira = await B.lerConta(alvo.id);
@@ -1484,6 +1643,7 @@ async function deixarContasParaATela() {
   await criar({ nome: "João Silva", dias: 0, venda: "BLING", parcela: 2, parcelas: 3, valor: 380 });
   await criar({ nome: "Coppetec", dias: 3, venda: "BLING", parcela: 1, parcelas: 2, valor: 900, recebido: 500 });
   await criar({ nome: "Devolver Já Automação", dias: 5, venda: "BLING", valor: 240, recebido: 100, aviso: aviso("vendaCancelada", "Venda cancelada com valor recebido: devolver ao cliente") });
+  await criar({ nome: "Devolvida do ML", dias: -4, venda: "MERCADO_LIVRE", valor: 96.4, recebido: 96.4, aviso: aviso("devolvidaML", "Venda cancelada ou devolvida: o Mercado Livre devolve ao cliente. Confira o estorno no Mercado Pago.") });
   await criar({ nome: "Oficina do Bairro", dias: 12, valor: 12345.67, descricao: "Conserto do CLP da linha 2 e revisão completa do painel elétrico da estufa de secagem" });
   await criar({ nome: "Aluguel da sala", dias: 340, valor: 800, parcela: 12, parcelas: 12 });
   await criar({ nome: "Comprador do ML", dias: -3, venda: "MERCADO_LIVRE", valor: 41.5 });
@@ -1491,7 +1651,7 @@ async function deixarContasParaATela() {
   await criar({ nome: "Cliente da Loja", dias: -1, venda: "LOJA_INTEGRADA", valor: 96.4 });
   await criar({ nome: "Já Pagou Ltda", dias: -4, venda: "BLING", valor: 310, recebido: 310, anexo: true });
   await criar({ nome: "Desistiu da Compra", dias: 6, venda: "BLING", valor: 75, status: "CANCELADA", canceladaAMao: true, motivoDoCancelamento: "pedido excluído no Bling" });
-  console.log("\n12 contas ZZ FIN deixadas para conferir a tela.");
+  console.log("\n13 contas ZZ FIN deixadas para conferir a tela.");
 }
 
 console.log(falhas === 0 ? "\nTodas as asserções passaram." : `\n${falhas} asserção(ões) falharam.`);

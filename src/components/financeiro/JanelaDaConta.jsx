@@ -8,6 +8,7 @@ import Pergunta from "@/components/compras/Pergunta";
 import Janela from "@/components/ferramentas/licencas/Janela";
 import { CLASSE_BOTAO, CLASSE_PRINCIPAL } from "@/components/ferramentas/licencas/formato";
 import { emDinheiro } from "@/lib/dinheiro";
+import { avisoGrave, efeitoDoDesfazer } from "@/lib/financeiro/regras";
 import { dataBR, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { AbaAnexos, AbaCobrancas, AbaDados, AbaRecebimentos } from "./AbasDaConta";
@@ -92,6 +93,8 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
   const mudou = Object.keys(mexidos).filter((campo) => (campo === "valor" ? valorDoCampo(campos.valor) !== conta.valor : campos[campo] !== base[campo]));
   const baixasVivas = conta.valorBaixado > 0;
   const nadaMaisFalta = cancelada || conta.falta === 0;
+  // Encerrada com parte do valor (a venda foi cancelada): o que importa e quanto entrou.
+  const soParte = nadaMaisFalta && !cancelada && conta.valorBaixado < conta.valor;
   const tipoAtual = tipoDoAnexo ?? (baixasVivas ? "COMPROVANTE" : "BOLETO");
   const semMotivo = motivo.trim().length < 3 ? "Escreva o motivo para cancelar." : null;
 
@@ -189,7 +192,8 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
     >
       <div className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
         <p className="text-xl font-semibold tabular-nums">
-          {emDinheiro(nadaMaisFalta ? conta.valor : conta.falta)}{" "}
+          {emDinheiro(soParte ? conta.valorBaixado : nadaMaisFalta ? conta.valor : conta.falta)}{" "}
+          {soParte && <span className="ml-0.5 text-sm font-normal text-suave">recebidos, de {emDinheiro(conta.valor)}</span>}
           {!nadaMaisFalta && <span className="ml-0.5 text-sm font-normal text-suave">{baixasVivas ? `faltam, de ${emDinheiro(conta.valor)}` : "a receber"}</span>}
         </p>
         <span className="text-sm">
@@ -203,7 +207,7 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
       </div>
 
       {conta.aviso && (
-        <p className={`mt-3 rounded-md border px-3 py-2 text-sm ${conta.aviso.tipo === "vendaCancelada" ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>{conta.aviso.texto}</p>
+        <p className={`mt-3 rounded-md border px-3 py-2 text-sm ${avisoGrave(conta.aviso) ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>{conta.aviso.texto}</p>
       )}
       {cancelada && conta.motivoDoCancelamento && <p className="mt-3 rounded-md border border-borda bg-fundo px-3 py-2 text-sm break-words">Motivo do cancelamento: {conta.motivoDoCancelamento}</p>}
 
@@ -295,7 +299,7 @@ export default function JanelaDaConta({ id, inicial = null, abaInicial = "dados"
           aoRecuar={() => setPergunta(null)}
           aoConfirmar={() => fazer("desfazer", () => desfazerBaixaAcao(pergunta.alvo.id))}
         >
-          Entrou em {dataBR(pergunta.alvo.data)}. O valor volta a faltar na conta, e o registro fica riscado na lista.
+          Entrou em {dataBR(pergunta.alvo.data)}. {efeitoDoDesfazer(conta, pergunta.alvo.valor)} O registro fica riscado na lista.
         </Pergunta>
       )}
       {pergunta?.tipo === "anexo" && (

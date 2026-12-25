@@ -11,11 +11,11 @@ import {
   errosDeTamanho,
   falta,
   parcelasManuais,
+  porQueOValorNaoMuda,
   situacaoDaConta,
   statusPeloRecebido,
   totaisDoTopo,
   validarContaManual,
-  valorEditavel,
 } from "@/lib/financeiro/regras";
 import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
@@ -33,7 +33,7 @@ export const colunaDate = (dia) => (dia ? new Date(`${dia}T00:00:00Z`) : null);
 
 const CONTATO_INVALIDO = "Informe uma data válida para o próximo contato.";
 
-/** O que toda linha de conta mostra alem dela mesma; as baixas contadas sao as automaticas vivas (`valorEditavel`). */
+/** O que toda linha de conta mostra alem dela mesma; as baixas contadas sao as automaticas vivas (`porQueOValorNaoMuda`). */
 export const INCLUDE_DA_CONTA = Object.freeze({
   pedido: { select: { id: true, numeroDaVenda: true } },
   cliente: { select: { id: true, nome: true } },
@@ -56,7 +56,9 @@ export function comContaTravada(contaId, corpo) {
 export async function gravarComStatus(tx, conta, dados) {
   const status = statusPeloRecebido({ ...conta, ...dados });
   const quitadaEm = status === "QUITADA" ? conta.quitadaEm ?? new Date() : null;
-  return contaParaTela(await tx.contaFinanceira.update({ where: { id: conta.id }, data: { ...dados, status, quitadaEm }, include: INCLUDE_DA_CONTA }));
+  // Desfeito o ultimo recebimento de uma encerrada: nao ha mais o que devolver. So o estorno continua explicando o fim dela.
+  const semAviso = status === "CANCELADA" && conta.aviso?.tipo !== "estornado" ? { aviso: Prisma.DbNull } : {};
+  return contaParaTela(await tx.contaFinanceira.update({ where: { id: conta.id }, data: { ...dados, ...semAviso, status, quitadaEm }, include: INCLUDE_DA_CONTA }));
 }
 
 // ---- Listar ----
@@ -257,7 +259,8 @@ export function mudancasDaEdicao(conta, dados) {
   if (dados.valor !== undefined) {
     const erroNoValor = erroDoValor(dados.valor);
     if (erroNoValor) return recusa(erroNoValor);
-    if (centavos(dados.valor) !== centavos(conta.valor) && !valorEditavel(contaParaTela(conta))) return recusa("O valor desta conta vem do Mercado Pago.");
+    const travado = centavos(dados.valor) !== centavos(conta.valor) && porQueOValorNaoMuda(contaParaTela(conta));
+    if (travado) return recusa(travado);
     if (centavos(dados.valor) < centavos(conta.valorBaixado)) return recusa(`O valor não pode ser menor que o já recebido (${emDinheiro(Number(conta.valorBaixado))}).`);
     mudar.valor = centavos(dados.valor) / 100;
   }
