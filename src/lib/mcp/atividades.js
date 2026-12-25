@@ -4,6 +4,7 @@ import { listarAtividades } from "@/lib/atividades/banco";
 import { TIPOS, dataEmSP, marca, rotuloDaAcao } from "@/lib/atividades/regras";
 import { numeroDaConta, numeroDigitado } from "@/lib/financeiro/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
+import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
 
 import { resumoDaChamada } from "./consultas.js";
 
@@ -66,9 +67,11 @@ export function atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora, 
     origem: "mcp",
     // Falha do proprio Rise (nao a regra da ferramenta recusando) e "erro", como na tela: o dono le o recusado como erro da pessoa.
     resultado: resultado?.ok ? "ok" : resultado?.interno ? "erro" : "recusado",
-    mensagem: resultado?.ok ? null : (resultado?.erro ?? null),
+    // Frases montadas com o que a pessoa digitou (o CPF no lugar do nome): o registro fica um ano. Os codigos do Rise
+    // nao passam na conferencia de CPF/CNPJ/telefone e ficam como estao.
+    mensagem: resultado?.ok || !resultado?.erro ? null : mascararDadosPessoais(resultado.erro).texto,
     relacionados: [...new Set(relacionados)],
-    resumo: `Pelo Claude: ${resumoDaChamada(nome, argumentos)}`,
+    resumo: mascararDadosPessoais(`Pelo Claude: ${resumoDaChamada(nome, argumentos)}`).texto,
     depois: argumentos ?? null,
   };
 }

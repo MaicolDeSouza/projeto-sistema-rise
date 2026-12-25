@@ -234,12 +234,12 @@ Quem recebe: quem já recebe os avisos (regra da C1) **e** tem `dado.financeiro`
     cliente, venda, período, busca), `lerContaAReceber` (dados, baixas, cobranças e a lista de anexos, sem os bytes) e
     `lerConfiguracaoDoFinanceiro` (contas bancárias, hora do aviso, prazo do repasse por forma e `desde`, só leitura);
   - escrita em dois passos (8, `doisPassos.js`, prévia sem `confirmo`): `criarContaAReceber`, `editarContaAReceber`
-    (vencimento, valor, documento, observações, próximo contato), `receberConta` (com `faltaVista`: o valor que falta
+    (vencimento, valor, documento, observações, próximo contato; descrição e forma só na conta digitada), `receberConta` (com `faltaVista`: o valor que falta
     visto na prévia; mudou entre os passos = recusa), `receberContas` (o lote, com `faltasVistas` de cada conta),
     `desfazerRecebimento`, `cancelarContaAReceber` (motivo), `anotarCobranca` e `configurarFinanceiro` (hora do aviso,
     prazo do repasse e contas bancárias: criar, renomear, ativar ou desativar);
   - **anexo fica só na tela**: o MCP não recebe arquivo (a foto e o PDF não vão ao Rise pelo chat);
-  - do cliente só o nome (como nas vendas); cada escrita confirmada vira linha `mcp.<ferramenta>` nas atividades.
+  - do cliente só o nome (como nas vendas); telefone, e-mail e CPF/CNPJ digitados em texto livre saem mascarados; cada escrita confirmada vira linha `mcp.<ferramenta>` nas atividades.
 - Código: `src/lib/financeiro/` (`regras.js` puro: situação, totais, parcelas manuais; `doPedido.js`; `banco.js`;
   `baixa.js`; `arquivos.js` reaproveitando `prepararArquivo`; `avisos.js`), `src/app/financeiro/receber/`,
   `src/components/financeiro/`. Os componentes de lista e janela recebem o `tipo`, para o a pagar reusar.

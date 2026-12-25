@@ -22,9 +22,10 @@ import {
   salvarConfigFinanceira,
   salvarContaBancaria,
 } from "@/lib/financeiro/banco";
-import { centavos, contaParaTela, diaDe, numeroDaConta, numeroDigitado, parcelasManuais, situacaoDaConta, validarBaixa, validarContaManual } from "@/lib/financeiro/regras";
+import { centavos, contaParaTela, diaDe, falta, numeroDaConta, numeroDigitado, parcelasManuais, situacaoDaConta, statusPeloRecebido, validarBaixa, validarContaManual } from "@/lib/financeiro/regras";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
+import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
 
 import { CONFIRMO, ESCRITA, LEITURA, acharCliente, exigir, exigirOk, previa } from "./doisPassos.js";
 import { acharPedido } from "./pedidosDeVenda.js";
@@ -35,10 +36,14 @@ import { acharPedido } from "./pedidosDeVenda.js";
  * e a previa recusa pelas mesmas regras da gravacao. Anexar fica so na tela: o MCP nao recebe arquivo.
  *
  * Do cliente sai so o nome. O `documento` da conta (numero do boleto) sai como `numeroDoDocumento`, para nao se passar pelo
- * CPF/CNPJ.
+ * CPF/CNPJ. Todo texto que alguem digita sai por `livre` (telefone, e-mail e CPF/CNPJ mascarados): uma anotacao de cobranca
+ * costuma ter o telefone do cliente, e a resposta vai para a nuvem do assistente. No banco fica como foi digitado.
  */
 
 const TEXTO = (maximo) => z.string().trim().max(maximo);
+const livre = (texto) => (texto ? mascararDadosPessoais(texto).texto : (texto ?? null));
+/** O que se diz junto de "o valor que falta mudou": sem isso o assistente so refaz a previa e confirma por cima. */
+const MUDOU = " Peça a prévia de novo. Confira os recebimentos com lerContaAReceber e mostre a nova prévia à pessoa antes de confirmar.";
 const CONTA = TEXTO(40).min(1).describe("A conta: CR-0012, 12 ou o id");
 
 const GRUPOS = { aPrazo: ["A_PRAZO", "OUTRO"], mercadoLivre: "MERCADO_LIVRE", lojaIntegrada: "LOJA_INTEGRADA", todas: undefined };
@@ -63,6 +68,9 @@ function exigirBaixa(pode) {
   exigir(pode, "acao.financeiro.baixar", "executar", "receber nem desfazer recebimento de contas");
 }
 
+/** Sem o dado pessoal o cliente so se acha pelo nome: aceitar o CPF diria de quem ele e (a regra do listarClientes). */
+const clienteDaConta = (referencia, pode) => acharCliente(referencia, { soPorNome: !pode("dado.pessoalDoCliente", "ver") });
+
 // ---- A conta ----
 
 /** A referencia como a pessoa a reconhece ("12" vira "CR-0012"). */
@@ -80,7 +88,7 @@ async function acharConta(referencia) {
 const dinheiro = (nome, valor) => ({ [nome]: valor, [`${nome}Texto`]: emDinheiro(valor) });
 
 /** Quem e a conta, no comeco de toda resposta. `conta` e `venda` tambem marcam a linha do registro de atividades. */
-const identificacao = (c) => ({ conta: c.codigo, venda: c.pedido?.numeroDaVenda ?? null, cliente: c.nomeDaPessoa });
+const identificacao = (c) => ({ conta: c.codigo, venda: c.pedido?.numeroDaVenda ?? null, cliente: livre(c.nomeDaPessoa) });
 
 /** `c` e a conta de `contaParaTela`. */
 function contaParaMostrar(c, hoje) {
@@ -88,7 +96,7 @@ function contaParaMostrar(c, hoje) {
   return {
     ...identificacao(c),
     grupo: NOME_DO_GRUPO[c.grupo] ?? c.grupo,
-    descricao: c.descricao,
+    descricao: livre(c.descricao),
     parcela: `${c.parcela}/${c.parcelas}`,
     ...dinheiro("valor", c.valor),
     ...dinheiro("recebido", c.valorBaixado),
@@ -96,7 +104,7 @@ function contaParaMostrar(c, hoje) {
     vencimento: c.vencimento,
     situacao: situacao.texto,
     ...(situacao.chave === "ATRASADA" && { diasDeAtraso: situacao.dias }),
-    forma: c.forma,
+    forma: livre(c.forma),
     numeroDoDocumento: c.documento,
     proximoContato: c.proximoContato,
     temAnexo: c.temAnexo,
@@ -121,7 +129,7 @@ export async function listarContasAReceber({ grupo, situacao, busca, cliente, ve
   exigirVer(pode);
   // Data torta seria ignorada pelo filtro, e a lista inteira passaria por "o periodo pedido".
   for (const data of [de, ate]) if (data && !diaDe(data)) throw new ErroDeFerramenta(`Data inválida: ${data}. Use AAAA-MM-DD.`);
-  const clienteId = cliente ? (await acharCliente(cliente)).id : undefined;
+  const clienteId = cliente ? (await clienteDaConta(cliente, pode)).id : undefined;
   const pedidoId = venda ? await acharPedido(venda) : undefined;
   // Quem pergunta por UMA venda quer as contas dela, recebidas ou do ML: os filtros de partida esconderiam.
   const doGrupo = grupo ?? (venda ? "todas" : "aPrazo");
@@ -140,26 +148,26 @@ export async function lerContaAReceber({ conta }, { pode }) {
   return {
     ...contaParaMostrar(c, hojeEmSaoPaulo()),
     vencimentoOriginal: c.vencimentoOriginal,
-    observacoes: c.observacoes,
+    observacoes: livre(c.observacoes),
     editadaAMao: c.editadaAMao,
-    motivoDoCancelamento: c.motivoDoCancelamento,
+    motivoDoCancelamento: livre(c.motivoDoCancelamento),
     criadaPor: c.criadoPor,
     criadaEm: c.criadoEm,
     recebimentos: c.baixas.map((b) => ({
       id: b.id,
       ...dinheiro("valor", b.valor),
       data: b.data,
-      forma: b.forma,
+      forma: livre(b.forma),
       contaBancaria: b.contaBancaria,
       automatica: b.automatica,
-      observacao: b.observacao,
+      observacao: livre(b.observacao),
       registradoPor: b.criadoPor,
       registradoEm: b.criadoEm,
       desfeitoEm: b.desfeitaEm,
       desfeitoPor: b.desfeitaPor,
     })),
-    cobrancas: c.cobrancas.map(({ em, quem, texto, proximoContato }) => ({ em, quem, texto, proximoContato })),
-    anexos: c.anexos.map((a) => ({ tipo: a.tipo, nome: a.nomeOriginal, enviadoEm: a.enviadoEm })),
+    cobrancas: c.cobrancas.map(({ em, quem, texto, proximoContato }) => ({ em, quem, texto: livre(texto), proximoContato })),
+    anexos: c.anexos.map((a) => ({ tipo: a.tipo, nome: livre(a.nomeOriginal), enviadoEm: a.enviadoEm })),
   };
 }
 
@@ -168,12 +176,19 @@ export async function lerContaAReceber({ conta }, { pode }) {
 export async function criarContaAReceber({ cliente, nome, confirmo, ...dados }, { pode, usuario }) {
   exigirNivel(pode, "editar", "criar contas a receber");
   if (cliente && nome) throw new ErroDeFerramenta("Informe o cliente cadastrado ou o nome, não os dois.");
-  const cadastrado = cliente ? await acharCliente(cliente) : null;
+  const cadastrado = cliente ? await clienteDaConta(cliente, pode) : null;
   const conta = { ...dados, nome, clienteId: cadastrado?.id };
   const { ok, erros } = validarContaManual(conta);
   if (!ok) throw new ErroDeFerramenta(Object.values(erros)[0]);
   const parcelas = parcelasManuais(conta);
-  const resumo = { cliente: cadastrado?.nome ?? nome, descricao: dados.descricao ?? null, forma: dados.forma ?? null, ...dinheiro("total", centavos(dados.valor) / 100) };
+  const resumo = {
+    cliente: livre(cadastrado?.nome ?? nome),
+    descricao: livre(dados.descricao),
+    forma: livre(dados.forma),
+    numeroDoDocumento: dados.documento || null,
+    observacoes: livre(dados.observacoes),
+    ...dinheiro("total", centavos(dados.valor) / 100),
+  };
   if (!confirmo) {
     return previa({
       ...resumo,
@@ -186,21 +201,32 @@ export async function criarContaAReceber({ cliente, nome, confirmo, ...dados }, 
   return { gravado: true, ...resumo, codigos: contas.map((c) => c.codigo), contas: contas.map((c) => contaParaMostrar(c, hoje)) };
 }
 
-const EDITAVEIS = ["vencimento", "valor", "documento", "observacoes", "proximoContato"];
+const EDITAVEIS = ["vencimento", "valor", "descricao", "forma", "documento", "observacoes", "proximoContato"];
 const NOME_NA_EDICAO = { documento: "numeroDoDocumento" };
+const DIGITADOS = new Set(["descricao", "forma", "observacoes"]);
+
+/** O que o valor novo faz com a situacao: quita ou reabre a conta. Vazio quando nao muda. */
+function efeitoDoValor(antes, depois, hoje) {
+  const status = statusPeloRecebido(depois);
+  if ((status === "QUITADA") === (antes.status === "QUITADA")) return {};
+  const aviso = status === "QUITADA" ? "Com esse valor a conta fica quitada." : `Com esse valor a conta reabre: volta a faltar ${emDinheiro(falta(depois))}.`;
+  return { situacaoDepois: situacaoDaConta({ ...depois, status }, hoje).texto, aviso };
+}
 
 export async function editarContaAReceber({ conta, confirmo, ...dados }, { pode }) {
   exigirNivel(pode, "editar", "editar contas a receber");
   const atual = await acharConta(conta);
-  if (!EDITAVEIS.some((campo) => dados[campo] !== undefined)) throw new ErroDeFerramenta("Nada a mudar: informe vencimento, valor, documento, observações ou próximo contato.");
+  if (!EDITAVEIS.some((campo) => dados[campo] !== undefined)) throw new ErroDeFerramenta("Nada a mudar: informe vencimento, valor, descrição, forma, documento, observações ou próximo contato.");
   const { mudar } = exigirOk(mudancasDaEdicao(atual, dados));
   const antes = contaParaTela(atual);
   const depois = contaParaTela({ ...atual, ...mudar });
   const mudados = EDITAVEIS.filter((campo) => mudar[campo] !== undefined && antes[campo] !== depois[campo]);
   if (!mudados.length) throw new ErroDeFerramenta("Nada a mudar: a conta já está assim.");
-  const lado = (c) => Object.fromEntries(mudados.map((campo) => [NOME_NA_EDICAO[campo] ?? campo, c[campo]]));
-  const resumo = { ...identificacao(antes), antes: lado(antes), depois: lado(depois) };
-  if (!confirmo) return previa({ ...resumo, ...(mudar.editadaAMao && { aviso: "A conta deixa de acompanhar o valor e o vencimento da venda." }) });
+  const lado = (c) => Object.fromEntries(mudados.map((campo) => [NOME_NA_EDICAO[campo] ?? campo, DIGITADOS.has(campo) ? livre(c[campo]) : c[campo]]));
+  const { aviso: efeito, ...situacao } = efeitoDoValor(antes, depois, hojeEmSaoPaulo());
+  const avisos = [efeito, mudar.editadaAMao && "A conta deixa de acompanhar o valor e o vencimento da venda."].filter(Boolean);
+  const resumo = { ...identificacao(antes), antes: lado(antes), depois: lado(depois), ...situacao, ...(avisos.length && { aviso: avisos.join(" ") }) };
+  if (!confirmo) return previa(resumo);
   exigirOk(await editarConta(atual.id, dados));
   return { gravado: true, ...resumo };
 }
@@ -228,7 +254,7 @@ export async function receberConta({ conta, valor, data, forma, contaBancaria, o
     contaBancariaId: banco?.id,
     observacao,
   };
-  const resumo = { ...identificacao(antes), ...dinheiro("valor", pedido.valor), data: pedido.data, forma: forma || antes.forma, contaBancaria: banco?.nome ?? "não informada", observacao: observacao ?? null };
+  const resumo = { ...identificacao(antes), ...dinheiro("valor", pedido.valor), data: pedido.data, forma: livre(forma || antes.forma), contaBancaria: banco?.nome ?? "não informada", observacao: livre(observacao) };
   if (!confirmo) {
     if (valor === undefined && atual.status === "QUITADA") throw new ErroDeFerramenta("A conta já está recebida.");
     const erro = await erroDosDados(pedido);
@@ -238,7 +264,7 @@ export async function receberConta({ conta, valor, data, forma, contaBancaria, o
   }
   if (faltaVista === undefined) throw new ErroDeFerramenta("Mande a faltaVista da prévia (o valor que faltava quando a pessoa confirmou).");
   const resultado = await receber(atual.id, { ...pedido, faltaVista }, usuario, { hoje });
-  if (!resultado.ok) throw new ErroDeFerramenta(resultado.mudou ? `${resultado.erro} Peça a prévia de novo.` : resultado.erro);
+  if (!resultado.ok) throw new ErroDeFerramenta(resultado.mudou ? resultado.erro + MUDOU : resultado.erro);
   return { gravado: true, ...resumo, ...dinheiro("falta", resultado.conta.falta), situacao: situacaoDaConta(resultado.conta, hoje).texto };
 }
 
@@ -275,7 +301,7 @@ export async function receberContas({ contas, data, forma, contaBancaria, observ
   if (erroComum) throw new ErroDeFerramenta(erroComum);
   const achadas = await acharContas(contas);
   const motivo = (item) => item.erro ?? erroDaBaixaInteira(item.conta, comum.data, hoje);
-  const resumo = { data: comum.data, forma: forma || "a de cada conta", contaBancaria: banco?.nome ?? "não informada", observacao: observacao ?? null };
+  const resumo = { data: comum.data, forma: livre(forma) || "a de cada conta", contaBancaria: banco?.nome ?? "não informada", observacao: livre(observacao) };
 
   if (!confirmo) {
     const podem = achadas.filter((item) => !motivo(item)).map((item) => contaParaTela(item.conta));
@@ -303,7 +329,7 @@ export async function receberContas({ contas, data, forma, contaBancaria, observ
   const lote = ids.length ? await receberLote(ids, { ...comum, faltaVista }, usuario, { hoje }) : { recebidas: [], recusadas: [] };
   if (!lote.recusadas) throw new ErroDeFerramenta(lote.erro);
   const porId = new Map(achadas.filter((item) => item.conta).map((item) => [item.conta.id, item]));
-  for (const { id, erro, mudou } of lote.recusadas) recusadas.push({ conta: porId.get(id).codigo, erro: mudou ? `${erro} Peça a prévia de novo.` : erro });
+  for (const { id, erro, mudou } of lote.recusadas) recusadas.push({ conta: porId.get(id).codigo, erro: mudou ? erro + MUDOU : erro });
   if (!lote.recebidas.length) throw new ErroDeFerramenta(recusadas.map((r) => `${r.conta}: ${r.erro}`).join(" "));
   const recebidas = lote.recebidas.map(({ id, valor }) => ({ conta: porId.get(id).codigo, ...dinheiro("valor", valor) }));
   return {
@@ -355,6 +381,30 @@ async function conferirBancarias(mudancas) {
   return conferidas;
 }
 
+/*
+ * A configuracao e cada conta bancaria sao gravacoes separadas, ja conferidas: so uma corrida para no meio, e entao a
+ * recusa diz o que entrou, senao o assistente diria que nada foi salvo.
+ */
+async function gravarConfiguracao(parcial, bancarias) {
+  const salvos = [];
+  try {
+    if (Object.keys(parcial).length) {
+      exigirOk(await salvarConfigFinanceira(parcial));
+      if ("telegramHora" in parcial) salvos.push("a hora do aviso");
+      if ("repasseLI" in parcial) salvos.push("o prazo do repasse");
+    }
+    for (const { pedido, depois } of bancarias) {
+      exigirOk(await salvarContaBancaria(pedido));
+      salvos.push(`a conta bancária ${depois.nome}`);
+    }
+  } catch (erro) {
+    if (!salvos.length) throw erro;
+    if (erro?.name !== "ErroDeFerramenta") console.error("[mcp] configurarFinanceiro parou no meio:", erro);
+    const motivo = erro?.name === "ErroDeFerramenta" ? erro.message : "Falha ao gravar.";
+    throw new ErroDeFerramenta(`${motivo} Já ficou salvo: ${salvos.join(", ")}. O resto não foi gravado: confira com lerConfiguracaoDoFinanceiro.`);
+  }
+}
+
 export async function configurarFinanceiro({ telegramHora, repasseDaLojaIntegrada, contasBancarias, confirmo }, { pode }) {
   exigirNivel(pode, "editar", "configurar o Financeiro");
   const config = await lerConfigFinanceira();
@@ -383,8 +433,7 @@ export async function configurarFinanceiro({ telegramHora, repasseDaLojaIntegrad
   }
   const resumo = { antes, depois };
   if (!confirmo) return previa(resumo);
-  if (Object.keys(parcial).length) exigirOk(await salvarConfigFinanceira(parcial));
-  for (const { pedido } of bancarias) exigirOk(await salvarContaBancaria(pedido));
+  await gravarConfiguracao(parcial, bancarias);
   return { gravado: true, ...resumo };
 }
 
@@ -417,7 +466,7 @@ export async function cancelarContaAReceber({ conta, motivo, confirmo }, { pode 
   const erro = erroDoCancelamento(atual, vivas, motivo);
   if (erro) throw new ErroDeFerramenta(erro);
   const antes = contaParaTela(atual);
-  const resumo = { ...identificacao(antes), descricao: antes.descricao, ...dinheiro("valor", antes.valor), vencimento: antes.vencimento, motivo };
+  const resumo = { ...identificacao(antes), descricao: livre(antes.descricao), ...dinheiro("valor", antes.valor), vencimento: antes.vencimento, motivo: livre(motivo) };
   if (!confirmo) return previa(resumo);
   exigirOk(await cancelarConta(atual.id, motivo));
   return { gravado: true, ...resumo, situacao: "Cancelada" };
@@ -427,7 +476,7 @@ export async function anotarCobranca({ conta, texto, proximoContato, confirmo },
   exigirNivel(pode, "editar", "anotar cobranças");
   const antes = contaParaTela(await acharConta(conta));
   const { conversa, dia } = exigirOk(conferirCobranca({ texto, proximoContato }));
-  const resumo = { ...identificacao(antes), texto: conversa, proximoContato: dia };
+  const resumo = { ...identificacao(antes), texto: livre(conversa), proximoContato: dia };
   // O proximo contato da conta passa a ser o desta anotacao, mesmo vazio: a previa mostra o que sai.
   if (!confirmo) return previa({ ...resumo, proximoContatoDeHoje: antes.proximoContato });
   exigirOk(await anotar(antes.id, { texto, proximoContato }, usuario));
@@ -500,11 +549,13 @@ export const FERRAMENTAS_DO_FINANCEIRO_ESCRITA = [
   },
   {
     nome: "editarContaAReceber",
-    descricao: "Muda vencimento, valor, número do documento, observações ou próximo contato de uma conta (texto vazio limpa). Dois passos: sem confirmo devolve antes e depois; com confirmo: true grava.",
+    descricao: "Muda vencimento, valor, número do documento, observações ou próximo contato de uma conta, e a descrição e a forma das digitadas à mão (texto vazio limpa). Dois passos: sem confirmo devolve antes e depois; com confirmo: true grava.",
     esquema: z.object({
       conta: CONTA,
       vencimento: TEXTO(10).optional().describe("AAAA-MM-DD"),
       valor: z.number().optional(),
+      descricao: TEXTO(300).optional().describe("Só em conta digitada à mão"),
+      forma: TEXTO(100).optional().describe("Só em conta digitada à mão"),
       documento: TEXTO(200).optional(),
       observacoes: TEXTO(3000).optional(),
       proximoContato: TEXTO(10).optional().describe("AAAA-MM-DD"),

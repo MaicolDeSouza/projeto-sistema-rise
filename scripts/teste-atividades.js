@@ -70,6 +70,15 @@ const falhaInterna = atividadeDaChamadaMcp({ nome: "gravarSecao", argumentos: { 
 conferir("mcp: falha interna e erro, nao recusa", falhaInterna?.resultado, "erro");
 const doPedido = atividadeDaChamadaMcp({ nome: "marcarPedidoEmSeparacao", argumentos: { pedido: "311", confirmo: true }, resultado: { ok: true }, gravadora: true, temConfirmo: true });
 conferir("mcp: pedido de venda pelo argumento pedido", doPedido?.relacionados, ["pedidoDeVenda:311"]);
+const comCpf = atividadeDaChamadaMcp({
+  nome: "criarContaAReceber",
+  argumentos: { cliente: "111.444.777-35", confirmo: true },
+  resultado: { ok: false, erro: "Nenhum cliente com o documento 111.444.777-35. CR-0012, venda 2000019705429742, pedido 27516123587, código 2000001001011." },
+  gravadora: true,
+  temConfirmo: true,
+});
+conferir("mcp: o resumo mascara o CPF", [comCpf?.resumo?.includes("111.444.777-35"), comCpf?.resumo?.includes("***.***.***-35")], [false, true]);
+conferir("mcp: a mensagem mascara o CPF e nao estraga os codigos", comCpf?.mensagem, "Nenhum cliente com o documento ***.***.***-35. CR-0012, venda 2000019705429742, pedido 27516123587, código 2000001001011.");
 const deItens = atividadeDaChamadaMcp({
   nome: "montarPedidoDeCompra",
   argumentos: { fornecedor: "X", itens: [{ sku: "A1" }, { codigo: "B2" }] },

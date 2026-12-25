@@ -2301,6 +2301,9 @@ try {
     const atividadeDeCriar = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.criarContaAReceber" } });
     conferir("criarContaAReceber vira uma linha com a marca das contas (a previa nao)", [atividadeDeCriar?.relacionados, await prisma.atividade.count({ where: { login: "zz-mcp-fin", acao: "mcp.criarContaAReceber" } })], [[`conta:${cr(c1)}`, `conta:${cr(c2)}`], 1]);
 
+    conferir("a linha do criarContaAReceber nao guarda o CPF do cliente no resumo", [/111\.444\.777-35/.test(JSON.stringify(atividadeDeCriar)), atividadeDeCriar?.resumo?.includes("***.***.***-35")], [false, true]);
+    conferir("a previa de criar mostra o numero do documento e as observacoes", (({ numeroDoDocumento, observacoes }) => [numeroDoDocumento, observacoes])(lerJson(await chamar("criarContaAReceber", { ...nova, observacoes: "zz entregar na portaria" }))), ["BOL-77", "zz entregar na portaria"]);
+
     // ---- Receber
     const semBaixar = sem("acao.financeiro.baixar");
     conferir("receberConta sem a acao de baixar recusa", /Este login não pode/.test(erroDe(await chamar("receberConta", { conta: cr(c1) }, semBaixar)) ?? ""), true);
@@ -2313,7 +2316,7 @@ try {
       [true, 50, 50, hoje, "Nubank", "Boleto", 0],
     );
     conferir("receberConta confirmada sem faltaVista recusa", /faltaVista/.test(erroDe(await chamar("receberConta", { conta: cr(c1), confirmo: true })) ?? ""), true);
-    conferir("receberConta com faltaVista errada recusa", erroDe(await chamar("receberConta", { conta: cr(c1), faltaVista: 40, confirmo: true })), "O valor que falta mudou (era R$40,00, agora R$50,00). Peça a prévia de novo.");
+    conferir("receberConta com faltaVista errada recusa", erroDe(await chamar("receberConta", { conta: cr(c1), faltaVista: 40, confirmo: true })), "O valor que falta mudou (era R$40,00, agora R$50,00). Peça a prévia de novo. Confira os recebimentos com lerContaAReceber e mostre a nova prévia à pessoa antes de confirmar.");
     conferir("receberConta recusada nao grava", await prisma.baixaDeConta.count({ where: { contaId: c1.id } }), 0);
     conferir("receberConta acima do que falta recusa na previa", /passa do que falta/.test(erroDe(await chamar("receberConta", { conta: cr(c1), valor: 60 })) ?? ""), true);
     const baixada = lerJson(await chamar("receberConta", { conta: cr(c1), valor: 20, contaBancaria: "NUBANK", faltaVista: previaBaixa.faltaVista, confirmo: true }));
@@ -2405,7 +2408,7 @@ try {
     );
     conferir("receberContas confirmada sem faltasVistas recusa", /faltasVistas/.test(erroDe(await chamar("receberContas", { contas: lote, confirmo: true })) ?? ""), true);
     const todasMudaram = erroDe(await chamar("receberContas", { contas: [doLote[0]], faltasVistas: [{ conta: doLote[0], valor: 5 }], confirmo: true }));
-    conferir("receberContas sem nenhuma recebida e erro com o motivo", [todasMudaram?.includes("O valor que falta mudou (era R$5,00, agora R$30,00). Peça a prévia de novo."), (await prisma.baixaDeConta.count()) - baixasAntes], [true, 0]);
+    conferir("receberContas sem nenhuma recebida e erro com o motivo", [todasMudaram?.includes("O valor que falta mudou (era R$5,00, agora R$30,00). Peça a prévia de novo. Confira os recebimentos com lerContaAReceber e mostre a nova prévia à pessoa antes de confirmar."), (await prisma.baixaDeConta.count()) - baixasAntes], [true, 0]);
     const emLote = lerJson(await chamar("receberContas", { contas: [...lote, doLote[2]], contaBancaria: "caixa", faltasVistas: [previaLote.faltasVistas[0], { conta: doLote[1], valor: 12 }], confirmo: true }));
     conferir(
       "receberContas confirmada separa recebidas e recusadas; a que nao foi vista nao entra",
@@ -2414,6 +2417,62 @@ try {
     );
     const linhaDoLote = await prisma.atividade.findFirst({ where: { login: "zz-mcp-fin", acao: "mcp.receberContas", resultado: "ok" } });
     conferir("receberContas vira linha com a marca das contas", doLote.every((codigo) => linhaDoLote?.relacionados?.includes(`conta:${codigo}`)), true);
+
+    // ---- Dado pessoal no texto livre: mascarado em toda resposta, gravado como digitado
+    const PESSOAL = "ligar (54) 98899-0008, fulano@exemplo.com, CPF 529.982.247-25";
+    const temPessoal = (resultado) => /98899-0008|fulano@exemplo|529\.982\.247/.test(resultado?.content?.[0]?.text ?? "");
+    const respostas = [];
+    const anotarResposta = async (nome, argumentos) => {
+      const resultado = await chamar(nome, argumentos);
+      respostas.push([nome, temPessoal(resultado), Boolean(resultado?.isError)]);
+      return resultado;
+    };
+    const comTexto = { nome: "ZZ-MCP Texto", descricao: PESSOAL, observacoes: PESSOAL, valor: 50, primeiroVencimento: "2027-05-10" };
+    await anotarResposta("criarContaAReceber", comTexto);
+    const [crTexto] = lerJson(await anotarResposta("criarContaAReceber", { ...comTexto, confirmo: true })).codigos ?? [];
+    await anotarResposta("anotarCobranca", { conta: crTexto, texto: PESSOAL });
+    await anotarResposta("anotarCobranca", { conta: crTexto, texto: PESSOAL, confirmo: true });
+    await anotarResposta("editarContaAReceber", { conta: crTexto, observacoes: "outra" });
+    const baixaPessoal = { conta: crTexto, valor: 20, observacao: PESSOAL };
+    await anotarResposta("receberConta", baixaPessoal);
+    await anotarResposta("receberConta", { ...baixaPessoal, faltaVista: 50, confirmo: true });
+    await anotarResposta("receberContas", { contas: [crTexto], observacao: PESSOAL });
+    const contaTexto = await prisma.contaFinanceira.findFirst({ where: { nomeDaPessoa: "ZZ-MCP Texto" }, include: { baixas: true, cobrancas: true } });
+    await prisma.anexoDeConta.create({ data: { contaId: contaTexto.id, tipo: "OUTRO", nomeOriginal: "fulano@exemplo.com (54) 98899-0008.pdf", arquivo: "1".repeat(32) + ".pdf" } });
+    await anotarResposta("lerContaAReceber", { conta: crTexto });
+    await anotarResposta("listarContasAReceber", { busca: crTexto });
+    await anotarResposta("desfazerRecebimento", { recebimento: contaTexto.baixas[0].id, confirmo: true });
+    await anotarResposta("cancelarContaAReceber", { conta: crTexto, motivo: PESSOAL });
+    await anotarResposta("cancelarContaAReceber", { conta: crTexto, motivo: PESSOAL, confirmo: true });
+    await anotarResposta("lerContaAReceber", { conta: crTexto });
+    conferir("nenhuma resposta leva telefone, e-mail ou CPF do texto livre", [respostas.filter(([, pessoal]) => pessoal).map(([nome]) => nome), respostas.filter(([, , erro]) => erro).map(([nome]) => nome)], [[], []]);
+    conferir("o texto continua gravado como foi digitado", [contaTexto.observacoes, contaTexto.cobrancas[0]?.texto, contaTexto.baixas[0]?.observacao], [PESSOAL, PESSOAL, PESSOAL]);
+
+    // ---- Descricao e forma: so na conta digitada
+    const [crEdita] = lerJson(await chamar("criarContaAReceber", { nome: "ZZ-MCP Edita", descricao: "antes", valor: 50, primeiroVencimento: "2027-05-10", confirmo: true })).codigos ?? [];
+    const editadaTexto = lerJson(await chamar("editarContaAReceber", { conta: crEdita, descricao: "depois", forma: "Pix", confirmo: true }));
+    conferir("editarContaAReceber muda descricao e forma da digitada", [editadaTexto.depois, (await prisma.contaFinanceira.findFirst({ where: { nomeDaPessoa: "ZZ-MCP Edita" }, select: { descricao: true, forma: true } }))], [{ descricao: "depois", forma: "Pix" }, { descricao: "depois", forma: "Pix" }]);
+    conferir(
+      "editarContaAReceber: descricao e forma da conta de venda sao recusadas",
+      [/vêm da venda/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(doML), descricao: "x" })) ?? ""), /vêm da venda/.test(erroDe(await chamar("editarContaAReceber", { conta: cr(doML), forma: "Pix" })) ?? "")],
+      [true, true],
+    );
+
+    // ---- O valor novo que quita ou reabre
+    await chamar("receberConta", { conta: crEdita, valor: 20, faltaVista: 50, confirmo: true });
+    const fecha = lerJson(await chamar("editarContaAReceber", { conta: crEdita, valor: 20 }));
+    conferir("a previa da edicao avisa que o valor novo quita a conta", [fecha.situacaoDepois, /quitada/.test(fecha.aviso ?? "")], ["Recebida", true]);
+    await chamar("editarContaAReceber", { conta: crEdita, valor: 20, confirmo: true });
+    const reabre = lerJson(await chamar("editarContaAReceber", { conta: crEdita, valor: 60 }));
+    conferir("a previa da edicao avisa que o valor novo reabre a conta", [reabre.situacaoDepois, reabre.aviso?.includes("reabre"), reabre.aviso?.includes("R$40,00")], ["Parcial", true, true]);
+    conferir("valor novo que nao muda a situacao nao traz o aviso", lerJson(await chamar("editarContaAReceber", { conta: crEdita, observacoes: "zz" })).situacaoDepois, undefined);
+
+    // ---- O filtro de cliente por CPF sem o dado pessoal
+    const semPessoal = sem("dado.pessoalDoCliente");
+    const porCpf = await chamar("listarContasAReceber", { cliente: CPF_FIN }, semPessoal);
+    conferir("sem dado pessoal, o CPF nao filtra nem revela de quem e", [porCpf?.isError, /Devedora/.test(porCpf?.content?.[0]?.text ?? "")], [true, false]);
+    conferir("sem dado pessoal, o nome filtra", lerJson(await chamar("listarContasAReceber", { cliente: "ZZ-MCP Devedora", situacao: "todas" }, semPessoal)).total, 2);
+    conferir("sem dado pessoal, o CPF tambem nao serve para criar", Boolean(erroDe(await chamar("criarContaAReceber", { cliente: CPF_FIN, valor: 1, primeiroVencimento: "2027-05-10" }, semPessoal))), true);
 
     // ---- Configuracao
     const configDeAntes = await prisma.configFinanceira.findUnique({ where: { id: "financeiro" } });
@@ -2450,6 +2509,15 @@ try {
       await chamar("configurarFinanceiro", { contasBancarias: [{ conta: "zz-mcp banco", nome: "ZZ-MCP Banco 2", ativa: false }], repasseDaLojaIntegrada: [{ forma: "pix", dias: null }], confirmo: true });
       const depois = await lerConfig();
       conferir("configurarFinanceiro renomeia, desativa e tira uma forma do repasse", [depois.contasBancarias?.find((c) => c.nome === "ZZ-MCP Banco 2"), depois.repasseDaLojaIntegrada], [{ nome: "ZZ-MCP Banco 2", ativa: false }, { cartao_credito: 30 }]);
+      // Uma falha na segunda gravacao (corrida): a resposta diz o que ja entrou.
+      const criarBancaria = prisma.contaBancaria.create;
+      prisma.contaBancaria.create = () => Promise.reject(Object.assign(new Error("zz"), { code: "P2002" }));
+      try {
+        const parcialmente = erroDe(await chamar("configurarFinanceiro", { telegramHora: 10, contasBancarias: [{ nome: "ZZ-MCP Falha" }], confirmo: true })) ?? "";
+        conferir("configurarFinanceiro diz o que ja ficou salvo quando uma conta falha", [/Já existe uma conta bancária/.test(parcialmente), /Já ficou salvo: a hora do aviso/.test(parcialmente), (await lerConfig()).telegramHora], [true, true, 10]);
+      } finally {
+        prisma.contaBancaria.create = criarBancaria;
+      }
     } finally {
       const { repasseLI, telegramHora, desde } = configDeAntes;
       await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { repasseLI, telegramHora, desde } });
