@@ -164,7 +164,7 @@ export async function confirmarVendaAcao(numero) {
   if (negado) return negado;
   if (!ehNumero(numero)) return INVALIDO;
   return protegendo(async () => {
-    const resultado = await confirmarVenda(numero);
+    const resultado = await confirmarVenda(numero, { quem: await quemEsta() });
     if (resultado.ok) revalidatePath("/pedidos");
     return resultado;
   });
@@ -210,7 +210,7 @@ export async function salvarEdicaoNoBlingAcao(numero) {
   if (negado) return negado;
   if (!ehNumero(numero)) return INVALIDO;
   return protegendo(async () => {
-    const resultado = await salvarEdicaoNoBling(numero);
+    const resultado = await salvarEdicaoNoBling(numero, { quem: await quemEsta() });
     if (resultado.ok) revalidatePath("/pedidos");
     return resultado;
   });
@@ -222,7 +222,7 @@ export async function desfazerEdicaoAcao(numero) {
   if (negado) return negado;
   if (!ehNumero(numero)) return INVALIDO;
   return protegendo(async () => {
-    const resultado = await desfazerEdicao(numero);
+    const resultado = await desfazerEdicao(numero, { quem: await quemEsta() });
     if (resultado.ok) revalidatePath("/pedidos");
     return resultado;
   });

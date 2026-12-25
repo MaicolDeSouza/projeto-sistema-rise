@@ -188,6 +188,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     anterior: criado ? null : pedido.status,
     emSeparacao: pedido.emSeparacao,
     entregueEm: n.envio?.historico?.entregueEm ?? null,
+    entregueAMao: extrasGuardados(pedido.extrasDoRise)?.entregue?.em ?? null,
     agora,
   });
   let status = decisao.status;
@@ -967,6 +968,7 @@ export async function lerPedidoDeVenda(id) {
     // sem garantia gravada, e a que teve a garantia apagada, mostram o padrao na tela, no PDF e no link.
     garantia: (guardados ? guardados.garantia : doRise ? doRise.garantia : proposta?.garantia) || GARANTIA_PADRAO_DA_VENDA,
     vendedor: (typeof daVenda?.vendedor === "string" ? daVenda.vendedor : (doRise?.vendedor ?? proposta?.vendedor)) || null,
+    entregueAMao: daVenda?.entregue ? { em: daVenda.entregue.em, por: daVenda.entregue.por } : null,
     emailsDaNota: emailsDaNotaDaVenda({ extras: daVenda, cliente: p.cliente, emailDoComprador: p.emailDoComprador }),
     // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
     freteDoRise: doRise ? { porConta: doRise.fretePorConta, valor: numero(doRise.frete) } : null,
@@ -1159,6 +1161,10 @@ export async function salvarExtrasDaVenda(id, mudanca) {
       Object.assign(linha, { observacao: observacao || null, prontaEntrega: !comPrazo, prazoDiasUteis: comPrazo ? dias : null });
     } else return { ok: false, erro: "Nada a salvar." };
   }
+  // A entrega marcada a mao nao e editada por aqui: fica a que a venda ja tem, seja o que for que a tela mandou.
+  const entregue = extrasGuardados(anterior)?.entregue ?? null;
+  if (entregue) novo = { ...(novo ?? {}), entregue };
+  else if (novo) delete novo.entregue;
   await prisma.pedidoDeVenda.update({ where: { id: venda.id }, data: { extrasDoRise: novo ?? Prisma.DbNull } });
   return { ok: true, anterior };
 }

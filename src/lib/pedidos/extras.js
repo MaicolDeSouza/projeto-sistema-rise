@@ -26,7 +26,14 @@ export function extrasGuardados(bruto) {
       : null,
     ...(typeof bruto.vendedor === "string" ? { vendedor: bruto.vendedor } : {}),
     ...(typeof bruto.emailsNf === "string" ? { emailsNf: bruto.emailsNf } : {}),
+    ...(entregaGuardada(bruto.entregue) ? { entregue: entregaGuardada(bruto.entregue) } : {}),
   };
+}
+
+/** A entrega marcada a mao (25/12/2026, `lib/pedidos/entrega.js`): { em, por, situacaoAntes }; null sem data valida. */
+export function entregaGuardada(entregue) {
+  if (typeof entregue?.em !== "string" || Number.isNaN(Date.parse(entregue.em))) return null;
+  return { em: entregue.em, por: typeof entregue.por === "string" ? entregue.por : null, situacaoAntes: Number(entregue.situacaoAntes) || null };
 }
 
 /** O que continua na venda depois do Salvar que manda tudo ao Bling: so o vendedor e os e-mails da nota; null sem nenhum. */
@@ -36,6 +43,7 @@ export function extrasQueFicam(bruto) {
   const fica = {};
   if (typeof guardados.vendedor === "string") fica.vendedor = guardados.vendedor;
   if (typeof guardados.emailsNf === "string") fica.emailsNf = guardados.emailsNf;
+  if (guardados.entregue) fica.entregue = guardados.entregue;
   return Object.keys(fica).length ? fica : null;
 }
 

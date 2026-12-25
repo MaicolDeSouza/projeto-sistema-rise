@@ -1,79 +1,33 @@
 "use client";
 
-import { useEffect, useState, useSyncExternalStore } from "react";
-import { CircleCheck } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
+import NoTopo from "@/components/ui/AcoesNoTopo";
 import Card from "@/components/ui/Card";
-import { esquecerVendaSalva, vendaAcabouDeSerSalva } from "@/lib/pedidos/avisoDeSalvo";
-
-import { JanelaDesfazerEdicao } from "./rascunho/JanelasDoRascunho";
+import { SetaParaLista } from "@/components/ui/ListaLembrada";
 
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
 import AbaPecas from "./AbaPecas";
-import JanelaVincularCliente from "./JanelaVincularCliente";
-import NoTopo from "@/components/ui/AcoesNoTopo";
-
 import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
 import { VendedorDaVenda } from "./ExtrasDaVenda";
+import JanelaVincularCliente from "./JanelaVincularCliente";
+import { CANCELAR_DO_TOPO } from "./estilosDoTopo";
 import { ABA_DO_AVISO, AVISOS_GRAVES, TEXTO_DO_AVISO } from "./textos";
 
 const semErro = () => false;
-const semAviso = () => () => {};
-const TEMPO_DO_SALVO_MS = 15000;
 
 /**
- * "Salvo. Desfazer": a linha discreta logo depois de um Salvar (25/12/2026). O Salvar grava direto, sem janela (pedido do
- * dono), e a venda e relida; a marca vem da sessao do navegador (`avisoDeSalvo`) e a ultima alteracao, do servidor. Some
- * sozinha; depois disso o Desfazer continua nos tres pontinhos ("Ultima alteracao"). Desfazer escreve no Bling: pergunta.
+ * A tela de um pedido de venda (spec 5.10): os avisos no topo e as abas lado a lado (todas montadas, so escondidas, no
+ * molde do cadastro de Cliente). Os botoes moram no topo preso: Salvar e Cancelar vem do editor da venda editavel; a
+ * venda travada tem so o Voltar. Peças so aparece com falta ou Aguardando peças; o lucro (so para quem ve custo) abre
+ * pelo olho do cartao Totais.
  */
-function AvisoDeSalvo({ pedido, ultima }) {
-  const marcado = useSyncExternalStore(semAviso, () => vendaAcabouDeSerSalva(pedido.id), semErro);
-  const [sumiu, setSumiu] = useState(false);
-  const [janela, setJanela] = useState(false);
-  useEffect(() => {
-    if (!marcado) return undefined;
-    const relogio = setTimeout(() => {
-      esquecerVendaSalva();
-      setSumiu(true);
-    }, TEMPO_DO_SALVO_MS);
-    return () => clearTimeout(relogio);
-  }, [marcado]);
-  if (!marcado || !ultima || ultima.desfeita) return null;
-  return (
-    <>
-      {!sumiu && (
-        <p role="status" className="mb-3 flex items-center gap-2 text-sm text-emerald-700">
-          <CircleCheck size={15} aria-hidden="true" /> Salvo.
-          <button type="button" onClick={() => setJanela(true)} className="font-semibold underline underline-offset-2 hover:text-emerald-900">
-            Desfazer
-          </button>
-        </p>
-      )}
-      {janela && (
-        <JanelaDesfazerEdicao
-          numero={ultima.numero}
-          venda={pedido.numeroDaVenda}
-          totalAntes={null}
-          aoFechar={() => setJanela(false)}
-          aoDesfazer={() => {
-            esquecerVendaSalva();
-            window.location.reload();
-          }}
-        />
-      )}
-    </>
-  );
-}
-
-/**
- * A tela de um pedido de venda (spec 5.10): os avisos no topo, as abas lado a lado (todas montadas, so escondidas, no
- * molde do cadastro de Cliente) e o rodape com a unica acao de estado. Peças so aparece com falta ou Aguardando peças;
- * o lucro (so para quem ve custo) abre pelo olho do cartao Totais.
- */
-export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicao = null, edicaoNaTela = null, trava = null, hoje = null }) {
+export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicaoNaTela = null, trava = null, hoje = null }) {
   const [vinculando, setVinculando] = useState(false);
+  // Com mudanca por salvar, a barra nao deixa marcar a entrega: a venda entregue trava e o digitado se perderia.
+  const [porSalvar, setPorSalvar] = useState(false);
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
   const abasComAviso = new Set((pedido.avisos ?? []).map((chave) => ABA_DO_AVISO[chave]).filter(Boolean));
@@ -117,7 +71,13 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
 
   return (
     <>
-      <AvisoDeSalvo pedido={pedido} ultima={edicao?.ultima ?? null} />
+      {!edicaoNaTela && (
+        <NoTopo onde="principal">
+          <SetaParaLista caminho="/pedidos" rotulo="Voltar" className={CANCELAR_DO_TOPO}>
+            Voltar
+          </SetaParaLista>
+        </NoTopo>
+      )}
       {avisos.length > 0 && (
         <ul className="mb-4 space-y-1.5">
           {avisos.map((chave) => {
@@ -152,6 +112,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
             podeAceitar={Boolean(pode.aceitarDivergencia)}
             abrirLucro={abaInicial === "lucro"}
             edicaoNaTela={edicaoNaTela}
+            aoAlterar={() => setPorSalvar(true)}
             trava={trava}
           />
         </Painel>
@@ -165,7 +126,7 @@ export default function PedidoDeVenda({ pedido, veCusto, pode, frete = null, env
         </Painel>
       </Card>
 
-      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeClonar={Boolean(pode.editarVenda)} edicao={edicao} />
+      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeEditar={Boolean(pode.editarVenda)} porSalvar={porSalvar} />
 
       {/* O Vendedor no topo, na linha logo abaixo dos botoes e alinhado com eles (pedido do dono em 25/12/2026). */}
       {(pode.editar || pedido.vendedor) && (

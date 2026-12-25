@@ -31,6 +31,7 @@ const CABE = "data-tabela-cabe";
 const ROLA = "data-tabela-rola-de-lado";
 const ACOMPANHA = "data-cabecalho-acompanha";
 const BARRA = "[data-barra-do-topo]";
+const TOPO_FIXO = "[data-topo-fixo]";
 
 function classesDe(elemento) {
   // Em SVG o className e um objeto, nao texto.
@@ -129,7 +130,12 @@ export default function CabecalhoFixoDasTabelas() {
     const conferir = () => {
       agendado = 0;
       const barra = document.querySelector(BARRA);
-      const topoDaPagina = barra && barra.getClientRects().length > 0 ? barra.offsetHeight : 0;
+      const daBarra = barra && barra.getClientRects().length > 0 ? barra.offsetHeight : 0;
+      // O topo preso de uma tela (o da venda, 25/12/2026): o cabecalho para embaixo dele. No celular ele rola e nao conta.
+      const topoFixo = document.querySelector(TOPO_FIXO);
+      if (topoFixo) vigiar(topoFixo);
+      const doTopoFixo = topoFixo && getComputedStyle(topoFixo).position === "sticky" ? topoFixo.offsetHeight : 0;
+      const topoDaPagina = daBarra + doTopoFixo;
       for (const tabela of document.querySelectorAll("table")) conferirTabela(tabela, topoDaPagina, vigiar);
     };
     // setTimeout, e nao requestAnimationFrame: este para em aba ou painel em segundo plano (a mesma razao da

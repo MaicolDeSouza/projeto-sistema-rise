@@ -2,17 +2,21 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { marcarEmSeparacao, vincularCliente } from "@/lib/pedidos/banco";
+import { marcarVendaComoEntregue } from "@/lib/pedidos/entrega";
+import { ENTREGA_LIGADA, MOTIVO_DESLIGADA, acaoDeEntrega } from "@/lib/pedidos/entregaRegras";
+import { extrasGuardados } from "@/lib/pedidos/extras";
 import { marcarNotaDeDevolucao } from "@/lib/pedidos/reclamacoesML";
 import { TEXTO_DO_STATUS } from "@/lib/pedidos/status";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
-import { CONFIRMO, ESCRITA, acharCliente, clienteParaMostrar, exigir, exigirOk, previa } from "./doisPassos.js";
+import { CONFIRMO, ESCRITA, ESCRITA_FORA, acharCliente, clienteParaMostrar, exigir, exigirOk, previa } from "./doisPassos.js";
 import { acharPedido } from "./pedidosDeVenda.js";
 
 /**
- * Pedidos de venda pelo MCP, a escrita (26/11/2026, grupo "Pedidos de venda"): as tres acoes da tela do pedido que a
- * conversa pede (em separacao, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
- * `lib/pedidos` e com o acesso de cada uma (`acao.pedidos.*` em executar). Nada daqui escreve no ML, na LI ou no Bling.
+ * Pedidos de venda pelo MCP, a escrita (26/11/2026, grupo "Pedidos de venda"): as acoes da tela do pedido que a
+ * conversa pede (em separacao, entregue, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
+ * `lib/pedidos` e com o acesso de cada uma (`acao.pedidos.*` em executar). So a de entregue (25/12/2026) escreve fora do
+ * Rise: muda a situacao do pedido no Bling, com a trava por codigo de la.
  */
 
 const TEXTO = (maximo) => z.string().trim().max(maximo);
@@ -21,7 +25,7 @@ const PEDIDO = TEXTO(60).min(1).describe("O número do pedido (o do canal ou o d
 async function lerResumo(id) {
   const pedido = await prisma.pedidoDeVenda.findUnique({
     where: { id },
-    select: { id: true, numero: true, canal: true, status: true, emSeparacao: true, total: true, nomeDoComprador: true, cliente: { select: { nome: true, documento: true } } },
+    select: { id: true, numero: true, canal: true, origem: true, extrasDoRise: true, status: true, emSeparacao: true, total: true, nomeDoComprador: true, cliente: { select: { nome: true, documento: true } } },
   });
   return pedido;
 }
@@ -36,6 +40,21 @@ export async function marcarPedidoEmSeparacao({ pedido, ligado = true, confirmo 
   if (!confirmo) return previa(resumo);
   const feito = exigirOk(await marcarEmSeparacao(atual.id, Boolean(ligado)));
   return { gravado: true, ...resumo, statusNovo: status(feito.status) };
+}
+
+/** A entrega marcada a mao (25/12/2026), so na venda do Bling: a mesma funcao do botao da tela. ESCREVE no Bling. */
+export async function marcarPedidoComoEntregue({ pedido, entregue = true, confirmo }, { pode, usuario }) {
+  exigir(pode, "acao.pedidos.editar", "executar", "editar vendas");
+  if (!ENTREGA_LIGADA) throw new ErroDeFerramenta(`${MOTIVO_DESLIGADA}.`);
+  const atual = await lerResumo(await acharPedido(pedido));
+  const oferta = acaoDeEntrega({ ...atual, entregueAMao: extrasGuardados(atual.extrasDoRise)?.entregue ?? null });
+  if (oferta.motivo) throw new ErroDeFerramenta(`${oferta.motivo}.`);
+  if ((oferta.acao === "marcar") !== Boolean(entregue)) throw new ErroDeFerramenta(`O pedido ${atual.numero} ${entregue ? "já está" : "não está"} marcado como entregue.`);
+  const resumo = { pedido: atual.numero, statusAtual: status(atual.status), entrega: entregue ? "marcar como entregue hoje e passar para Atendido no Bling" : "desfazer e devolver o pedido no Bling à situação de antes" };
+  if (!confirmo) return previa(resumo);
+  exigirOk(await marcarVendaComoEntregue(atual.id, Boolean(entregue), { quem: usuario ?? null }));
+  const depois = await lerResumo(atual.id);
+  return { gravado: true, ...resumo, statusNovo: status(depois.status) };
 }
 
 export async function vincularClienteAoPedido({ pedido, cliente, confirmo }, { pode }) {
@@ -79,6 +98,14 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA_ESCRITA = [
     esquema: z.object({ pedido: PEDIDO, ligado: z.boolean().optional().describe("Padrão true"), confirmo: CONFIRMO }),
     anotacoes: ESCRITA,
     executar: marcarPedidoEmSeparacao,
+  },
+  {
+    nome: "marcarPedidoComoEntregue",
+    descricao:
+      "Marca à mão como entregue (ou desfaz, com entregue: false) uma venda do Bling, como o botão da tela da venda: grava a data de hoje no Rise e passa o pedido para Atendido no Bling (o estoque não muda); desfazer devolve o pedido à situação de antes. Venda do Mercado Livre e da Loja Integrada não entra: a entrega vem do canal. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
+    esquema: z.object({ pedido: PEDIDO, entregue: z.boolean().optional().describe("Padrão true; false desfaz"), confirmo: CONFIRMO }),
+    anotacoes: ESCRITA_FORA,
+    executar: marcarPedidoComoEntregue,
   },
   {
     nome: "vincularClienteAoPedido",

@@ -8,21 +8,18 @@ const semAviso = () => () => {};
 const noServidor = () => null;
 
 /**
- * O lugar das acoes na linha do titulo da pagina, a direita (pedido do dono em 24/12/2026, na venda: a barra de acoes
- * "deve ficar no topo como em propostas"). A pagina (servidor) poe este lugar no `acao` do `PageHeader`; os componentes
- * de cliente que tem os botoes e o estado deles (a venda pronta, a venda nova) desenham la dentro pelo `NoTopo`. Dois
- * lugares em ordem fixa: o `principal` (Salvar, Confirmar) vem antes da barra, seja qual for a ordem de montagem.
+ * O lugar das acoes no topo da venda (24 e 25/12/2026). A pagina (servidor) desenha este lugar pelo `TopoDaVenda`; os
+ * componentes de cliente que tem os botoes e o estado deles (a venda pronta, a venda nova) desenham la dentro pelo
+ * `NoTopo`. Tres linhas em ordem fixa, seja qual for a ordem de montagem: `principal` (Salvar, Cancelar), `barra` (os
+ * demais botoes) e `fim` (o Vendedor).
  */
 export function LugarDasAcoesNoTopo() {
   return (
-    // Os botoes numa linha e o `fim` (o Vendedor da venda) SEMPRE na linha de baixo, comecando na mesma borda esquerda do
-    // primeiro botao (pedido do dono em 25/12/2026: "alinhar esse a esquerda da linha logo abaixo do salvar"; em 24/12
-    // ele ficava encostado na direita da mesma linha).
-    <div className="flex max-w-full min-w-0 grow flex-col items-start gap-2">
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-        <div id={ID.principal} className="contents" />
-        <div id={ID.barra} className="contents" />
-      </div>
+    // Tres linhas, todas na mesma borda esquerda (pedidos do dono em 25/12/2026: "salvar e cancelar devem ficar em uma
+    // linha juntos, os demais botoes colocar abaixo" e o Vendedor na linha seguinte). Linha sem nada nao ocupa altura.
+    <div className="flex min-w-0 flex-col items-start gap-2">
+      <div id={ID.principal} className="flex min-w-0 flex-wrap items-center gap-2 empty:hidden" />
+      <div id={ID.barra} className="flex min-w-0 flex-wrap items-center gap-1.5 empty:hidden" />
       <div id={ID.fim} className="flex items-center empty:hidden" />
     </div>
   );

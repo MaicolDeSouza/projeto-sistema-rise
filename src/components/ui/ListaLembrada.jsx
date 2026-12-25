@@ -75,7 +75,8 @@ const naoAvisa = () => () => {};
 
 /** A seta do cabecalho do detalhe, no desenho do PageHeader, que volta para a lista como ela estava. */
 // `antes` (opcional): roda no clique e, se devolver false, a seta nao navega (o editor pergunta "Sair sem salvar?").
-export function SetaParaLista({ caminho, rotulo = "Voltar", antes }) {
+// `children` e `className` (opcionais): a mesma volta desenhada como botao ("Voltar" da venda travada, 25/12/2026).
+export function SetaParaLista({ caminho, rotulo = "Voltar", antes, children = null, className = "-ml-1 rounded p-1 text-suave hover:bg-fundo hover:text-texto" }) {
   const endereco = useSyncExternalStore(naoAvisa, () => lerListaDaTela(caminho), () => caminho);
   return (
     <Link
@@ -93,9 +94,16 @@ export function SetaParaLista({ caminho, rotulo = "Voltar", antes }) {
       }}
       aria-label={rotulo}
       title={rotulo}
-      className="-ml-1 rounded p-1 text-suave hover:bg-fundo hover:text-texto"
+      className={className}
     >
-      <ArrowLeft size={22} />
+      {children ?? <ArrowLeft size={22} />}
     </Link>
   );
+}
+
+/** A mesma volta feita por codigo (o Salvar, o Confirmar e o Cancelar da venda): filtros, pagina e altura de antes. */
+export function irParaALista(router, caminho) {
+  marcarTelaIniciada();
+  pedirVoltaNaRolagem(caminho);
+  router.push(lerListaDaTela(caminho), { scroll: false });
 }

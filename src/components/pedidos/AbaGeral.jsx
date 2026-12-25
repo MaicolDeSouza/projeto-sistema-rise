@@ -68,13 +68,13 @@ export function totaisDaVenda(pedido) {
  * nota abre editavel (`EditorDoRascunho`, que desenha os mesmos cartoes com o formulario); as demais, so leitura, com o
  * que fica so no Rise (vendedor, observacao e prazo do item, e-mails da nota, observacoes, anexos, garantia) editavel.
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null, hoje = null }) {
+export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, aoAlterar = null, trava = null, hoje = null }) {
   const podeEditar = Boolean(pode.editar);
   const totais = totaisDaVenda(pedido);
   const oc = pedido.ocDoCliente ?? pedido.proposta?.oc ?? null;
 
   /* A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026: "assim como e
-     no Bling hoje"): os mesmos cartoes da venda nova; o Bling so muda no "Salvar", que aparece no topo depois de alguma
+     no Bling hoje"): os mesmos cartoes da venda nova; o Bling so muda no "Salvar" do topo, que acende depois de alguma
      mudanca. O Status do envio, a Nota fiscal e as abas do fim sao desenhados pelo proprio editor (`venda`). */
   if (edicaoNaTela) {
     return (
@@ -88,6 +88,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           caixas={edicaoNaTela.caixas}
           naVenda={{ pedidoId: pedido.id, assinatura: edicaoNaTela.assinatura }}
           venda={{ pedido, pode, frete, hoje }}
+          aoAlterar={aoAlterar}
         />
       </div>
     );
@@ -113,7 +114,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
             variante="inline"
             texto={
               trava.definitiva
-                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação e o prazo de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. Para vender de novo com outros itens ou valores, use o Clonar venda (três pontinhos, no topo)."
+                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação e o prazo de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
                 : "A venda do Bling abre editável quando o Rise consegue ler o pedido no Bling. Recarregue a página para tentar de novo."
             }
           />

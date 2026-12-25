@@ -59,7 +59,6 @@ export default function CartaoPagamento({
   ajuda = "A condição vem da preferida do cliente. O texto livre vai no PDF depois do resumo.",
   semCondicao = "Sem condição da lista",
   semForma = "—",
-  lancarContas = false,
   pago = null,
   children = null,
 }) {
@@ -265,16 +264,13 @@ export default function CartaoPagamento({
         </div>
       )}
 
-      {/* So na venda (pedido do dono em 24/12/2026): a chave que vai lancar uma conta a receber por parcela no Confirmar
-          venda. O Financeiro > Contas a receber ainda nao existe, entao ela nasce apagada e desligada, com o motivo;
-          quando o modulo chegar, ligada nao mostra frase, so o link "Contas a receber". */}
-      {/* A chave "Pago" (pedido do dono em 24/12/2026), na mesma linha: `pago` = { ligado, aoMudar, editar }. Ligada, o
-          Salvar (ou o Confirmar venda) passa o pedido para "Em andamento" no Bling e o Rise mostra "Pago"; desligada,
-          volta para "Em aberto". As duas chaves nao ficam ligadas juntas: com a conta lancada o status vira das baixas. */}
-      {(lancarContas || pago) && (
+      {/* A chave "Pago" (pedido do dono em 24/12/2026), so na venda: `pago` = { ligado, aoMudar, editar }. Ligada, o
+          Salvar (ou o Confirmar venda) passa o pedido para "Em andamento" no Bling, o Rise mostra "Pago" e as contas a
+          receber da venda sao recebidas; desligada, tudo volta. A chave "Lancar contas a receber" saiu em 25/12/2026:
+          toda venda ja vira conta sozinha. */}
+      {pago && (
         <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-borda pt-3 text-sm">
-          {pago && (
-            <span className="flex items-center gap-2" title={pago.editar ? "Ligada, o pedido vai para “Em andamento” no Bling e a venda aparece como Paga; vale no Salvar" : undefined}>
+            <span className="flex items-center gap-2" title={pago.editar ? "Ligada, a venda aparece como Paga, o pedido vai para “Em andamento” no Bling e as contas a receber em aberto são recebidas com a data de hoje; vale no Salvar. Recebeu só a entrada? Deixe desligada" : undefined}>
               <button
                 type="button"
                 role="switch"
@@ -288,15 +284,6 @@ export default function CartaoPagamento({
               </button>
               <span className={pago.ligado ? "font-medium text-emerald-700" : ""}>Pago</span>
             </span>
-          )}
-          {lancarContas && (
-            <span className="flex items-center gap-2" title="Disponível com o Financeiro › Contas a receber">
-              <button type="button" role="switch" aria-checked={false} aria-label="Lançar contas a receber" disabled className="relative h-6 w-11 shrink-0 cursor-not-allowed rounded-full bg-slate-300 opacity-50">
-                <span className="absolute top-0.5 left-0.5 h-5 w-5 rounded-full bg-white shadow-sm" />
-              </button>
-              <span className="text-suave">Lançar contas a receber</span>
-            </span>
-          )}
         </div>
       )}
 

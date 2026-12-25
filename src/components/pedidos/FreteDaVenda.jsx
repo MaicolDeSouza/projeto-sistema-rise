@@ -22,7 +22,7 @@ export default function FreteDaVenda({ pedido, frete = null, cobrado: valorCobra
   const semTransporte = ["RETIRA", "A_COMBINAR"].includes(porConta) || pedido.statusDoEnvio === "SEM_ENVIO";
   const cobrado = Number(valorCobrado) || 0;
   return (
-    <div id="frete" className="min-w-0 scroll-mt-24">
+    <div id="frete" className="min-w-0 scroll-mt-24 lg:scroll-mt-60">
       <SecaoDoAnuncio titulo="Frete" acao={<Travado motivo={motivoDaTrava ?? "O frete desta venda é o que o canal informou."} />}>
         <dl className="grid gap-x-8 gap-y-3 sm:grid-cols-3">
           <Dado rotulo="Frete por conta">{POR_CONTA[porConta] ?? null}</Dado>

@@ -41,8 +41,10 @@ export function retratoDoEnvio(pedido, envioDoRise = null) {
     };
   }
   const envio = pedido?.envio ?? {};
-  const historico = envio.historico ?? {};
-  const status = pedido?.statusDoEnvio ?? "SEM_ENVIO";
+  // Marcada como entregue no Rise (25/12/2026), sem etiqueta: o ultimo passo acende com a data da marca.
+  const aMao = ["ENTREGUE", "FINALIZADO"].includes(pedido?.status) ? (pedido?.entregueAMao?.em ?? null) : null;
+  const historico = aMao ? { ...envio.historico, entregueEm: aMao } : (envio.historico ?? {});
+  const status = aMao ? "ENTREGUE" : (pedido?.statusDoEnvio ?? "SEM_ENVIO");
   const falha = FALHA_DO_CANAL[status] ?? null;
   const pelasDatas = historico.entregueEm ? 4 : historico.postadoEm ? 2 : historico.prontoEm ? 1 : 0;
   const nivel = falha ? (status === "CANCELADO" ? Math.min(pelasDatas, 2) : 3) : ({ A_POSTAR: 1, POSTADO: 2, EM_TRANSITO: 3, ENTREGUE: 4 }[status] ?? 0);

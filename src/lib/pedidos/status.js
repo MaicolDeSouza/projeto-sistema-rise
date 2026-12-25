@@ -280,7 +280,7 @@ export const SUBSTATUS_ML_JA_SAIU = new Set(["dropped_off", "picked_up", "in_hub
 
 const jaSaiuNoML = (envio) => envio?.statusDaOrigem === "ready_to_ship" && SUBSTATUS_ML_JA_SAIU.has(envio?.substatus);
 
-function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm }) {
+function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm, entregueAMao }) {
   const codigo = statusDaOrigem ?? null;
   if (origem === "MERCADO_LIVRE") {
     const base = PEDIDO_ML[codigo] ?? null;
@@ -296,6 +296,8 @@ function basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm 
   if (origem === "BLING") {
     const base = PEDIDO_BLING[semAcento(codigo)] ?? null;
     if (base !== "ATENDIDO") return base;
+    // Marcada como entregue no Rise (25/12/2026): so com o Bling em "Atendido"; tirado de la, vale o que o Bling diz.
+    if (entregueAMao) return finalizarSeVelho("ENTREGUE", { entregueEm: entregueAMao, tags: [], agora });
     // Atendido: a data de saida diz ha quanto tempo foi; so o rastreio diz que saiu; nada = ainda nas maos do operador.
     const saida = envio?.historico?.postadoEm ?? null;
     const passados = dias(saida, agora);
@@ -321,10 +323,11 @@ export function statusDoPedido({
   anterior = null,
   emSeparacao = false,
   entregueEm = null,
+  entregueAMao = null,
   agora = new Date(),
 }) {
   if (origem === "MERCADO_LIVRE" && devolucao) return { status: "DEVOLVIDO", desconhecido: false };
-  const base = basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm });
+  const base = basePorOrigem({ origem, statusDaOrigem, tags, envio, agora, entregueEm, entregueAMao });
   if (!base) return { status: anterior ?? "AGUARDANDO_PAGAMENTO", desconhecido: true };
   if (emSeparacao && !FECHADOS.has(base) && base !== "AGUARDANDO_PAGAMENTO") return { status: "EM_SEPARACAO", desconhecido: false };
   return { status: base, desconhecido: false };

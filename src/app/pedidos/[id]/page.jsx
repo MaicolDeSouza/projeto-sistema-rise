@@ -6,9 +6,8 @@ import PedidoDeVenda from "@/components/pedidos/PedidoDeVenda";
 import { COR_DO_STATUS, TEXTO_DO_STATUS } from "@/components/pedidos/textos";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import SetaDeSair from "@/components/pedidos/rascunho/SetaDeSair";
-import { LugarDasAcoesNoTopo } from "@/components/ui/AcoesNoTopo";
+import TopoDaVenda from "@/components/pedidos/TopoDaVenda";
 import { SetaParaLista } from "@/components/ui/ListaLembrada";
-import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
 import { prisma } from "@/lib/db";
@@ -22,7 +21,7 @@ import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { projetarPedido } from "@/lib/pedidos/projecao";
 import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
-import { ultimaEdicaoDaVenda, vendaEditavelParaATela } from "@/lib/pedidos/rascunho/editar";
+import { vendaEditavelParaATela } from "@/lib/pedidos/rascunho/editar";
 import { reclamacaoDoPedido } from "@/lib/posVenda/reclamacoesLoja";
 import { FORMAS_DE_PAGAMENTO, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
@@ -36,7 +35,7 @@ export async function generateMetadata({ params }) {
 
 /**
  * Um pedido de venda (spec 5.10). Nesta tela o operador ve primeiro o status, o cliente e os avisos do pedido; a acao
- * principal e marcar em separacao. O que ele pode fazer vem de Acessos (`acao.pedidos.*`), e o lucro so com `dado.custo`.
+ * principal e o Salvar, no topo preso (na venda travada, o Voltar). O que ele pode fazer vem de Acessos (`acao.pedidos.*`), e o lucro so com `dado.custo`.
  */
 export default async function PedidoDeVendaPage({ params, searchParams }) {
   // A aba de abertura (09/11/2026): a linha da lista de Vendas abre "geral" (Cliente e itens; a aba "itens" saiu em 23/12/2026).
@@ -69,13 +68,6 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
     // O codigo da conta na aba Pagamento so vira link para quem abre Contas a receber.
     abrirConta: acesso.pode("tela.financeiro.receber", "ver"),
   };
-  // "Editar venda" (23/12/2026): so a venda do Bling e so para quem edita vendas; o motivo apaga o botao (nota, enviada,
-  // cancelada). A ultima alteracao salva leva a tela dela, onde mora o Desfazer.
-  let edicao = null;
-  if (pode.editarVenda && pedido.canal === "BLING" && pedido.origem === "BLING") {
-    const ultima = await ultimaEdicaoDaVenda(pedido.id);
-    edicao = { motivo: impedimentosDeEditar(pedido)[0] ?? null, ultima: ultima ? { numero: ultima.numero, desfeita: Boolean(ultima.desfeitoEm) } : null };
-  }
   // A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026): o pedido e
   // lido ao vivo no Bling (so leitura; nada e gravado ao abrir) e vira o formulario da aba Geral. A que nao pode ser
   // editada (nota, enviada, cancelada, venda de loja) abre so leitura com o motivo (`trava`).
@@ -142,10 +134,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
 
   return (
     <>
-      <PageHeader
+      <TopoDaVenda
         // Com a venda editavel, a seta pergunta antes de descartar o que foi mudado (o editor ouve o pedido de saida).
         voltar={edicaoNaTela ? <SetaDeSair rotulo="Voltar aos pedidos" /> : <SetaParaLista caminho="/pedidos" rotulo="Voltar aos pedidos" />}
-        acao={<LugarDasAcoesNoTopo />}
         titulo={
           <span className="inline-flex items-center gap-2.5">
             <IconeDoCanalDoPedido canal={pedido.canal} avisos={pedido.avisos} doRise={pedido.doRise} />
@@ -207,7 +198,6 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         frete={frete}
         abaInicial={typeof abaInicial === "string" ? abaInicial : null}
         reclamacaoLoja={reclamacaoLoja}
-        edicao={edicao}
         edicaoNaTela={edicaoNaTela}
         trava={trava}
         enviali={enviali}

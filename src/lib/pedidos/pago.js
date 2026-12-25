@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
+import { contasPelaChavePago } from "@/lib/financeiro/chavePago";
 import { aplicarPedidoLido } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 
@@ -11,10 +12,13 @@ const detalhe = (resposta) => resposta?.dados?.error?.fields?.map((f) => f.msg).
  * Passa o pedido do Bling para "Em andamento" (pago) ou "Em aberto" (nao pago). So o PATCH: as travas de escrita sao de
  * quem chama. Devolve { ok } ou { ok: false, erro, semResposta } (sem resposta = pode ter entrado: conferir no Bling).
  */
-export async function trocarSituacaoDePagamento(bling, blingId, pago) {
+export const trocarSituacaoDePagamento = (bling, blingId, pago) => trocarSituacaoNoBling(bling, blingId, situacaoDaChave(pago));
+
+/** O PATCH da situacao, para qualquer uma (o "Marcar como entregue" usa o mesmo). */
+export async function trocarSituacaoNoBling(bling, blingId, situacao) {
   let resposta;
   try {
-    resposta = await bling.patch(`/pedidos/vendas/${blingId}/situacoes/${situacaoDaChave(pago)}`);
+    resposta = await bling.patch(`/pedidos/vendas/${blingId}/situacoes/${situacao}`);
   } catch (erro) {
     return { ok: false, semResposta: true, erro: `Falha ao mudar a situação no Bling: ${erro?.message ?? erro}. Confira a venda no Bling.` };
   }
@@ -27,7 +31,7 @@ export async function trocarSituacaoDePagamento(bling, blingId, pago) {
  * "Marcar como pago" / "Desmarcar pago" dos tres pontinhos da lista de Vendas: muda a situacao do pedido no Bling e rele
  * a venda na hora (o status do Rise vem dela). So venda do Bling, com a trava por codigo de cada item, como no Excluir.
  */
-export async function marcarVendaComoPaga(id, pago, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date() } = {}) {
+export async function marcarVendaComoPaga(id, pago, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date(), quem = null } = {}) {
   const pedido = await db.pedidoDeVenda.findUnique({ where: { id: String(id ?? "") }, select: { id: true, origem: true, status: true, idExterno: true, numeroDaVenda: true, itens: { select: { produto: { select: { sku: true } } } } } });
   if (!pedido) return { ok: false, erro: "Venda não encontrada." };
   const oferta = acaoDePagamento(pedido);
@@ -42,10 +46,13 @@ export async function marcarVendaComoPaga(id, pago, { bling = clienteBling(), db
   }
   const trocada = await trocarSituacaoDePagamento(bling, pedido.idExterno, Boolean(pago));
   if (!trocada.ok) return trocada;
+  // As contas a receber acompanham (25/12/2026): desfeitas ANTES da releitura, que so ajusta conta sem recebimento.
+  if (!pago) await contasPelaChavePago(pedido.id, false, { quem });
   try {
     await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", pedido.idExterno, { bling }), { agora });
   } catch (erro) {
     console.error(`[venda paga] pedido ${pedido.idExterno} mudou de situação no Bling, mas a leitura logo depois falhou:`, erro?.message ?? erro);
   }
+  if (pago) await contasPelaChavePago(pedido.id, true, { quem });
   return { ok: true, pedidoId: pedido.id, venda: pedido.numeroDaVenda };
 }

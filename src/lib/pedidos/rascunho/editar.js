@@ -9,6 +9,7 @@ import { diferencaDasParcelasManuais } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { extrasQueFicam } from "@/lib/pedidos/extras";
+import { contasPelaChavePago } from "@/lib/financeiro/chavePago";
 import { trocarSituacaoDePagamento } from "@/lib/pedidos/pago";
 import { situacaoEPaga } from "@/lib/pedidos/pagoRegras";
 import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
@@ -72,6 +73,16 @@ async function relerAVenda(blingId, { bling, agora }) {
   } catch (erro) {
     console.error(`[edição de venda] pedido ${blingId} alterado no Bling, mas a leitura logo depois falhou:`, erro?.message ?? erro);
   }
+}
+
+/**
+ * A releitura junto das contas a receber (25/12/2026). `pago` nulo = a chave "Pago" nao mudou. Desligar desfaz os recebimentos
+ * ANTES de reler (a releitura so ajusta valor e vencimento de conta sem recebimento); ligar recebe DEPOIS, ja no valor novo.
+ */
+async function relerComAsContas(edicao, pago, { bling, agora, quem }) {
+  if (pago === false) await contasPelaChavePago(edicao.pedidoId, false, { quem });
+  await relerAVenda(edicao.blingId, { bling, agora });
+  if (pago === true) await contasPelaChavePago(edicao.pedidoId, true, { quem });
 }
 
 /** A edicao que ja esta aberta (ou presa, sem resposta do Bling) para a venda: uma por venda. */
@@ -249,7 +260,7 @@ export async function conferirEdicao(numero, { db = prisma } = {}) {
  * ou MUDOU desde que a edicao abriu (o PUT substitui tudo: salvar por cima apagaria o que outra pessoa fez la). A marca
  * (`confirmandoEm`) barra o clique duplo, como no Confirmar: recusa do Bling (4xx) solta, erro de rede ou 5xx deixa presa.
  */
-export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date() } = {}) {
+export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date(), quem = null } = {}) {
   const pronto = await prepararEdicao(numero, { bling, db });
   if (!pronto.ok) return pronto;
   const { rascunho, original, produtosNoBling } = pronto;
@@ -347,7 +358,7 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
     if (!trocada.ok) avisoDoPago = `As outras mudanças foram salvas no Bling, mas a situação do pedido não mudou. ${trocada.erro}`;
   }
   await fecharNoRise();
-  await relerAVenda(rascunho.edicao.blingId, { bling, agora });
+  await relerComAsContas(rascunho.edicao, mudouPago && !avisoDoPago ? Boolean(rascunho.pago) : null, { bling, agora, quem });
   if (avisoDoPago) return { ok: false, erro: avisoDoPago };
   return { ok: true, pedidoId: rascunho.edicao.pedidoId, total: totalDaEdicao(original, rascunho) };
 }
@@ -356,7 +367,7 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
  * "Desfazer alteração": o PUT com o pedido de antes. So a alteracao ja salva, uma vez (a marca `desfeitoEm` entra antes do
  * envio e sai se o Bling recusar), e com as mesmas recusas do editar (nota, cancelada, enviada).
  */
-export async function desfazerEdicao(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date() } = {}) {
+export async function desfazerEdicao(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date(), quem = null } = {}) {
   const pronto = await prepararEdicao(numero, { bling, db });
   if (!pronto.ok) return pronto;
   const { rascunho, original } = pronto;
@@ -397,10 +408,12 @@ export async function desfazerEdicao(numero, { bling = clienteBling(), db = pris
     return (resposta?.status ?? 0) < 500 ? recusar(erro) : { ok: false, erro };
   }
   // A alteracao trocou a chave "Pago": a situacao do pedido volta a de antes (24/12/2026). Falha aqui so e registrada.
+  let pagoDeVolta = null;
   if (situacaoEPaga(agoraNoBling.pedido?.situacao?.id) !== situacaoEPaga(original?.situacao?.id)) {
     const voltou = await trocarSituacaoDePagamento(bling, rascunho.edicao.blingId, situacaoEPaga(original?.situacao?.id));
-    if (!voltou.ok) console.error(`[edição de venda] desfazer do pedido ${rascunho.edicao.blingId}: a situação não voltou:`, voltou.erro);
+    if (voltou.ok) pagoDeVolta = situacaoEPaga(original?.situacao?.id);
+    else console.error(`[edição de venda] desfazer do pedido ${rascunho.edicao.blingId}: a situação não voltou:`, voltou.erro);
   }
-  await relerAVenda(rascunho.edicao.blingId, { bling, agora });
+  await relerComAsContas(rascunho.edicao, pagoDeVolta, { bling, agora, quem });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId };
 }

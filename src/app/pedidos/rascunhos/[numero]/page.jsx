@@ -3,8 +3,7 @@ import { notFound } from "next/navigation";
 import EditorDoRascunho from "@/components/pedidos/rascunho/EditorDoRascunho";
 import { dataCompleta } from "@/components/pedidos/formato";
 import SetaDeSair from "@/components/pedidos/rascunho/SetaDeSair";
-import { LugarDasAcoesNoTopo } from "@/components/ui/AcoesNoTopo";
-import PageHeader from "@/components/ui/PageHeader";
+import TopoDaVenda from "@/components/pedidos/TopoDaVenda";
 import TourGuiado from "@/components/ui/TourGuiado";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
@@ -52,11 +51,10 @@ export default async function RascunhoDeVendaPage({ params }) {
 
   return (
     <>
-      <PageHeader
+      <TopoDaVenda
         voltar={<SetaDeSair rotulo={rascunho.edicao ? "Voltar à venda" : "Voltar às vendas"} />}
-        acao={<LugarDasAcoesNoTopo />}
         titulo={
-          // O "?" do passo a passo ao lado do titulo: a direita fica a barra de acoes da venda (`LugarDasAcoesNoTopo`).
+          // O "?" do passo a passo ao lado do titulo: embaixo ficam as linhas dos botoes (`LugarDasAcoesNoTopo`).
           <span className="inline-flex items-center gap-2 tabular-nums">
             {rascunho.edicao ? `Edição da Venda ${rascunho.edicao.venda ?? ""}` : "Nova venda"}
             <TourGuiado passos={PASSOS_DA_NOVA_VENDA} rotulo="Passo a passo da nova venda" />

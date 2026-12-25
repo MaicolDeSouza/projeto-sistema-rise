@@ -10,6 +10,7 @@ import { motivoParaNaoExcluir } from "@/lib/pedidos/excluirRegras";
 import { acaoDePagamento } from "@/lib/pedidos/pagoRegras";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 
+import AvisoDeVendaSalva from "./AvisoDeVendaSalva";
 import FiltrosDePedidos from "./FiltrosDePedidos";
 import { estadoDaNota } from "./IconesDaVenda";
 import JanelaConferencia from "./JanelaConferencia";
@@ -191,6 +192,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
 
   return (
     <>
+      <AvisoDeVendaSalva />
       <FiltrosDePedidos {...filtros} conferir={conferir} acaoPrincipal={acoes} navegacao={navegacao} />
       {conferindo && <JanelaConferencia aoFechar={() => setConferindo(false)} />}
       {janela?.tipo === "notas" && <JanelaEmitirNotas ids={janela.ids} aoFechar={fecharJanela} />}

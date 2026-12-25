@@ -69,7 +69,7 @@ export const PASSOS_DA_NOVA_VENDA = [
   {
     alvo: "confirmar",
     titulo: "7. Confirmar venda",
-    texto: "Quando estiver tudo certo, clique aqui. O Rise cria o pedido no Bling na hora, sem perguntar de novo, e abre a venda.",
+    texto: "Quando estiver tudo certo, clique aqui. O Rise cria o pedido no Bling na hora, sem perguntar de novo, e volta para a lista de Vendas.",
     pularSemAlvo: true,
   },
   {

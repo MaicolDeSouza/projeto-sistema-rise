@@ -84,6 +84,7 @@ const DIA_A_DIA_ESCRITA = [
   "mudarSituacaoDaProposta",
   "gerarPedidoDeVendaDaProposta",
   "marcarPedidoEmSeparacao",
+  "marcarPedidoComoEntregue",
   "vincularClienteAoPedido",
   "marcarNotaDeDevolucaoEmitida",
   "alterarPrecoDeVenda",

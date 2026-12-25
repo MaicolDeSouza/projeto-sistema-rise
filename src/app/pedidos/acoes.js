@@ -19,6 +19,7 @@ import {
   salvarObservacoes,
   vincularCliente,
 } from "@/lib/pedidos/banco";
+import { marcarVendaComoEntregue } from "@/lib/pedidos/entrega";
 import { marcarVendaComoPaga } from "@/lib/pedidos/pago";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
 import { MAXIMO_DA_FOLHA } from "@/lib/pedidos/folha/banco";
@@ -70,7 +71,15 @@ export async function marcarVendaComoPagaAcao(id, pago) {
   const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
   if (negado) return negado;
   if (!ehId(id)) return INVALIDO;
-  return protegendo(async () => revalidar(id, await marcarVendaComoPaga(id, Boolean(pago))));
+  return protegendo(async () => revalidar(id, await marcarVendaComoPaga(id, Boolean(pago), { quem: (await sessaoDeAcessos()).login ?? "pc" })));
+}
+
+/** "Marcar como entregue" / "Desfazer entrega" do topo da venda do Bling (25/12/2026): escreve a situacao no Bling. */
+export async function marcarVendaComoEntregueAcao(id, entregue) {
+  const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
+  if (negado) return negado;
+  if (!ehId(id)) return INVALIDO;
+  return protegendo(async () => revalidar(id, await marcarVendaComoEntregue(id, Boolean(entregue), { quem: (await sessaoDeAcessos()).login ?? "pc" })));
 }
 
 export async function marcarEmSeparacaoAcao(id, ligado) {

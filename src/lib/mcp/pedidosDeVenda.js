@@ -283,7 +283,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
       rastreio: p.envio?.rastreio ?? null,
       link: p.envio?.link ?? null,
       postadoEm: p.envio?.historico?.postadoEm ?? null,
-      entregueEm: p.envio?.historico?.entregueEm ?? null,
+      entregueEm: p.envio?.historico?.entregueEm ?? p.entregueAMao?.em ?? null,
     },
     nf: p.nf ? { numero: p.nf.numero ?? null, serie: p.nf.serie ?? null, chave: p.nf.chave ?? null, emitidaEm: p.nf.emitidaEm ?? null, status: p.nf.status ?? null } : null,
     lucro: veCusto ? { estimado: p.lucroEstimado, real: p.lucroReal, fechado: p.lucroFechado, parcelasEstimadas: p.estimativa ?? null, parcelasReais: p.real ?? null } : RESTRITO,

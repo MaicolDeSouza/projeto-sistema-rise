@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
 import { formaDoBlingPara, montarCorpoDoPedido } from "@/lib/propostas/pedidoDeVenda";
+import { contasPelaChavePago } from "@/lib/financeiro/chavePago";
 import { passarAnexosParaAVenda } from "@/lib/pedidos/anexos";
 import { aplicarPedidoLido } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
@@ -41,7 +42,7 @@ export async function conferirConfirmacao(numero, { db = prisma } = {}) {
  * Com o pedido criado, le-o do Bling e aplica como qualquer venda (status, pecas, lucro, aviso). Se essa leitura falhar,
  * nada se desfaz: o worker traz a venda na volta seguinte e `pedidoId` volta nulo.
  */
-export async function confirmarVenda(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date() } = {}) {
+export async function confirmarVenda(numero, { bling = clienteBling(), db = prisma, exigirEscrita, agora = new Date(), quem = null } = {}) {
   const rascunho = await lerRascunho(numero);
   if (!rascunho) return { ok: false, erro: "Rascunho não encontrado." };
   if (rascunho.blingPedidoId) return { ok: true, blingPedidoId: rascunho.blingPedidoId, pedidoId: rascunho.pedidoId ?? null, jaExistia: true };
@@ -87,8 +88,10 @@ export async function confirmarVenda(numero, { bling = clienteBling(), db = pris
 
   // Chave "Pago" ligada (24/12/2026): o pedido recem-criado ja vai para "Em andamento". Se o Bling recusar, a venda
   // existe do mesmo jeito (fica "Aguardando pagamento") e a chave pode ser ligada de novo na tela dela.
+  let ficouPaga = false;
   if (rascunho.pago) {
     const trocada = await trocarSituacaoDePagamento(bling, id, true);
+    ficouPaga = trocada.ok;
     if (!trocada.ok) console.error(`[rascunho de venda] pedido ${id} criado, mas não foi marcado como pago:`, trocada.erro);
   }
 
@@ -100,9 +103,13 @@ export async function confirmarVenda(numero, { bling = clienteBling(), db = pris
       await db.rascunhoDeVenda.update({ where: { id: rascunho.id }, data: { pedidoId } });
       // Os anexos postos antes de confirmar (OC, comprovante) passam a venda que acabou de nascer.
       await passarAnexosParaAVenda(rascunho.id, pedidoId, db);
+      // Nascida paga: as contas que a leitura acabou de criar ja saem recebidas (25/12/2026).
+      if (ficouPaga) await contasPelaChavePago(pedidoId, true, { quem });
     }
   } catch (erro) {
     console.error(`[rascunho de venda] pedido ${id} criado no Bling, mas a leitura logo depois falhou:`, erro?.message ?? erro);
   }
-  return { ok: true, blingPedidoId: id, pedidoId };
+  // O numero da venda vai no aviso "Venda N criada" da lista (a tela volta para ela em vez de abrir a venda).
+  const criada = pedidoId ? await db.pedidoDeVenda.findUnique({ where: { id: pedidoId }, select: { numeroDaVenda: true } }).catch(() => null) : null;
+  return { ok: true, blingPedidoId: id, pedidoId, venda: criada?.numeroDaVenda ?? null };
 }

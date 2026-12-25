@@ -57,7 +57,9 @@ export function JanelaMarcarPago({ linha, pago, aoFechar, aoMarcar }) {
             <Dado rotulo="Total">{moeda.format(Number(linha.total) || 0)}</Dado>
           </dl>
           <p className="mt-3 text-sm text-suave">
-            {pago ? "O pedido passa para “Em andamento” no Bling e a venda aparece como Paga. Dá para desmarcar depois, no mesmo menu." : "O pedido volta para “Em aberto” no Bling e a venda volta a Aguardando pagamento."}
+            {pago
+              ? "O pedido passa para “Em andamento” no Bling, a venda aparece como Paga e as contas a receber dela em aberto são recebidas com a data de hoje. Dá para desmarcar depois, no mesmo menu."
+              : "O pedido volta para “Em aberto” no Bling, a venda volta a Aguardando pagamento e os recebimentos feitos ao marcar são desfeitos."}
           </p>
           {erro && (
             <p role="alert" className="mt-2 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
@@ -122,7 +124,7 @@ export function JanelaExcluirVenda({ linha, aoFechar, aoExcluir }) {
             <Dado rotulo="Pedido no Bling">{venda.numero ?? "—"}</Dado>
             <Dado rotulo="Total">{moeda.format(venda.total ?? 0)}</Dado>
           </dl>
-          <p className="mt-3 text-sm text-suave">O pedido é excluído no Bling e a venda sai do Rise. Não dá para desfazer.</p>
+          <p className="mt-3 text-sm text-suave">O pedido é excluído no Bling e a venda sai do Rise.{conferida?.contas > 0 && (conferida.contas === 1 ? " A conta a receber dela é cancelada." : ` As ${conferida.contas} contas a receber dela são canceladas.`)} Não dá para desfazer.</p>
           {conferida?.ok && conferida.motivo && (
             <p role="alert" className="mt-2 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
               {conferida.motivo}
