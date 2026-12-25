@@ -24,6 +24,13 @@
   decide o encaixe, e o passo vem do datasheet da família (o XH é 2,5mm, as lojas escrevem 2,54mm). Mesmo tamanho de
   parágrafo do de bornes. Ficam de fora GX/Mike, DB, SMA, P4, XT60, banana e emendas. Na biblioteca da VPS, o nome
   "Componentes-Conectores", aprovado e gravado lá em 09/12/2026 (1º uso: a proposta do 900315).
+- [Resistores](06-resistores.txt) (25/12/2026, pedido do dono com o exemplo 920327, 560R 1/4W 5%): resistores fixos axiais
+  de furo passante (filme de carbono CR25/CFR-25, filme metálico MF/MFR/SFR e de fio cerâmicos), de 1/8W a 10W. Ficam de fora
+  SMD, redes SIP, potenciômetros, trimpots, NTC/PTC, LDR e kits sortidos. Campos: resistência, tolerância, potência, tipo,
+  código de cores (conferido pela conta), tensão máxima, temperatura, terminais e corpo. Regra própria: o datasheet da série
+  com a mesma potência e o mesmo tipo vale para todos os valores (o CFR-25 de 1kΩ confirma o de 560Ω), nunca para outra
+  potência. Mesmo tamanho de parágrafo do de bornes. Na biblioteca da VPS, o nome "Componentes-Resistores" (ainda não gravado
+  lá: esperando a aprovação do dono).
 
 Segue as regras dos prompts de Embarcados (ver `../embarcados/LEIA-ME.md`): campo sem dado confirmado sai da descrição,
 nomes padronizados por campo, "possui" em vez de "tem" e " / " entre informações distintas no mesmo valor. Diferença: aqui
