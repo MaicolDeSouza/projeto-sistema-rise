@@ -4644,6 +4644,9 @@ model ContaFinanceira {
   valor        Decimal @db.Decimal(12, 2)
   /// Soma das baixas vivas, mantida na mesma transacao delas.
   valorBaixado Decimal @default(0) @db.Decimal(12, 2)
+  /// O que a venda dizia na ultima vez em que a conta a acompanhou: a base do aviso "a venda mudou". Nulo = a proxima
+  /// sincronizacao refaz a base em silencio (o dono acabou de editar a conta).
+  valorDaVenda Decimal? @db.Decimal(12, 2)
 
   vencimento         DateTime @db.Date
   /// O da venda, para mostrar quando o dono mudou o vencimento.

@@ -51,6 +51,9 @@ function doBling(pedido, diaDaVenda) {
   }));
 }
 
+/** O dinheiro esta so preso: pela marca do pedido (rotina das reclamacoes) ou pelo Mercado Pago, que as vezes sabe antes. */
+const emMediacao = (pedido) => Boolean(pedido.emMediacao || pedido.mercadoPago?.emMediacao);
+
 /** Mercado Livre: uma conta so, do que o Mercado Pago credita. */
 function doMercadoLivre(pedido, diaDaVenda) {
   const mp = pedido.mercadoPago;
@@ -63,7 +66,7 @@ function doMercadoLivre(pedido, diaDaVenda) {
   const vencimento = credito?.liberacao ? diaEmSaoPaulo(credito.liberacao) : diaDaVenda;
   const pagamentos = lista(pedido.pagamento);
   // O resumo marca "estornado" tambem no pagamento em mediacao, e ali o dinheiro so esta preso: a conta espera o fim dela.
-  const estornado = Boolean(mp?.estornado) && !pedido.emMediacao;
+  const estornado = Boolean(mp?.estornado) && !emMediacao(pedido);
   // Resumo gravado antes de 25/12/2026 nao tem o campo: vale como estorno total.
   const parcial = mp?.estornoParcial === true;
   return {
@@ -158,6 +161,7 @@ const somaDe = (linhas) => linhas.reduce((soma, linha) => soma + centavos(linha.
 const COMPARAR = {
   valor: centavos,
   valorBaixado: centavos,
+  valorDaVenda: (valor) => (valor === null ? null : centavos(valor)),
   vencimento: dataISO,
   vencimentoOriginal: dataISO,
   quitadaEm: (instante) => (instante ? new Date(instante).getTime() : null),
@@ -182,11 +186,15 @@ function quemPaga(pedido, conta = null) {
   return { clienteId: pedido.clienteId, nomeDaPessoa: pedido.cliente?.nome ?? texto(pedido.nomeDoComprador) ?? SEM_NOME };
 }
 
-/** O que a venda diz de diferente de uma conta que nao se mexe mais (recebida ou editada pelo dono); null = nada. */
+/**
+ * O que mudou NA VENDA desde a ultima vez em que a conta a acompanhou; null = nada. So importa na conta que nao se mexe mais
+ * (recebida ou editada pelo dono), e a comparacao e com a base guardada (`valorDaVenda` e `vencimentoOriginal`), nunca com o
+ * valor e o vencimento da conta: o que o dono trocou nao e mudanca da venda.
+ */
 function oQueMudou(conta, esperada) {
-  if (centavos(conta.valor) !== centavos(esperada.valor)) return `A venda mudou: parcela de ${emDinheiro(Number(conta.valor))} para ${emDinheiro(esperada.valor)}`;
-  // Pelo vencimento ORIGINAL: o que o dono trocou nao e mudanca da venda. So na conta a prazo e ainda nao recebida: no ML e
-  // na LI a data e a do intermediario, e anda sozinha ate o dinheiro cair.
+  if (centavos(conta.valorDaVenda) !== centavos(esperada.valor)) return `A venda mudou: parcela de ${emDinheiro(Number(conta.valorDaVenda))} para ${emDinheiro(esperada.valor)}`;
+  // O vencimento so na conta a prazo e ainda nao recebida: no ML e na LI a data e a do intermediario, e anda sozinha ate o
+  // dinheiro cair.
   const antes = dataISO(conta.vencimentoOriginal);
   if (conta.grupo !== "A_PRAZO" || conta.status === "QUITADA" || antes === esperada.vencimento) return null;
   return `A venda mudou: vencimento de ${dataBR(antes)} para ${dataBR(esperada.vencimento)}`;
@@ -269,13 +277,14 @@ function planejar(pedido, contas, esperado, agora) {
     else if (esperada.estornoParcial) avisar(conta, "estornoParcial");
     else if (esperada.valor === 0 && !temBaixa(conta)) cancelar(conta);
     else {
-      if (temBaixa(conta) || conta.editadaAMao) {
+      const { valor, vencimento, forma, parcelas } = esperada;
+      const base = { valorDaVenda: valor, vencimentoOriginal: vencimento, aviso: null };
+      if (!temBaixa(conta) && !conta.editadaAMao) mudar(conta, { ...base, valor, vencimento, forma, parcelas });
+      else if (conta.valorDaVenda === null) mudar(conta, base);
+      else {
         const mudou = oQueMudou(conta, esperada);
         if (mudou) avisar(conta, "vendaMudou", mudou);
         else mudar(conta, { aviso: null });
-      } else {
-        const { valor, vencimento, forma, parcelas } = esperada;
-        mudar(conta, { valor, vencimento, vencimentoOriginal: vencimento, forma, parcelas, aviso: null });
       }
       if (esperada.valor > 0) quitar(conta, esperada.quitar);
     }
@@ -292,7 +301,7 @@ function planejar(pedido, contas, esperado, agora) {
 /** A baixa que o Mercado Pago deu: o que falta da conta, na conta bancaria dele. */
 const baixaAutomatica = ({ valor, forma }, { data, contaBancariaId }) => ({ valor, data: colunaDate(data), forma, contaBancariaId, automatica: true, criadoPor: DO_SISTEMA });
 
-const CAMPOS_DA_VENDA = ["valor", "vencimento", "vencimentoOriginal", "forma", "parcelas", "clienteId", "nomeDaPessoa"];
+const CAMPOS_DA_VENDA = ["valor", "valorDaVenda", "vencimento", "vencimentoOriginal", "forma", "parcelas", "clienteId", "nomeDaPessoa"];
 
 async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI } = {}) {
   const resultado = { criadas: 0, atualizadas: 0, canceladas: 0, quitadas: 0, avisos: 0 };
@@ -312,7 +321,7 @@ async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI }
 
   const contas = pedido.contasFinanceiras;
   // Em mediacao o dinheiro esta so preso: a conta gravada espera o fim dela (so quem paga acompanha a venda).
-  const parada = pedido.emMediacao && contas.some((conta) => conta.status !== "CANCELADA");
+  const parada = emMediacao(pedido) && contas.some((conta) => conta.status !== "CANCELADA");
   let esperado = null;
   if (!parada) {
     // A venda a prazo nao usa nenhuma das duas, e e a maioria das leituras do Bling.
@@ -363,6 +372,7 @@ async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI }
         parcelas,
         grupo,
         valor,
+        valorDaVenda: valor,
         forma,
         vencimento,
         vencimentoOriginal: vencimento,

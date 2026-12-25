@@ -799,6 +799,8 @@ try {
         conferirComMercadoPago({ real: realMedido, mercadoPago: resumoDoMercadoPago({ pagamentos: [{ ...vendaMP, status: "refunded" }] }), status: "ENVIADO" }).estado,
         conferirComMercadoPago({ real: realMedido, mercadoPago: resumo, status: "DEVOLVIDO" }).estado,
       ], ["sem", "sem", "sem", "sem"]);
+      // Pix vencido e depois o cartao aprovado (25/12/2026): a tentativa cancelada nao e estorno, e a conferencia compara.
+      conferir("MP: tentativa cancelada ao lado do pagamento aprovado nao e estorno", conferirComMercadoPago({ real: realMedido, mercadoPago: resumoDoMercadoPago({ pagamentos: [{ ...recusado, status: "cancelled" }, vendaMP], frete: [freteMP] }), status: "ENVIADO" }).estado, "bate");
       conferir("MP: so tentativa recusada ou nenhum pagamento", [conferirComMercadoPago({ real: realMedido, mercadoPago: resumoDoMercadoPago({ pagamentos: [recusado] }), status: "PAGO" }), resumoDoMercadoPago({})], [null, null]);
 
       const kit = parcelasDaEstimativa({ origem: "MERCADO_LIVRE", itens: [{ quantidade: 20, quantidadeDoKit: 20, precoUnitario: 23.9, custoUnitarioCongelado: 0.33 }], totais: {}, custosML: { percentual: 0.12, tarifaFixa: 0, frete: 0 } });

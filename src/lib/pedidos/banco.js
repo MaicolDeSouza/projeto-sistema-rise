@@ -1195,6 +1195,9 @@ const JANELA_DO_MERCADO_PAGO_MS = 60 * 24 * 60 * 60 * 1000;
  * Pedidos do ML para reler o Mercado Pago (09/11/2026): os que ainda nao tem o que o Mercado Pago creditou e os de dinheiro
  * ainda nao liberado (um estorno ou ajuste de frete muda o valor ate la). A rotina so le o que mudou no ML, e a liberacao do
  * dinheiro nao muda o pedido. Os mais antigos primeiro, um pedido no maximo a cada 6 h (`mercadoPago.lidoEm`).
+ *
+ * O resumo lido em mediacao entra sempre (25/12/2026), mesmo cancelado ou com `liberado` (que ali e so o do frete): a conta a
+ * receber fica parada enquanto ele disser isso, e so uma leitura nova a solta.
  */
 export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = new Date(), idsExternos = null } = {}) {
   const instante = new Date(agora).getTime();
@@ -1208,10 +1211,10 @@ export async function pedidosParaConferirNoMercadoPago({ limite = 10, agora = ne
     SELECT id, origem::text AS origem, "idExterno"
     FROM "PedidoDeVenda"
     WHERE origem = 'MERCADO_LIVRE'
-      AND status <> 'CANCELADO'
+      AND (status <> 'CANCELADO' OR "mercadoPago"->>'emMediacao' = 'true')
       AND "dataDaVenda" >= ${new Date(instante - JANELA_DO_MERCADO_PAGO_MS)}
       AND ("mercadoPago" IS NULL
-        OR (COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
+        OR ((COALESCE("mercadoPago"->>'liberado', 'false') <> 'true' OR "mercadoPago"->>'emMediacao' = 'true') AND COALESCE("mercadoPago"->>'lidoEm', '') < ${seisHorasAtras}))
       ${soEstes}
     ORDER BY ("mercadoPago" IS NULL) DESC, COALESCE("mercadoPago"->>'lidoEm', '') ASC, id ASC
     LIMIT ${limite}`;

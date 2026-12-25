@@ -19,7 +19,7 @@ const reais = (emCentavos) => emCentavos / 100;
 export const TOLERANCIA_CENTAVOS = 1;
 
 /** Estorno, chargeback ou mediacao: o liquido do pagamento deixa de ser o que fica na conta. */
-const SEM_VALOR_FINAL = new Set(["refunded", "charged_back", "in_mediation", "cancelled"]);
+const SEM_VALOR_FINAL = new Set(["refunded", "charged_back", "in_mediation"]);
 
 /** Em que linha da dica cada cobranca entra (os nomes medidos em 09/11/2026). */
 function grupoDaCobranca(nome) {
@@ -33,17 +33,21 @@ function grupoDaCobranca(nome) {
 
 /**
  * O resumo para guardar no pedido: `{ liquido, freteDoComprador, cobrancas, liberacao, liberado, estornado, estornoParcial,
- * pagamentos, lidoEm }`.
+ * emMediacao, pagamentos, lidoEm }`.
  * `pagamentos` sao os da venda (`/v1/payments/{id}`) e `frete` os achados pelo id do envio. Sem pagamento da venda, null.
  * So os aprovados contam (o pedido traz tambem tentativas recusadas de cartao). `estornoParcial` = houve estorno, mas um
  * pagamento da venda (o do frete nao conta) segue aprovado: parte do dinheiro ficou na loja (Contas a receber).
+ * `emMediacao` = o dinheiro esta so preso; tambem liga `estornado`, porque o liquido ainda nao e o final.
  */
 export function resumoDoMercadoPago({ pagamentos = [], frete = [] } = {}, { agora = new Date() } = {}) {
   const daVenda = (Array.isArray(pagamentos) ? pagamentos : []).filter((p) => p?.id);
   if (daVenda.length === 0) return null;
   const doFrete = (Array.isArray(frete) ? frete : []).filter((p) => p?.id && p.description === "marketplace_shipment");
   const todos = [...daVenda, ...doFrete];
-  const estornado = todos.some((p) => SEM_VALOR_FINAL.has(p.status) || Number(p.transaction_amount_refunded ?? 0) > 0);
+  const vendaAprovada = daVenda.some((p) => p.status === "approved");
+  // "cancelled" e a tentativa que nunca virou dinheiro (o Pix que venceu antes de o cliente pagar no cartao, 25/12/2026): ao
+  // lado de um pagamento aprovado nao e estorno. Sozinha, a venda nao tem dinheiro nenhum e continua contando.
+  const estornado = todos.some((p) => SEM_VALOR_FINAL.has(p.status) || Number(p.transaction_amount_refunded ?? 0) > 0 || (p.status === "cancelled" && !vendaAprovada));
   const aprovados = todos.filter((p) => p.status === "approved");
   const freteAprovado = doFrete.filter((p) => p.status === "approved");
 
@@ -65,7 +69,8 @@ export function resumoDoMercadoPago({ pagamentos = [], frete = [] } = {}, { agor
     liberacao: liberacoes.length > 0 ? liberacoes[liberacoes.length - 1] : null,
     liberado: aprovados.length > 0 && aprovados.every((p) => p.money_release_status === "released"),
     estornado,
-    estornoParcial: estornado && daVenda.some((p) => p.status === "approved"),
+    estornoParcial: estornado && vendaAprovada,
+    emMediacao: todos.some((p) => p.status === "in_mediation"),
     pagamentos: aprovados.length,
     lidoEm: new Date(agora).toISOString(),
   };

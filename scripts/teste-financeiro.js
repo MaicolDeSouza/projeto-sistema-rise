@@ -250,7 +250,12 @@ try {
     total: estornos([pagamentoMP({ status: "refunded" })]),
     totalComFreteAprovado: estornos([pagamentoMP({ status: "refunded" })], [doFreteMP()]),
     soOFrete: estornos([pagamentoMP()], [doFreteMP({ status: "refunded" })]),
-  }, { semEstorno: [false, false], parteDoPagamento: [true, true], umDeDois: [true, true], total: [true, false], totalComFreteAprovado: [true, false], soOFrete: [true, true] });
+    // Pix vencido e depois o cartao: a tentativa cancelada nunca tirou dinheiro da loja. So ela, a venda nao tem dinheiro.
+    pixVencidoECartao: estornos([pagamentoMP({ status: "cancelled" }), pagamentoMP({ id: 2 })], [doFreteMP({ status: "cancelled" })]),
+    soCancelado: estornos([pagamentoMP({ status: "cancelled" })]),
+  }, { semEstorno: [false, false], parteDoPagamento: [true, true], umDeDois: [true, true], total: [true, false], totalComFreteAprovado: [true, false], soOFrete: [true, true], pixVencidoECartao: [false, false], soCancelado: [true, false] });
+  conferir("resumo do MP: em mediacao", [[pagamentoMP()], [pagamentoMP({ status: "in_mediation" })]].map((pagamentos) => resumoDoMercadoPago({ pagamentos }).emMediacao), [false, true]);
+  conferir("ML em mediacao so pelo Mercado Pago", [resumoDoML({ real: REAL, mercadoPago: { ...estornadoNoMP, emMediacao: true } }), doParcial({ mercadoPago: { ...parcialNoMP, emMediacao: true } })], [[[68.27, "2026-12-10", null, false]], [[null, false, false]]]);
   conferir("ML em mediacao com o dinheiro liberado segue quitada", resumoDoML({ mercadoPago: liberadoNoMP, emMediacao: true })[0][2], { data: "2026-12-20", contaBancariaId: "mercado-pago" });
 
   // 30/11 as 23h30 de SP ja e 01/12 no UTC: o corte e pelo dia de SP.
@@ -285,6 +290,8 @@ try {
   const lidos = new Set();
   const espiao = (pedido) => new Proxy(pedido, { get: (alvo, campo) => (lidos.add(campo), alvo[campo]) });
   for (const origem of ["BLING", "MERCADO_LIVRE", "LOJA_INTEGRADA"]) esperadas(espiao(venda(origem)));
+  // Ha campo lido so no caminho do estorno.
+  esperadas(espiao(venda("MERCADO_LIVRE", { mercadoPago: { estornado: true } })));
   conferir("SELECT_DO_PEDIDO cobre tudo o que a regra le", [...lidos].filter((campo) => !SELECT_DO_PEDIDO[campo]), []);
   conferir("SELECT_DO_PEDIDO existe na tabela", await prisma.pedidoDeVenda.findFirst({ select: SELECT_DO_PEDIDO }).then(() => true, (erro) => erro.message), true);
 
@@ -361,6 +368,20 @@ try {
     const editada = (await contasDe(v.id))[0];
     conferir("a venda muda o vencimento da editada: so avisa", [diaDe(editada.vencimento), editada.aviso?.texto], ["2027-02-20", "A venda mudou: vencimento de 07/01/2027 para 15/01/2027"]);
 
+    // O dono edita valor e data (a tela zera `valorDaVenda`): a venda nao mudou, entao a base e refeita sem aviso.
+    const editarNaTela = (id, dados) => prisma.contaFinanceira.update({ where: { id }, data: { ...dados, editadaAMao: true, valorDaVenda: null } });
+    const comoFicou = async () => { const [c] = await contasDe(v.id); return [Number(c.valor), diaDe(c.vencimento), Number(c.valorDaVenda), diaDe(c.vencimentoOriginal), c.aviso?.texto ?? null]; };
+    await editarNaTela(c1.id, { valor: 90 });
+    await sincronizar(v.id);
+    conferir("valor editado a mao nao e mudanca da venda", await comoFicou(), [90, "2027-02-20", 100, "2027-01-15", null]);
+    await conferirParado("valor editado a mao", v.id);
+    await mudarVenda(v.id, { pagamento: parcelasBling(130, 120, 100) });
+    await sincronizar(v.id);
+    conferir("depois a venda muda: avisa pelo que ela dizia", await comoFicou(), [90, "2027-02-20", 100, "2027-01-15", "A venda mudou: parcela de R$100,00 para R$130,00"]);
+    await editarNaTela(c1.id, { valor: 125 });
+    await sincronizar(v.id);
+    conferir("editada de novo: o aviso sai", await comoFicou(), [125, "2027-02-20", 130, "2027-01-07", null]);
+
     await mudarVenda(v.id, { pagamento: parcelasBling(100, 120) });
     conferir("venda com menos parcelas cancela a que sobrou", [(await sincronizar(v.id)).canceladas, (await resumoDe(v.id))[2]], [1, [3, 100, "CANCELADA", null]]);
     await mudarVenda(v.id, { pagamento: parcelasBling(100) });
@@ -369,12 +390,12 @@ try {
     await conferirParado("sobra com baixa", v.id);
 
     await mudarVenda(v.id, { status: "CANCELADO" });
-    conferir("venda cancelada", [await sincronizar(v.id), await resumoDe(v.id)], [{ ...ZERO, canceladas: 1, avisos: 1 }, [[1, 100, "CANCELADA", null], [2, 120, "PARCIAL", "vendaCancelada"], [3, 100, "CANCELADA", null]]]);
+    conferir("venda cancelada", [await sincronizar(v.id), await resumoDe(v.id)], [{ ...ZERO, canceladas: 1, avisos: 1 }, [[1, 125, "CANCELADA", null], [2, 120, "PARCIAL", "vendaCancelada"], [3, 100, "CANCELADA", null]]]);
     conferir("texto da venda cancelada", (await contasDe(v.id))[1].aviso?.texto, "Venda cancelada com valor recebido: devolver ao cliente");
     await conferirParado("venda cancelada", v.id);
     await mudarVenda(v.id, { status: "PAGO", pagamento: parcelasBling(100, 120) });
     await sincronizar(v.id);
-    conferir("a venda voltou: a cancelada sozinha renasce numa linha nova e o aviso some", await resumoDe(v.id), [[1, 100, "CANCELADA", null], [2, 120, "PARCIAL", null], [3, 100, "CANCELADA", null], [1, 100, "ABERTA", null]]);
+    conferir("a venda voltou: a cancelada sozinha renasce numa linha nova e o aviso some", await resumoDe(v.id), [[1, 125, "CANCELADA", null], [2, 120, "PARCIAL", null], [3, 100, "CANCELADA", null], [1, 100, "ABERTA", null]]);
 
     await prisma.contaFinanceira.updateMany({ where: { pedidoId: v.id, parcela: 1, status: "ABERTA" }, data: { status: "CANCELADA", canceladaAMao: true } });
     await conferirParado("cancelada a mao nao renasce", v.id);
@@ -422,7 +443,9 @@ try {
     await sincronizar(v.id);
     conferir("ML quitada com o liquido relido diferente: so o aviso", [await resumoDe(v.id), (await contasDe(v.id))[0].baixas.length], [[[1, 41.5, "QUITADA", "vendaMudou"]], 1]);
 
-    // Em mediacao o dinheiro esta so preso.
+    // Em mediacao o dinheiro esta so preso, e o Mercado Pago pode mostrar isso antes da marca no pedido.
+    await mudarVenda(v.id, { mercadoPago: { ...estornadoNoMP, emMediacao: true } });
+    await conferirParado("ML em mediacao so pelo Mercado Pago", v.id);
     await mudarVenda(v.id, { emMediacao: true, mercadoPago: estornadoNoMP });
     await conferirParado("ML em mediacao", v.id);
     await mudarVenda(v.id, { emMediacao: false, mercadoPago: { ...liberadoNoMP, liquido: 30, estornado: true, estornoParcial: true } });
@@ -454,6 +477,21 @@ try {
     await sincronizar(v.id);
     conferir("estornado com baixa a mao: so a automatica se desfaz", (await contasDe(v.id)).map((c) => [c.status, Number(c.valorBaixado), c.quitadaEm, c.aviso?.tipo]), [["PARCIAL", 30, null, "estornado"]]);
     await conferirParado("estornado com baixa a mao", v.id);
+
+    // O fluxo da tentativa cancelada, do resumo ate a baixa.
+    const pix = await criarVenda("MERCADO_LIVRE", { mercadoPago: resumoDoMercadoPago({ pagamentos: [pagamentoMP({ status: "cancelled" }), pagamentoMP({ id: 2 })] }) });
+    await sincronizar(pix.id);
+    conferir("Pix vencido e cartao aprovado: quita quando libera", await resumoDe(pix.id), [[1, 40, "QUITADA", null]]);
+
+    // A conta parada pelo resumo guardado so anda com uma leitura nova: ele nao pode sair da fila do Mercado Pago.
+    const { pedidosParaConferirNoMercadoPago } = await import("../src/lib/pedidos/banco.js");
+    const velho = { liberado: true, lidoEm: "2026-12-25T00:00:00.000Z" };
+    const naFila = [];
+    for (const [status, mercadoPago] of [["ENTREGUE", velho], ["ENTREGUE", { ...velho, emMediacao: true }], ["CANCELADO", { ...velho, emMediacao: true }], ["CANCELADO", { ...velho, liberado: false }]]) {
+      const parada = await criarVenda("MERCADO_LIVRE", { status, mercadoPago });
+      naFila.push((await pedidosParaConferirNoMercadoPago({ agora: AGORA, idsExternos: [parada.idExterno] })).length);
+    }
+    conferir("mediacao guardada continua na fila do Mercado Pago", naFila, [0, 1, 1, 0]);
 
     const nova = await criarVenda("MERCADO_LIVRE", { emMediacao: true, real: REAL });
     conferir("em mediacao sem conta ainda: cria", await sincronizar(nova.id), { ...ZERO, criadas: 1 });
