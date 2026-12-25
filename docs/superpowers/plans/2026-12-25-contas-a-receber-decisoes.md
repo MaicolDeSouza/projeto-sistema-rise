@@ -74,4 +74,4 @@ Nada rodou na VPS nem contra API real: o `--reler`, o Pagali, o aviso no celular
 - Em aberto por decisão do dono: Vendas 39, 40, 129, 187 e 371. A 371 tem no Bling só 2 parcelas de R$717,00 para R$2.000,00.
 - API do Bling: `/contas/receber` com período maior que um ano devolve lista vazia, sem erro; a data do recebimento está no
   borderô (`/borderos/{id}`).
-- Aberto: excluir uma venda pode deixar a conta dela aberta e sem venda (a CR-1). Não investigado.
+- A CR-1 (R$77,82), de uma venda excluída, está cancelada. O Excluir venda passa a cancelar as contas no commit `8d4f6422` (SEM deploy).
