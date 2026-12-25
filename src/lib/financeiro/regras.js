@@ -90,7 +90,15 @@ export function parcelasManuais({ valor, parcelas, primeiroVencimento }) {
 }
 
 const MAXIMO_DE_PARCELAS = 60;
-const MAXIMO_DA_DESCRICAO = 200;
+const LIMITES = {
+  nome: [160, "O nome tem"],
+  descricao: [200, "A descrição tem"],
+  documento: [120, "O documento tem"],
+  forma: [60, "A forma tem"],
+  observacoes: [2000, "As observações têm"],
+  // A da baixa.
+  observacao: [500, "A observação tem"],
+};
 /** O maior valor de uma conta; a coluna guarda ate 9.999.999.999,99, e um valor desses so pode ser erro de digitacao. */
 const VALOR_MAXIMO = 9_999_999.99;
 const VALOR_ZERADO = "Informe um valor maior que zero.";
@@ -102,8 +110,13 @@ export function erroDoValor(valor) {
   return total > centavos(VALOR_MAXIMO) ? "O valor é alto demais." : null;
 }
 
-export function erroDaDescricao(descricao) {
-  return String(descricao ?? "").trim().length > MAXIMO_DA_DESCRICAO ? `A descrição tem no máximo ${MAXIMO_DA_DESCRICAO} caracteres.` : null;
+/** Os textos longos demais, por campo (`{ documento: "O documento tem no máximo 120 caracteres." }`); so olha os de LIMITES. */
+export function errosDeTamanho(dados) {
+  return Object.fromEntries(
+    Object.entries(LIMITES)
+      .filter(([campo, [maximo]]) => String(dados[campo] ?? "").trim().length > maximo)
+      .map(([campo, [maximo, inicio]]) => [campo, `${inicio} no máximo ${maximo} caracteres.`]),
+  );
 }
 
 export function validarContaManual(dados) {
@@ -117,8 +130,7 @@ export function validarContaManual(dados) {
   else if (parcelasValidas && centavos(dados.valor) < quantas) erros.valor = "O valor é pequeno demais para tantas parcelas.";
   if (!diaDe(dados.primeiroVencimento)) erros.vencimento = "Informe um vencimento válido.";
   if (!parcelasValidas) erros.parcelas = `Informe de 1 a ${MAXIMO_DE_PARCELAS} parcelas.`;
-  const erroNaDescricao = erroDaDescricao(dados.descricao);
-  if (erroNaDescricao) erros.descricao = erroNaDescricao;
+  Object.assign(erros, errosDeTamanho(dados));
   return { ok: Object.keys(erros).length === 0, erros };
 }
 

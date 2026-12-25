@@ -228,8 +228,18 @@ function planejar(pedido, contas, esperado, agora) {
     else if (recebido < centavos(conta.valor)) mudar(conta, { status: "PARCIAL", valorBaixado: recebido / 100, quitadaEm: null });
     avisar(conta, "estornado");
   };
+  // Quanto do credito do Mercado Pago ainda nao virou baixa em conta nenhuma da venda (o recebido a mao numa conta do ML e o
+  // mesmo dinheiro). A baixa automatica para aqui: sem o teto, uma conta que valesse mais que o credito registraria dinheiro
+  // que nunca entrou.
+  let creditoLivre = 0;
   const quitar = (conta, comoQuitar) => {
-    if (comoQuitar && conta.status !== "QUITADA") plano.quitadas.set(conta, comoQuitar);
+    if (!comoQuitar || conta.status === "QUITADA") return;
+    const recebido = somaDe(conta.baixas ?? []);
+    const falta = Math.max(0, centavos(mudancas.get(conta)?.valor ?? conta.valor) - recebido);
+    const entra = Math.min(falta, Math.max(0, creditoLivre));
+    if (falta > 0 && entra === 0) return;
+    creditoLivre -= entra;
+    plano.quitadas.set(conta, { ...comoQuitar, entra: entra / 100, valorBaixado: (recebido + entra) / 100, status: entra === falta ? "QUITADA" : "PARCIAL" });
   };
 
   if (esperado.cancelar) {
@@ -252,6 +262,7 @@ function planejar(pedido, contas, esperado, agora) {
   const canceladasAMao = new Set(contas.filter((conta) => conta.canceladaAMao && conta.status === "CANCELADA").map((conta) => conta.parcela));
 
   for (const doPedido of esperado.contas) {
+    creditoLivre = centavos(doPedido.valor) - vivas.reduce((soma, conta) => soma + somaDe(conta.baixas), 0);
     const esperada = { ...doPedido, valor: Math.max(0, centavos(doPedido.valor) - jaContado) / 100 };
 
     for (const conta of doCarrinho) {
@@ -277,7 +288,12 @@ function planejar(pedido, contas, esperado, agora) {
     else {
       const { valor, vencimento, forma, parcelas } = esperada;
       const base = { valorDaVenda: valor, vencimentoOriginal: vencimento, aviso: null };
+      // No ML o valor e sempre o que o Mercado Pago credita, e o dono so edita o vencimento: a conta segue o liquido enquanto
+      // nada entrou e, liberado o dinheiro, fecha nele (o que ja se recebeu a mao faz parte).
+      const doML = conta.grupo === "MERCADO_LIVRE" && conta.status !== "QUITADA";
+      const fechaNoCredito = doML && esperada.quitar && valor > 0 && somaDe(conta.baixas) <= centavos(valor);
       if (!temBaixa(conta) && !conta.editadaAMao) mudar(conta, { ...base, valor, vencimento, forma, parcelas });
+      else if (fechaNoCredito || (doML && !temBaixa(conta))) mudar(conta, { ...base, valor, forma, parcelas });
       // O total de parcelas ("1/2") e so leitura: acompanha a venda mesmo na conta que nao se mexe mais.
       else if (conta.valorDaVenda === null) mudar(conta, { ...base, parcelas });
       else {
@@ -298,8 +314,9 @@ function planejar(pedido, contas, esperado, agora) {
   return plano;
 }
 
-/** A baixa que o Mercado Pago deu: o que falta da conta, na conta bancaria dele. */
-const baixaAutomatica = ({ valor, forma }, { data, contaBancariaId }) => ({ valor, data: colunaDate(data), forma, contaBancariaId, automatica: true, criadoPor: DO_SISTEMA });
+/** A baixa que o Mercado Pago deu, na conta bancaria dele. */
+const baixaAutomatica = (forma, { entra, data, contaBancariaId }) => ({ valor: entra, data: colunaDate(data), forma, contaBancariaId, automatica: true, criadoPor: DO_SISTEMA });
+const comoFica = ({ status, valorBaixado }, agora) => ({ status, valorBaixado, quitadaEm: status === "QUITADA" ? agora : null });
 
 const CAMPOS_DA_VENDA = ["valor", "valorDaVenda", "vencimento", "vencimentoOriginal", "forma", "parcelas", "clienteId", "nomeDaPessoa"];
 
@@ -337,8 +354,7 @@ async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI }
 
   for (const [conta, dados] of plano.mudancas) {
     const comoQuitar = plano.quitadas.get(conta);
-    const valor = dados.valor ?? Number(conta.valor);
-    const mudou = diferencas(conta, comoQuitar ? { ...dados, status: "QUITADA", valorBaixado: valor, quitadaEm: agora } : dados);
+    const mudou = diferencas(conta, comoQuitar ? { ...dados, ...comoFica(comoQuitar, agora) } : dados);
     if (Object.keys(mudou).length === 0) continue;
     if (mudou.status === "CANCELADA") resultado.canceladas += 1;
     if (mudou.status === "QUITADA") resultado.quitadas += 1;
@@ -348,10 +364,7 @@ async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI }
     const data = { ...mudou };
     if (data.aviso === null) data.aviso = Prisma.DbNull;
     for (const campo of ["vencimento", "vencimentoOriginal"]) if (data[campo]) data[campo] = colunaDate(data[campo]);
-    if (comoQuitar) {
-      const falta = (centavos(valor) - centavos(conta.valorBaixado)) / 100;
-      data.baixas = { create: baixaAutomatica({ valor: falta, forma: dados.forma ?? conta.forma }, comoQuitar) };
-    }
+    if (comoQuitar?.entra > 0) data.baixas = { create: baixaAutomatica(dados.forma ?? conta.forma, comoQuitar) };
     await tx.contaFinanceira.update({ where: { id: conta.id }, data });
   }
 
@@ -376,7 +389,7 @@ async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI }
         forma,
         vencimento,
         vencimentoOriginal: vencimento,
-        ...(comoQuitar && { status: "QUITADA", valorBaixado: valor, quitadaEm: agora, baixas: { create: baixaAutomatica(esperada, comoQuitar) } }),
+        ...(comoQuitar && { ...comoFica(comoQuitar, agora), baixas: { create: baixaAutomatica(forma, comoQuitar) } }),
         ...(esperada.estornoParcial && { aviso: { tipo: "estornoParcial", texto: TEXTO_DO_AVISO.estornoParcial, em: agora.toISOString() } }),
       },
     });

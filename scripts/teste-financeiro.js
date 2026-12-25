@@ -143,6 +143,12 @@ try {
       },
     },
   );
+  conferir(
+    "manual: textos longos",
+    manual({ nome: "x".repeat(161), documento: "x".repeat(121), forma: "x".repeat(61), observacoes: "x".repeat(2001) }).erros,
+    { nome: "O nome tem no máximo 160 caracteres.", documento: "O documento tem no máximo 120 caracteres.", forma: "A forma tem no máximo 60 caracteres.", observacoes: "As observações têm no máximo 2000 caracteres." },
+  );
+  conferir("manual: no limite", manual({ nome: "x".repeat(160), documento: ` ${"x".repeat(120)} ` }).ok, true);
   conferir("manual parcelas quebradas", [manual({ parcelas: 0 }).ok, manual({ parcelas: 1.5 }).ok, manual({ parcelas: "60" }).ok], [false, false, true]);
   conferir("manual parcela de zero", manual({ valor: 0.02, parcelas: 3 }).erros, { valor: "O valor é pequeno demais para tantas parcelas." });
 
@@ -318,7 +324,7 @@ try {
   // Sincronizacao com a venda (banco)
   // -------------------------------------------------------------------------
   const { sincronizarContasDoPedido } = await import("../src/lib/financeiro/doPedido.js");
-  const { aplicarPedidoLido, criarClienteDoPedido, vincularCliente } = await import("../src/lib/pedidos/banco.js");
+  const { aplicarPedidoLido, criarClienteDoPedido, ehConflitoDeSerializacao, vincularCliente } = await import("../src/lib/pedidos/banco.js");
   const { marcarPedidosEmMediacao } = await import("../src/lib/pedidos/reclamacoesML.js");
   const { vazio } = await import("../src/lib/pedidos/normalizado.js");
   const AGORA = new Date("2026-12-25T15:00:00Z");
@@ -630,6 +636,11 @@ try {
       id = await juntar("D", [mp(40, false), mp(60, false)], mp(100, true), async ([, b]) => baixar((await contasDe(b.id))[0], 25));
       conferir("carrinho com a absorvida recebida em parte e o dinheiro liberado: tudo quitado, somando o carrinho", (await contasDe(id)).map((c) => [c.status, Number(c.valor), c.baixas.map((x) => Number(x.valor))]), [["QUITADA", 40, [40]], ["QUITADA", 60, [25, 35]]]);
 
+      // O carrinho inteiro rendeu 50, menos que as contas antigas somadas: a baixa automatica para no que o Mercado Pago deu.
+      id = await juntar("TETO", [mp(40, false), mp(60, false)], mp(50, true), async ([, b]) => baixar((await contasDe(b.id))[0], 25));
+      conferir("carrinho que rendeu menos: as baixas nao passam do creditado", (await contasDe(id)).filter((c) => c.status !== "CANCELADA").map((c) => [c.status, Number(c.valorBaixado), c.baixas.map((x) => Number(x.valor))]), [["PARCIAL", 50, [25, 25]]]);
+      await conferirParado("carrinho que rendeu menos", id);
+
       // A cancelada a mao de uma venda absorvida nao pode bloquear a conta do carrinho inteiro.
       id = await juntar("E", [mp(40, false), mp(60, false)], mp(100, false), async ([, b]) => prisma.contaFinanceira.updateMany({ where: { pedidoId: b.id }, data: { status: "CANCELADA", canceladaAMao: true } }));
       conferir("carrinho com a absorvida cancelada a mao", await resumoDe(id), [[1, 100, "ABERTA", null], [2, 60, "CANCELADA", null]]);
@@ -767,6 +778,42 @@ try {
     }
   }
   {
+    // A leitura da venda tira a foto do banco, o dono recebe por fora, e ela tenta quitar pela foto velha: o Postgres recusa.
+    const v = await criarVenda("MERCADO_LIVRE", { mercadoPago: { liquido: 100, liberado: false, estornado: false } });
+    await sincronizar(v.id);
+    const [c] = await contasDe(v.id);
+    await mudarVenda(v.id, { mercadoPago: { liquido: 100, liberado: true, liberacao: "2026-12-20T15:00:00.000Z", estornado: false } });
+    const opcoes = { agora: AGORA, config: CONFIG, taxasLI: TAXAS_LI };
+    const erro = await prisma
+      .$transaction(
+        async (tx) => {
+          await tx.contaFinanceira.findUnique({ where: { id: c.id } });
+          await receber(c.id, 100);
+          await sincronizarContasDoPedido(v.id, tx, opcoes);
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .then(() => null, (falhou) => falhou);
+    conferir("foto velha: conflito de serializacao, que o aplicarPedidoLido repete", ehConflitoDeSerializacao(erro), true);
+    await prisma.$transaction((tx) => sincronizarContasDoPedido(v.id, tx, opcoes), { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    conferir("foto velha: uma baixa so no fim", await comoEsta(c.id), ["QUITADA", 100, true, [[100, false]]]);
+  }
+  {
+    // `faltaVista`: o que a tela (ou a previa do MCP) mostrava. Sem ele, duas parciais iguais caberiam as duas.
+    const c = await criarConta();
+    const duas = await Promise.all([receber(c.id, 40, { faltaVista: 100 }), receber(c.id, 40, { faltaVista: 100 })]);
+    conferir("parciais iguais juntas com faltaVista: uma so", duas.map((r) => r.ok).sort(), [false, true]);
+    conferir("faltaVista: a recusa", duas.find((r) => !r.ok), { ok: false, erro: "O valor que falta mudou (era R$100,00, agora R$60,00).", mudou: true });
+    conferir("faltaVista em centavos", (await receber(c.id, 1, { faltaVista: "60.001" })).ok, true);
+    const outra = await criarConta({ valor: 10 });
+    const lote = await receberContas([c.id, outra.id], { data: HOJE, faltaVista: { [c.id]: 60, [outra.id]: 10 } }, QUEM, hojeDoTeste);
+    conferir("lote com faltaVista", lote, { ok: true, recebidas: [{ id: outra.id, valor: 10 }], recusadas: [{ id: c.id, erro: "O valor que falta mudou (era R$60,00, agora R$59,00).", mudou: true }], total: 10 });
+    conferir("lote: quem nao esta no mapa segue sem conferir", (await receberContas([c.id], { data: HOJE, faltaVista: {} }, QUEM, hojeDoTeste)).recebidas, [{ id: c.id, valor: 59 }]);
+
+    const d = await criarConta();
+    conferir("observacao e forma longas na baixa", [(await receber(d.id, 1, { observacao: "x".repeat(501) })).erro, (await receber(d.id, 1, { forma: "x".repeat(61) })).erro, (await receberContas([d.id], { data: HOJE, observacao: "x".repeat(501) }, QUEM, hojeDoTeste)).erro], ["A observação tem no máximo 500 caracteres.", "A forma tem no máximo 60 caracteres.", "A observação tem no máximo 500 caracteres."]);
+  }
+  {
     // O dono decide: a venda cancelada com aviso ainda pode ser recebida.
     const aviso = { tipo: "vendaCancelada", texto: "x", em: "2026-12-20T00:00:00.000Z" };
     const c = await criarConta({ aviso });
@@ -796,10 +843,12 @@ try {
     const vendaMudou = { tipo: "vendaMudou", texto: "x", em: "2026-12-20T00:00:00.000Z" };
 
     let c = await deVenda({ aviso: vendaMudou });
-    await B.editarConta(c.id, { valor: 100, vencimento: HOJE, documento: " nosso 9 ", observacoes: "ligar", forma: "Pix", descricao: "OC 5", proximoContato: "2026-12-30" }, QUEM);
+    await prisma.contaFinanceira.update({ where: { id: c.id }, data: { forma: "Pix", descricao: "OC 5" } });
+    await B.editarConta(c.id, { valor: 100, vencimento: HOJE, documento: " nosso 9 ", observacoes: "ligar", forma: "Pix", descricao: " OC 5 ", proximoContato: "2026-12-30" }, QUEM);
     conferir("editar sem mudar valor nem vencimento nao marca", await editada(c.id), [100, HOJE, HOJE, false, 100, "vendaMudou"]);
     conferir("editar os textos", await naTabela(c.id).then((x) => [x.documento, x.observacoes, x.forma, x.descricao, diaDe(x.proximoContato)]), ["nosso 9", "ligar", "Pix", "OC 5", "2026-12-30"]);
     await B.editarConta(c.id, { documento: "", proximoContato: "" }, QUEM);
+    for (const mudanca of [{ forma: "Boleto" }, { descricao: "" }]) conferir(`conta de venda recusa ${JSON.stringify(mudanca)}`, await B.editarConta(c.id, { ...mudanca, observacoes: "outra" }, QUEM), { ok: false, erro: "Forma e descrição desta conta vêm da venda." });
     conferir("editar: vazio limpa, ausente fica", await naTabela(c.id).then((x) => [x.documento, x.proximoContato, x.observacoes]), [null, null, "ligar"]);
     const mudada = await B.editarConta(c.id, { valor: 120 }, QUEM);
     conferir("editar o valor da conta de venda", [mudada.ok, mudada.conta.valor, soTiposSimples(mudada)], [true, 120, true]);
@@ -810,7 +859,8 @@ try {
     conferir("editar o vencimento guarda o original e o outro aviso", await editada(c.id), [100, "2027-01-10", HOJE, true, null, "vendaCancelada"]);
 
     c = await criarConta();
-    await B.editarConta(c.id, { valor: 90, vencimento: "2027-01-10" }, QUEM);
+    await B.editarConta(c.id, { valor: 90, vencimento: "2027-01-10", forma: "Pix", descricao: "aluguel" }, QUEM);
+    conferir("conta manual edita forma e descricao", await naTabela(c.id).then((x) => [x.forma, x.descricao]), ["Pix", "aluguel"]);
     conferir("editar conta manual nao marca", await editada(c.id), [90, "2027-01-10", HOJE, false, null, null]);
 
     await receber(c.id, 40);
@@ -821,8 +871,62 @@ try {
     conferir("editar vencimento invalido", (await B.editarConta(c.id, { vencimento: "" }, QUEM)).erro, "Informe um vencimento válido.");
     conferir("editar proximo contato invalido", (await B.editarConta(c.id, { proximoContato: "2026-02-30" }, QUEM)).erro, "Informe uma data válida para o próximo contato.");
     conferir("editar descricao longa", (await B.editarConta(c.id, { descricao: "x".repeat(201) }, QUEM)).erro, "A descrição tem no máximo 200 caracteres.");
+    conferir("editar textos longos", [(await B.editarConta(c.id, { documento: "x".repeat(121) }, QUEM)).erro, (await B.editarConta(c.id, { observacoes: "x".repeat(2001) }, QUEM)).erro, (await B.editarConta(c.id, { forma: "x".repeat(61) }, QUEM)).erro], ["O documento tem no máximo 120 caracteres.", "As observações têm no máximo 2000 caracteres.", "A forma tem no máximo 60 caracteres."]);
+    const comprida = await deVenda({ forma: "x".repeat(80) });
+    conferir("a forma longa que veio da venda nao trava o Salvar", (await B.editarConta(comprida.id, { forma: "x".repeat(80), observacoes: "y" }, QUEM)).ok, true);
     conferir("editar o que nao existe", (await B.editarConta("zz-nao-existe", { valor: 1 }, QUEM)).erro, "Conta não encontrada.");
     conferir("editar cancelada", (await B.editarConta((await criarConta({ status: "CANCELADA" })).id, { valor: 1 }, QUEM)).erro, "A conta está cancelada.");
+  }
+  {
+    // Conta do Mercado Pago: o valor e o que ele credita, e a soma das baixas nunca passa disso.
+    const RECUSA = { ok: false, erro: "O valor desta conta vem do Mercado Pago." };
+    const mp = (liquido, liberado) => ({ mercadoPago: { liquido, liberado, liberacao: "2026-12-20T15:00:00.000Z", estornado: false } });
+    const doML = async (liquido = 100, liberado = false) => {
+      const v = await criarVenda("MERCADO_LIVRE", mp(liquido, liberado));
+      await sincronizar(v.id);
+      return { v, c: (await contasDe(v.id))[0] };
+    };
+    const fim = async (v) => (await contasDe(v.id)).map((c) => [c.status, Number(c.valor), Number(c.valorBaixado), c.baixas.map((b) => [Number(b.valor), b.automatica]), diaDe(c.vencimento), c.aviso?.tipo ?? null]);
+
+    let { v, c } = await doML();
+    conferir("ML antes de liberar: o valor nao se edita", await B.editarConta(c.id, { valor: 120 }, QUEM), RECUSA);
+    conferir("ML: o resto se edita, com o mesmo valor junto", (await B.editarConta(c.id, { valor: 100, vencimento: "2027-01-10", documento: "pix 9", observacoes: "x" }, QUEM)).ok, true);
+    await mudarVenda(v.id, mp(90, false));
+    await sincronizar(v.id);
+    conferir("ML com o vencimento editado: o valor segue o liquido", await fim(v), [["ABERTA", 90, 0, [], "2027-01-10", null]]);
+    await conferirParado("ML com o vencimento editado", v.id);
+    await mudarVenda(v.id, mp(95, true));
+    await sincronizar(v.id);
+    conferir("ML editado e liberado: a baixa e o liquido", await fim(v), [["QUITADA", 95, 95, [[95, true]], "2027-01-10", null]]);
+    await conferirParado("ML editado e liberado", v.id);
+
+    ({ v, c } = await doML(100, true));
+    conferir("ML depois de liberar: o valor nao se edita", await B.editarConta(c.id, { valor: 120 }, QUEM), RECUSA);
+    // Mesmo que a linha chegue torta ao banco, nenhuma baixa e inventada.
+    await prisma.contaFinanceira.update({ where: { id: c.id }, data: { valor: 120, status: "PARCIAL", quitadaEm: null, editadaAMao: true, valorDaVenda: null } });
+    await sincronizar(v.id);
+    conferir("ML torta: volta ao que o Mercado Pago deu, sem outra baixa", await fim(v), [["QUITADA", 100, 100, [[100, true]], "2026-12-20", null]]);
+    await conferirParado("ML torta", v.id);
+
+    ({ v, c } = await doML());
+    await receber(c.id, 40);
+    conferir("ML com recebimento a mao: o valor nao se edita", await B.editarConta(c.id, { valor: 120 }, QUEM), RECUSA);
+    await mudarVenda(v.id, mp(90, true));
+    await sincronizar(v.id);
+    conferir("ML com 40 a mao e 90 liberados: entram so os 50", await fim(v), [["QUITADA", 90, 90, [[40, false], [50, true]], "2026-12-20", null]]);
+    await conferirParado("ML com recebimento a mao", v.id);
+
+    ({ v, c } = await doML());
+    await receber(c.id, 95);
+    await mudarVenda(v.id, mp(90, true));
+    await sincronizar(v.id);
+    conferir("ML com mais a mao do que o creditado: nenhuma baixa, so o aviso", await fim(v), [["PARCIAL", 100, 95, [[95, false]], "2026-12-20", "vendaMudou"]]);
+    await conferirParado("ML com mais a mao do que o creditado", v.id);
+
+    c = await criarConta({ origem: "VENDA", grupo: "LOJA_INTEGRADA", valor: 50 });
+    conferir("LI sem baixa automatica edita o valor", (await B.editarConta(c.id, { valor: 100 }, QUEM)).ok, true);
+    await prisma.baixaDeConta.create({ data: { contaId: c.id, valor: 10, data: new Date(`${HOJE}T00:00:00Z`), automatica: true } });
+    conferir("com baixa automatica viva, nao", await B.editarConta(c.id, { valor: 110 }, QUEM), RECUSA);
   }
   {
     // De ponta a ponta com a venda: a edicao fica, sem aviso, ate a venda mudar de novo.
@@ -937,6 +1041,9 @@ try {
     conferir("busca PV", [await achadas(`PV${venda.numeroDaVenda}`), await achadas(`pv ${venda.numeroDaVenda}`), await achadas("PV999999999")], [[alvo.numero], [alvo.numero], []]);
     conferir("busca pelo numero solto da conta e da venda", [(await achadas(String(alvo.numero))).includes(alvo.numero), (await achadas(String(venda.numeroDaVenda))).includes(alvo.numero)], [true, true]);
     conferir("busca por texto", [await achadas("coppetec"), await achadas("proposta 2027"), await achadas("778899"), await achadas("coppetec", { situacao: "abertas" })], [[alvo.numero], [alvo.numero], [alvo.numero], []]);
+    const comSinal = await doCliente({ nomeDaPessoa: "ZZ FIN 50%_a\\b", vencimento: "2027-05-05" });
+    conferir("%, _ e barra na busca sao letras", [await achadas("0%_a"), await achadas("a\\b"), await achadas("%"), await achadas("ZZ_FIN")], [[comSinal.numero], [comSinal.numero], [comSinal.numero], []]);
+    await prisma.contaFinanceira.delete({ where: { id: comSinal.id } });
     conferir("numero que nao cabe na coluna", await achadas("2000019457313352"), []);
 
     // Ordem e pagina.
@@ -978,6 +1085,9 @@ try {
     conferir("conta bancaria nova, no fim da lista", [nova.ok, nova.contaBancaria.nome, nova.contaBancaria.ativa, (await B.listarContasBancarias()).at(-1).id === nova.contaBancaria.id], [true, "ZZ FIN Banco", true, true]);
     const { id } = nova.contaBancaria;
     conferir("nome repetido sem diferenciar caixa", (await B.salvarContaBancaria({ nome: "zz fin BANCO" })).erro, "Já existe uma conta bancária com este nome.");
+    conferir("nome com curinga nao e repetido", [(await B.salvarContaBancaria({ nome: "ZZ FIN B_nco" })).ok, (await B.salvarContaBancaria({ nome: "ZZ FIN %" })).ok, (await B.salvarContaBancaria({ nome: "zz fin b_NCO" })).ok], [true, true, false]);
+    await prisma.contaBancaria.deleteMany({ where: { nome: { in: ["ZZ FIN B_nco", "ZZ FIN %"] } } });
+    conferir("nome longo", (await B.salvarContaBancaria({ nome: `ZZ FIN ${"x".repeat(160)}` })).erro, "O nome tem no máximo 160 caracteres.");
     conferir("o proprio nome em outra caixa vale", (await B.salvarContaBancaria({ id, nome: "ZZ FIN BANCO" })).contaBancaria?.nome, "ZZ FIN BANCO");
     conferir("sem nome", [(await B.salvarContaBancaria({ nome: " " })).erro, (await B.salvarContaBancaria({ id, nome: "" })).erro], Array(2).fill("Informe o nome da conta bancária."));
     conferir("que nao existe", (await B.salvarContaBancaria({ id: "zz-nao-existe", nome: "ZZ FIN x" })).erro, "Conta bancária não encontrada.");

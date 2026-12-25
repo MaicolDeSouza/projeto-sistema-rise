@@ -7,8 +7,8 @@ import {
   cobrancaParaTela,
   contaParaTela,
   diaDe,
-  erroDaDescricao,
   erroDoValor,
+  errosDeTamanho,
   falta,
   parcelasManuais,
   situacaoDaConta,
@@ -18,6 +18,7 @@ import {
 } from "@/lib/financeiro/regras";
 import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
+import { escaparLike } from "@/lib/texto";
 
 /**
  * As contas a receber no banco (spec 2026-12-25-contas-a-receber-design.md, secoes 5 e 7): ler, criar a mao, editar, cancelar,
@@ -83,7 +84,7 @@ function codigoDaBusca(busca) {
 }
 
 function buscaPorTexto(busca) {
-  const contem = { contains: busca, mode: "insensitive" };
+  const contem = { contains: escaparLike(busca), mode: "insensitive" };
   const ou = [{ nomeDaPessoa: contem }, { descricao: contem }, { documento: contem }];
   // Ate 9 digitos: o numero de um pedido do ML (16) nao cabe na coluna inteira.
   if (/^\d{1,9}$/.test(busca)) ou.push({ numero: Number(busca) }, { pedido: { numeroDaVenda: Number(busca) } });
@@ -225,6 +226,9 @@ export async function criarContasManuais(dados, quem) {
   return { ok: true, contas: contas.map(contaParaTela) };
 }
 
+/** O valor e o que o Mercado Pago credita: mudado a mao, a baixa automatica registraria dinheiro que nunca entrou. */
+const valorVemDoMercadoPago = async (tx, conta) => conta.grupo === "MERCADO_LIVRE" || (await tx.baixaDeConta.count({ where: { contaId: conta.id, automatica: true, desfeitaEm: null } })) > 0;
+
 /**
  * Muda so os campos presentes em `dados`; vazio limpa o texto. Valor ou vencimento que muda DE VERDADE numa conta de venda a
  * tira de sincronia com ela: a releitura para de sobrescrever, e a base do "a venda mudou" e refeita na proxima
@@ -236,9 +240,14 @@ export function editarConta(id, dados) {
   return comContaTravada(id, async (tx, conta) => {
     if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
     const mudar = {};
-    for (const campo of ["documento", "observacoes", "forma", "descricao"]) if (dados[campo] !== undefined) mudar[campo] = texto(dados[campo]);
-    const erroNaDescricao = erroDaDescricao(mudar.descricao);
-    if (erroNaDescricao) return recusa(erroNaDescricao);
+    for (const campo of ["documento", "observacoes", "forma", "descricao"]) {
+      // So o que muda: a tela manda o formulario inteiro, e a forma que veio da venda pode passar do limite de quem digita.
+      if (dados[campo] !== undefined && texto(dados[campo]) !== conta[campo]) mudar[campo] = texto(dados[campo]);
+    }
+    // A releitura da venda reescreveria: a edicao pareceria salva e voltaria atras.
+    if (conta.origem === "VENDA" && ("forma" in mudar || "descricao" in mudar)) return recusa("Forma e descrição desta conta vêm da venda.");
+    const [longo] = Object.values(errosDeTamanho(mudar));
+    if (longo) return recusa(longo);
 
     if (dados.proximoContato !== undefined) {
       const dia = diaDe(dados.proximoContato);
@@ -248,6 +257,7 @@ export function editarConta(id, dados) {
     if (dados.valor !== undefined) {
       const erroNoValor = erroDoValor(dados.valor);
       if (erroNoValor) return recusa(erroNoValor);
+      if (centavos(dados.valor) !== centavos(conta.valor) && (await valorVemDoMercadoPago(tx, conta))) return recusa("O valor desta conta vem do Mercado Pago.");
       if (centavos(dados.valor) < centavos(conta.valorBaixado)) return recusa(`O valor não pode ser menor que o já recebido (${emDinheiro(Number(conta.valorBaixado))}).`);
       mudar.valor = centavos(dados.valor) / 100;
     }
@@ -320,7 +330,9 @@ export async function salvarContaBancaria({ id, nome, ativa } = {}) {
   if (!id || nome !== undefined) {
     dados.nome = texto(nome);
     if (!dados.nome) return recusa("Informe o nome da conta bancária.");
-    const outra = await prisma.contaBancaria.findFirst({ where: { nome: { equals: dados.nome, mode: "insensitive" }, ...(id && { id: { not: id } }) }, select: { id: true } });
+    const [longo] = Object.values(errosDeTamanho({ nome: dados.nome }));
+    if (longo) return recusa(longo);
+    const outra = await prisma.contaBancaria.findFirst({ where: { nome: { equals: escaparLike(dados.nome), mode: "insensitive" }, ...(id && { id: { not: id } }) }, select: { id: true } });
     if (outra) return recusa(repetida);
   }
   if (ativa !== undefined) dados.ativa = Boolean(ativa);
