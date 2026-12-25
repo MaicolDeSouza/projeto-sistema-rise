@@ -15,7 +15,7 @@ import {
   descritorDoLote,
   descritorDoRecebimento,
 } from "@/lib/financeiro/atividades";
-import { desfazerBaixa, receberConta, receberContas } from "@/lib/financeiro/baixa";
+import { MAXIMO_DO_LOTE, desfazerBaixa, receberConta, receberContas } from "@/lib/financeiro/baixa";
 import { anotarCobranca, cancelarConta, criarContasManuais, editarConta, lerConta, salvarConfigFinanceira, salvarContaBancaria } from "@/lib/financeiro/banco";
 
 /**
@@ -68,10 +68,11 @@ export async function receberContaAcao(id, dados) {
 
 /** Recebe o que falta de cada uma; `dados.faltaVista` e um mapa id -> o que faltava na tela. */
 export async function receberContasAcao(ids, dados) {
-  const escolhidas = [ids ?? []].flat().map(comoId);
-  return concluir(() =>
-    comAtividade("conta.receberLote", descritorDoLote(escolhidas), async () => (await negarSemAcessos(...BAIXAR)) ?? receberContas(escolhidas, dados ?? {}, await quemFez())),
-  );
+  const negado = await negarSemAcessos(...BAIXAR);
+  const escolhidas = [...new Set([ids ?? []].flat().map(comoId))];
+  // Lote barrado (sem acesso ou grande demais) nao le conta nenhuma so para o registro.
+  const paraLer = negado || escolhidas.length > MAXIMO_DO_LOTE ? [] : escolhidas;
+  return concluir(() => comAtividade("conta.receberLote", descritorDoLote(paraLer, escolhidas.length), async () => negado ?? receberContas(escolhidas, dados ?? {}, await quemFez())));
 }
 
 export async function desfazerBaixaAcao(baixaId) {

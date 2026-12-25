@@ -3,7 +3,28 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import CampoBusca from "@/components/ui/CampoBusca";
+import useFiltroNaUrl from "@/components/ui/useFiltroNaUrl";
 import { GRUPOS_DA_LISTA, GRUPO_PADRAO, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/lista";
+
+const CAMPO = "rounded border border-borda bg-superficie px-2 py-1.5 text-sm text-texto focus:border-acento focus:outline-none";
+
+// Digitando 2026 o navegador ja entrega "0002-12-18" no primeiro numero do ano: so a data inteira vira filtro.
+const dataInteira = (texto) => texto === "" || /^20\d{2}-/.test(texto);
+
+function CampoDeData({ parametro, inicial, rotulo, ...limites }) {
+  const { texto, mudar, desfazer } = useFiltroNaUrl({ parametro, inicial, espera: 500, vale: dataInteira, scroll: false });
+  return (
+    <input
+      type="date"
+      aria-label={rotulo}
+      value={texto}
+      onChange={(evento) => mudar(evento.target.value)}
+      onBlur={() => !dataInteira(texto) && desfazer()}
+      className={`${CAMPO} tabular-nums`}
+      {...limites}
+    />
+  );
+}
 
 /** Os filtros da lista, todos na URL (sobrevivem a recarga e vao num link). Cada mudanca volta a pagina 1. */
 export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, navegacao }) {
@@ -19,8 +40,6 @@ export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, nave
     const texto = params.toString();
     router.push(texto ? `${pathname}?${texto}` : pathname, { scroll: false });
   }
-
-  const campo = "rounded border border-borda bg-superficie px-2 py-1.5 text-sm focus:border-acento focus:outline-none";
 
   return (
     <div className="mb-3 space-y-2.5">
@@ -40,7 +59,7 @@ export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, nave
         </div>
         <label className="flex items-center gap-2 text-sm text-suave sm:ml-auto">
           Situação
-          <select value={situacao} onChange={(evento) => mudar("situacao", evento.target.value, SITUACAO_PADRAO)} className={`${campo} text-texto`}>
+          <select value={situacao} onChange={(evento) => mudar("situacao", evento.target.value, SITUACAO_PADRAO)} className={CAMPO}>
             {Object.entries(SITUACOES_DA_LISTA).map(([chave, rotulo]) => (
               <option key={chave} value={chave}>
                 {rotulo}
@@ -54,9 +73,9 @@ export default function FiltrosDasContas({ grupo, situacao, busca, de, ate, nave
         <CampoBusca valorInicial={busca} rotulo="Buscar cliente, venda ou nº da conta" className="w-full sm:w-80" />
         <div role="group" aria-label="Período do vencimento" className="flex flex-wrap items-center gap-1.5 text-sm text-suave">
           <span>Vencimento de</span>
-          <input type="date" aria-label="Vencimento de" value={de} max={ate || undefined} onChange={(evento) => mudar("de", evento.target.value)} className={`${campo} tabular-nums text-texto`} />
+          <CampoDeData parametro="de" inicial={de} rotulo="Vencimento de" max={ate || undefined} />
           <span>até</span>
-          <input type="date" aria-label="Vencimento até" value={ate} min={de || undefined} onChange={(evento) => mudar("ate", evento.target.value)} className={`${campo} tabular-nums text-texto`} />
+          <CampoDeData parametro="ate" inicial={ate} rotulo="Vencimento até" min={de || undefined} />
         </div>
         {navegacao}
       </div>

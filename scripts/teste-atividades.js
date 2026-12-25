@@ -88,7 +88,12 @@ const banco = await import("../src/lib/atividades/banco.js");
 const DIA = 24 * 60 * 60 * 1000;
 // As linhas sem conta (argumento torto, configuracao) so se reconhecem pela hora: as do dono, de antes, ficam.
 const COMECO = new Date();
+async function limparAcessos() {
+  await prisma.usuarioRise.deleteMany({ where: { login: "zz-at-parcial" } });
+  await prisma.funcaoRise.deleteMany({ where: { nome: "ZZ AT Papel" } });
+}
 async function limparFinanceiro() {
+  await limparAcessos();
   const { rm } = await import("node:fs/promises");
   const contas = await prisma.contaFinanceira.findMany({ where: { nomeDaPessoa: { startsWith: "ZZ AT" } }, select: { id: true, numero: true } });
   for (const { id } of contas) await rm(`dados/financeiro/${id}`, { recursive: true, force: true });
@@ -283,17 +288,24 @@ conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSal
   conferir("financeiro: lote numa linha so, com a recusada", [lote.recebidas.length, lote.recusadas[0]?.mudou, doLote?.acao, doLote?.resumo, doLote?.relacionados.includes(`conta:${primeira.codigo}`)], [1, true, "conta.receberLote", "Recebeu 1 conta (R$50,00) · 1 recusada", true]);
 
   await noNext(() => financeiro.desfazerBaixaAcao(recebeu.baixa.id));
-  await noNext(() => financeiro.editarContaAcao(primeira.id, { documento: "778899" }));
+  conferir("financeiro: a data do recebimento desfeito e o dia", (await daConta(primeira)).at(-1)?.antes?.data, HOJE);
+  await noNext(() => financeiro.editarContaAcao(primeira.id, { documento: "54988990008", vencimento: "2027-03-01" }));
+  // O MCP passa toda hora UTC para Brasilia: um vencimento gravado como instante apareceria na vespera.
+  const { horasDeBrasilia } = await import("../src/lib/mcp/horario.js");
+  const doEditar = horasDeBrasilia((await daConta(primeira)).at(-1));
+  conferir("financeiro: vencimento e o dia, tambem pelo MCP", [doEditar?.antes?.vencimento, doEditar?.depois?.vencimento], [HOJE, "2027-03-01"]);
+  conferir("financeiro: numero do boleto que parece telefone nao e mascarado", doEditar?.depois?.numeroDoDocumento, "54988990008");
   await noNext(() => financeiro.anotarCobrancaAcao(primeira.id, { texto: "Prometeu pagar" }));
   const formulario = new FormData();
   formulario.set("contaId", primeira.id);
   formulario.set("tipo", "BOLETO");
-  formulario.set("arquivo", new File([Buffer.from("%PDF-1.4 teste")], "boleto zz.pdf"));
+  formulario.set("arquivo", new File([Buffer.from("%PDF-1.4 teste")], "boleto 529.982.247-25.pdf"));
   const anexou = await noNext(() => financeiro.anexarAcao(formulario));
   const lida = await noNext(() => financeiro.lerContaAcao(primeira.id));
   conferir("financeiro: ler traz a conta inteira", [lida.ok, lida.conta?.anexos.length, lida.conta?.baixas[0]?.desfeitaPor, lida.conta?.cobrancas[0]?.texto], [true, 1, "pc", "Prometeu pagar"]);
   conferir("financeiro: ler nao registra", (await daConta(primeira)).some((l) => l.acao.includes("ler")), false);
   await noNext(() => financeiro.excluirAnexoAcao(anexou.anexo?.id));
+  conferir("financeiro: o CPF no nome do anexo nao entra no registro", JSON.stringify(await daConta(primeira)).includes("529.982"), false);
   await noNext(() => financeiro.cancelarContaAcao(primeira.id, "venda desfeita"));
   conferir(
     "financeiro: cada acao com o nome dela",
@@ -317,6 +329,39 @@ conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSal
   for (const [nome, acao] of Object.entries(financeiro)) barradas[nome] = await noNext(() => acao(segunda.id, { nome: "ZZ AT Barrada", valor: 1, texto: "x" }));
   delete process.env.RISE_SIMULAR_LOGIN;
   conferir("financeiro: sem acesso, as 12 acoes recusam", Object.values(barradas).map((r) => [r.ok, r.erro.startsWith("Sem permissão")]), Array(12).fill([false, true]));
+
+  // Com acesso pela metade: cada nivel libera so o dele, e sem o dado financeiro nada passa.
+  const comAcesso = async (permissoes, trabalho) => {
+    const papel = await prisma.funcaoRise.create({ data: { nome: "ZZ AT Papel", permissoes: { create: Object.entries(permissoes).map(([recurso, nivel]) => ({ recurso, nivel })) } } });
+    await prisma.usuarioRise.create({ data: { login: "zz-at-parcial", nome: "ZZ AT Parcial", funcoes: { create: { funcaoId: papel.id } } } });
+    process.env.RISE_SIMULAR_LOGIN = "zz-at-parcial";
+    try {
+      return await trabalho();
+    } finally {
+      delete process.env.RISE_SIMULAR_LOGIN;
+      await limparAcessos();
+    }
+  };
+  const [aberta] = (await noNext(() => financeiro.criarContasAcao({ nome: "ZZ AT Aberta", valor: 10, parcelas: 1, primeiroVencimento: HOJE }))).contas;
+  const soEditar = await comAcesso({ "tela.financeiro": "ver", "tela.financeiro.receber": "editar", "dado.financeiro": "ver" }, () =>
+    noNext(async () => [
+      await financeiro.editarContaAcao(aberta.id, { observacoes: "ok" }),
+      await financeiro.cancelarContaAcao(aberta.id, "sem poder"),
+      await financeiro.receberContaAcao(aberta.id, { valor: 10, data: HOJE }),
+      await financeiro.receberContasAcao([aberta.id], { data: HOJE }),
+    ]),
+  );
+  conferir("financeiro: quem so edita nao cancela nem recebe", soEditar.map((r) => [r.ok, r.erro?.startsWith("Sem permissão") ?? null]), [[true, null], [false, true], [false, true], [false, true]]);
+  const loteBarrado = (await prisma.atividade.findMany({ where: { login: "zz-at-parcial", acao: "conta.receberLote" } }))[0];
+  conferir("financeiro: lote barrado nao le as contas", [loteBarrado?.resultado, loteBarrado?.relacionados, loteBarrado?.resumo], ["recusado", [], "Tentou receber 1 conta"]);
+  const semODado = await comAcesso({ "tela.financeiro": "excluir", "tela.financeiro.receber": "excluir", "acao.financeiro.baixar": "executar" }, () =>
+    noNext(async () => {
+      const respostas = [];
+      for (const acao of Object.values(financeiro)) respostas.push(await acao(aberta.id, { nome: "ZZ AT Barrada", valor: 1, data: HOJE, texto: "x" }));
+      return respostas;
+    }),
+  );
+  conferir("financeiro: tudo menos o dado financeiro, as 12 recusam", semODado.map((r) => r.erro?.startsWith("Sem permissão") ?? r), Array(12).fill(true));
 
   async function lerConfig() {
     const { lerConfigFinanceira } = await import("../src/lib/financeiro/banco.js");

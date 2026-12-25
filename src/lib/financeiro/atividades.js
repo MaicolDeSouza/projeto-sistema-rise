@@ -2,7 +2,7 @@ import { marca, mudancas } from "@/lib/atividades/regras";
 import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
 import { lerConfigFinanceira } from "@/lib/financeiro/banco";
-import { numeroDaConta } from "@/lib/financeiro/regras";
+import { diaDe, numeroDaConta } from "@/lib/financeiro/regras";
 
 /**
  * Os descritores do registro de atividades para as acoes do Financeiro (`comAtividade(acao, descritor, trabalho)`). Toda linha
@@ -14,9 +14,16 @@ const LEITURA = {
   id: true, tipo: true, numero: true, nomeDaPessoa: true, descricao: true, valor: true, valorBaixado: true, vencimento: true, forma: true, documento: true,
   observacoes: true, proximoContato: true, status: true, motivoDoCancelamento: true, pedido: { select: { numeroDaVenda: true } },
 };
-const CAMPOS = ["descricao", "valor", "valorBaixado", "vencimento", "forma", "documento", "observacoes", "proximoContato", "status", "motivoDoCancelamento"];
+const CAMPOS = ["descricao", "valor", "valorBaixado", "vencimento", "forma", "numeroDoDocumento", "observacoes", "proximoContato", "status", "motivoDoCancelamento"];
 
-const lerConta = (id) => (id ? prisma.contaFinanceira.findUnique({ where: { id: String(id) }, select: LEITURA }) : null);
+/**
+ * A conta como entra no registro. Coluna DATE vira o dia escrito: como instante UTC, o MCP a passaria para Brasilia e mostraria a
+ * vespera. O numero do boleto vai com nome de codigo: "documento" seria mascarado quando parece telefone ou CPF.
+ */
+const paraORegistro = (conta) =>
+  conta && { ...conta, vencimento: diaDe(conta.vencimento), proximoContato: diaDe(conta.proximoContato), numeroDoDocumento: conta.documento };
+
+const lerConta = async (id) => (id ? paraORegistro(await prisma.contaFinanceira.findUnique({ where: { id: String(id) }, select: LEITURA })) : null);
 const codigoDe = (conta) => (conta ? numeroDaConta(conta.numero, conta.tipo) : "—");
 const comNome = (conta) => (conta ? `${codigoDe(conta)} (${conta.nomeDaPessoa})` : "—");
 const alvoDe = (conta) => (conta ? { tipo: "conta", id: conta.id, codigo: codigoDe(conta) } : null);
@@ -51,10 +58,10 @@ export const descritorDoRecebimento = (id) =>
     ({ baixa }) => ({ recebimento: { valor: baixa.valor, data: baixa.data, forma: baixa.forma, contaBancaria: baixa.contaBancaria } }),
   );
 
-/** O lote e UMA linha, com a marca de todas as contas; as recusadas entram com o motivo. */
-export function descritorDoLote(ids) {
+/** O lote e UMA linha, com a marca de todas as contas; as recusadas entram com o motivo. `ids` vazio (barrado) nao le nada. */
+export function descritorDoLote(ids, pedidas = ids.length) {
   return {
-    ler: () => prisma.contaFinanceira.findMany({ where: { id: { in: [ids].flat().map(String) } }, select: LEITURA, orderBy: { numero: "asc" } }),
+    ler: () => prisma.contaFinanceira.findMany({ where: { id: { in: ids } }, select: LEITURA, orderBy: { numero: "asc" } }),
     linha: (resultado, antes) => {
       const contas = antes ?? [];
       const codigo = (id) => codigoDe(contas.find((conta) => conta.id === id));
@@ -63,7 +70,7 @@ export function descritorDoLote(ids) {
       const fora = recusadas.length ? ` · ${quantas(recusadas.length, "recusada", "recusadas")}` : "";
       return {
         relacionados: marcasDe(contas),
-        resumo: recebidas.length ? `Recebeu ${quantas(recebidas.length, "conta", "contas")} (${reais(resultado.total)})${fora}` : `Tentou receber ${quantas(contas.length, "conta", "contas")}`,
+        resumo: recebidas.length ? `Recebeu ${quantas(recebidas.length, "conta", "contas")} (${reais(resultado.total)})${fora}` : `Tentou receber ${quantas(pedidas, "conta", "contas")}`,
         depois: { recebidas: recebidas.map(({ id, valor }) => ({ conta: codigo(id), valor })), recusadas: recusadas.map(({ id, erro }) => ({ conta: codigo(id), erro })) },
       };
     },
@@ -77,7 +84,7 @@ export function descritorDoDesfazer(baixaId) {
       alvo: alvoDe(antes?.conta),
       relacionados: marcasDe([antes?.conta].filter(Boolean)),
       resumo: antes ? `${recusou(resultado) ? "Tentou desfazer" : "Desfez"} o recebimento de ${reais(antes.valor)} da conta ${comNome(antes.conta)}` : "Tentou desfazer um recebimento",
-      antes: antes ? { valor: antes.valor, data: antes.data, forma: antes.forma, status: antes.conta.status } : null,
+      antes: antes ? { valor: antes.valor, data: diaDe(antes.data), forma: antes.forma, status: antes.conta.status } : null,
       depois: recusou(resultado) ? null : { status: resultado.conta.status },
     }),
   };
@@ -103,7 +110,7 @@ export function descritorDoAnexoExcluido(anexoId) {
     linha: (resultado, antes) => ({
       alvo: alvoDe(antes?.conta),
       relacionados: marcasDe([antes?.conta].filter(Boolean)),
-      resumo: `${recusou(resultado) ? "Tentou excluir" : "Excluiu"} o anexo ${antes?.nomeOriginal ?? "—"} da conta ${comNome(antes?.conta)}`,
+      resumo: `${recusou(resultado) ? "Tentou excluir" : "Excluiu"} um anexo da conta ${comNome(antes?.conta)}`,
       antes: antes ? { tipo: antes.tipo, nomeOriginal: antes.nomeOriginal } : null,
     }),
   };
