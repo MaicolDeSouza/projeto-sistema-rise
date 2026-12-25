@@ -6,7 +6,8 @@ import CampoBusca from "@/components/ui/CampoBusca";
 import { LembrarLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
-import { COLUNAS_DOS_PEDIDOS, listarPedidos } from "@/lib/compras/banco";
+import { ACOES_DO_PEDIDO } from "@/lib/compras/aliexpress/regras";
+import { COLUNAS_DOS_PEDIDOS, ORIGENS_DO_PEDIDO, listarPedidos } from "@/lib/compras/banco";
 import { prisma } from "@/lib/db";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 
@@ -27,7 +28,10 @@ export default async function PedidosPage({ searchParams }) {
   // Ordem da coluna clicada (?ordenar=&direcao=, CabecalhoOrdenavel); coluna desconhecida e ignorada.
   const ordenar = COLUNAS_DOS_PEDIDOS.includes(params?.ordenar) ? params.ordenar : null;
   const direcao = params?.direcao === "desc" ? "desc" : "asc";
-  const { linhas, total } = await listarPedidos({ status, busca, pagina: paginaPedida, porPagina: POR_PAGINA, ordenar, direcao });
+  // "Pede ação" e Origem (pedido do dono em 10/12/2026): parametro repetido como o da situacao; valor desconhecido sai.
+  const acao = [params?.acao ?? []].flat().filter((valor) => ACOES_DO_PEDIDO.includes(valor));
+  const origem = [params?.origem ?? []].flat().filter((valor) => ORIGENS_DO_PEDIDO.includes(valor));
+  const { linhas, total, contagens } = await listarPedidos({ status, busca, acao, origem, contar: true, pagina: paginaPedida, porPagina: POR_PAGINA, ordenar, direcao });
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
   const pagina = Math.min(paginaPedida, totalPaginas);
 
@@ -64,7 +68,15 @@ export default async function PedidosPage({ searchParams }) {
         <CampoBusca valorInicial={busca} rotulo="Buscar por número, fornecedor, produto, rastreio ou nota fiscal" className="w-full max-w-sm" />
         <NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={POR_PAGINA} />
       </div>
-      <TabelaPedidos linhas={linhas} status={status} veCusto={acesso.pode("dado.custo", "ver")} podeExcluir={acesso.pode("tela.compras.pedidos", "excluir")} />
+      <TabelaPedidos
+        linhas={linhas}
+        status={status}
+        acao={acao}
+        origem={origem}
+        contagens={contagens}
+        veCusto={acesso.pode("dado.custo", "ver")}
+        podeExcluir={acesso.pode("tela.compras.pedidos", "excluir")}
+      />
       {totalPaginas > 1 && (
         <div className="mt-4">
           <Paginacao

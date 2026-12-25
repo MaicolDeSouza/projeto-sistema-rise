@@ -333,6 +333,8 @@ export function faseDoPedido({
   // Pedido do Rise com rastreio da J&T (23/11/2026): a fase pronta de `faseDoRastreio` (rastreioJT/regras.js; este arquivo
   // nao tem imports) e, entregue, a data em `entregueEm`.
   faseJT = null,
+  // Quantos itens passaram do proprio prazo (10/12/2026, `resumoDoAtraso`): com ele o `prazoFim` deixa de decidir.
+  itensAtrasados = null,
 }) {
   if (status !== "ENVIADO" && status !== "PARCIAL") return null;
   const lista = pacotes ?? [];
@@ -342,7 +344,7 @@ export function faseDoPedido({
     return `${pacote.codigo ?? "Pacote"}: ${fase?.rotulo ?? "sem evento"}${pacote.ultimoEventoEm ? ` (${formatarDataCurta(pacote.ultimoEventoEm)})` : ""}`;
   });
   const com = (rotulo, tom) => ({ rotulo, tom, detalhe });
-  const atrasado = Boolean(prazoFim) && faltaLancar > 0 && diaEmSaoPaulo(agora) > diaEmSaoPaulo(prazoFim);
+  const atrasado = itensAtrasados === null ? Boolean(prazoFim) && faltaLancar > 0 && diaEmSaoPaulo(agora) > diaEmSaoPaulo(prazoFim) : itensAtrasados > 0;
 
   if (origem !== "ALIEXPRESS" && origem !== "MERCADO_LIVRE") {
     if (entregueEm) return faltaLancar > 0 ? com("Aguardando conferência", "conferencia") : null;
@@ -406,6 +408,64 @@ export function diasAte(fim, agora = new Date()) {
 }
 
 /**
+ * O prazo de CADA item do pedido (pedido do dono em 10/12/2026, Opcao 1: "por item"). Ate ali o pedido so atrasava
+ * depois do MAIOR prazo dos itens: no PC-0024 (62 itens, entrega parcial) o item de 5 dias que nao veio ficava escondido
+ * atras do de 30. Agora cada item vence sozinho: no pedido de fornecedor, envio + o prazo dele; no AliExpress e no ML, a
+ * previsao do pacote DELE (`pacotesPorItem`: id do item -> pacotes; item sem pacote ligado cai nos pacotes do pedido).
+ * Devolve, na ordem dos itens, `{ falta, fim, faltam, atrasado, semPrazo }`. So conta o item que ainda falta lancar de
+ * um pedido a caminho (ENVIADO/PARCIAL) e que nao chegou: pacote entregue (ou o pedido entregue, `entregueEm`) e
+ * "Aguardando conferencia", nunca atraso. `faltam` negativo = dias de atraso, pelo dia em Sao Paulo.
+ */
+export function prazosDosItens({ status, enviadoEm = null, itens = [], pacotes = [], pacotesPorItem = {}, entregueEm = null, agora = new Date() }) {
+  const aCaminho = status === "ENVIADO" || status === "PARCIAL";
+  const previsaoDe = (pacote) => pacote.previsaoFim ?? pacote.previsaoInicio ?? null;
+  return (itens ?? []).map((item) => {
+    const falta = Math.max(0, (Number(item.quantidade) || 0) - (Number(item.quantidadeLancada) || 0));
+    const doItem = pacotesPorItem?.[item.id]?.length ? pacotesPorItem[item.id] : (pacotes ?? []);
+    const naoEntregues = doItem.filter((pacote) => !entregueNoRastreio({ codigo: pacote.ultimoCodigo, descricao: pacote.ultimoEvento }));
+    const chegou = Boolean(entregueEm) || (doItem.length > 0 && naoEntregues.length === 0);
+    // A previsao que decide e a dos pacotes que ainda nao chegaram (o entregue ja nao atrasa nada); a mais tardia deles.
+    const previsoes = (chegou ? doItem : naoEntregues).map(previsaoDe).filter(Boolean).map((data) => new Date(data).getTime());
+    const dias = Number(item.prazoDias);
+    const fim = previsoes.length
+      ? new Date(Math.max(...previsoes))
+      : enviadoEm && item.prazoDias !== null && item.prazoDias !== undefined && Number.isFinite(dias) && dias > 0
+        ? new Date(new Date(enviadoEm).getTime() + dias * DIA_MS)
+        : null;
+    const conta = aCaminho && falta > 0 && !chegou;
+    const faltam = conta && fim ? diasAte(fim, agora) : null;
+    return { falta, fim, faltam, atrasado: faltam !== null && faltam < 0, semPrazo: conta && !fim };
+  });
+}
+
+/** O atraso do pedido a partir dos prazos dos itens: quantos atrasaram, quantos ainda contam, quantos sem prazo e o vencimento mais antigo. */
+export function resumoDoAtraso(prazos = []) {
+  const atrasados = prazos.filter((prazo) => prazo.atrasado);
+  return {
+    itens: atrasados.length,
+    pendentes: prazos.filter((prazo) => prazo.faltam !== null || prazo.semPrazo).length,
+    semPrazo: prazos.filter((prazo) => prazo.semPrazo).length,
+    maisAntigo: atrasados.length ? new Date(Math.min(...atrasados.map((prazo) => prazo.fim.getTime()))) : null,
+  };
+}
+
+/**
+ * Os filtros "Pede acao" da lista de pedidos (10/12/2026), na ordem dos botoes. "Sem prazo" so vale no pedido de
+ * fornecedor: no AliExpress e no ML o prazo vem sozinho com o pacote, e o pedido recem-feito sem pacote nao e pendencia
+ * de ninguem (o rastreio parado ja acende o "!").
+ */
+export const ACOES_DO_PEDIDO = ["ATRASADO", "CONFERENCIA", "ALERTA", "SEM_PRAZO"];
+export function acoesDoPedido({ origem, atraso = null, fase = null, alertas = [] }) {
+  const doCanal = origem === "ALIEXPRESS" || origem === "MERCADO_LIVRE";
+  return [
+    atraso?.itens > 0 && "ATRASADO",
+    fase?.tom === "conferencia" && "CONFERENCIA",
+    (alertas ?? []).length > 0 && "ALERTA",
+    atraso?.semPrazo > 0 && !doCanal && "SEM_PRAZO",
+  ].filter(Boolean);
+}
+
+/**
  * Os motivos do "!" de um pedido aberto (ENVIADO ou PARCIAL): passou do prazo sem entregar, problema no ultimo evento de
  * algum pacote, situacao estranha no AliExpress (disputa, reembolso), itens sem produto e "entregue, falta lancar".
  * Pedido fechado nao tem "!". O atraso conta pelo dia em Sao Paulo: vence no dia seguinte ao fim da previsao.
@@ -425,13 +485,27 @@ export function alertasDoPedido({
   canal = "AliExpress",
   // O "!" do rastreio da J&T (23/11/2026), pronto de `alertaDoRastreio` (rastreioJT/regras.js): so problema.
   alertaJT = null,
+  // O atraso POR ITEM (10/12/2026), pronto de `resumoDoAtraso`: com ele o `prazoFim` (o maior prazo) deixa de decidir.
+  atraso = null,
 }) {
   if (status !== "ENVIADO" && status !== "PARCIAL") return [];
   const alertas = alertaJT ? [alertaJT] : [];
   const diaDe = (data) => new Date(data).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   // Chegou pelo rastreio = entregue, mesmo com o pedido ainda "Aguardando a entrega" no AliExpress (PC-0015, 04/11/2026).
   const chegou = Boolean(entregueEm) || ((ultimosEventos ?? []).length > 0 && ultimosEventos.every((evento) => entregueNoRastreio(evento)));
-  if (prazoFim && !chegou && faltaLancar > 0 && diaDe(agora) > diaDe(prazoFim)) {
+  if (atraso) {
+    // Um item so a receber: a frase de sempre. Com varios, quantos atrasaram (a janela dos produtos diz quais).
+    if (atraso.itens > 0 && !chegou) {
+      const data = formatarDataCurta(atraso.maisAntigo);
+      alertas.push(
+        atraso.pendentes === 1
+          ? `Passou da previsão de entrega (${data}) e não foi entregue.`
+          : atraso.itens === 1
+            ? `1 item passou do prazo de entrega (venceu em ${data}).`
+            : `${atraso.itens} itens passaram do prazo de entrega (o mais antigo venceu em ${data}).`,
+      );
+    }
+  } else if (prazoFim && !chegou && faltaLancar > 0 && diaDe(agora) > diaDe(prazoFim)) {
     alertas.push(`Passou da previsão de entrega (${formatarDataCurta(prazoFim)}) e não foi entregue.`);
   }
   for (const evento of ultimosEventos ?? []) {

@@ -18,7 +18,20 @@ import {
   totaisDoPedido,
 } from "@/lib/compras/regras";
 import { conferirPedido } from "@/lib/compras/esquema";
-import { alertasDoPedido, avisosDoPedido, diasAte, entregaPeloRastreio, faseDoPedido, prazoDoPedido, previsaoEmDatas } from "@/lib/compras/aliexpress/regras";
+import {
+  ACOES_DO_PEDIDO,
+  acoesDoPedido,
+  alertasDoPedido,
+  avisosDoPedido,
+  diasAte,
+  entregaPeloRastreio,
+  faseDoPedido,
+  formatarDataCurta,
+  prazoDoPedido,
+  prazosDosItens,
+  previsaoEmDatas,
+  resumoDoAtraso,
+} from "@/lib/compras/aliexpress/regras";
 import { apagarComprovanteDoDisco, apagarNotaFiscalDoDisco, apagarPastaDoPedido, apagarPropostaDoPedido, guardarComprovante, guardarNotaFiscal, moverPropostaParaPedido } from "@/lib/compras/arquivos";
 import { lerXmlDaNfe } from "@/lib/compras/notaFiscalXml";
 import { nomeDoCanal } from "@/lib/compras/aliexpress/casamento";
@@ -508,8 +521,25 @@ function motivosDoPedido(pedido, itens) {
     prazosDosItens: itens.map((item) => item.prazoDias),
     pacotes: ali?.pacotes ?? [],
   });
+  // O prazo de CADA item (pedido do dono em 10/12/2026): no AliExpress e no ML, o pacote do item (pela linha que o liga).
+  const pacotePorId = new Map((ali?.pacotes ?? []).map((pacote) => [pacote.id, pacote]));
+  const pacotesPorItem = {};
+  for (const linha of ali?.linhas ?? []) {
+    const pacote = pacotePorId.get(linha.pacoteId);
+    if (linha.itemId && pacote) (pacotesPorItem[linha.itemId] ??= []).push(pacote);
+  }
+  const prazos = prazosDosItens({
+    status: pedido.status,
+    enviadoEm: pedido.enviadoEm,
+    itens,
+    pacotes: ali?.pacotes ?? [],
+    pacotesPorItem,
+    entregueEm: ali?.entregueEm ?? entregueJT,
+  });
+  const atraso = resumoDoAtraso(prazos);
   const alertas = alertasDoPedido({
     status: pedido.status,
+    atraso,
     prazoFim: prazo?.fim ?? null,
     entregueEm: ali?.entregueEm ?? entregueJT,
     canceladoNoAliExpressEm: ali?.canceladoNoAliExpressEm ?? null,
@@ -532,8 +562,9 @@ function motivosDoPedido(pedido, itens) {
     rastreioLidoEm: ali?.rastreioLidoEm ?? null,
     statusNoAliExpress: ali?.statusTexto ?? null,
     faseJT: jt ? faseDoRastreio({ situacao: jt.situacao, faltaLancar: falta }) : null,
+    itensAtrasados: atraso.itens,
   });
-  return { prazo, alertas, fase };
+  return { prazo, alertas, fase, prazos, atraso };
 }
 
 /** O rastreio da J&T que vale: so o do pedido feito no Rise e do MESMO codigo que esta no pedido (trocado = recomeca). */
@@ -677,13 +708,69 @@ const ORDEM_DOS_PEDIDOS = {
 };
 export const COLUNAS_DOS_PEDIDOS = Object.keys(ORDEM_DOS_PEDIDOS);
 
-export async function listarPedidos({ status, busca, pagina = 1, porPagina = 25, ordenar = null, direcao = "asc" } = {}) {
+/** O que o `motivosDoPedido` precisa do AliExpress/ML na lista (a linha liga o item ao pacote DELE: prazo por item). */
+const ALIEXPRESS_DA_LISTA = {
+  select: {
+    loja: true,
+    statusTexto: true,
+    entregueEm: true,
+    canceladoNoAliExpressEm: true,
+    rastreioLidoEm: true,
+    linhas: { select: { itemId: true, pacoteId: true } },
+    pacotes: { select: { id: true, codigo: true, previsaoInicio: true, previsaoFim: true, ultimoEvento: true, ultimoCodigo: true, ultimoEventoEm: true } },
+  },
+};
+const RASTREIO_JT_DA_LISTA = { select: { codigo: true, situacao: true, situacaoEm: true, entregueEm: true, eventos: true } };
+
+export const ORIGENS_DO_PEDIDO = ["RISE", "ALIEXPRESS", "MERCADO_LIVRE"];
+
+/**
+ * Os numeros dos botoes de filtro da lista. Situacao: um `groupBy` com a busca e a origem. "Pede acao": le so os pedidos
+ * a caminho (sem foto nem preco: so o que o `motivosDoPedido` usa) e conta cada acao pelas mesmas regras da linha.
+ */
+async function contarParaOsFiltros({ doStatus, daOrigem, daBusca, soACaminho }) {
+  const [grupos, abertos] = await Promise.all([
+    prisma.pedidoDeCompra.groupBy({ by: ["status"], where: { AND: [daOrigem, daBusca] }, _count: { _all: true } }),
+    prisma.pedidoDeCompra.findMany({
+      where: { AND: [doStatus, daOrigem, daBusca, soACaminho] },
+      select: {
+        status: true,
+        origem: true,
+        enviadoEm: true,
+        rastreio: true,
+        itens: { select: { id: true, quantidade: true, quantidadeLancada: true, prazoDias: true } },
+        rastreioJT: RASTREIO_JT_DA_LISTA,
+        aliexpress: ALIEXPRESS_DA_LISTA,
+      },
+    }),
+  ]);
+  const acao = Object.fromEntries(ACOES_DO_PEDIDO.map((uma) => [uma, 0]));
+  for (const pedido of abertos) {
+    const { atraso, fase, alertas } = motivosDoPedido(pedido, pedido.itens);
+    for (const uma of acoesDoPedido({ origem: pedido.origem, atraso, fase, alertas })) acao[uma] += 1;
+  }
+  return { status: Object.fromEntries(grupos.map((grupo) => [grupo.status, grupo._count._all])), acao };
+}
+
+/**
+ * A lista de pedidos de compra. Filtros: situacao (`status`), busca, origem e "Pede acao" (`acao`: atrasados, aguardando
+ * conferencia, com alerta, sem prazo; pedido do dono em 10/12/2026). Os de "Pede acao" somam entre si e sao calculados
+ * por pedido (prazo de cada item, rastreio), entao filtram em memoria como a ordenacao; so existem no pedido a caminho,
+ * e e so esse conjunto que vem do banco. Com `contar`, devolve tambem `contagens` (por situacao e por acao) para os
+ * botoes de filtro: a de situacao ignora o filtro de situacao e a de acao ignora o de acao, senao o botao so contaria o
+ * que ja esta marcado.
+ */
+export async function listarPedidos({ status, busca, acao = [], origem = [], contar = false, pagina = 1, porPagina = 25, ordenar = null, direcao = "asc" } = {}) {
   const chave = ORDEM_DOS_PEDIDOS[ordenar] ? ordenar : null;
+  const acoes = [acao ?? []].flat().filter((valor) => ACOES_DO_PEDIDO.includes(valor));
+  const origens = [origem ?? []].flat().filter((valor) => ORIGENS_DO_PEDIDO.includes(valor));
   const texto = String(busca ?? "").trim();
   // O numero do pedido e Int: o numero do AliExpress (16 digitos) estouraria a consulta, e nao e numero de pedido do Rise.
   const numeroBuscado = /^(pc-?)?\d{1,9}$/i.test(texto) ? Number(texto.replace(/\D/g, "")) : null;
-  const where = {
-    ...(status?.length ? { status: { in: status } } : {}),
+  const doStatus = status?.length ? { status: { in: status } } : {};
+  const daOrigem = origens.length ? { origem: { in: origens } } : {};
+  const soACaminho = { status: { in: STATUS_A_CAMINHO } };
+  const daBusca = {
     ...(texto
       ? {
           OR: [
@@ -706,31 +793,27 @@ export async function listarPedidos({ status, busca, pagina = 1, porPagina = 25,
         }
       : {}),
   };
-  const [total, pedidos] = await Promise.all([
+  // "Pede acao" so existe no pedido a caminho: com ele ligado, so esse conjunto (dezenas) vem do banco.
+  const where = { AND: [doStatus, daOrigem, daBusca, ...(acoes.length ? [soACaminho] : [])] };
+  const emMemoria = Boolean(chave) || acoes.length > 0;
+  const [contados, pedidos, contagens] = await Promise.all([
     prisma.pedidoDeCompra.count({ where }),
     prisma.pedidoDeCompra.findMany({
       where,
       orderBy: { numero: "desc" },
-      ...(chave ? {} : { skip: (Math.max(1, pagina) - 1) * porPagina, take: porPagina }),
+      ...(emMemoria ? {} : { skip: (Math.max(1, pagina) - 1) * porPagina, take: porPagina }),
       include: {
         fornecedor: { select: { nome: true } },
-        itens: { orderBy: { ordem: "asc" }, select: { quantidade: true, quantidadeLancada: true, prazoDias: true, precoUnitario: true, ipiPercentual: true, produto: { select: { sku: true, tituloBase: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } } } } },
-        rastreioJT: { select: { codigo: true, situacao: true, situacaoEm: true, entregueEm: true, eventos: true } },
-        aliexpress: {
-          select: {
-            loja: true,
-            statusTexto: true,
-            entregueEm: true,
-            canceladoNoAliExpressEm: true,
-            rastreioLidoEm: true,
-            linhas: { select: { itemId: true } },
-            pacotes: { select: { codigo: true, previsaoInicio: true, previsaoFim: true, ultimoEvento: true, ultimoCodigo: true, ultimoEventoEm: true } },
-          },
-        },
+        itens: { orderBy: { ordem: "asc" }, select: { id: true, quantidade: true, quantidadeLancada: true, prazoDias: true, precoUnitario: true, ipiPercentual: true, produto: { select: { sku: true, tituloBase: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } } } } },
+        rastreioJT: RASTREIO_JT_DA_LISTA,
+        aliexpress: ALIEXPRESS_DA_LISTA,
       },
     }),
+    contar ? contarParaOsFiltros({ doStatus, daOrigem, daBusca, soACaminho }) : null,
   ]);
-  const todas = pedidos.map((pedido) => ({
+  const calculadas = pedidos.map((pedido) => {
+    const { prazo, alertas, fase, prazos, atraso } = motivosDoPedido(pedido, pedido.itens);
+    return {
       id: pedido.id,
       numero: pedido.numero,
       codigo: numeroDoPedido(pedido.numero),
@@ -738,12 +821,18 @@ export async function listarPedidos({ status, busca, pagina = 1, porPagina = 25,
       status: pedido.status,
       itens: pedido.itens.length,
       // Coluna Produtos (pedido do dono em 29/10/2026): nome e codigo do Rise; com varios, a tela abre a lista.
-      // A foto (miniatura com zoom na janela dos produtos, pedido do dono em 07/11/2026).
-      produtos: pedido.itens.map((item) => ({
+      // A foto (miniatura com zoom na janela dos produtos, pedido do dono em 07/11/2026). O prazo e o que falta de
+      // cada item (10/12/2026): a janela dos produtos diz QUAIS itens atrasaram.
+      produtos: pedido.itens.map((item, indice) => ({
         sku: item.produto.sku,
         nome: item.produto.tituloBase,
         quantidade: item.quantidade,
         foto: item.produto.arquivos?.[0] ? urlDe(item.produto.sku, "IMAGEM", item.produto.arquivos[0].arquivo) : null,
+        falta: prazos[indice].falta,
+        prazo: prazos[indice].fim ? formatarDataCurta(prazos[indice].fim) : null,
+        prazoFaltam: prazos[indice].faltam,
+        atrasado: prazos[indice].atrasado,
+        semPrazo: prazos[indice].semPrazo,
       })),
       total: totaisDoPedido({
         itens: pedido.itens.map((item) => ({ ...item, precoUnitario: numero(item.precoUnitario), ipiPercentual: numero(item.ipiPercentual) })),
@@ -757,16 +846,27 @@ export async function listarPedidos({ status, busca, pagina = 1, porPagina = 25,
       atualizadoEm: pedido.atualizadoEm,
       origem: pedido.origem,
       loja: pedido.aliexpress?.loja ?? null,
-      ...(({ prazo, alertas, fase }) => ({
-        prazo: prazo?.texto ?? null,
-        prazoFimMs: prazo?.fim ? new Date(prazo.fim).getTime() : null,
-        // Dias que faltam so no pedido a caminho (ENVIADO/PARCIAL): no fechado o prazo ja nao conta (07/11/2026).
-        prazoFaltam: prazo?.fim && ["ENVIADO", "PARCIAL"].includes(pedido.status) ? diasAte(prazo.fim) : null,
-        alertas,
-        fase,
-      }))(motivosDoPedido(pedido, pedido.itens)),
-    }));
-  if (!chave) return { total, linhas: todas };
+      aCaminho: STATUS_A_CAMINHO.includes(pedido.status),
+      prazo: prazo?.texto ?? null,
+      // A coluna ordena pelo vencimento que pede acao primeiro: o do item atrasado mais antigo, senao o fim do pedido.
+      prazoFimMs: (atraso.maisAntigo ?? prazo?.fim) ? new Date(atraso.maisAntigo ?? prazo.fim).getTime() : null,
+      // Dias que faltam so no pedido a caminho (ENVIADO/PARCIAL): no fechado o prazo ja nao conta (07/11/2026).
+      prazoFaltam: prazo?.fim && STATUS_A_CAMINHO.includes(pedido.status) ? diasAte(prazo.fim) : null,
+      // O atraso por item (10/12/2026): quantos itens passaram do proprio prazo, ha quantos dias e desde quando.
+      atrasoItens: atraso.itens,
+      atrasoDias: atraso.maisAntigo ? -diasAte(atraso.maisAntigo) : null,
+      atrasoDesde: atraso.maisAntigo ? formatarDataCurta(atraso.maisAntigo) : null,
+      acoes: acoesDoPedido({ origem: pedido.origem, atraso, fase, alertas }),
+      alertas,
+      fase,
+    };
+  });
+  const todas = acoes.length ? calculadas.filter((linha) => linha.acoes.some((uma) => acoes.includes(uma))) : calculadas;
+  const total = acoes.length ? todas.length : contados;
+  const extra = contagens ? { contagens } : {};
+  if (!emMemoria) return { total, linhas: todas, ...extra };
+  const inicio = (Math.max(1, pagina) - 1) * porPagina;
+  if (!chave) return { total, linhas: todas.slice(inicio, inicio + porPagina), ...extra };
   // Vazio sempre no fim, nas duas direcoes; empate desfeito pelo numero mais novo primeiro.
   const valor = ORDEM_DOS_PEDIDOS[chave];
   const sinal = direcao === "desc" ? -1 : 1;
@@ -782,8 +882,7 @@ export async function listarPedidos({ status, busca, pagina = 1, porPagina = 25,
     }
     return b.numero - a.numero;
   });
-  const inicio = (Math.max(1, pagina) - 1) * porPagina;
-  return { total, linhas: todas.slice(inicio, inicio + porPagina) };
+  return { total, linhas: todas.slice(inicio, inicio + porPagina), ...extra };
 }
 
 export async function contarPedidosPorStatus() {

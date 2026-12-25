@@ -273,7 +273,9 @@ try {
 
   console.log("\nSegunda leitura: pagou, ganhou rastreio, entregou");
   falso.estado.compras.set(98003, { ...falso.estado.compras.get(98003), status: "paid", paid_amount: 59.22, payments: [{ status: "approved", shipping_cost: 0 }] });
-  falso.estado.envios.set(4401, envio({ id: 4401, status: "shipped", rastreio: "NN436981120BR" }));
+  // Previsao longe no futuro: a lista conta o atraso pelo relogio de verdade, e com a previsao padrao (14/11/2026) este
+  // pack virava "Atrasado" a partir de 15/11/2026 (achado em 10/12/2026).
+  falso.estado.envios.set(4401, envio({ id: 4401, status: "shipped", rastreio: "NN436981120BR", previsao: "2099-01-01T00:00:00.000-03:00" }));
   falso.estado.envios.set(4404, envio({ id: 4404, status: "delivered", rastreio: "AD276050926BR", historico: { date_delivered: "2026-11-11T10:00:00.000-04:00" } }));
   const segunda = await lerComprasDoML({ ml: falso, cliente: bling, agora: AGORA });
   conferir("sem duplicar", [segunda.novas, await prisma.pedidoAliExpress.count({ where: { externoId: { startsWith: "98" } } }), await prisma.linhaAliExpress.count({ where: { pedidoAliExpress: { externoId: { startsWith: "98" } } } })], [0, 3, 4]);

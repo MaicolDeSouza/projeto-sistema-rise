@@ -523,6 +523,44 @@ try {
     const lista = await banco.listarPedidos({ busca: "ZZ Compra Pedido" });
     conferir("lista por fornecedor", [lista.total, lista.linhas[0].status], [2, "CANCELADO"]);
     conferir("lista filtra status", (await banco.listarPedidos({ status: ["FINALIZADO"], busca: "ZZ Compra Pedido" })).total, 1);
+
+    // Atraso POR ITEM e os filtros "Pede acao" (pedido do dono em 10/12/2026, Opcao 1). Enviado ha 20 dias: o item de 5
+    // dias atrasou, o de 60 esta no prazo e o sem prazo nunca atrasa. Antes o pedido so atrasava depois dos 60.
+    const DIA = 24 * 60 * 60 * 1000;
+    const comAtraso = await banco.criarPedido((await criarFornecedor("ZZ Compra Atraso")).id);
+    for (const produto of [p1, p2, p3]) await banco.adicionarItem(comAtraso.pedidoId, produto.id);
+    await prisma.pedidoDeCompra.update({ where: { id: comAtraso.pedidoId }, data: { status: "ENVIADO", enviadoEm: new Date(Date.now() - 20 * DIA) } });
+    const prazoDe = (produto, prazoDias) => prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: comAtraso.pedidoId, produtoId: produto.id }, data: { prazoDias } });
+    await prazoDe(p1, 5);
+    await prazoDe(p2, 60);
+    await prazoDe(p3, null);
+    const noPrazo = await banco.criarPedido((await criarFornecedor("ZZ Compra Atraso Nao")).id);
+    await banco.adicionarItem(noPrazo.pedidoId, p1.id);
+    await prisma.pedidoDeCompra.update({ where: { id: noPrazo.pedidoId }, data: { status: "ENVIADO", enviadoEm: new Date(Date.now() - 20 * DIA) } });
+    await prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: noPrazo.pedidoId }, data: { prazoDias: 60 } });
+
+    const dosDois = await banco.listarPedidos({ busca: "ZZ Compra Atraso", contar: true });
+    const linhaAtrasada = dosDois.linhas.find((linha) => linha.id === comAtraso.pedidoId);
+    conferir(
+      "atraso por item na linha: 1 item, ha 15 dias, selo Atrasado e as acoes",
+      [linhaAtrasada.atrasoItens, linhaAtrasada.atrasoDias, linhaAtrasada.fase?.rotulo, linhaAtrasada.acoes, linhaAtrasada.alertas],
+      [1, 15, "Atrasado", ["ATRASADO", "ALERTA", "SEM_PRAZO"], [`1 item passou do prazo de entrega (venceu em ${linhaAtrasada.atrasoDesde}).`]],
+    );
+    conferir(
+      "cada produto da linha com a falta e o prazo dele",
+      linhaAtrasada.produtos.map((produto) => [produto.sku, produto.atrasado, produto.prazoFaltam, produto.semPrazo, produto.falta > 0]),
+      [["ZZ-COMPRA-P1", true, -15, false, true], ["ZZ-COMPRA-P2", false, 40, false, true], ["ZZ-COMPRA-P3", false, null, true, true]],
+    );
+    conferir("contagens dos botoes de filtro", [dosDois.contagens.status.ENVIADO, dosDois.contagens.acao], [2, { ATRASADO: 1, CONFERENCIA: 0, ALERTA: 1, SEM_PRAZO: 1 }]);
+    const soAtrasados = await banco.listarPedidos({ busca: "ZZ Compra Atraso", acao: ["ATRASADO"], contar: true });
+    conferir("filtro Atrasados traz so o pedido com item atrasado", [soAtrasados.total, soAtrasados.linhas.map((linha) => linha.id)], [1, [comAtraso.pedidoId]]);
+    conferir("a contagem de Pede acao ignora o proprio filtro; a de situacao, o de situacao", [soAtrasados.contagens.acao.SEM_PRAZO, (await banco.listarPedidos({ busca: "ZZ Compra Atraso", status: ["RASCUNHO"], contar: true })).contagens.status.ENVIADO], [1, 2]);
+    conferir("filtros de Pede acao somam; acao desconhecida e ignorada", [(await banco.listarPedidos({ busca: "ZZ Compra Atraso", acao: ["CONFERENCIA", "SEM_PRAZO"] })).total, (await banco.listarPedidos({ busca: "ZZ Compra Atraso", acao: ["X"] })).total], [1, 2]);
+    conferir("Pede acao com pagina e ordem", (await banco.listarPedidos({ busca: "ZZ Compra Atraso", acao: ["ALERTA"], ordenar: "prazo", porPagina: 1, pagina: 1 })).linhas.map((linha) => linha.id), [comAtraso.pedidoId]);
+    conferir("filtro de origem", [(await banco.listarPedidos({ busca: "ZZ Compra Atraso", origem: ["RISE"] })).total, (await banco.listarPedidos({ busca: "ZZ Compra Atraso", origem: ["ALIEXPRESS"] })).total], [2, 0]);
+    // Chegou tudo do item atrasado: o pedido deixa de estar atrasado (o item ja lancado nao conta).
+    await prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: comAtraso.pedidoId, produtoId: p1.id }, data: { quantidadeLancada: 999 } });
+    conferir("item atrasado lancado: o pedido sai dos Atrasados", (await banco.listarPedidos({ busca: "ZZ Compra Atraso", acao: ["ATRASADO"] })).total, 0);
   }
 
   {

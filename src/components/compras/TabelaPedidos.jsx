@@ -19,10 +19,20 @@ import { formatoDeMoeda } from "@/lib/dinheiro";
  * O prazo com os dias que faltam (pedido do dono em 07/11/2026: "10 dias (21/11)"), so no pedido a caminho. Hoje e
  * atrasado em vermelho: e o que pede acao.
  */
-function TextoDoPrazo({ prazo, faltam }) {
+function TextoDoPrazo({ prazo, faltam, atraso }) {
+  // Atraso POR ITEM (pedido do dono em 10/12/2026): o item atrasado mais antigo manda, mesmo com o fim do pedido ainda
+  // longe; com mais de um produto no pedido, diz quantos atrasaram (a janela dos produtos mostra quais).
+  if (atraso.itens > 0) {
+    return (
+      <span className="font-medium text-rose-600">
+        {atraso.dias === 1 ? "1 dia atrasado" : `${atraso.dias} dias atrasado`} ({atraso.desde})
+        {atraso.de > 1 && ` · ${atraso.itens === 1 ? "1 item" : `${atraso.itens} itens`}`}
+      </span>
+    );
+  }
   if (!prazo) return "—";
-  if (faltam === null || faltam === undefined) return prazo;
-  if (faltam < 0) return <span className="font-medium text-rose-600">{-faltam === 1 ? "1 dia atrasado" : `${-faltam} dias atrasado`} ({prazo})</span>;
+  // Passou do prazo mas ja chegou (aguardando conferencia): so a data, sem vermelho; atraso e so o de cima.
+  if (faltam === null || faltam === undefined || faltam < 0) return prazo;
   if (faltam === 0) return <span className="font-medium text-rose-600">Hoje ({prazo})</span>;
   return (
     <span className="text-texto">
@@ -33,6 +43,18 @@ function TextoDoPrazo({ prazo, faltam }) {
 
 const moeda = formatoDeMoeda();
 const FILTROS = ["RASCUNHO", "ENVIADO", "PARCIAL", "FINALIZADO", "CANCELADO"];
+// "Pede ação" e Origem (pedido do dono em 10/12/2026). O `dica` vai no title: o que o botao traz, sem texto fixo na tela.
+const ACOES = [
+  { valor: "ATRASADO", rotulo: "Atrasados", dica: "Pedido com item que passou do prazo e ainda não chegou", urgente: true },
+  { valor: "CONFERENCIA", rotulo: "Aguardando conferência", dica: "Chegou e falta lançar no estoque" },
+  { valor: "ALERTA", rotulo: "Com alerta", dica: "Pedido com o “!” na Situação: atraso, rastreio com problema ou parado, disputa, item sem produto" },
+  { valor: "SEM_PRAZO", rotulo: "Sem prazo", dica: "Pedido de fornecedor a caminho com item sem prazo: esse item nunca aparece como atrasado" },
+];
+const ORIGENS = [
+  { valor: "RISE", rotulo: "Fornecedores", dica: "Pedidos feitos no Rise" },
+  { valor: "ALIEXPRESS", rotulo: "AliExpress" },
+  { valor: "MERCADO_LIVRE", rotulo: "Mercado Livre" },
+];
 
 /** O botao "Novo pedido" do cabecalho da pagina (a janela mora aqui para nao repetir a lista de fornecedores). */
 export function BotaoNovoPedido({ fornecedores }) {
@@ -53,9 +75,11 @@ export function BotaoNovoPedido({ fornecedores }) {
 
 /**
  * A lista de pedidos de compra. Linha-guia: o operador ve primeiro a situacao e o fornecedor de cada pedido; a acao
- * principal e abrir um. Os chips no topo filtram pela situacao (parametro repetido `?status=`; nenhum = todos).
+ * principal e abrir um. Os botoes de filtro no topo sao parametros repetidos na URL (nenhum = todos): a situacao
+ * (`?status=`) e, na segunda linha, o que pede acao (`?acao=`, que somam entre si) e a origem (`?origem=`). Cada grupo
+ * vale junto com os outros. O numero em cada botao vem de `contagens` (so aparece quando ha algum).
  */
-export default function TabelaPedidos({ linhas, status, veCusto, podeExcluir = false }) {
+export default function TabelaPedidos({ linhas, status, acao = [], origem = [], contagens = null, veCusto, podeExcluir = false }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -72,17 +96,22 @@ export default function TabelaPedidos({ linhas, status, veCusto, podeExcluir = f
       router.refresh();
     });
 
-  function alternar(filtro) {
+  // Liga ou desliga um botao de filtro do grupo (`status`, `acao` ou `origem`); sem grupo ("Todos"), limpa os tres.
+  function alternar(grupo, filtro) {
     const params = new URLSearchParams(searchParams);
-    const atuais = new Set(params.getAll("status"));
-    if (filtro === null) atuais.clear();
-    else if (atuais.has(filtro)) atuais.delete(filtro);
-    else atuais.add(filtro);
-    params.delete("status");
+    if (!grupo) {
+      for (const nome of ["status", "acao", "origem"]) params.delete(nome);
+    } else {
+      const atuais = new Set(params.getAll(grupo));
+      if (atuais.has(filtro)) atuais.delete(filtro);
+      else atuais.add(filtro);
+      params.delete(grupo);
+      for (const valor of atuais) params.append(grupo, valor);
+    }
     params.delete("pagina");
-    for (const valor of atuais) params.append("status", valor);
     router.push(`${pathname}?${params}`);
   }
+  const semFiltro = status.length === 0 && acao.length === 0 && origem.length === 0;
 
   const ordenar = searchParams.get("ordenar");
   const direcao = searchParams.get("direcao") === "desc" ? "desc" : "asc";
@@ -97,24 +126,50 @@ export default function TabelaPedidos({ linhas, status, veCusto, podeExcluir = f
   const chip = (ativo) =>
     `rounded-full border px-3 py-1 text-xs font-medium transition-colors ${ativo ? "border-acento bg-acento/10 text-acento" : "border-borda text-suave hover:text-texto"}`;
 
+  // O numero do botao: so quando ha algum (regra 4: sem dado, some). No "Atrasados" vai em vermelho: e o que pede acao.
+  const quantos = (numero, urgente = false) =>
+    numero > 0 ? <span className={`ml-1.5 tabular-nums ${urgente ? "font-semibold text-rose-600" : "opacity-70"}`}>{numero}</span> : null;
+  const botoes = (grupo, opcoes, ligados, contagem) =>
+    opcoes.map((opcao) => (
+      <button
+        key={opcao.valor}
+        type="button"
+        onClick={() => alternar(grupo, opcao.valor)}
+        className={chip(ligados.includes(opcao.valor))}
+        aria-pressed={ligados.includes(opcao.valor)}
+        title={opcao.dica}
+      >
+        {opcao.rotulo}
+        {quantos(contagem?.[opcao.valor], opcao.urgente)}
+      </button>
+    ));
+
   return (
     <>
-      <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Filtrar pela situação">
-        <button type="button" onClick={() => alternar(null)} className={chip(status.length === 0)} aria-pressed={status.length === 0}>
-          Todos
-        </button>
-        {FILTROS.map((filtro) => (
-          <button key={filtro} type="button" onClick={() => alternar(filtro)} className={chip(status.includes(filtro))} aria-pressed={status.includes(filtro)}>
-            {TEXTO_DO_STATUS[filtro]}
+      <div className="mb-3 space-y-1.5">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar pela situação">
+          <button type="button" onClick={() => alternar(null)} className={chip(semFiltro)} aria-pressed={semFiltro}>
+            Todos
           </button>
-        ))}
+          {botoes("status", FILTROS.map((filtro) => ({ valor: filtro, rotulo: TEXTO_DO_STATUS[filtro] })), status, contagens?.status)}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar pelo que pede ação">
+            <span className="text-xs text-suave">Pede ação</span>
+            {botoes("acao", ACOES, acao, contagens?.acao)}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filtrar pela origem">
+            <span className="text-xs text-suave">Origem</span>
+            {botoes("origem", ORIGENS, origem)}
+          </div>
+        </div>
       </div>
 
       {linhas.length === 0 ? (
         <div className="flex flex-col items-center gap-2 rounded-lg border border-borda bg-superficie px-6 py-12 text-center">
           <ClipboardList size={30} className="text-suave" />
-          <p className="font-medium">Nenhum pedido aqui.</p>
-          <p className="text-sm text-suave">Os rascunhos nascem sozinhos pela lista do estoque mínimo, ou pelo botão Novo pedido.</p>
+          <p className="font-medium">{semFiltro ? "Nenhum pedido aqui." : "Nenhum pedido com esses filtros."}</p>
+          {semFiltro && <p className="text-sm text-suave">Os rascunhos nascem sozinhos pela lista do estoque mínimo, ou pelo botão Novo pedido.</p>}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-borda bg-superficie">
@@ -160,7 +215,7 @@ export default function TabelaPedidos({ linhas, status, veCusto, podeExcluir = f
                   </td>
                   {veCusto && <td className="px-3 py-2.5 text-right tabular-nums">{moeda.format(linha.total)}</td>}
                   <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-suave">
-                    <TextoDoPrazo prazo={linha.prazo} faltam={linha.prazoFaltam} />
+                    <TextoDoPrazo prazo={linha.prazo} faltam={linha.prazoFaltam} atraso={{ itens: linha.atrasoItens, dias: linha.atrasoDias, desde: linha.atrasoDesde, de: linha.itens }} />
                   </td>
                   <td className="px-3 py-2.5">
                     <span className="flex items-center gap-1.5">
@@ -213,7 +268,7 @@ export default function TabelaPedidos({ linhas, status, veCusto, podeExcluir = f
       )}
       {erroAoExcluir && <p className="mt-3 text-sm text-rose-600" role="alert">{erroAoExcluir}</p>}
       {produtosAbertos && (
-        <JanelaProdutosDoPedido codigo={produtosAbertos.codigo} produtos={produtosAbertos.produtos} aoFechar={() => setProdutosAbertos(null)} />
+        <JanelaProdutosDoPedido codigo={produtosAbertos.codigo} produtos={produtosAbertos.produtos} aCaminho={produtosAbertos.aCaminho} aoFechar={() => setProdutosAbertos(null)} />
       )}
       {excluindo && (
         <Pergunta

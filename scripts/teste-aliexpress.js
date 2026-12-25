@@ -211,6 +211,81 @@ const regras = await import("../src/lib/compras/aliexpress/regras.js");
     alertasDoPedido({ ...base, prazoFim: new Date("2026-11-19T05:40:00Z"), ultimosEventos: [{ codigo: null, descricao: "Pacote entregue.", em: new Date("2026-11-18T12:00:00Z") }] }),
     [],
   );
+  // Atraso POR ITEM (pedido do dono em 10/12/2026, Opcao 1): cada item vence no envio + o prazo DELE; no AliExpress e no
+  // ML, na previsao do pacote do item. O pedido atrasa quando qualquer item que falta lancar passa do proprio prazo, e
+  // nao so depois do maior prazo.
+  const { prazosDosItens, resumoDoAtraso, acoesDoPedido } = regras;
+  const enviado = new Date("2026-11-01T12:00:00Z");
+  const retrato = (prazos) => prazos.map((prazo) => [prazo.falta, prazo.fim?.toISOString().slice(0, 10) ?? null, prazo.faltam, prazo.atrasado, prazo.semPrazo]);
+  const itensDoRise = [
+    { id: "a", quantidade: 10, quantidadeLancada: 0, prazoDias: 7 },
+    { id: "b", quantidade: 10, quantidadeLancada: 10, prazoDias: 7 },
+    { id: "c", quantidade: 10, quantidadeLancada: 4, prazoDias: 30 },
+    { id: "d", quantidade: 5, quantidadeLancada: 0, prazoDias: null },
+  ];
+  const doRise = prazosDosItens({ status: "PARCIAL", enviadoEm: enviado, itens: itensDoRise, agora: hoje });
+  conferir("prazo por item: atrasado, ja lancado, no prazo e sem prazo", retrato(doRise), [
+    [10, "2026-11-08", -12, true, false],
+    [0, "2026-11-08", null, false, false],
+    [6, "2026-12-01", 11, false, false],
+    [5, null, null, false, true],
+  ]);
+  const resumo = resumoDoAtraso(doRise);
+  conferir("resumo do atraso", [resumo.itens, resumo.pendentes, resumo.semPrazo, resumo.maisAntigo?.toISOString().slice(0, 10)], [1, 3, 1, "2026-11-08"]);
+  conferir(
+    "prazo por item: pedido fechado, rascunho e entregue nao atrasam",
+    [
+      resumoDoAtraso(prazosDosItens({ status: "FINALIZADO", enviadoEm: enviado, itens: itensDoRise, agora: hoje })),
+      resumoDoAtraso(prazosDosItens({ status: "RASCUNHO", itens: itensDoRise, agora: hoje })),
+      resumoDoAtraso(prazosDosItens({ status: "ENVIADO", enviadoEm: enviado, itens: itensDoRise, entregueEm: hoje, agora: hoje })),
+    ].map((r) => [r.itens, r.semPrazo]),
+    [[0, 0], [0, 0], [0, 0]],
+  );
+  // AliExpress: o item segue o pacote DELE; item sem pacote ligado cai na previsao do pedido; pacote entregue nao atrasa.
+  const pacote = (id, fim, ultimoEvento = "Saiu do país/região de partida.") => ({ id, codigo: id, previsaoFim: fim ? new Date(fim) : null, ultimoCodigo: null, ultimoEvento });
+  const [p1, p2, p3] = [pacote("p1", "2026-11-19T05:40:00Z"), pacote("p2", "2026-11-25T05:40:00Z"), pacote("p3", "2026-11-10T05:40:00Z", "Pacote entregue.")];
+  const itensDoAli = ["x", "y", "z", "w"].map((id) => ({ id, quantidade: 2, quantidadeLancada: 0, prazoDias: null }));
+  const doAli = prazosDosItens({ status: "ENVIADO", enviadoEm: enviado, itens: itensDoAli, pacotes: [p1, p2, p3], pacotesPorItem: { x: [p1], y: [p2], w: [p3] }, agora: hoje });
+  conferir("prazo por item: AliExpress pelo pacote do item", retrato(doAli), [
+    [2, "2026-11-19", -1, true, false],
+    [2, "2026-11-25", 5, false, false],
+    [2, "2026-11-25", 5, false, false],
+    [2, "2026-11-10", null, false, false],
+  ]);
+  conferir("prazo por item: AliExpress sem pacote fica sem prazo", resumoDoAtraso(prazosDosItens({ status: "ENVIADO", enviadoEm: enviado, itens: itensDoAli, agora: hoje })).semPrazo, 4);
+  conferir(
+    "alerta do atraso por item: um item, varios itens, entregue",
+    [
+      alertasDoPedido({ ...base, atraso: { itens: 1, pendentes: 1, maisAntigo: new Date("2026-11-19T05:40:00Z") } }),
+      alertasDoPedido({ ...base, atraso: resumo }),
+      alertasDoPedido({ ...base, atraso: { itens: 3, pendentes: 5, maisAntigo: new Date("2026-11-08T12:00:00Z") } }),
+      alertasDoPedido({ ...base, atraso: { itens: 0, pendentes: 2, maisAntigo: null }, prazoFim: new Date("2026-11-01T12:00:00Z") }),
+    ],
+    [
+      ["Passou da previsão de entrega (19/11) e não foi entregue."],
+      ["1 item passou do prazo de entrega (venceu em 08/11)."],
+      ["3 itens passaram do prazo de entrega (o mais antigo venceu em 08/11)."],
+      [],
+    ],
+  );
+  const doFornecedor = { origem: "RISE", status: "PARCIAL", faltaLancar: 21, agora: hoje };
+  conferir(
+    "fase pelo atraso por item: atrasa antes do maior prazo, e sem item atrasado nao atrasa",
+    [
+      faseDoPedido({ ...doFornecedor, prazoFim: new Date("2026-12-01T12:00:00Z"), itensAtrasados: 1 })?.rotulo,
+      faseDoPedido({ ...doFornecedor, prazoFim: new Date("2026-11-01T12:00:00Z"), itensAtrasados: 0 })?.rotulo,
+    ],
+    ["Atrasado", "Recebido em parte"],
+  );
+  conferir(
+    "o que pede acao: atrasado, conferencia, alerta e sem prazo (so pedido de fornecedor)",
+    [
+      acoesDoPedido({ origem: "RISE", atraso: resumo, fase: { tom: "problema" }, alertas: ["x"] }),
+      acoesDoPedido({ origem: "ALIEXPRESS", atraso: { itens: 0, semPrazo: 4 }, fase: { tom: "conferencia" }, alertas: [] }),
+      acoesDoPedido({ origem: "RISE", atraso: { itens: 0, semPrazo: 0 }, fase: null, alertas: [] }),
+    ],
+    [["ATRASADO", "ALERTA", "SEM_PRAZO"], ["CONFERENCIA"], []],
+  );
   // Fases da Situacao (lista aprovada pelo dono em 04/11/2026, Opcao 1). Codigos e textos medidos na conta do dono no
   // mesmo dia: a ordem real e armazem/coleta na China, voo, alfandega no Brasil, transportadora nacional, entrega.
   const { faseDoEvento } = regras;
@@ -827,7 +902,9 @@ try {
     );
     await prisma.pacoteAliExpress.updateMany({ where: { pedidoAliExpressId: pa.id }, data: { ultimoEvento: "Chegou ao armazém de consolidação", ultimoCodigo: "AE_CW_SIGN_IN_SUCCESS" } });
     // Coluna Produtos da lista (pedido do dono em 29/10/2026): nome e codigo do Rise de cada item.
-    conferir("lista traz os produtos do pedido com a quantidade", busca.linhas[0]?.produtos, [{ sku: "ZZ-ALI-T1", nome: "PRODUTO ZZ-ALI-T1", quantidade: 4, foto: null }]);
+    conferir("lista traz os produtos do pedido com a quantidade", busca.linhas[0]?.produtos.map(({ sku, nome, quantidade, foto }) => ({ sku, nome, quantidade, foto })), [{ sku: "ZZ-ALI-T1", nome: "PRODUTO ZZ-ALI-T1", quantidade: 4, foto: null }]);
+    // O prazo do item pelo pacote DELE (10/12/2026): a previsao do pacote ja passou e nada foi lancado.
+    conferir("lista: o produto com a falta e o atraso pelo pacote dele", [busca.linhas[0]?.produtos[0].falta, busca.linhas[0]?.produtos[0].prazo, busca.linhas[0]?.produtos[0].atrasado], [4, "19/11", true]);
     // Busca pelo produto (pedido do dono em 29/10/2026): codigo ou nome do Rise nos itens, e o titulo do item sem produto.
     const achados = async (texto) => (await listarPedidos({ busca: texto })).linhas.map((linha) => linha.codigo).filter((codigo) => [lido.codigo, lidoOutro.codigo].includes(codigo)).sort();
     conferir(

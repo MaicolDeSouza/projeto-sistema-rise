@@ -6883,6 +6883,36 @@ para **qualquer fornecedor, com lista em R$ ou US$**. O que existe:
   página aberta num navegador de verdade fora do claude.ai (só o DOM falso) e a ferramenta chamada pelo ChatGPT (a lista de
   ferramentas do conector é lida ao conectar: uma conversa já aberta não vê a nova).
 
+## Pedidos de compra: atraso por item e filtros "Pede ação" e Origem (10/12/2026, SEM deploy, sem migration)
+
+Pedido do dono ("tem como fazer filtro também por itens em atraso?"), Opção 1: **o atraso conta por ITEM**. Até ali o prazo do
+pedido de fornecedor era envio + o MAIOR prazo dos itens, e o pedido em entrega parcial escondia o item vencido (PC-0024 da
+Fortek, 62 itens).
+
+- **Regra pura** em `compras/aliexpress/regras.js`: `prazosDosItens` (por item: `falta`, `fim`, `faltam`, `atrasado`,
+  `semPrazo`), `resumoDoAtraso` (`itens`, `pendentes`, `semPrazo`, `maisAntigo`) e `acoesDoPedido`. Pedido de fornecedor: envio +
+  `prazoDias` DO item. AliExpress e ML: a previsão do pacote DO item (`LinhaAliExpress.itemId/pacoteId`; item sem pacote ligado
+  cai nos pacotes do pedido). **Só conta** pedido Enviado ou Entrega parcial, item com falta e que ainda não chegou: o entregue
+  aguardando conferência não é atraso.
+- `motivosDoPedido` (`compras/banco.js`) passa o atraso a `alertasDoPedido` (`atraso`) e a `faseDoPedido` (`itensAtrasados`):
+  o selo "Atrasado" e o "!" valem com QUALQUER item pendente vencido ("3 itens passaram do prazo de entrega (o mais antigo
+  venceu em 08/11)."). Sem esses parâmetros as duas funções seguem a regra antiga.
+- **Lista:** a coluna Prazo de entrega mostra o item atrasado mais antigo ("15 dias atrasado (25/11) · 2 itens") e só fica
+  vermelha com item atrasado (ou "Hoje"); ordenar pela coluna usa esse vencimento. A janela dos produtos do pedido a caminho
+  ganhou **Falta** e **Prazo** por item (atrasado em vermelho, "Sem prazo", "A conferir" para o que chegou e falta lançar).
+- **Segunda linha de botões de filtro** (`TabelaPedidos.jsx`), com a contagem em cada um: "Pede ação" (`?acao=` ATRASADO,
+  CONFERENCIA, ALERTA, SEM_PRAZO; **somam entre si**) e "Origem" (`?origem=` RISE, ALIEXPRESS, MERCADO_LIVRE). Os grupos valem
+  juntos com a situação; "Todos" limpa os três. `listarPedidos` ganhou `acao`, `origem` e `contar`: a ação é filtrada **em
+  memória** depois de calcular o prazo (como a ordenação por coluna), só nos pedidos a caminho. A contagem da situação ignora
+  o filtro de situação e a de "Pede ação" ignora o de ação (`contarParaOsFiltros`).
+- **Decisões minhas, a rever com o dono:** "Sem prazo" só vale para pedido de fornecedor (o do AliExpress/ML recém-criado, sem
+  pacote, poluiria o filtro); "Origem" não tem contagem. **Fora do escopo:** marcar item por item dentro da tela do pedido, a
+  lista de pedidos do MCP e filtros de pagamento, nota fiscal e comprovante.
+- **Armadilha do teste:** a lista conta o atraso pelo relógio de verdade; fixture com previsão em data fixa vira "Atrasado"
+  quando a data passa (o `teste:compras-ml` falhou por isso; a previsão do pack foi para 2099).
+- Asserções no `teste:aliexpress` (regras puras e a lista) e no `teste:compras` (banco, filtros e contagens). Conferido no PC
+  em 1366 px com 3 pedidos de teste criados e apagados; **não visto com os pedidos reais** (o banco do PC só tem 1 rascunho).
+
 ## Compras do Mercado Livre, busca pelo rastreio e nota fiscal (11/11/2026)
 
 Pedido do dono: "criar uma extensão igual foi feita para o AliExpress mas agora para puxar minhas compras feitas no Mercado

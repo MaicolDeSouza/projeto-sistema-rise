@@ -35,7 +35,28 @@ export function CelulaDoProduto({ produtos, coluna, aoAbrir }) {
   );
 }
 
-export function JanelaProdutosDoPedido({ codigo, produtos, aoFechar }) {
+/**
+ * O prazo de UM item na janela (pedido do dono em 10/12/2026: atraso por item). Ja lancado: nada. Atrasado em vermelho,
+ * com os dias; no prazo, os dias que faltam; sem prazo dito; e o que chegou e falta lancar, "A conferir".
+ */
+function PrazoDoItem({ produto }) {
+  if (!(produto.falta > 0)) return <span className="text-suave">—</span>;
+  if (produto.atrasado) {
+    const dias = -produto.prazoFaltam;
+    return <span className="font-medium text-rose-600">{dias === 1 ? "1 dia atrasado" : `${dias} dias atrasado`} ({produto.prazo})</span>;
+  }
+  if (produto.semPrazo) return <span className="text-suave">Sem prazo</span>;
+  if (produto.prazoFaltam === null || produto.prazoFaltam === undefined) return <span className="text-violet-700">A conferir</span>;
+  if (produto.prazoFaltam === 0) return <span className="font-medium text-rose-600">Hoje ({produto.prazo})</span>;
+  return (
+    <span>
+      {produto.prazoFaltam === 1 ? "1 dia" : `${produto.prazoFaltam} dias`} <span className="text-suave">({produto.prazo})</span>
+    </span>
+  );
+}
+
+/** `aCaminho` (pedido enviado ou em entrega parcial) acrescenta as colunas Falta e Prazo: no fechado elas nao dizem nada. */
+export function JanelaProdutosDoPedido({ codigo, produtos, aCaminho = false, aoFechar }) {
   useEffect(() => {
     const fechar = (evento) => evento.key === "Escape" && aoFechar();
     window.addEventListener("keydown", fechar);
@@ -43,9 +64,10 @@ export function JanelaProdutosDoPedido({ codigo, produtos, aoFechar }) {
   }, [aoFechar]);
 
   const total = produtos.reduce((soma, produto) => soma + (Number(produto.quantidade) || 0), 0);
+  const falta = produtos.reduce((soma, produto) => soma + (Number(produto.falta) || 0), 0);
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/50 p-4" onClick={(evento) => evento.stopPropagation()} {...propsDoFundo(aoFechar)}>
-      <div role="dialog" aria-modal="true" aria-labelledby="produtos-do-pedido" className="w-full max-w-2xl rounded-lg bg-superficie shadow-xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="produtos-do-pedido" className={`w-full ${aCaminho ? "max-w-4xl" : "max-w-2xl"} rounded-lg bg-superficie shadow-xl`}>
         <div className="flex items-center justify-between border-b border-borda px-4 py-3">
           <h2 id="produtos-do-pedido" className="font-semibold">
             Produtos de {codigo}
@@ -62,6 +84,8 @@ export function JanelaProdutosDoPedido({ codigo, produtos, aoFechar }) {
                 <th className="w-28 px-4 py-2 font-medium">Código</th>
                 <th className="px-4 py-2 font-medium">Nome</th>
                 <th className="w-28 px-4 py-2 text-right font-medium">Quantidade</th>
+                {aCaminho && <th className="w-20 px-4 py-2 text-right font-medium">Falta</th>}
+                {aCaminho && <th className="w-52 px-4 py-2 font-medium">Prazo</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-borda">
@@ -74,6 +98,12 @@ export function JanelaProdutosDoPedido({ codigo, produtos, aoFechar }) {
                   <td className="px-4 py-2.5 font-mono text-xs">{produto.sku}</td>
                   <td className="px-4 py-2.5">{produto.nome}</td>
                   <td className="px-4 py-2.5 text-right tabular-nums">{produto.quantidade}</td>
+                  {aCaminho && <td className="px-4 py-2.5 text-right tabular-nums">{produto.falta > 0 ? produto.falta : <span className="text-suave">—</span>}</td>}
+                  {aCaminho && (
+                    <td className="whitespace-nowrap px-4 py-2.5 tabular-nums">
+                      <PrazoDoItem produto={produto} />
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -84,6 +114,8 @@ export function JanelaProdutosDoPedido({ codigo, produtos, aoFechar }) {
                     {produtos.length} produtos
                   </td>
                   <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{total}</td>
+                  {aCaminho && <td className="px-4 py-2.5 text-right font-semibold tabular-nums">{falta}</td>}
+                  {aCaminho && <td />}
                 </tr>
               </tfoot>
             )}
