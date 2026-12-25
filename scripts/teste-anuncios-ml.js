@@ -3740,19 +3740,19 @@ try {
     conferir("kit no ML: o anúncio simples do produto fica à parte", [simplesDaBarra.anuncioId !== kitML.anuncioId, (await prisma.anuncio.findUnique({ where: { id: simplesDaBarra.anuncioId } })).dados.composicao ?? null], [true, null]);
     // O kit repete o lucro de vender as 10 na loja (10 x R$ 1,50 com custo R$ 5: R$ 9,10, dez vezes o de uma, R$ 0,91):
     // (5 + 6,85 + 9,10) / 0,81 = 25,87, vai a 25,90. O de 1 unidade (27/11/2026): o lucro da loja (R$ 0,91) e menor que o minimo
-    // de R$ 5, entao o alvo e R$ 5: (0,50 + 6,85 + 5) / 0,81 = 15,25, que fica abaixo do preco minimo de R$ 19 e sobe para 19.
+    // de R$ 5, entao o alvo e R$ 5: (0,50 + 6,85 + 5) / 0,81 = 15,25, que fica abaixo do preco minimo de R$ 19,10 e sobe para 19,10.
     conferir("kit no ML: o preço pelo lucro das 10 unidades na loja",
-      [kitML.preco.valor, kitML.preco.lucroNaLoja, simplesDaBarra.preco.valor, simplesDaBarra.preco.lucroNaLoja, kitML.preco.valor === anKitML.dados.preco], [25.9, 9.1, 19, 0.91, true]);
-    conferir("proposta: os avisos do lucro minimo de R$ 5 e do preco minimo de R$ 19", [
+      [kitML.preco.valor, kitML.preco.lucroNaLoja, simplesDaBarra.preco.valor, simplesDaBarra.preco.lucroNaLoja, kitML.preco.valor === anKitML.dados.preco], [25.9, 9.1, 19.1, 0.91, true]);
+    conferir("proposta: os avisos do lucro minimo de R$ 5 e do preco minimo de R$ 19,10", [
       simplesDaBarra.avisos.some((aviso) => /menor que o mínimo de R\$5,00 do Mercado Livre/.test(aviso)),
-      simplesDaBarra.avisos.some((aviso) => /abaixo do mínimo de R\$19,00 do Mercado Livre: sobe para R\$19,00/.test(aviso)),
+      simplesDaBarra.avisos.some((aviso) => /abaixo do mínimo de R\$19,10 do Mercado Livre: sobe para R\$19,10/.test(aviso)),
       simplesDaBarra.preco.lucro > 5,
       kitML.avisos.some((aviso) => /mínimo/.test(aviso)),
     ], [true, true, true, false]);
     {
       const { comPrecoMinimo, PRECO_MINIMO_ML } = await import("../src/lib/canaisDeVenda/ml/faixas.js");
-      conferir("comPrecoMinimo: abaixo de R$ 19 sobe; R$ 19 ou mais fica; sem preco nao mexe", [comPrecoMinimo(18.9), comPrecoMinimo(19), comPrecoMinimo(25.5), comPrecoMinimo(null).subiu, PRECO_MINIMO_ML], [
-        { preco: 19, subiu: true }, { preco: 19, subiu: false }, { preco: 25.5, subiu: false }, false, 19,
+      conferir("comPrecoMinimo: abaixo de R$ 19,10 sobe; R$ 19,10 ou mais fica; sem preco nao mexe", [comPrecoMinimo(19), comPrecoMinimo(19.1), comPrecoMinimo(25.5), comPrecoMinimo(null).subiu, PRECO_MINIMO_ML], [
+        { preco: 19.1, subiu: true }, { preco: 19.1, subiu: false }, { preco: 25.5, subiu: false }, false, 19.1,
       ]);
     }
     conferir("kit no ML: peso das 10 unidades no envio", anKitML.dados.envio.pesoKg, 0.01);
