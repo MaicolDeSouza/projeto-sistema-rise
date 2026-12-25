@@ -89,7 +89,8 @@ export default function TourGuiado({ passos, rotulo = "Passo a passo desta tela"
   useLayoutEffect(() => {
     if (!passo || !balao.current) return;
     const b = balao.current.getBoundingClientRect();
-    const largura = window.innerWidth;
+    // Pelo body: o `scrollbar-gutter` reserva a faixa da barra, que o `innerWidth` (e as vezes o `clientWidth` do html) conta.
+    const largura = document.body.clientWidth;
     const altura = window.innerHeight;
     if (!caixa) {
       setPosicao({ top: Math.max(12, (altura - b.height) / 2), left: Math.max(12, (largura - b.width) / 2) });

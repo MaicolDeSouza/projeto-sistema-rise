@@ -9,6 +9,7 @@ import { emDinheiro } from "@/lib/dinheiro";
 import { situacaoDaConta } from "@/lib/financeiro/regras";
 import { dataBR } from "@/lib/propostas/regras";
 
+import AvisoDaConta from "./AvisoDaConta";
 import SituacaoDaConta from "./SituacaoDaConta";
 import { podeSerRecebida } from "./formato";
 
@@ -64,21 +65,6 @@ function MarcarTodas({ todas, marcadas, aoMarcar }) {
       onChange={() => aoMarcar(marcadas.length === todas.length ? [] : todas)}
       className={CAIXA}
     />
-  );
-}
-
-/** O "!" da conta. Vermelho so quando ha dinheiro do cliente para devolver. */
-function Aviso({ aviso }) {
-  const grave = aviso.tipo === "vendaCancelada";
-  return (
-    <span
-      role="img"
-      title={aviso.texto}
-      aria-label={`Aviso: ${aviso.texto}`}
-      className={`flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full text-[10px] leading-none font-bold ${grave ? "bg-red-600 text-white" : "bg-amber-400 text-amber-950"}`}
-    >
-      !
-    </span>
   );
 }
 
@@ -201,7 +187,7 @@ export default function TabelaDeContas({ contas, hoje, ordenar, direcao, acesso,
                         <Paperclip size={14} aria-hidden="true" />
                       </span>
                     )}
-                    {conta.aviso && <Aviso aviso={conta.aviso} />}
+                    {conta.aviso && <AvisoDaConta aviso={conta.aviso} />}
                   </span>
                 </td>
                 {recebe && (

@@ -467,12 +467,27 @@ try {
       "a venda traz as contas na ordem da parcela",
       lida.contas,
       criadas.map((c, i) => ({
-        id: c.id, codigo: `CR-${String(c.numero).padStart(4, "0")}`, grupo: "A_PRAZO", parcela: i + 1, parcelas: 3, valor: 100, valorBaixado: i === 1 ? 40 : 0, falta: i === 1 ? 60 : 100, vencimento: `2027-0${i + 1}-07`, status: i === 1 ? "PARCIAL" : "ABERTA",
+        id: c.id, codigo: `CR-${String(c.numero).padStart(4, "0")}`, grupo: "A_PRAZO", parcela: i + 1, parcelas: 3, valor: 100, valorBaixado: i === 1 ? 40 : 0, falta: i === 1 ? 60 : 100, vencimento: `2027-0${i + 1}-07`, status: i === 1 ? "PARCIAL" : "ABERTA", aviso: null,
       })),
     );
     conferir("a linha do Prisma nao vai junto (Decimal nao chega ao navegador)", "contasFinanceiras" in lida, false);
     const sem = (dado) => projetarPedido(lida, (id) => id !== dado);
     conferir("sem dado.financeiro as contas nao saem do servidor", ["contas" in sem("dado.financeiro"), sem("dado.custo").contas.length], [false, 3]);
+
+    // Quando o quadro das contas repete a tabela de parcelas do Bling, a tabela sai.
+    const parcelas = parcelasBling(100, 100, 100);
+    const iguais = (pagamento, contas = lida.contas) => R.contasRepetemAsParcelas(pagamento, contas);
+    const comConta = (i, mais) => lida.contas.map((c, indice) => (indice === i ? { ...c, ...mais } : c));
+    conferir("contas iguais as parcelas", iguais(parcelas), true);
+    conferir("conta com valor ou vencimento editado", [iguais(parcelas, comConta(0, { valor: 90 })), iguais(parcelas, comConta(2, { vencimento: "2027-03-08" }))], [false, false]);
+    conferir("parcela sem data", iguais(parcelas.map((p, i) => (i === 1 ? { ...p, vencimento: null } : p))), false);
+    conferir("conta cancelada, a menos ou a mais", [iguais(parcelas, comConta(1, { status: "CANCELADA" })), iguais(parcelas, lida.contas.slice(1)), iguais(parcelas.slice(0, 2)), iguais(parcelas, [])], [false, false, false, false]);
+    conferir("formas diferentes so a tabela mostra", iguais(parcelas.map((p, i) => (i === 0 ? { ...p, forma: "Pix" } : p))), false);
+
+    // Venda cancelada depois de receber uma parte: a loja deve ao cliente, e nao o contrario.
+    await mudarVenda(v.id, { status: "CANCELADO" });
+    await sincronizar(v.id);
+    conferir("venda cancelada com valor recebido leva o aviso", (await lerPedidoDeVenda(v.id)).contas.map((c) => [c.parcela, c.status, c.falta, c.aviso?.tipo, c.aviso?.texto]), [[2, "PARCIAL", 60, "vendaCancelada", "Venda cancelada com valor recebido: devolver ao cliente"]]);
 
     // A cancelada pela releitura fica no banco, mas a venda mostra a que vale; a cancelada pelo dono continua a vista.
     await prisma.contaFinanceira.updateMany({ where: { id: criadas[0].id }, data: { status: "CANCELADA" } });

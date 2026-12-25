@@ -6,7 +6,7 @@
 export const PASSOS_DAS_CONTAS = [
   {
     titulo: "Contas a receber",
-    texto: "Aqui fica todo o dinheiro que a loja ainda vai receber. Cada venda vira conta sozinha, uma por parcela. Use Avançar ou a seta do teclado.",
+    texto: "Aqui fica todo o dinheiro que a loja ainda vai receber. Cada venda vira conta sozinha. Na venda a prazo, uma por parcela. Use Avançar ou a seta do teclado.",
   },
   {
     alvo: "topo",
@@ -22,7 +22,7 @@ export const PASSOS_DAS_CONTAS = [
     alvo: "conta",
     pularSemAlvo: true,
     titulo: "Abrir a conta",
-    texto: "Clique na linha para abrir a conta. Lá você muda o vencimento, guarda o boleto e o comprovante e anota o que combinou com o cliente.",
+    texto: "Clique na linha para abrir a conta. Lá ficam o vencimento, os pagamentos que já entraram, o boleto, o comprovante e o que foi combinado com o cliente.",
   },
   {
     alvo: "receber",

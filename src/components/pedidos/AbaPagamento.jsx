@@ -1,7 +1,10 @@
 import Link from "next/link";
 
+import AvisoDaConta from "@/components/financeiro/AvisoDaConta";
 import SituacaoDaConta from "@/components/financeiro/SituacaoDaConta";
+import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { CAMINHO_DA_LISTA } from "@/lib/financeiro/lista";
+import { contasRepetemAsParcelas } from "@/lib/financeiro/regras";
 import { dataBR } from "@/lib/propostas/regras";
 
 import { abreviarPagamento, dataCompleta, moeda } from "./formato";
@@ -33,8 +36,15 @@ function Campo({ rotulo, children }) {
   );
 }
 
+// O valor da conta nao e o total da venda nestes canais (`contasEsperadasDoPedido`), e a diferenca pareceria um erro.
+const O_QUE_E_O_VALOR = {
+  MERCADO_LIVRE: "O que cai no Mercado Pago, já sem a comissão e o frete que o Mercado Livre cobra da loja.",
+  LOJA_INTEGRADA: "O que cai na conta: o total da venda já sem a taxa do meio de pagamento (das Taxas de venda).",
+};
+
 /** As contas a receber da venda, uma linha por parcela: aqui se ve se o dinheiro entrou; receber e editar e na conta. */
 function ContasAReceber({ contas, hoje, podeAbrir }) {
+  const oQueEOValor = O_QUE_E_O_VALOR[contas[0].grupo];
   return (
     <section aria-label="Contas a receber" className="max-w-4xl overflow-clip rounded-lg border border-borda">
       <h3 className="border-b border-borda px-4 py-2.5 text-sm font-semibold">Contas a receber</h3>
@@ -45,7 +55,12 @@ function ContasAReceber({ contas, hoje, podeAbrir }) {
               <th className="px-4 py-2 font-medium">Conta</th>
               <th className="px-3 py-2 font-medium">Parcela</th>
               <th className="px-3 py-2 font-medium">Vencimento</th>
-              <th className="px-3 py-2 text-right font-medium">Valor</th>
+              <th className="px-3 py-2 text-right font-medium">
+                <span className="inline-flex items-center gap-1">
+                  Valor
+                  {oQueEOValor && <BolhaDeAjuda variante="inline" texto={oQueEOValor} />}
+                </span>
+              </th>
               <th className="px-3 py-2 text-right font-medium">Falta</th>
               <th className="py-2 pr-4 pl-8 font-medium">Situação</th>
             </tr>
@@ -72,7 +87,10 @@ function ContasAReceber({ contas, hoje, podeAbrir }) {
                   {conta.status === "CANCELADA" || conta.falta === 0 ? <span className="text-suave">—</span> : <span className="font-medium">{moeda.format(conta.falta)}</span>}
                 </td>
                 <td className="py-2 pr-4 pl-8">
-                  <SituacaoDaConta conta={conta} hoje={hoje} />
+                  <span className="flex items-center gap-2">
+                    <SituacaoDaConta conta={conta} hoje={hoje} />
+                    {conta.aviso && <AvisoDaConta aviso={conta.aviso} />}
+                  </span>
                 </td>
               </tr>
             ))}
@@ -108,9 +126,9 @@ export default function AbaPagamento({ pedido, hoje, podeAbrirConta }) {
   const total = pagamentos.reduce((soma, pg) => soma + valorDe(pg), 0);
   const formas = [...new Set(pagamentos.map((pg) => abreviarPagamento(pg) ?? "Pagamento"))];
   const condicao = pagamentos.find((pg) => pg.observacao)?.observacao ?? null;
-  // Parcela do Bling (com vencimento): cada pagamento e UMA parcela com o proprio valor. No ML e na LI, um pagamento
+  // Venda do Bling: cada pagamento e UMA parcela com o proprio valor. No ML e na LI, um pagamento
   // traz o numero de parcelas do cartao.
-  const emParcelasDoBling = pagamentos.some((pg) => pg.vencimento);
+  const emParcelasDoBling = pedido.origem === "BLING";
   const unico = pagamentos.length === 1 ? pagamentos[0] : null;
   const quantas = emParcelasDoBling ? pagamentos.length : unico ? Number(unico.parcelas) || 1 : null;
   const cadaUma = quantas > 1 ? total / quantas : null;
@@ -119,11 +137,6 @@ export default function AbaPagamento({ pedido, hoje, podeAbrirConta }) {
     quantas === null ? null : quantas > 1 ? (iguais ? `${quantas}x de ${moeda.format(cadaUma)}` : `${quantas}x`) : emParcelasDoBling ? "1 parcela" : "À vista";
   const vencimentos = pagamentos.map(vencimentoDe).filter(Boolean);
   const resumo = [condicao, formas.join(" + "), textoDasParcelas, vencimentos.length > 0 ? `vence ${vencimentos.join(", ")}` : null].filter(Boolean).join(" · ");
-
-  const asContasDizemOMesmo =
-    emParcelasDoBling &&
-    formas.length === 1 &&
-    pagamentos.every((pg, indice) => contas.some((conta) => conta.parcela === (pg.parcela ?? indice + 1) && conta.valor === valorDe(pg) && conta.vencimento === pg.vencimento));
 
   // A tabela so com mais de um pagamento; cada coluna so quando algum pagamento tem o dado.
   const tem = (leitor) => pagamentos.some((pg) => leitor(pg));
@@ -157,7 +170,7 @@ export default function AbaPagamento({ pedido, hoje, podeAbrirConta }) {
           )}
         </dl>
         {resumo && <p className="mx-4 mb-3.5 rounded-md bg-fundo px-3 py-2 text-sm text-suave">{resumo}</p>}
-        {!unico && !asContasDizemOMesmo && (
+        {!unico && !(emParcelasDoBling && contasRepetemAsParcelas(pagamentos, contas)) && (
           <table className="w-full border-t border-borda text-sm">
             <thead className="bg-fundo text-left text-xs tracking-wide text-suave uppercase">
               <tr>

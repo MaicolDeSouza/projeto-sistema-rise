@@ -273,5 +273,17 @@ export function contasDaVenda(contas) {
   return contas
     .filter((conta) => viva(conta) || conta.canceladaAMao || !temViva)
     .map(contaParaTela)
-    .map(({ id, codigo, grupo, parcela, parcelas, valor, valorBaixado, falta: aReceber, vencimento, status }) => ({ id, codigo, grupo, parcela, parcelas, valor, valorBaixado, falta: aReceber, vencimento, status }));
+    .map(({ id, codigo, grupo, parcela, parcelas, valor, valorBaixado, falta: aReceber, vencimento, status, aviso }) => ({ id, codigo, grupo, parcela, parcelas, valor, valorBaixado, falta: aReceber, vencimento, status, aviso }));
+}
+
+/**
+ * As contas (de `contasDaVenda`) dizem o mesmo que as parcelas do Bling? So entao a tabela de parcelas da venda pode sair: uma
+ * conta editada, cancelada, a mais ou a menos, uma parcela sem data ou outra forma de pagamento so se ve comparando as duas.
+ */
+export function contasRepetemAsParcelas(pagamentos, contas) {
+  if (pagamentos.length === 0 || pagamentos.length !== contas.length) return false;
+  return pagamentos.every(({ forma, valor, vencimento }, indice) => {
+    const conta = contas.find(({ parcela }) => parcela === indice + 1);
+    return conta && conta.status !== "CANCELADA" && forma === pagamentos[0].forma && centavos(conta.valor) === centavos(valor) && conta.vencimento === vencimento;
+  });
 }

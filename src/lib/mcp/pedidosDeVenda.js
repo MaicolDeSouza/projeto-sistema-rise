@@ -224,6 +224,7 @@ function contasAReceber(contas, pode) {
       falta: conta.status === "CANCELADA" ? 0 : conta.falta,
       vencimento: conta.vencimento,
       situacao: situacaoDaConta(conta, hoje).texto,
+      aviso: conta.aviso?.texto ?? null,
     })),
   };
 }
@@ -327,7 +328,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "lerPedidoDeVenda",
-    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, as contas a receber da venda (contasAReceber: o código CR, a parcela, o valor, o que falta, o vencimento e a situação; para receber ou editar use as ferramentas de contas a receber), envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
+    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, as contas a receber da venda (contasAReceber: o código CR, a parcela, o valor, o que falta, o vencimento, a situação e o aviso, como o de devolver o dinheiro de uma venda cancelada; para receber ou editar use as ferramentas de contas a receber), envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
     esquema: z.object({ pedido: z.string().trim().min(1).max(60).describe("O número do pedido (ex.: 2000019299804380, 5001, o número no Bling ou PV311, o código da folha de separação)") }),
     anotacoes: LEITURA,
     executar: lerPedidoDeVenda,

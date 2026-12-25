@@ -1398,10 +1398,10 @@ try {
     conferir("MCP ler sem custo esconde custo e lucro", [lidoSemCusto.itens[0].custoUnitario, lidoSemCusto.lucro], ["[restrito]", "[restrito]"]);
     const { id: idM3 } = await prisma.pedidoDeVenda.findFirst({ where: { numero: "ZZ-PED-M3" }, select: { id: true } });
     const vencimento = new Date("2020-01-15T00:00:00Z");
-    await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "A_PRAZO", pedidoId: idM3, nomeDaPessoa: "ZZ Ped Conta", descricao: "tel 54988990008", valor: 40, valorBaixado: 15, status: "PARCIAL", vencimento, vencimentoOriginal: vencimento } });
+    await prisma.contaFinanceira.create({ data: { tipo: "RECEBER", origem: "VENDA", grupo: "A_PRAZO", pedidoId: idM3, nomeDaPessoa: "ZZ Ped Conta", descricao: "tel 54988990008", valor: 40, valorBaixado: 15, status: "PARCIAL", vencimento, vencimentoOriginal: vencimento, aviso: { tipo: "vendaCancelada", texto: "Devolver ao cliente", em: "2020-01-16T00:00:00.000Z" } } });
     const contasDaM3 = async (pode) => (await mcp.lerPedidoDeVenda({ pedido: "ZZ-PED-M3" }, { pode })).contasAReceber;
     const [{ conta, ...daConta }, ...outras] = await contasDaM3(() => true);
-    conferir("MCP ler: as contas a receber da venda", [/^CR-\d{4,}$/.test(conta), daConta, outras], [true, { parcela: "1/1", valor: 40, falta: 25, vencimento: "2020-01-15", situacao: "Atrasada (parcial)" }, []]);
+    conferir("MCP ler: as contas a receber da venda", [/^CR-\d{4,}$/.test(conta), daConta, outras], [true, { parcela: "1/1", valor: 40, falta: 25, vencimento: "2020-01-15", situacao: "Atrasada (parcial)", aviso: "Devolver ao cliente" }, []]);
     conferir("MCP ler: venda sem conta nao ganha nada", "contasAReceber" in lido, false);
     conferir(
       "MCP ler: as contas so para quem ve o Financeiro e as Contas a receber",
