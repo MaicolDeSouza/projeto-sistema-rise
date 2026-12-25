@@ -51,6 +51,7 @@ export const TEXTO_DA_FONTE = {
   envio: "do envio",
   etiqueta: "da etiqueta",
   config: "das taxas cadastradas",
+  cobrada: "cobrada de verdade",
   manual: "digitado",
   estimado: "estimado",
   editorML: "editor do ML",
@@ -93,13 +94,15 @@ export const moedaComSinal = (valor) => (Number(valor) < 0 ? `−${moeda.format(
  */
 export function linhasDoMercadoPago(mp) {
   if (!mp) return [];
+  const quem = mp.origem === "PAGALI" ? "Pagali" : "Mercado Pago";
   const doFrete = mp.freteDoComprador > 0 ? `, com ${moeda.format(mp.freteDoComprador)} do frete pago pelo comprador` : "";
   const linhas = [];
   if (mp.estado === "bate") linhas.push(`Conferido no Mercado Pago: creditou ${moeda.format(mp.liquidoMP)}${doFrete}, igual à conta do Rise.`);
   else if (mp.estado === "diverge")
     linhas.push(`O Mercado Pago creditou ${moeda.format(mp.liquidoMP)}${doFrete}; a conta do Rise dá ${moeda.format(mp.liquidoRise)} (diferença de ${moedaComSinal(mp.diferenca)}).`);
-  else linhas.push(`O Mercado Pago creditou ${moeda.format(mp.liquidoMP)}${doFrete}.`);
-  linhas.push("O lucro é esse valor menos o imposto e o custo dos produtos.");
+  else linhas.push(`O ${quem} creditou ${moeda.format(mp.liquidoMP)}${doFrete}.`);
+  // Na Loja Integrada o frete da etiqueta e pago a parte: nao sai do que foi creditado.
+  linhas.push(mp.origem ? "O lucro é esse valor menos o frete, o imposto e o custo dos produtos." : "O lucro é esse valor menos o imposto e o custo dos produtos.");
   if (mp.liberacao) linhas.push(mp.liberado ? `Dinheiro liberado em ${diaMes(mp.liberacao)}.` : `O dinheiro libera em ${diaMes(mp.liberacao)}.`);
   return linhas;
 }

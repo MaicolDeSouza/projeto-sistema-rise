@@ -7,6 +7,9 @@ import { clienteBling } from "@/lib/blingSync/cliente";
 import { normalizarPedidoML } from "@/lib/pedidos/ml";
 import { mercadoPagoDoCarrinho, mesclarCarrinhoML, situacaoNoCarrinho } from "@/lib/pedidos/carrinhoML";
 import { resumoDoMercadoPago } from "@/lib/pedidos/mercadoPago";
+import { pagoEmNoHistoricoDaLI } from "@/lib/pedidos/despacho";
+import { intermediarioDaLI, resumoDoCartaoLI, resumoDoPagali, semCreditoDaLI } from "@/lib/pedidos/pagamentoLI";
+import { lerRecebiveisPagali, lerTransacoesPagali } from "@/lib/integracoes/pagali";
 import { normalizarPedidoLI } from "@/lib/pedidos/li";
 import { classificarLojaDoBling, normalizarPedidoBling } from "@/lib/pedidos/bling";
 import { adiarConferenciaDoMercadoPago, aplicarPedidoLido, espelharNoBling, marcarFalhaDoMercadoPago, pedidosParaConferirNoMercadoPago, pedidosParaReconferir, reabrirLucroDoPedido } from "@/lib/pedidos/banco";
@@ -184,7 +187,32 @@ async function lerMercadoPago(ml, order, envioId) {
   }
 }
 
-async function lerPedidoLI(li, idExterno) {
+const PAGALI = { lerTransacoesPagali, lerRecebiveisPagali };
+
+/**
+ * O dinheiro de uma venda PAGA da Loja Integrada (25/12/2026), so lendo: `{ resumo }` ou `{ erro }`. A falha nunca derruba o
+ * pedido nem vira "sem credito": o que estava guardado fica, e a rotina tenta de novo.
+ */
+async function lerDinheiroDaLI(normalizado, { ml, pagali }) {
+  const { origem, transacaoId, motivo } = intermediarioDaLI(normalizado.pagamento);
+  if (!origem) return { resumo: semCreditoDaLI(motivo) };
+  const venda = { numero: normalizado.idExterno, total: normalizado.totais?.total, pagamento: normalizado.pagamento };
+  try {
+    if (origem === "MERCADO_PAGO") {
+      const cliente = ml ?? clienteML();
+      if (typeof cliente?.mp !== "function") return { erro: "Mercado Pago sem conexão" };
+      return { resumo: resumoDoCartaoLI({ ...venda, pagamentoMP: await opcional(cliente.mp(`/v1/payments/${transacaoId}`), `GET mercadopago /v1/payments/${transacaoId}`) }) };
+    }
+    const { itens: transacoes } = await pagali.lerTransacoesPagali({ externalId: String(venda.numero) });
+    // Sem `de`/`ate`: a data do recebivel e a meia-noite do dia, e o corte pela hora da venda o esconderia.
+    const { itens: recebiveis } = await pagali.lerRecebiveisPagali({ transactionId: transacaoId });
+    return { resumo: resumoDoPagali({ ...venda, transacoes, recebiveis }) };
+  } catch (erro) {
+    return { erro: erro?.message ?? String(erro) };
+  }
+}
+
+async function lerPedidoLI(li, idExterno, { ml = null, pagali = null } = {}) {
   const numero = String(idExterno);
   const pedido = await exigir(li.get(`/pedido/${numero}`), `GET /pedido/${numero}`);
   const historico = (await exigir(li.get("/situacao_historico/search", { numero, limit: 50 }), `GET /situacao_historico/search?numero=${numero}`))?.objects ?? [];
@@ -200,7 +228,13 @@ async function lerPedidoLI(li, idExterno) {
   // por isso a procura e no JSON inteiro). Sem NF ou fora do ar, o pedido entra sem ela e a proxima leitura tenta de novo.
   const idDaNota = JSON.stringify(pedido ?? {}).match(/\/api\/v1\/pedido_nf\/(\d+)/)?.[1] ?? null;
   const nf = idDaNota ? await opcional(li.get(`/pedido_nf/${idDaNota}`), `GET /pedido_nf/${idDaNota}`).catch(() => null) : null;
-  return normalizarPedidoLI({ pedido, historico, etiquetas, nf });
+  const normalizado = normalizarPedidoLI({ pedido, historico, etiquetas, nf });
+  if (pagoEmNoHistoricoDaLI(normalizado.historico)) {
+    const { resumo = null, erro = null } = await lerDinheiroDaLI(normalizado, { ml, pagali: pagali ?? PAGALI });
+    normalizado.mercadoPago = resumo;
+    normalizado.mercadoPagoErro = erro;
+  }
+  return normalizado;
 }
 
 /** As listas do Bling que todo pedido usa (formas de pagamento e situacoes de Vendas), lidas uma vez por volta. */
@@ -223,9 +257,9 @@ async function lerPedidoBling(bling, idExterno, apoio, pedidoJaLido = null) {
 }
 
 /** Um pedido da origem, normalizado (as chamadas da spec 5.2). `apoio` e o das listas do Bling, quando ja lidas. */
-export async function lerPedidoDaOrigem(origem, idExterno, { ml = null, li = null, bling = null, apoio = null } = {}) {
+export async function lerPedidoDaOrigem(origem, idExterno, { ml = null, li = null, bling = null, pagali = null, apoio = null } = {}) {
   if (origem === "MERCADO_LIVRE") return lerPedidoML(ml ?? clienteML(), idExterno);
-  if (origem === "LOJA_INTEGRADA") return lerPedidoLI(li ?? clienteLI(), idExterno);
+  if (origem === "LOJA_INTEGRADA") return lerPedidoLI(li ?? clienteLI(), idExterno, { ml, pagali });
   if (origem === "BLING") return lerPedidoBling(bling ?? clienteBling(), idExterno, apoio);
   throw new Error(`Origem desconhecida: ${origem}`);
 }
@@ -290,7 +324,7 @@ async function nomesDasLojasDoBling(bling) {
  * Tudo o que mudou numa origem desde o cursor (ou desde o corte, na carga inicial), ja normalizado. Devolve tambem os
  * espelhos do Bling (pedidos de la que sao copia de uma venda do ML/LI), as lojas ignoradas e as falhas por pedido.
  */
-export async function lerPedidosDaOrigem(origem, { ml = null, li = null, bling = null, cursor = null, desde = config.pedidos.desde, agora = new Date() } = {}) {
+export async function lerPedidosDaOrigem(origem, { ml = null, li = null, bling = null, pagali = null, cursor = null, desde = config.pedidos.desde, agora = new Date() } = {}) {
   const resultado = { normalizados: [], espelhos: [], ignorados: {}, cursorNovo: new Date(agora), falhas: [] };
   const tentar = async (idExterno, leitura) => {
     try {
@@ -315,7 +349,7 @@ export async function lerPedidosDaOrigem(origem, { ml = null, li = null, bling =
   }
   if (origem === "LOJA_INTEGRADA") {
     const cliente = li ?? clienteLI();
-    for (const numero of await listarIdsLI(cliente, { cursor, desde })) await tentar(numero, () => lerPedidoLI(cliente, numero));
+    for (const numero of await listarIdsLI(cliente, { cursor, desde })) await tentar(numero, () => lerPedidoLI(cliente, numero, { ml, pagali }));
     return resultado;
   }
   if (origem === "BLING") {
@@ -450,8 +484,8 @@ export async function marcarEspelhosAusentes(agora = new Date()) {
  * Uma volta da rotina: le as tres origens, aplica cada pedido, casa os espelhos do Bling, marca os espelhos ausentes
  * e guarda o cursor por origem. Nunca lanca por uma origem so; `motivo: "erro"` so quando nenhuma origem respondeu.
  */
-export async function rodarLeituraDePedidos({ ml = null, li = null, bling = null, agora = new Date(), taxas = null, origens = ORIGENS } = {}) {
-  const clientes = { ml: ml ?? clienteML(), li: li ?? clienteLI(), bling: bling ?? clienteBling() };
+export async function rodarLeituraDePedidos({ ml = null, li = null, bling = null, pagali = null, agora = new Date(), taxas = null, origens = ORIGENS } = {}) {
+  const clientes = { ml: ml ?? clienteML(), li: li ?? clienteLI(), bling: bling ?? clienteBling(), pagali };
   const memoria = await lerMemoria();
   const cursores = { ...memoria.cursores };
   let espelhos = [...memoria.espelhosPendentes];
@@ -525,7 +559,7 @@ export async function rodarLeituraDePedidos({ ml = null, li = null, bling = null
 
   const reconferidos = await reconferirPedidosPendentes({ ...clientes, agora, taxas }).catch((erro) => ({ conferidos: 0, falhas: 1, erros: [erro?.message ?? String(erro)] }));
   // O Mercado Pago (09/11/2026): os pedidos do ML sem o que foi creditado ou com o dinheiro ainda nao liberado.
-  const doMercadoPago = origens.includes("MERCADO_LIVRE") ? await conferirMercadoPagoPendentes({ ml: clientes.ml, agora, taxas }).catch((erro) => ({ conferidos: 0, falhas: 1, erros: [erro?.message ?? String(erro)] })) : { conferidos: 0, falhas: 0, erros: [] };
+  const doMercadoPago = origens.includes("MERCADO_LIVRE") ? await conferirMercadoPagoPendentes({ ml: clientes.ml, li: clientes.li, pagali: clientes.pagali, agora, taxas }).catch((erro) => ({ conferidos: 0, falhas: 1, erros: [erro?.message ?? String(erro)] })) : { conferidos: 0, falhas: 0, erros: [] };
   const espelhosAusentes = await marcarEspelhosAusentes(agora);
   // As notas das vendas conferidas, de 15 em 15 min (a volta e de 5): o intervalo mora na memoria da rotina.
   let relerNotasEm = memoria.relerNotasEm;
@@ -646,7 +680,7 @@ async function tratarRecurso(origem, recurso, clientes, memoria, agora) {
       if (volta?.motivo === "erro") throw new Error(volta.erro);
       return;
     }
-    return aplicar(await lerPedidoLI(clientes.li, numero));
+    return aplicar(await lerPedidoLI(clientes.li, numero, clientes));
   }
 }
 
@@ -655,7 +689,7 @@ async function tratarRecurso(origem, recurso, clientes, memoria, agora) {
  * mesmo pedido = uma leitura). Sucesso marca todas as linhas do grupo; falha soma uma tentativa e, na 5a, desiste (a
  * rotina de 5 min continua cobrindo o pedido). `ids` restringe a linhas certas (o teste, para nao tocar a fila real).
  */
-export async function processarNotificacoes({ ml = null, li = null, bling = null, limite = 20, agora = new Date(), ids = null } = {}) {
+export async function processarNotificacoes({ ml = null, li = null, bling = null, pagali = null, limite = 20, agora = new Date(), ids = null } = {}) {
   const linhas = await prisma.notificacaoDePedido.findMany({
     where: { processadaEm: null, tentativas: { lt: TENTATIVAS_DA_FILA }, ...(ids ? { id: { in: ids } } : {}) },
     orderBy: { recebidaEm: "asc" },
@@ -671,7 +705,7 @@ export async function processarNotificacoes({ ml = null, li = null, bling = null
     grupos.get(chave).push(linha);
   }
 
-  const clientes = { ml: ml ?? clienteML(), li: li ?? clienteLI(), bling: bling ?? clienteBling() };
+  const clientes = { ml: ml ?? clienteML(), li: li ?? clienteLI(), bling: bling ?? clienteBling(), pagali };
   const memoria = { apoio: null };
   let processadas = 0;
   let erros = 0;
@@ -732,7 +766,7 @@ export async function reconferirPedidosPendentes({ ml = null, li = null, bling =
  * `pedidosParaConferirNoMercadoPago`). A releitura e a do pedido inteiro, que ja traz o Mercado Pago e refaz a conferencia
  * com o Real. Nunca lanca; os erros voltam no resultado para o log do worker.
  */
-export async function conferirMercadoPagoPendentes({ ml = null, agora = new Date(), taxas = null, idsExternos = null, limite = 10 } = {}) {
+export async function conferirMercadoPagoPendentes({ ml = null, li = null, pagali = null, agora = new Date(), taxas = null, idsExternos = null, limite = 10 } = {}) {
   const resultado = { conferidos: 0, falhas: 0, erros: [] };
   let lista;
   try {
@@ -744,7 +778,7 @@ export async function conferirMercadoPagoPendentes({ ml = null, agora = new Date
   const cliente = ml ?? clienteML();
   for (const pedido of lista) {
     try {
-      const normalizado = await lerPedidoDaOrigem(pedido.origem, pedido.idExterno, { ml: cliente });
+      const normalizado = await lerPedidoDaOrigem(pedido.origem, pedido.idExterno, { ml: cliente, li, pagali });
       if (!normalizado) continue;
       await aplicarPedidoLido(normalizado, { cliente, taxas, agora });
       // O pedido foi relido, mas o Mercado Pago nao respondeu: vai para o log e a proxima tentativa e em 6 h.
@@ -754,6 +788,8 @@ export async function conferirMercadoPagoPendentes({ ml = null, agora = new Date
         if (resultado.erros.length < 5) resultado.erros.push(`${pedido.idExterno}: ${normalizado.mercadoPagoErro}`);
         continue;
       }
+      // Venda da LI sem o passo de pago no historico: nada a ler. Sem a marca ela voltaria a cada volta, na frente das outras.
+      if (pedido.origem === "LOJA_INTEGRADA" && !normalizado.mercadoPago) await adiarConferenciaDoMercadoPago(pedido.id, agora, "sem o pagamento no histórico da Loja Integrada");
       resultado.conferidos += 1;
     } catch (erro) {
       resultado.falhas += 1;

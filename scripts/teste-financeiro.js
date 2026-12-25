@@ -329,6 +329,18 @@ try {
   conferir("LI sem taxa nem repasse da forma", resumoDaLI({ pagamento: [{ forma: "Boleto", tipo: "boleto" }] }), [[100, "2026-12-10"]]);
   conferir("LI sem taxas cadastradas", resumoDaLI({}, { taxasLI: null }), [[100, "2026-12-12"]]);
   conferir("LI: taxa fixa maior que a venda", daLI({ total: 1 }, { taxasLI: { pagamento: [{ tipo: "pix", percentual: 0, fixa: 2 }] } }), ZERADA);
+  // O pedido traz a forma como a LI escreve, e a taxa e o prazo cadastrados tem de casar assim mesmo (25/12/2026).
+  conferir("LI: instantPayment e o Pix das taxas", resumoDaLI({ pagamento: [{ forma: "Pix", tipo: "instantPayment" }] }), [[99, "2026-12-12"]]);
+  // O credito lido no Pagali (Pix) ou no Mercado Pago (cartao) manda: valor, dia e a baixa sozinha.
+  const noPagali = { origem: "PAGALI", liquido: 98.5, taxa: 1.5, liberacao: "2026-12-10T03:00:00.000Z", liberado: true, estornado: false, estornoParcial: false, emMediacao: false };
+  const noCartao = { ...noPagali, origem: "MERCADO_PAGO", liquido: 96, taxa: 4, liberacao: "2027-01-09T14:00:00.000-04:00" };
+  const creditoDaLI = (mercadoPago, mais) => daLI({ mercadoPago, ...mais }).contas.map((c) => [c.valor, c.vencimento, c.quitar, c.estornada, c.estornoParcial]);
+  conferir("LI Pix liberado: recebida na conta Pagali", creditoDaLI(noPagali), [[98.5, "2026-12-10", { data: "2026-12-10", contaBancariaId: "pagali" }, false, false]]);
+  conferir("LI cartao: a liberar e liberado", [creditoDaLI({ ...noCartao, liberado: false }), creditoDaLI(noCartao)], [[[96, "2027-01-09", null, false, false]], [[96, "2027-01-09", { data: "2027-01-09", contaBancariaId: "mercado-pago" }, false, false]]]);
+  conferir("LI sem credito que case: como antes", creditoDaLI({ ...noPagali, liquido: null, taxa: null, liberacao: null, liberado: false, motivo: "x" }), [[99, "2026-12-12", null, false, false]]);
+  conferir("LI estorno (total ou parcial) so avisa", [creditoDaLI({ ...noPagali, estornado: true }), creditoDaLI({ ...noPagali, estornado: true, estornoParcial: true })], Array(2).fill([[99, "2026-12-12", null, false, true]]));
+  conferir("LI em mediacao espera", creditoDaLI({ ...noCartao, estornado: true, emMediacao: true }), [[99, "2026-12-12", null, false, false]]);
+  conferir("LI: credito de origem desconhecida nunca quita", creditoDaLI({ ...noPagali, origem: null }), [[99, "2026-12-12", null, false, false]]);
   conferir("LI aguardando pagamento", daLI({ status: "AGUARDANDO_PAGAMENTO" }), NADA);
 
   conferir(
@@ -508,6 +520,37 @@ try {
     const li = await criarVenda("LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "pix" }] });
     await sincronizar(li.id);
     conferir("LI com a taxa do Pix", await resumoDe(li.id), [[1, 99, "ABERTA", null]]);
+    // A conta que ja existia (as 5 em aberto da VPS) e recebida sozinha pelo liquido, no dia do pagamento.
+    const mudarLI = async (id, dados) => { await mudarVenda(id, dados); return sincronizar(id); };
+    const doPix = await criarVenda("LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "instantPayment" }] });
+    await sincronizar(doPix.id);
+    await mudarLI(doPix.id, { mercadoPago: noPagali });
+    const [recebida] = await contasDe(doPix.id);
+    conferir("LI Pix: conta aberta e recebida pelo liquido", [Number(recebida.valor), recebida.status, recebida.aviso, recebida.baixas.map((b) => [Number(b.valor), b.data.toISOString().slice(0, 10), b.contaBancariaId, b.automatica])], [98.5, "QUITADA", null, [[98.5, "2026-12-10", "pagali", true]]]);
+    await conferirParado("LI Pix: lida de novo nao recebe duas vezes", doPix.id);
+    await mudarLI(doPix.id, { mercadoPago: { ...noPagali, liquido: null, liberado: false, estornado: true } });
+    conferir("LI estornada: so o aviso, o recebimento fica", [await resumoDe(doPix.id), (await contasDe(doPix.id))[0].aviso.texto, (await contasDe(doPix.id))[0].baixas.length], [[[1, 98.5, "QUITADA", "estornoParcial"]], "Estorno na Loja Integrada: confira o valor", 1]);
+    await mudarLI(doPix.id, { status: "CANCELADO" });
+    conferir("LI cancelada com estorno lido nao manda devolver de novo", [(await contasDe(doPix.id))[0].aviso.texto, (await contasDe(doPix.id))[0].baixas.length], ["Venda cancelada e com estorno: confira se o dinheiro já voltou ao cliente", 1]);
+
+    const aLiberar = await criarVenda("LOJA_INTEGRADA", { pagamento: [{ forma: "Cartão", tipo: "creditCard" }], mercadoPago: { ...noCartao, liberado: false } });
+    await sincronizar(aLiberar.id);
+    conferir("LI cartao espera a liberacao", await resumoDe(aLiberar.id), [[1, 96, "ABERTA", null]]);
+    await mudarLI(aLiberar.id, { mercadoPago: noCartao });
+    conferir("LI cartao liberado e recebido no Mercado Pago", [await resumoDe(aLiberar.id), (await contasDe(aLiberar.id))[0].baixas[0].contaBancariaId], [[[1, 96, "QUITADA", null]], "mercado-pago"]);
+
+    // Valor trocado a mao antes da leitura: o credito real vence, como no Mercado Livre.
+    const editada = await criarVenda("LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "pix" }] });
+    await sincronizar(editada.id);
+    await prisma.contaFinanceira.updateMany({ where: { pedidoId: editada.id }, data: { valor: 80, editadaAMao: true } });
+    await mudarLI(editada.id, { mercadoPago: noPagali });
+    conferir("LI editada a mao fecha no credito", await resumoDe(editada.id), [[1, 98.5, "QUITADA", null]]);
+    // Recebida a mao antes: nao entra de novo.
+    const aMao = await criarVenda("LOJA_INTEGRADA", { pagamento: [{ forma: "Pix", tipo: "pix" }] });
+    await sincronizar(aMao.id);
+    await baixar((await contasDe(aMao.id))[0], 99);
+    await mudarLI(aMao.id, { mercadoPago: noPagali });
+    conferir("LI recebida a mao nao ganha segunda baixa", (await contasDe(aMao.id))[0].baixas.length, 1);
     conferir("nao gera e nao cancela = nao mexe", [await sincronizar(li.id, { config: { desde: null, repasseLI: {} } }), await resumoDe(li.id)], [ZERO, [[1, 99, "ABERTA", null]]]);
     conferir("pedido que nao existe", await sincronizar("nao-existe"), ZERO);
   }
@@ -843,7 +886,7 @@ try {
 
     const doML = await criarConta({ grupo: "MERCADO_LIVRE", status: "QUITADA", valorBaixado: 100 });
     const automatica = await prisma.baixaDeConta.create({ data: { contaId: doML.id, valor: 100, data: new Date(`${HOJE}T00:00:00Z`), automatica: true } });
-    conferir("desfazer automatica", await desfazerBaixa(automatica.id, QUEM), { ok: false, erro: "Baixa automática do Mercado Pago não se desfaz à mão." });
+    conferir("desfazer automatica", await desfazerBaixa(automatica.id, QUEM), { ok: false, erro: "Baixa automática não se desfaz à mão." });
 
     const inteira = await criarConta({ valor: "33.34", forma: "Pix" });
     const pelaMetade = await criarConta({ valor: 100 });
@@ -1046,7 +1089,7 @@ try {
     c = await criarConta({ origem: "VENDA", grupo: "LOJA_INTEGRADA", valor: 50 });
     conferir("LI sem baixa automatica edita o valor", (await B.editarConta(c.id, { valor: 100 }, QUEM)).ok, true);
     await prisma.baixaDeConta.create({ data: { contaId: c.id, valor: 10, data: new Date(`${HOJE}T00:00:00Z`), automatica: true } });
-    conferir("com baixa automatica viva, nao", await B.editarConta(c.id, { valor: 110 }, QUEM), RECUSA);
+    conferir("com baixa automatica viva, nao", await B.editarConta(c.id, { valor: 110 }, QUEM), { ok: false, erro: "O valor desta conta vem do Pagali ou do Mercado Pago." });
   }
   {
     // De ponta a ponta com a venda: a edicao fica, sem aviso, ate a venda mudar de novo.
@@ -1356,6 +1399,7 @@ try {
     conferir("so ativas", [(await B.listarContasBancarias({ soAtivas: true })).some((c) => c.id === id), (await B.listarContasBancarias()).some((c) => c.id === id)], [false, true]);
     conferir("receber numa desativada", (await receber((await criarConta()).id, 1, { contaBancariaId: id })).erro, "A conta bancária ZZ FIN BANCO está desativada.");
 
+    conferir("a do Pagali nao se desativa", (await B.salvarContaBancaria({ id: "pagali", ativa: false })).erro, "Esta conta recebe as baixas automáticas do Pagali e não pode ser desativada.");
     conferir("a do Mercado Pago nao se desativa", (await B.salvarContaBancaria({ id: "mercado-pago", ativa: false })).erro, "Esta conta recebe as baixas automáticas do Mercado Pago e não pode ser desativada.");
     const renomeada = await B.salvarContaBancaria({ id: "mercado-pago", nome: "ZZ FIN MP", ativa: true });
     await B.salvarContaBancaria({ id: "mercado-pago", nome: "Mercado Pago" });
@@ -1597,7 +1641,7 @@ try {
   conferir("tabelas", await contarTabelas(), 6);
 
   const contas = await prisma.$queryRaw`SELECT nome FROM "ContaBancaria" WHERE nome NOT LIKE 'ZZ FIN%' ORDER BY ordem`.catch(() => []);
-  conferir("contas bancarias semeadas", contas.map((conta) => conta.nome), ["Banrisul", "Nubank", "Mercado Pago", "Caixa"]);
+  conferir("contas bancarias semeadas", contas.map((conta) => conta.nome), ["Banrisul", "Nubank", "Mercado Pago", "Caixa", "Pagali"]);
 
   const config = await prisma.$queryRaw`SELECT id, "telegramHora" FROM "ConfigFinanceira"`.catch(() => []);
   conferir("configuracao semeada", config, [{ id: "financeiro", telegramHora: 8 }]);

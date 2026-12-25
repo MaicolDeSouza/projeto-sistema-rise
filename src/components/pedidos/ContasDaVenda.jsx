@@ -11,7 +11,7 @@ import { moeda } from "./formato";
 // O valor da conta nao e o total da venda nestes canais (`contasEsperadasDoPedido`), e a diferenca pareceria um erro.
 const O_QUE_E_O_VALOR = {
   MERCADO_LIVRE: "O que cai no Mercado Pago, já sem a comissão e o frete que o Mercado Livre cobra da loja.",
-  LOJA_INTEGRADA: "O que cai na conta: o total da venda já sem a taxa do meio de pagamento (das Taxas de venda).",
+  LOJA_INTEGRADA: "O que cai na conta: o total da venda já sem a taxa cobrada pelo Pagali (Pix) ou pelo Mercado Pago (cartão).",
 };
 
 /**

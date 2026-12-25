@@ -1,10 +1,11 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
-import { CONTA_DO_MERCADO_PAGO, centavos, contaEncerrada, statusPeloRecebido } from "@/lib/financeiro/regras";
+import { CONTA_DO_MERCADO_PAGO, CONTA_DO_PAGALI, centavos, contaEncerrada, statusPeloRecebido } from "@/lib/financeiro/regras";
 import { pagoEmNoHistoricoDaLI } from "@/lib/pedidos/despacho";
 import { taxaCobradaNaLI } from "@/lib/pedidos/lucro";
 import { dinheiro, texto } from "@/lib/pedidos/normalizado";
+import { formaDoPagamentoLI } from "@/lib/pedidos/pagamentoLI";
 import { STATUS } from "@/lib/pedidos/status";
 import { dataBR, dataISO, hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 
@@ -77,17 +78,30 @@ function doMercadoLivre(pedido, diaDaVenda) {
   };
 }
 
-/** Loja Integrada: uma conta por venda, do que foi pago menos a taxa do meio de pagamento, no dia do repasse. */
+// Onde o dinheiro da Loja Integrada cai, por quem o recebeu (`pagamentoLI.js`).
+const CONTA_DO_INTERMEDIARIO = { PAGALI: CONTA_DO_PAGALI, MERCADO_PAGO: CONTA_DO_MERCADO_PAGO };
+
+/**
+ * Loja Integrada: uma conta por venda. Com o credito lido no Pagali (Pix) ou no Mercado Pago (cartao), o liquido, o dia e a
+ * baixa sao os dele. Sem ele, o que foi pago menos a taxa cadastrada do meio de pagamento, no dia do repasse, a espera do dono.
+ */
 function daLojaIntegrada(pedido, diaDaVenda, { taxasLI, repasseLI }) {
   const pagamento = lista(pedido.pagamento)[0];
   // As mesmas chaves das Taxas de venda ("pix", "boleto", "cartao_credito").
   const tipo = pagamento?.tipo ?? pagamento?.forma ?? null;
   const pagoEm = pagoEmNoHistoricoDaLI(pedido.historico);
-  const prazo = Math.trunc(Number(repasseLI?.[String(tipo ?? "").toLowerCase()])) || 0;
+  const prazo = Math.trunc(Number(repasseLI?.[formaDoPagamentoLI(tipo) ?? String(tipo ?? "").toLowerCase()])) || 0;
+  const lido = pedido.mercadoPago;
+  const contaBancariaId = CONTA_DO_INTERMEDIARIO[lido?.origem];
+  const credito = contaBancariaId && !lido.estornado && Number(lido.liquido) > 0 && lido.liberacao ? lido : null;
+  const vencimento = credito ? diaEmSaoPaulo(credito.liberacao) : somarDias(pagoEm ? diaEmSaoPaulo(pagoEm) : diaDaVenda, prazo);
   return {
-    valor: dinheiro(Number(pedido.total) - (taxaCobradaNaLI(taxasLI, tipo, pedido.total) ?? 0)),
-    vencimento: somarDias(pagoEm ? diaEmSaoPaulo(pagoEm) : diaDaVenda, prazo),
+    valor: dinheiro(credito ? credito.liquido : Number(pedido.total) - (taxaCobradaNaLI(taxasLI, tipo, pedido.total) ?? 0)),
+    vencimento,
     forma: texto(pagamento?.forma),
+    quitar: credito?.liberado ? { data: vencimento, contaBancariaId } : null,
+    // O estorno na LI nunca foi medido (25/12/2026): total ou parcial, so avisa, e o dono decide.
+    estornoParcial: Boolean(lido?.estornado) && !emMediacao(pedido),
   };
 }
 
@@ -150,9 +164,13 @@ const TEXTO_DO_AVISO = {
   devolvidaML: "Venda cancelada ou devolvida: o Mercado Livre devolve ao cliente. Confira o estorno no Mercado Pago.",
   estornado: "Estornado pelo Mercado Pago",
   estornoParcial: "Estorno parcial no Mercado Pago: confira o valor",
+  estornoDaLI: "Estorno na Loja Integrada: confira o valor",
+  canceladaComEstorno: "Venda cancelada e com estorno: confira se o dinheiro já voltou ao cliente",
   parcelaSobrou: "A venda mudou: esta parcela não existe mais",
   carrinhoJuntado: "Recebida antes de os pedidos do carrinho virarem uma venda só",
 };
+
+const textoDoEstornoParcial = (pedido) => TEXTO_DO_AVISO[pedido.origem === "LOJA_INTEGRADA" ? "estornoDaLI" : "estornoParcial"];
 
 const colunaDate = (dia) => new Date(`${dia}T00:00:00Z`);
 const temBaixa = (conta) => conta.baixas.length > 0;
@@ -224,9 +242,9 @@ function planejar(pedido, contas, esperado, agora) {
   const cancelar = (conta) => mudar(conta, { status: "CANCELADA", aviso: null });
   // A venda (ou a parcela) acabou com dinheiro ja recebido: a conta fica como recebida, com o aviso. Aberta, o que falta dela
   // seria cobrado todo dia de quem nao deve mais nada.
-  const encerrar = (conta, tipo) => {
+  const encerrar = (conta, tipo, frase) => {
     mudar(conta, { status: "QUITADA", quitadaEm: conta.quitadaEm ?? agora });
-    avisar(conta, tipo);
+    avisar(conta, tipo, frase);
   };
   const estornar = (conta) => {
     const aMao = conta.baixas.filter((baixa) => !baixa.automatica);
@@ -255,11 +273,14 @@ function planejar(pedido, contas, esperado, agora) {
 
   if (esperado.cancelar) {
     // Devolvida ou cancelada depois de o Mercado Pago tirar o dinheiro: nao ha o que devolver nem o que conferir.
-    const estornado = pedido.mercadoPago?.estornado && pedido.mercadoPago.estornoParcial !== true;
+    const doML = pedido.origem === "MERCADO_LIVRE";
+    const estornado = doML && pedido.mercadoPago?.estornado && pedido.mercadoPago.estornoParcial !== true;
+    // Na LI, "devolver ao cliente" com o estorno ja feito seria pagar duas vezes.
+    const frase = !doML && pedido.mercadoPago?.estornado ? TEXTO_DO_AVISO.canceladaComEstorno : undefined;
     for (const conta of vivas) {
       if (!temBaixa(conta)) cancelar(conta);
       else if (estornado) estornar(conta);
-      else encerrar(conta, pedido.origem === "MERCADO_LIVRE" ? "devolvidaML" : "vendaCancelada");
+      else encerrar(conta, doML ? "devolvidaML" : "vendaCancelada", frase);
     }
     return plano;
   }
@@ -300,17 +321,18 @@ function planejar(pedido, contas, esperado, agora) {
     }
     tratadas.add(conta);
     if (esperada.estornada) estornar(conta);
-    else if (esperada.estornoParcial) avisar(conta, "estornoParcial");
+    else if (esperada.estornoParcial) avisar(conta, "estornoParcial", textoDoEstornoParcial(pedido));
     else if (esperada.valor === 0 && !temBaixa(conta)) cancelar(conta);
     else {
       const { valor, vencimento, forma, parcelas } = esperada;
       const base = { valorDaVenda: valor, vencimentoOriginal: vencimento, aviso: null };
       // No ML o valor e sempre o que o Mercado Pago credita, e o dono so edita o vencimento: a conta segue o liquido enquanto
       // nada entrou e, liberado o dinheiro, fecha nele (o que ja se recebeu a mao faz parte).
-      const doML = conta.grupo === "MERCADO_LIVRE" && statusDe(conta) !== "QUITADA";
-      const fechaNoCredito = doML && esperada.quitar && valor > 0 && somaDe(conta.baixas) <= centavos(valor);
+      // A da LI entra na mesma regra quando o dinheiro caiu; antes disso o dono pode ter trocado o valor, e fica o dele.
+      const doCredito = (conta.grupo === "MERCADO_LIVRE" || (conta.grupo === "LOJA_INTEGRADA" && esperada.quitar)) && statusDe(conta) !== "QUITADA";
+      const fechaNoCredito = doCredito && esperada.quitar && valor > 0 && somaDe(conta.baixas) <= centavos(valor);
       if (!temBaixa(conta) && !conta.editadaAMao) mudar(conta, { ...base, valor, vencimento, forma, parcelas });
-      else if (fechaNoCredito || (doML && !temBaixa(conta))) mudar(conta, { ...base, valor, forma, parcelas });
+      else if (fechaNoCredito || (doCredito && !temBaixa(conta))) mudar(conta, { ...base, valor, forma, parcelas });
       // O total de parcelas ("1/2") e so leitura: acompanha a venda mesmo na conta que nao se mexe mais.
       else if (conta.valorDaVenda === null) mudar(conta, { ...base, parcelas });
       else {
@@ -331,7 +353,7 @@ function planejar(pedido, contas, esperado, agora) {
   return plano;
 }
 
-/** A baixa que o Mercado Pago deu, na conta bancaria dele. */
+/** A baixa que o Mercado Pago ou o Pagali deu, na conta bancaria dele. */
 const baixaAutomatica = (forma, { entra, data, contaBancariaId }) => ({ valor: entra, data: colunaDate(data), forma, contaBancariaId, automatica: true, criadoPor: DO_SISTEMA });
 const comoFica = ({ status, valorBaixado }, agora) => ({ status, valorBaixado, quitadaEm: status === "QUITADA" ? agora : null });
 
@@ -407,7 +429,7 @@ async function sincronizar(tx, pedidoId, { agora = new Date(), config, taxasLI }
         vencimento,
         vencimentoOriginal: vencimento,
         ...(comoQuitar && { ...comoFica(comoQuitar, agora), baixas: { create: baixaAutomatica(forma, comoQuitar) } }),
-        ...(esperada.estornoParcial && { aviso: { tipo: "estornoParcial", texto: TEXTO_DO_AVISO.estornoParcial, em: agora.toISOString() } }),
+        ...(esperada.estornoParcial && { aviso: { tipo: "estornoParcial", texto: textoDoEstornoParcial(pedido), em: agora.toISOString() } }),
       },
     });
     resultado.criadas += 1;

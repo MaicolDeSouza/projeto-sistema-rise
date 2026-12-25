@@ -3067,7 +3067,8 @@ model PedidoDeVenda {
   /// As mesmas parcelas com o que a origem informou, e `fontes` por parcela ("pedido" | "envio" | "etiqueta" | "config" |
   /// "manual" | "estimado"). Recalculado a cada leitura ate fechar.
   real               Json?
-  /// O que o Mercado Pago creditou (so ML, 09/11/2026; lib/pedidos/mercadoPago.js): { liquido, freteDoComprador, cobrancas,
+  /// Na LI (25/12/2026; lib/pedidos/pagamentoLI.js), o credito do Pagali ou do Mercado Pago, com `origem` e `taxa`.
+  /// O que o Mercado Pago creditou no ML (09/11/2026; lib/pedidos/mercadoPago.js): { liquido, freteDoComprador, cobrancas,
   /// liberacao, liberado, estornado, pagamentos, lidoEm, conferencia: { estado: "bate"|"diverge"|"sem", liquidoMP,
   /// liquidoRise, diferenca, motivo } }. Relido ate o dinheiro ser liberado.
   mercadoPago        Json?

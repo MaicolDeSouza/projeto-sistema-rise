@@ -98,7 +98,7 @@ export async function receberContas(ids, { data, forma, contaBancariaId, observa
 /** Por que o recebimento nao pode ser desfeito; null = pode. */
 export function erroDoDesfazer(conta, baixa) {
   if (baixa.desfeitaEm) return "Este recebimento já foi desfeito.";
-  if (baixa.automatica) return "Baixa automática do Mercado Pago não se desfaz à mão.";
+  if (baixa.automatica) return "Baixa automática não se desfaz à mão.";
   return conta.status === "CANCELADA" ? "A conta está cancelada." : null;
 }
 

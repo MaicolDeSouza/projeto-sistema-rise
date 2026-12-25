@@ -23,6 +23,12 @@ export function diaDe(data) {
 
 /** Id semeado na migration: a baixa automatica acha a conta bancaria por ele, e nao pelo nome, que o dono pode trocar na tela. */
 export const CONTA_DO_MERCADO_PAGO = "mercado-pago";
+/** Onde cai o Pix da Loja Integrada, antes de o dinheiro ir para o banco (escolha do dono, 25/12/2026). */
+export const CONTA_DO_PAGALI = "pagali";
+const DONO_DAS_BAIXAS = { [CONTA_DO_MERCADO_PAGO]: "Mercado Pago", [CONTA_DO_PAGALI]: "Pagali" };
+
+/** Por que a conta bancaria nao pode ser desativada; null = pode. */
+export const porQueNaoDesativa = (id) => (DONO_DAS_BAIXAS[id] ? `Esta conta recebe as baixas automáticas do ${DONO_DAS_BAIXAS[id]} e não pode ser desativada.` : null);
 
 export const numeroDaConta = (numero, tipo = "RECEBER") => `${tipo === "PAGAR" ? "CP" : "CR"}-${String(numero).padStart(4, "0")}`;
 
@@ -125,6 +131,7 @@ export function efeitoDoDesfazer(conta, valor) {
 export function porQueOValorNaoMuda(conta) {
   if (conta.status === "CANCELADA") return "A conta está cancelada.";
   if (contaEncerrada(conta)) return "A conta está encerrada: não há mais nada a receber dela.";
+  if (conta.temBaixaAutomatica && conta.grupo === "LOJA_INTEGRADA") return "O valor desta conta vem do Pagali ou do Mercado Pago.";
   if (conta.temBaixaAutomatica || (conta.grupo === "MERCADO_LIVRE" && conta.aviso?.tipo !== "estornoParcial")) return "O valor desta conta vem do Mercado Pago.";
   return null;
 }
