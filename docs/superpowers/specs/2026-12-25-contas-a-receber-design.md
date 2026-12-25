@@ -31,7 +31,6 @@ Linha-guia da tela: o operador precisa ver primeiro **o que está atrasado e o q
 - Ler ou escrever "contas a receber" do Bling. As contas antigas do Bling **não são trazidas** (decisão do dono).
 - Conciliação com extrato bancário (OFX), juros e multa automáticos, régua de cobrança automática.
 - Contas a pagar e fluxo de caixa (próximos desenhos).
-- Escrita pelo MCP (só uma ferramenta de leitura nesta entrega).
 
 **Fracasso, mesmo funcionando**
 - Uma conta aparecer "atrasada" quando o dinheiro já entrou (o dono para de confiar na tela).
@@ -53,7 +52,8 @@ Linha-guia da tela: o operador precisa ver primeiro **o que está atrasado e o q
 | --- | --- | --- | --- | --- |
 | **A prazo** (pedido do Bling: proposta, venda digitada, rascunho de venda) | o cliente, por boleto/Pix/transferência | o valor da parcela | o da parcela | **manual** |
 | **Mercado Livre** | o Mercado Pago | o líquido que o Mercado Pago credita (`mercadoPago.liquido`); antes dessa leitura, total − comissão − tarifa − frete do lucro real/estimado | a data de liberação (`mercadoPago.liberacao`); antes dela, data da venda | **automática** quando `mercadoPago.liberado` |
-| **Loja Integrada** | o meio de pagamento da loja | o valor pago menos a taxa das "Taxas de venda" da LI (a mesma conta do lucro) | data do pagamento aprovado + prazo de repasse configurável por forma (padrão 0 dia) | **manual**, com baixa em lote |
+| **Loja Integrada, cartão** | o **Mercado Pago** (a mesma conta do ML; dono em 25/12/2026: "pode pegar por lá") | o líquido que o Mercado Pago credita | a liberação do Mercado Pago | **automática** quando liberado, como no ML |
+| **Loja Integrada, Pix** | o **Pagali** (pagamentos da LI) | o valor pago menos a taxa das "Taxas de venda" da LI | data do pagamento aprovado + prazo configurável (padrão 0 dia) | **manual em lote**, até haver leitura do Pagali (ver 4.1) |
 
 A lista abre no filtro **A prazo**: é onde há cobrança. ML e LI são conferência.
 
@@ -65,6 +65,19 @@ histórico de situações (`pagoEmDaLI`). Parcela do Bling sem vencimento ("0000
 do ML já inclui o frete do comprador (não somar de novo).
 
 Pedido do Bling "à vista" (uma parcela, vence no dia) também é conta a prazo: o dono dá baixa quando o Pix cai.
+
+### 4.1 Loja Integrada: de onde vem a informação (a MEDIR antes de construir)
+
+- **Cartão pelo Mercado Pago:** o Rise já lê o Mercado Pago com o token do ML (`mpGet`, `clienteML().mp`), mas só para
+  pagamentos de pedidos do ML. Para a LI falta **medir** (só GET, na VPS, com o ok do dono) como achar o pagamento de um
+  pedido da LI: candidato `GET /v1/payments/search?external_reference=<número do pedido da LI>`; se não casar, por data e
+  valor. A primeira tarefa do plano é essa medição em 2 ou 3 pedidos reais de cartão. Achado, a conta usa
+  `resumoDoMercadoPago` igual ao ML e guarda o resumo no pedido (`PedidoDeVenda.mercadoPago`). Não achado, o cartão da LI
+  cai na regra do Pix (manual em lote) e o documento é atualizado.
+- **Pix pelo Pagali:** existe documentação pública em `docs.pagali.com.br` (OpenAPI), **ainda não lida** (o ambiente
+  desta sessão não alcança o site). Não se sabe se o lojista tem credencial de API nem se há extrato/saques. Até ser
+  conferido, Pix da LI é baixa manual em lote. Se houver leitura, vira uma tarefa própria (conector novo, só GET).
+- Como separar cartão de Pix: `pagamento[].tipo`/`forma` do pedido da LI (medir os códigos reais na mesma tarefa).
 
 ## 5. Banco (uma migration, aditiva)
 
@@ -199,7 +212,15 @@ Quem recebe: quem já recebe os avisos (regra da C1) **e** tem `dado.financeiro`
   excluir = cancelar conta manual) e `acao.financeiro.baixar` (receber e desfazer). Tudo exige também `dado.financeiro`.
   Delegáveis; a função Atendimento não ganha na semeadura.
 - Rota de download `/api/financeiro/anexos/<id>` (403 sem acesso, `no-store`, `fluxoDeArquivo`).
-- MCP: `listarContasAReceber` (leitura; filtros de situação, grupo, cliente e período; do cliente só o nome).
+- **MCP com acesso a tudo o que a tela faz** (regra do dono em 25/12/2026, agora no CLAUDE.md), em
+  `src/lib/mcp/financeiro.js`, pelas mesmas funções da tela e o mesmo acesso:
+  - leitura: `resumoDasContasAReceber` (os cinco números, por grupo), `listarContasAReceber` (situação, grupo, cliente,
+    venda, período, atrasadas) e `lerContaAReceber` (dados, baixas, cobranças e a lista de anexos, sem os bytes);
+  - escrita em dois passos (`doisPassos.js`, prévia sem `confirmo`): `criarContaAReceber`, `editarContaAReceber`
+    (vencimento, valor, documento, observações), `receberConta` (com `faltaVista`: o valor que falta visto na prévia;
+    mudou entre os passos = recusa), `desfazerRecebimento`, `cancelarContaAReceber` (motivo) e `anotarCobranca`;
+  - **anexo fica só na tela** (o MCP não recebe arquivo; a foto e o PDF não vão ao Rise pelo chat);
+  - do cliente só o nome (como nas vendas); cada escrita confirmada vira linha `mcp.<ferramenta>` nas atividades.
 - Código: `src/lib/financeiro/` (`regras.js` puro: situação, totais, parcelas manuais; `doPedido.js`; `banco.js`;
   `baixa.js`; `arquivos.js` reaproveitando `prepararArquivo`; `avisos.js`), `src/app/financeiro/receber/`,
   `src/components/financeiro/`. Os componentes de lista e janela recebem o `tipo`, para o a pagar reusar.
@@ -210,8 +231,7 @@ Quem recebe: quem já recebe os avisos (regra da C1) **e** tem `dado.financeiro`
 ## 11. Decisões desta sessão (o dono não ditou; conferir)
 
 1. Conta do ML pelo **líquido** do Mercado Pago, não pelo total da venda.
-2. Loja Integrada com baixa **manual em lote** e prazo de repasse configurável (o Rise não lê o extrato do meio de
-   pagamento).
+2. Loja Integrada: cartão pelo Mercado Pago (automático, a medir) e Pix pelo Pagali (manual em lote até conferir a API).
 3. Carga inicial: ML e LI desde **01/12/2026**; a prazo desde 01/11/2026 (tudo o que o Rise tem), as vencidas entrando abertas.
 4. Cadastro pequeno de **contas bancárias** (Banrisul, Nubank, Mercado Pago, Caixa) para dizer onde o dinheiro entrou
    (vai servir ao fluxo de caixa).

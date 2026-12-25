@@ -23,6 +23,12 @@ Organizado em **blocos** no menu lateral, cada um desenvolvido de forma independ
   quando os dois existem. Onde a tela mostra os dois lado a lado (Mercados, prévia do teste de
   fonte), o promocional aparece como informação, **não** como o número que decide. Ao escrever
   código novo que escolhe um preço, siga isso e diga no comentário.
+- **Toda funcionalidade nova nasce COM MCP** (regra do dono em 25/12/2026, **valendo para todas as sessões**: "novas
+  funcionalidades quero sempre com mcp"; "Quero também mcp para ter acesso a tudo"). Tela nova ou módulo novo já entra
+  no desenho e no plano com as ferramentas do MCP que dão acesso a TUDO o que a tela faz: ler e gravar, pelas MESMAS
+  funções da tela, com o MESMO acesso (`pode()` do login), a escrita em dois passos (`doisPassos.js`: prévia sem
+  `confirmo`) e a linha no registro de atividades. Só fica de fora o que escreve em sistema externo sem volta ou o que o
+  dono excluir no desenho, e o documento diz qual e por quê.
 - Fonte única para listas que a tela usa: `src/lib/blocos.js`, `src/lib/canais.js`,
   `src/lib/unidades.js`, `src/lib/limites.js`, `src/lib/fiscal.js`,
   `src/lib/integracoes/registro.js`.
