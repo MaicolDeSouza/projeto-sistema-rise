@@ -17,27 +17,14 @@ e só então se decide entre coleta e importação.
 cara de confirmado que não foi conferido; os demais ganham o seu na implementação.
 
 | # | Fornecedor | Site | Nota |
-| --- | --- | --- | --- |
-| 1 | PoliComp | — | |
-| 2 | Eletropeças | — | |
-| 4 | Eletrônica Central | — | |
-| 7 | Patola | — | |
-| 8 | Neoyama | — | |
 | 9 | ImoBrás | — | |
-| 11 | Karimex | — | impressora 3D |
-| 12 | Megamix | — | |
 | 13 | OBR | — | |
-| 14 | Prado Automação | — | |
 | 16 | Tespo | — | esteiras |
-| 17 | Unitel | — | transformadores |
 | 20 | Lukbox / Circuitronix | — | componentes eletrônicos; **um nome ou dois, a confirmar** |
-| 22 | Eletrodex | https://www.eletrodex.net/ | |
 | 26 | Cromatek | https://cromatek.com.br/ | |
-| 28 | Oceantech Automation | https://oceantech-automation.com.br/ | |
-| 29 | Grupo MPC Distribuidora | https://grupompcdistribuidora.com.br/ | |
+| 29 | Grupo MPC Distribuidora | https://grupompcdistribuidora.com.br/ | | pedir catalogo a eles
 | 30 | Sibratec | https://www.sibratec.ind.br/ | |
 | 31 | Fermarc | https://www.fermarc.com/ | |
-| 32 | Kalatec | https://loja.kalatec.com.br/ | |
 https://loja.frontec.com.br/
 
 ## Pontos em aberto
