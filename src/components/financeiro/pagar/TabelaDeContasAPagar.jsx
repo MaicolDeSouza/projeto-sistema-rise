@@ -12,7 +12,7 @@ import { contaEncerrada, porQueNaoEntraNoLote } from "@/lib/financeiro/pagar/reg
 import { dataBR } from "@/lib/propostas/regras";
 
 import SituacaoDaContaAPagar from "./SituacaoDaContaAPagar";
-import { entraNoLote, podeSerPaga, porQueNaoPaga } from "./contasDaTela";
+import { dinheiroDa, entraNoLote, podeSerPaga, porQueNaoPaga } from "./contasDaTela";
 
 // Larguras fixas: a lista nao muda de lugar a cada filtro. A descricao fica com o que sobra, e o credor cresce com a tela.
 const COLUNAS = [
@@ -91,10 +91,10 @@ function MarcarTodas({ todas, marcadas, aoMarcar }) {
  * A lista de contas a pagar (spec, secao 9). O operador ve primeiro o que esta atrasado e o que vence hoje: a cor fica so no
  * vencimento e na situacao deles. A ordem mora na URL; `ordenar`/`direcao` sao os que valem, com ou sem eles la.
  *
- * O Pagar aparece em toda conta que deve algo; sem acesso (ou sem `aoPagar`) fica apagado com o motivo na dica. O
- * quadradinho so existe para quem paga. `aoAbrir` nulo = a linha nao abre nada.
+ * O Pagar aparece em toda conta que deve algo; sem acesso fica apagado com o motivo na dica. O quadradinho so
+ * existe para quem paga.
  */
-export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso, marcadas, aoMarcar, aoAbrir = null, aoPagar = null }) {
+export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso, marcadas, aoMarcar, aoAbrir, aoPagar }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -107,7 +107,7 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
   const pagaveis = contas.filter(entraNoLote).map(({ id }) => id);
   const temPagar = contas.some(podeSerPaga);
   const marca = temPagar && acesso.pagar;
-  const motivo = porQueNaoPaga(acesso, aoPagar);
+  const motivo = porQueNaoPaga(acesso);
 
   // O clique num link, botao, quadradinho ou aviso e dele; e quem arrasta para copiar um texto nao quer a janela.
   function clicarNaLinha(evento, id) {
@@ -152,14 +152,12 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
             const pagavel = podeSerPaga(conta);
             const foraDoLote = porQueNaoEntraNoLote(conta);
             const marcada = marcadas.includes(conta.id);
-            // Ainda nao se sabe o valor certo: o "~" diz isso antes de a pessoa pagar.
-            const dinheiro = (valor) => `${conta.valorAConfirmar ? "~" : ""}${emDinheiro(valor, { currency: conta.moeda })}`;
             return (
               <tr
                 key={conta.id}
                 data-tour="conta"
-                onClick={aoAbrir ? (evento) => clicarNaLinha(evento, conta.id) : undefined}
-                className={`transition-colors ${aoAbrir ? "cursor-pointer" : ""} ${marcada ? "bg-emerald-50" : "hover:bg-fundo"} ${cancelada ? "text-suave" : ""}`}
+                onClick={(evento) => clicarNaLinha(evento, conta.id)}
+                className={`cursor-pointer transition-colors ${marcada ? "bg-emerald-50" : "hover:bg-fundo"} ${cancelada ? "text-suave" : ""}`}
               >
                 {marca && (
                   <td className="p-0">
@@ -180,7 +178,7 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
                   </td>
                 )}
                 <td className="px-2 py-2.5">
-                  <Vencimento conta={conta} aoAbrir={aoAbrir && (() => aoAbrir(conta.id))} />
+                  <Vencimento conta={conta} aoAbrir={() => aoAbrir(conta.id)} />
                 </td>
                 <td className="truncate px-2 py-2.5 font-medium">
                   {acesso.verFornecedor && conta.fornecedorId ? (
@@ -202,9 +200,9 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
                 </td>
                 <td className="truncate px-2 py-2.5">{conta.categoria}</td>
                 <td className="px-2 py-2.5 whitespace-nowrap tabular-nums">{conta.parcela}</td>
-                <td className="px-2 py-2.5 whitespace-nowrap tabular-nums">{dinheiro(conta.valor)}</td>
+                <td className="px-2 py-2.5 whitespace-nowrap tabular-nums">{dinheiroDa(conta, conta.valor)}</td>
                 <td className="px-2 py-2.5 whitespace-nowrap tabular-nums">
-                  {conta.falta === 0 ? <span className="text-suave">—</span> : <span className="font-medium">{dinheiro(conta.falta)}</span>}
+                  {conta.falta === 0 ? <span className="text-suave">—</span> : <span className="font-medium">{dinheiroDa(conta, conta.falta)}</span>}
                 </td>
                 <td className="px-2 py-2.5">
                   <span className="flex items-center gap-2">

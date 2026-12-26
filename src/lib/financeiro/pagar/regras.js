@@ -42,6 +42,22 @@ export function porQueNaoEntraNoLote(conta) {
   return conta.valorAConfirmar && conta.status !== "CANCELADA" ? "Confirme o valor antes de pagar em lote." : null;
 }
 
+/** Por que o valor e o vencimento desta conta (com `pagamentos`) nao mudam a mao; null = mudam. */
+export function porQueOValorNaoMuda(conta) {
+  if (contaEncerrada(conta)) return "A conta está encerrada: não há mais nada a pagar dela.";
+  // A entrada que o pedido pagou sozinho: solta dele, o pagamento automatico ficaria preso, porque nao se desfaz a mao.
+  const daEntrada = conta.parcela === 0 || conta.parcela === "Entrada";
+  const automatica = daEntrada && conta.pagamentos?.some((pagamento) => pagamento.automatico && !pagamento.desfeitoEm);
+  return automatica ? "A entrada segue o pedido: mude no pedido de compra." : null;
+}
+
+/** Por que a conta cancelada nao volta; null = pode. O pedido de compra ainda decide depois (`reabrirContaAPagar`). */
+export function erroDaReabertura(conta) {
+  if (conta.status !== "CANCELADA") return "A conta não está cancelada.";
+  // A que a sincronizacao cancelou volta sozinha se o pedido voltar a pedi-la.
+  return conta.canceladaAMao ? null : "Só a conta cancelada à mão pode ser reaberta.";
+}
+
 /**
  * `dias` = hoje menos o vencimento: positivo e atraso. Atrasada e vence hoje ganham de parcial e de a confirmar, porque
  * sao o que pede acao primeiro. `tom` e a cor do ponto.

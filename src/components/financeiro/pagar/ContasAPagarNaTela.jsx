@@ -4,33 +4,37 @@ import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 
 import { CLASSE_PRINCIPAL } from "@/components/ferramentas/licencas/formato";
-import { emDinheiro } from "@/lib/dinheiro";
 
+import { marcadasDepoisDeReceber } from "../contasDaJanela";
+import { quantasContas, somaDoQueFalta } from "../formato";
 import TabelaDeContasAPagar from "./TabelaDeContasAPagar";
 import { entraNoLote, podeSerPaga, porQueNaoPaga } from "./contasDaTela";
 
 const NENHUMA = [];
 
-const somaDoQueFalta = (contas) => emDinheiro(contas.reduce((soma, conta) => soma + Math.round(conta.falta * 100), 0) / 100);
-
 /**
  * A tabela, as contas marcadas e a barra "Pagar marcadas". `children` e o vazio da lista.
  *
- * As janelas se ligam por dois pontos, os dois recebidos daqui: `aoPagar(contas)`, sempre com uma LISTA (uma so pelo botao
- * da linha, varias pelo pe), e `aoAbrir(id)`, a conta inteira. Sem eles os botoes ficam apagados e a linha nao abre.
+ * As janelas moram em quem chama (`ContasAPagarComJanelas`): `aoPagar(contas, aoQuitar)`, sempre com uma LISTA (uma so pelo
+ * botao da linha, varias pelo pe) e o que desmarca as que ficaram pagas, e `aoAbrir(id)`, a conta inteira.
  */
-export default function ContasAPagarNaTela({ contas, acesso, ordenar, direcao, aoPagar = null, aoAbrir = null, children = null }) {
+export default function ContasAPagarNaTela({ contas, acesso, ordenar, direcao, aoPagar, aoAbrir, children = null }) {
   // Outro filtro, outra busca ou outra pagina zera a marcacao: a conta marcada sairia da tela e seria paga sem ninguem ver.
-  const chave = useSearchParams().toString();
+  // Abrir uma conta (`?conta=`) nao e outra lista.
+  const semAConta = new URLSearchParams(useSearchParams());
+  semAConta.delete("conta");
+  const chave = semAConta.toString();
   const [selecao, setSelecao] = useState({ chave, ids: NENHUMA });
   const marcadas = useMemo(() => {
     const guardadas = new Set(selecao.chave === chave ? selecao.ids : NENHUMA);
     return contas.filter((conta) => guardadas.has(conta.id) && entraNoLote(conta));
   }, [selecao, chave, contas]);
   const marcar = (ids) => setSelecao({ chave, ids });
+  // Sem isto a conta paga voltaria marcada se o pagamento fosse desfeito.
+  const pagar = (lista) => aoPagar(lista, (quitadas) => setSelecao((atual) => ({ ...atual, ids: marcadasDepoisDeReceber(atual.ids, quitadas) })));
 
   if (contas.length === 0) return children;
-  const motivo = porQueNaoPaga(acesso, aoPagar) ?? (marcadas.length === 0 ? "Marque as contas que quer pagar." : null);
+  const motivo = porQueNaoPaga(acesso) ?? (marcadas.length === 0 ? "Marque as contas que quer pagar." : null);
 
   return (
     <>
@@ -42,7 +46,7 @@ export default function ContasAPagarNaTela({ contas, acesso, ordenar, direcao, a
         marcadas={marcadas.map(({ id }) => id)}
         aoMarcar={marcar}
         aoAbrir={aoAbrir}
-        aoPagar={aoPagar && ((conta) => aoPagar([conta]))}
+        aoPagar={(conta) => pagar([conta])}
       />
 
       {contas.some(podeSerPaga) && (
@@ -50,14 +54,14 @@ export default function ContasAPagarNaTela({ contas, acesso, ordenar, direcao, a
           {marcadas.length > 0 && (
             <>
               <span className="tabular-nums">
-                {marcadas.length === 1 ? "1 conta" : `${marcadas.length} contas`}, <strong className="font-semibold">{somaDoQueFalta(marcadas)}</strong>
+                {quantasContas(marcadas.length)}, <strong className="font-semibold">{somaDoQueFalta(marcadas)}</strong>
               </span>
               <button type="button" onClick={() => marcar(NENHUMA)} className="rounded px-1.5 py-1 text-suave hover:text-texto hover:underline">
                 Desmarcar
               </button>
             </>
           )}
-          <button type="button" data-tour="pagar-marcadas" disabled={Boolean(motivo)} title={motivo ?? undefined} onClick={() => aoPagar(marcadas)} className={`${CLASSE_PRINCIPAL} ml-auto`}>
+          <button type="button" data-tour="pagar-marcadas" disabled={Boolean(motivo)} title={motivo ?? undefined} onClick={() => pagar(marcadas)} className={`${CLASSE_PRINCIPAL} ml-auto`}>
             Pagar marcadas ({marcadas.length})
           </button>
         </div>

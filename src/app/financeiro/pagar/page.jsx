@@ -1,7 +1,7 @@
 import { Banknote } from "lucide-react";
 
 import AcoesDoAPagar from "@/components/financeiro/pagar/AcoesDoAPagar";
-import ContasAPagarNaTela from "@/components/financeiro/pagar/ContasAPagarNaTela";
+import ContasAPagarComJanelas from "@/components/financeiro/pagar/ContasAPagarComJanelas";
 import FiltrosDasContasAPagar from "@/components/financeiro/pagar/FiltrosDasContasAPagar";
 import TopoDasContasAPagar from "@/components/financeiro/pagar/TopoDasContasAPagar";
 import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
@@ -11,7 +11,8 @@ import EmptyState from "@/components/ui/EmptyState";
 import { LembrarLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
-import { listarContasAPagar, resumoDasContasAPagar } from "@/lib/financeiro/pagar/banco";
+import { lerConfigFinanceira, listarContasBancarias } from "@/lib/financeiro/banco";
+import { lerConfigDoAPagar, listarCategorias, listarContasAPagar, resumoDasContasAPagar } from "@/lib/financeiro/pagar/banco";
 import { CAMINHO_DA_LISTA_A_PAGAR, ORIGEM_PADRAO, ORIGENS_DA_LISTA, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/pagar/lista";
 import { diaDe } from "@/lib/financeiro/regras";
 import { porPaginaDaUrl } from "@/lib/porPagina";
@@ -51,10 +52,22 @@ export default async function ContasAPagarPage({ searchParams }) {
   const hoje = hojeEmSaoPaulo();
   let resumo = null;
   let lidas = { contas: [], total: 0 };
+  let ajustes = null;
   let erro = null;
   try {
     const filtro = { origem, situacao, busca, de, ate, ordenar, direcao, porPagina };
-    [resumo, lidas] = await Promise.all([resumoDasContasAPagar({ origem }, { hoje }), listarContasAPagar({ ...filtro, pagina: paginaPedida }, { hoje })]);
+    const verBancos = acesso.pode("tela.financeiro.receber", "ver");
+    const [topo, lista, categorias, config, contasBancarias, financeira] = await Promise.all([
+      resumoDasContasAPagar({ origem }, { hoje }),
+      listarContasAPagar({ ...filtro, pagina: paginaPedida }, { hoje }),
+      listarCategorias(),
+      lerConfigDoAPagar(),
+      listarContasBancarias(),
+      // A configuracao de Contas a receber: so para quem ve aquela tela.
+      verBancos ? lerConfigFinanceira() : null,
+    ]);
+    [resumo, lidas] = [topo, lista];
+    ajustes = { categorias, config, contasBancarias, financeira };
     // Pagina alem do fim (link antigo, ou a ultima conta da pagina paga): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(lidas.total / porPagina));
     if (paginaPedida > ultima) lidas = await listarContasAPagar({ ...filtro, pagina: ultima }, { hoje });
@@ -72,6 +85,7 @@ export default async function ContasAPagarPage({ searchParams }) {
     excluir: acesso.pode("tela.financeiro.pagar", "excluir"),
     pagar: acesso.pode("acao.financeiro.pagar", "executar"),
     verPedido: acesso.pode("tela.compras.pedidos", "ver"),
+    editarBancos: acesso.pode("tela.financeiro.receber", "editar"),
     verFornecedor: acesso.pode("tela.cadastros.fornecedores", "ver"),
   };
 
@@ -93,7 +107,7 @@ export default async function ContasAPagarPage({ searchParams }) {
         voltarPara="/financeiro"
         voltarRotulo="Voltar ao Financeiro"
         somenteLeitura={naTela.editar || naTela.pagar ? null : "Você pode ver as contas, mas não editar nem pagar."}
-        acao={<AcoesDoAPagar editar={naTela.editar} />}
+        acao={ajustes && <AcoesDoAPagar {...ajustes} acesso={naTela} />}
       />
 
       {erro && <AvisoBanco erro={erro} />}
@@ -108,14 +122,14 @@ export default async function ContasAPagarPage({ searchParams }) {
         navegacao={<NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />}
       />
 
-      {!erro && (
-        <ContasAPagarNaTela contas={contas} acesso={naTela} ordenar={ordenar} direcao={direcao}>
+      {ajustes && (
+        <ContasAPagarComJanelas contas={contas} contasBancarias={ajustes.contasBancarias} categorias={ajustes.categorias} acesso={naTela} ordenar={ordenar} direcao={direcao}>
           <EmptyState
             icone={Banknote}
             titulo={filtrando ? "Nenhuma conta com esses filtros." : "Nada a pagar aqui."}
             descricao={filtrando ? "Mude a origem, a situação, o período ou a busca." : "O pedido de compra enviado ao fornecedor vira conta sozinho, uma por parcela."}
           />
-        </ContasAPagarNaTela>
+        </ContasAPagarComJanelas>
       )}
 
       {totalPaginas > 1 && (

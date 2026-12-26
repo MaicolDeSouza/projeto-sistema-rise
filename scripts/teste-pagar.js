@@ -962,6 +962,48 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Passo a passo da tela
+  // -------------------------------------------------------------------------
+  {
+    const { PASSOS_DAS_CONTAS_A_PAGAR: passos } = await import("../src/lib/tour/contasAPagar.js");
+    const PASTAS = ["src/components/financeiro/pagar", "src/app/financeiro/pagar", "src/components/ui"];
+    const nomes = (await Promise.all(PASTAS.map(async (pasta) => (await readdir(pasta)).filter((nome) => nome.endsWith(".jsx")).map((nome) => `${pasta}/${nome}`)))).flat();
+    const fontes = (await Promise.all(nomes.map((nome) => readFile(nome, "utf8")))).join("\n");
+    const marcados = new Set([...fontes.matchAll(/data-tour="([^"]+)"/g)].map(([, alvo]) => alvo));
+    // Alvo que mudou de nome nao da erro na tela: o passo some calado, ou o balao aparece solto no meio.
+    conferir("tour: todo alvo existe na tela", passos.map(({ alvo }) => alvo).filter((alvo) => alvo && !marcados.has(alvo)), []);
+    conferir("tour: o que depende de acesso ou de conta na lista e pulado", ["conta", "marcar", "pagar", "pagar-marcadas", "nova-conta", "ajustes"].filter((alvo) => !passos.find((passo) => passo.alvo === alvo)?.pularSemAlvo), []);
+  }
+
+  // -------------------------------------------------------------------------
+  // As contas que as janelas fazem antes de mandar ao servidor
+  // -------------------------------------------------------------------------
+  {
+    const { deQueConta, comValorConfirmado, porQueNaoRegistra, porQueFicaDeFora, porQueNaoPaga } = await import("../src/components/financeiro/pagar/contasDaTela.js");
+    const { porQueOValorNaoMuda, erroDaReabertura } = await import("../src/lib/financeiro/pagar/regras.js");
+    const base = { codigo: "CP-0031", status: "ABERTA", moeda: "BRL", valor: 1000, valorPago: 0, falta: 1000, valorAConfirmar: false, parcela: "1/3", descricao: "PC-0073", pedido: { id: "p", numero: 73 } };
+    conferir("de que conta se trata", [deQueConta(base), deQueConta({ ...base, parcela: "Entrada", descricao: "PC-0073 · Entrada" }), deQueConta({ ...base, parcela: "1/1", pedido: null, descricao: "Luz" }), deQueConta({ ...base, parcela: "2/2", pedido: null, descricao: null })], [
+      "PC-0073 parcela 1/3", "PC-0073 entrada", "Luz", "parcela 2/2",
+    ]);
+    const luz = { ...base, valor: 900, valorPago: 100, falta: 800, valorAConfirmar: true, status: "PARCIAL" };
+    conferir("o valor confirmado refaz o que falta", [comValorConfirmado(luz, 950).falta, comValorConfirmado(luz, null).falta, comValorConfirmado(base, 5).falta], [850, 800, 1000]);
+    const hoje = "2026-12-25";
+    const campos = { data: hoje, valor: "1.000,00", juros: "", desconto: "", valorDaConta: "" };
+    const motivo = (mais, conta = base) => porQueNaoRegistra({ ...campos, ...mais }, conta, hoje);
+    conferir("Registrar pagamento: pode, com juros e desconto vazios", motivo({}), null);
+    conferir("Registrar pagamento: o motivo de estar apagado", [
+      motivo({ valor: "" }), motivo({ valor: "1,000.00" }), motivo({ valor: "1000,01" }), motivo({ desconto: "x1,2.3" }), motivo({ desconto: "1000,01" }), motivo({ data: "2026-12-26" }),
+      motivo({}, { ...base, status: "QUITADA", falta: 0 }), motivo({}, luz), motivo({ valorDaConta: "950", valor: "850" }, luz), motivo({ valorDaConta: "950", valor: "851" }, luz),
+    ], [
+      "Informe um valor maior que zero.", "Não entendi o valor. Escreva como 1.234,56.", "O valor passa do que falta (R$1.000,00).", "Não entendi o desconto. Escreva como 1.234,56.",
+      "O desconto não pode passar do valor.", "A data não pode ser no futuro.", "Esta conta já está paga.", "Informe o valor da conta: o de agora é uma estimativa.", null, "O valor passa do que falta (R$850,00).",
+    ]);
+    conferir("lote: por que fica de fora", [base, luz, { ...base, status: "QUITADA", falta: 0 }, { ...base, status: "CANCELADA", falta: 0 }].map(porQueFicaDeFora), [null, "Confirme o valor antes de pagar em lote.", "A conta já está paga.", "Não há nada a pagar nesta conta."]);
+    conferir("sem acesso para pagar", [porQueNaoPaga({ pagar: true }), porQueNaoPaga({ pagar: false })], [null, "Você não tem acesso para pagar contas."]);
+    conferir("valor travado e reabertura, sem os pagamentos lidos ainda", [porQueOValorNaoMuda({ ...base, parcela: "Entrada" }), erroDaReabertura({ status: "CANCELADA", canceladaAMao: false })], [null, "Só a conta cancelada à mão pode ser reaberta."]);
+  }
+
+  // -------------------------------------------------------------------------
   // Pagamento
   // -------------------------------------------------------------------------
   {

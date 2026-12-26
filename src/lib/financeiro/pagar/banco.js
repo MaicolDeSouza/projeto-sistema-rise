@@ -11,10 +11,11 @@ import { sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
 import {
   contaAPagarParaTela,
-  contaEncerrada,
+  erroDaReabertura,
   faltaAPagar,
   pagamentoAPagarParaTela,
   porQueACategoriaNaoDesativa,
+  porQueOValorNaoMuda,
   situacaoDaContaAPagar,
   statusPeloPago,
   totaisDoTopoAPagar,
@@ -314,10 +315,6 @@ export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPa
   return { ok: true, contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)) };
 }
 
-/** A entrada que o pedido pagou sozinho: solta dele, o pagamento automatico ficaria preso, porque nao se desfaz a mao. */
-const segueAEntrada = (conta) =>
-  (conta.parcela === 0 || conta.parcela === "Entrada") && conta.pagamentos.some((pagamento) => pagamento.automatico && !pagamento.desfeitoEm);
-
 /**
  * O que a edicao mudaria numa conta (a linha do banco ou a de `lerContaAPagar`, sempre com `pagamentos`), ou a recusa;
  * nao grava nada. Separado para a previa do MCP recusar com as mesmas regras da gravacao. Muda so os campos presentes em
@@ -351,8 +348,8 @@ export function mudancasDaEdicaoAPagar(conta, dados) {
   }
 
   if ("valor" in mudar || "vencimento" in mudar) {
-    if (contaEncerrada(conta)) return recusa("A conta está encerrada: não há mais nada a pagar dela.");
-    if (segueAEntrada(conta)) return recusa("A entrada segue o pedido: mude no pedido de compra.");
+    const travada = porQueOValorNaoMuda(conta);
+    if (travada) return recusa(travada);
     if ("valor" in mudar && centavos(mudar.valor) < centavos(conta.valorPago)) {
       return recusa(`O valor não pode ser menor que o já pago (${emDinheiro(Number(conta.valorPago))}).`);
     }
@@ -416,13 +413,6 @@ export async function cancelarContaAPagar(id, motivo, quem, { hoje = hojeEmSaoPa
     return { ok: true };
   });
   return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
-}
-
-/** Por que a conta cancelada nao volta; null = pode. O pedido de compra ainda decide depois (`reabrirContaAPagar`). */
-export function erroDaReabertura(conta) {
-  if (conta.status !== "CANCELADA") return "A conta não está cancelada.";
-  // A que a sincronizacao cancelou volta sozinha se o pedido voltar a pedi-la.
-  return conta.canceladaAMao ? null : "Só a conta cancelada à mão pode ser reaberta.";
 }
 
 /** Poe a conta reaberta de acordo com o pedido e diz por que ela nao pode voltar; null = voltou. */
