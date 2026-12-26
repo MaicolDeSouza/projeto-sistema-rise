@@ -7,7 +7,7 @@ import { CLASSE_PRINCIPAL } from "@/components/ferramentas/licencas/formato";
 import { emDinheiro } from "@/lib/dinheiro";
 
 import TabelaDeContasAPagar from "./TabelaDeContasAPagar";
-import { podeSerPaga, porQueNaoPaga } from "./contasDaTela";
+import { entraNoLote, podeSerPaga, porQueNaoPaga } from "./contasDaTela";
 
 const NENHUMA = [];
 
@@ -25,7 +25,7 @@ export default function ContasAPagarNaTela({ contas, acesso, ordenar, direcao, a
   const [selecao, setSelecao] = useState({ chave, ids: NENHUMA });
   const marcadas = useMemo(() => {
     const guardadas = new Set(selecao.chave === chave ? selecao.ids : NENHUMA);
-    return contas.filter((conta) => guardadas.has(conta.id) && podeSerPaga(conta));
+    return contas.filter((conta) => guardadas.has(conta.id) && entraNoLote(conta));
   }, [selecao, chave, contas]);
   const marcar = (ids) => setSelecao({ chave, ids });
 

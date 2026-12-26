@@ -8,11 +8,11 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import CabecalhoOrdenavel, { parametrosDaOrdenacao } from "@/components/ui/CabecalhoOrdenavel";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro } from "@/lib/dinheiro";
-import { contaEncerrada } from "@/lib/financeiro/pagar/regras";
+import { contaEncerrada, porQueNaoEntraNoLote } from "@/lib/financeiro/pagar/regras";
 import { dataBR } from "@/lib/propostas/regras";
 
 import SituacaoDaContaAPagar from "./SituacaoDaContaAPagar";
-import { podeSerPaga, porQueNaoPaga } from "./contasDaTela";
+import { entraNoLote, podeSerPaga, porQueNaoPaga } from "./contasDaTela";
 
 // Larguras fixas: a lista nao muda de lugar a cada filtro. A descricao fica com o que sobra, e o credor cresce com a tela.
 const COLUNAS = [
@@ -65,20 +65,23 @@ function Aviso({ conta }) {
   );
 }
 
-const CAIXA = "block h-4 w-4 cursor-pointer accent-emerald-600";
+const CAIXA = "block h-4 w-4 cursor-pointer accent-emerald-600 disabled:cursor-not-allowed";
 
-/** Marca ou desmarca tudo o que da para pagar nesta pagina. */
+/** Marca ou desmarca tudo o que entra no lote nesta pagina. */
 function MarcarTodas({ todas, marcadas, aoMarcar }) {
   const algumas = marcadas.length > 0 && marcadas.length < todas.length;
+  const cheia = todas.length > 0 && marcadas.length === todas.length;
   return (
     <input
       type="checkbox"
       aria-label="Marcar todas as contas desta página"
-      checked={marcadas.length === todas.length}
+      disabled={todas.length === 0}
+      title={todas.length === 0 ? "Nenhuma conta desta página entra no pagamento em lote." : undefined}
+      checked={cheia}
       ref={(caixa) => {
         if (caixa) caixa.indeterminate = algumas;
       }}
-      onChange={() => aoMarcar(marcadas.length === todas.length ? [] : todas)}
+      onChange={() => aoMarcar(cheia ? [] : todas)}
       className={CAIXA}
     />
   );
@@ -101,8 +104,8 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
     router.push(texto ? `${pathname}?${texto}` : pathname, { scroll: false });
   }
 
-  const pagaveis = contas.filter(podeSerPaga).map(({ id }) => id);
-  const temPagar = pagaveis.length > 0;
+  const pagaveis = contas.filter(entraNoLote).map(({ id }) => id);
+  const temPagar = contas.some(podeSerPaga);
   const marca = temPagar && acesso.pagar;
   const motivo = porQueNaoPaga(acesso, aoPagar);
 
@@ -147,6 +150,7 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
             // O codigo ("CP-0012") e o que a busca e o Claude usam: fica na dica, com o pedido que a descricao nao diz.
             const dica = [conta.codigo, conta.descricao, pedido && !descricao.includes(pedido) && pedido].filter(Boolean).join(" · ");
             const pagavel = podeSerPaga(conta);
+            const foraDoLote = porQueNaoEntraNoLote(conta);
             const marcada = marcadas.includes(conta.id);
             // Ainda nao se sabe o valor certo: o "~" diz isso antes de a pessoa pagar.
             const dinheiro = (valor) => `${conta.valorAConfirmar ? "~" : ""}${emDinheiro(valor, { currency: conta.moeda })}`;
@@ -161,10 +165,12 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
                   <td className="p-0">
                     {pagavel && (
                       // O alvo e a celula inteira: errar o quadradinho abriria a conta.
-                      <label className="flex cursor-pointer py-3 pl-3">
+                      <label title={foraDoLote ?? undefined} className={`flex py-3 pl-3 ${foraDoLote ? "cursor-not-allowed" : "cursor-pointer"}`}>
                         <input
                           type="checkbox"
                           aria-label={`Marcar a conta ${conta.codigo} de ${conta.credor}`}
+                          disabled={Boolean(foraDoLote)}
+                          title={foraDoLote ?? undefined}
                           checked={marcada}
                           onChange={() => aoMarcar(marcada ? marcadas.filter((id) => id !== conta.id) : [...marcadas, conta.id])}
                           className={CAIXA}

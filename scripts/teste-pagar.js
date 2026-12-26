@@ -132,6 +132,15 @@ try {
         ["NA_FATURA", "Na fatura", "cinza"],
       ],
     );
+    // A mesma regra no servidor e na tela: a caixa da lista apaga com a frase que o lote devolveria.
+    const regras = await import("../src/lib/financeiro/pagar/regras.js");
+    const noLote = (mais) => (regras.porQueNaoEntraNoLote ? regras.porQueNaoEntraNoLote(mais) : "sem a regra");
+    const daTela = (mais) => contaAPagarParaTela({ id: "zz", numero: 1, parcela: 1, parcelas: 1, moeda: "BRL", valorAConfirmar: false, vencimentoOriginal: dia(hoje), ...conta(mais) }, hoje);
+    conferir(
+      "quem entra no lote, pela linha do banco e pela conta da tela",
+      [{}, { status: "PARCIAL", valorPago: 40 }, { valorAConfirmar: true }, { moeda: "USD" }, { status: "QUITADA" }, { status: "CANCELADA", valorAConfirmar: true }].map((mais) => [noLote(conta(mais)), noLote(daTela(mais))]),
+      [null, null, "Confirme o valor antes de pagar em lote.", "Conta em dólar não entra no lote.", "A conta já está paga.", null].map((motivo) => [motivo, motivo]),
+    );
     conferir(
       "atrasada e vence hoje ganham de a confirmar",
       [situacao({ valorAConfirmar: true, vencimento: dia("2026-12-24") }).chave, situacao({ valorAConfirmar: true, vencimento: dia(hoje) }).chave],

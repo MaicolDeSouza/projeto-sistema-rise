@@ -34,6 +34,14 @@ export function statusPeloPago({ valor, valorPago, aviso = null }) {
   return pago > 0 ? "PARCIAL" : "ABERTA";
 }
 
+/** Por que a conta nao entra no lote; null = entra. A tela apaga a caixa com a mesma frase que o servidor recusa. */
+export function porQueNaoEntraNoLote(conta) {
+  if (conta.status === "QUITADA") return "A conta já está paga.";
+  if (conta.moeda === "USD") return "Conta em dólar não entra no lote.";
+  // Fechada, a recusa certa e a do pagamento.
+  return conta.valorAConfirmar && conta.status !== "CANCELADA" ? "Confirme o valor antes de pagar em lote." : null;
+}
+
 /**
  * `dias` = hoje menos o vencimento: positivo e atraso. Atrasada e vence hoje ganham de parcial e de a confirmar, porque
  * sao o que pede acao primeiro. `tom` e a cor do ponto.

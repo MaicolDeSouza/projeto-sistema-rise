@@ -7,7 +7,7 @@ import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { acompanharOPedido, comContaAPagarTravada, comPedidoEContaTravados, contaGravada, gravarComStatus } from "./banco.js";
-import { faltaAPagar, pagamentoAPagarParaTela, saiDoBanco, validarPagamento } from "./regras.js";
+import { faltaAPagar, pagamentoAPagarParaTela, porQueNaoEntraNoLote, saiDoBanco, validarPagamento } from "./regras.js";
 
 /**
  * O registro do pagamento de uma conta e o desfazer dele (spec 2026-12-25-contas-a-pagar-design.md, secao 8). O Rise so
@@ -77,14 +77,6 @@ export async function pagarConta(contaId, dados, quem, { hoje = hojeEmSaoPaulo()
 }
 
 export const MAXIMO_DO_LOTE = 200;
-
-/** Por que a conta nao entra no lote; null = entra. */
-export function porQueNaoEntraNoLote(conta) {
-  if (conta.status === "QUITADA") return "A conta já está paga.";
-  if (conta.moeda === "USD") return "Conta em dólar não entra no lote.";
-  // Fechada, a recusa certa e a do pagamento.
-  return conta.valorAConfirmar && conta.status !== "CANCELADA" ? "Confirme o valor antes de pagar em lote." : null;
-}
 
 /**
  * Registra o pagamento do que falta de cada conta, com a mesma data, forma e conta de saida. Uma transacao por conta: a
