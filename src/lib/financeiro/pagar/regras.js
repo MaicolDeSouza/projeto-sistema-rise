@@ -79,6 +79,19 @@ export function situacaoDaContaAPagar(conta, hoje) {
 
 const MAXIMO_DE_PARCELAS = 60;
 
+const MAXIMO_DE_PRAZOS = 12;
+
+/** "28/35/42" -> [28, 35, 42], em ordem e sem repetir; vazio -> []; o que nao serve -> { erro }. */
+export function prazosDoTexto(texto) {
+  const limpo = String(texto ?? "").trim();
+  if (!limpo) return [];
+  const partes = limpo.split(/[/,\s]+/).filter(Boolean);
+  if (partes.length === 0 || partes.some((parte) => !/^\d+$/.test(parte))) return { erro: "Prazos: use dias separados por barra, como 28/35/42." };
+  const prazos = [...new Set(partes.map(Number))].sort((a, b) => a - b);
+  if (prazos.at(-1) > 365) return { erro: "Prazos: cada um vai de 0 a 365 dias." };
+  return prazos.length > MAXIMO_DE_PRAZOS ? { erro: `Prazos: use até ${MAXIMO_DE_PRAZOS}.` } : prazos;
+}
+
 /** A conta digitada. Os nomes dos campos sao os de `parcelasManuais`, que divide as parcelas depois. */
 export function validarContaManual(dados) {
   const erros = {};

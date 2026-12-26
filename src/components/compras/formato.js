@@ -1,5 +1,7 @@
 import { lerDesconto, totaisDoPedido } from "@/lib/compras/regras";
 import { formatoDeMoeda } from "@/lib/dinheiro";
+import { parcelasDoPedido } from "@/lib/financeiro/pagar/parcelasDoPedido";
+import { diasEntre, somarDias } from "@/lib/propostas/regras";
 
 /**
  * Os campos do editor do pedido sao TEXTO (o operador digita "4,35"); estas funcoes passam do pedido do servidor para
@@ -47,6 +49,15 @@ export function formularioDoPedido(pedido) {
     imposto: Number(pedido.imposto) || 0,
     formaPagamento: pedido.formaPagamento ?? null,
     parcelas: String(pedido.parcelas ?? 1),
+    // Uma linha e em dias OU em data: `porData` diz qual, para a data ainda em branco nao virar prazo.
+    parcelasDoPagamento: (pedido.parcelasDoPagamento ?? []).map((linha) => ({
+      porData: Boolean(linha.vencimento),
+      dias: linha.dias === null || linha.dias === undefined ? "" : String(linha.dias),
+      vencimento: linha.vencimento ?? "",
+      valor: paraTexto(linha.valor),
+    })),
+    // A compra de site (AliExpress, Mercado Livre) nao tem parcelas aqui: o Salvar nem as manda.
+    doSite: pedido.origem !== "RISE",
     transportadoraId: pedido.transportadoraId ?? "",
     transportadoraNome: pedido.transportadoraNome ?? "",
     fretePorConta: pedido.fretePorConta ?? "CIF",
@@ -60,10 +71,58 @@ export function formularioDoPedido(pedido) {
   };
 }
 
+const linhasParaSalvar = (linhas) => linhas.map(({ dias, vencimento, valor }) => ({ dias, vencimento, valor }));
+
+/** So o pagamento: e o que ainda muda no pedido finalizado, e o servidor recusa qualquer outro campo junto. */
+export const pagamentoDoFormulario = ({ formaPagamento, entrada, parcelas, parcelasDoPagamento }) => ({
+  formaPagamento,
+  entrada,
+  parcelas,
+  parcelasDoPagamento: linhasParaSalvar(parcelasDoPagamento),
+});
+
+/** O formulario com outras linhas: a quantidade de parcelas e a das linhas. */
+export const comLinhas = (formulario, linhas) => ({ ...formulario, parcelasDoPagamento: linhas, parcelas: String(Math.max(1, linhas.length)) });
+
+/** Troca a linha entre dias e data sem perder o que ela diz. `base` = o dia do envio (ou hoje, antes dele). */
+export function trocarPrazoOuData(linha, base) {
+  if (!linha.porData) return { ...linha, porData: true, dias: "", vencimento: somarDias(base, Number(linha.dias) || 0) };
+  const dias = linha.vencimento ? String(Math.max(0, diasEntre(base, linha.vencimento))) : "";
+  return { ...linha, porData: false, dias, vencimento: "" };
+}
+
+/** As parcelas enquanto se digita, pela MESMA conta do servidor. */
+export function previaDoPagamento(formulario, enviadoEm = null) {
+  const { total, entrada } = totaisDoFormulario(formulario);
+  const linhas = formulario.parcelasDoPagamento.map((linha) => ({ ...linha, valor: doTexto(linha.valor) }));
+  return parcelasDoPedido({ total, entrada, linhas, enviadoEm });
+}
+
+/**
+ * Por que o Salvar nao pode ir; null = pode. Barra o que o servidor recusaria e, no rascunho, tambem o total que deixou
+ * de bater com os valores digitados. A diferenca que ja estava gravada nao barra: o rastreio nao espera a conta fechar.
+ */
+export function porQueNaoSalva(formulario, base, { rascunho = false } = {}) {
+  if (formulario.doSite) return null;
+  const linhas = formulario.parcelasDoPagamento;
+  const semData = linhas.findIndex((linha) => linha.porData && !linha.vencimento);
+  if (semData >= 0) return `Informe a data da parcela ${semData + 1}.`;
+
+  const { erro = null } = previaDoPagamento(formulario);
+  if (!erro) return null;
+  const [agora, antes] = [totaisDoFormulario(formulario), totaisDoFormulario(base)];
+  const mudouAsLinhas = linhas.length > 0 && JSON.stringify(linhas) !== JSON.stringify(base.parcelasDoPagamento);
+  const mudouAEntrada = agora.entrada !== antes.entrada;
+  const temValor = linhas.some((linha) => doTexto(linha.valor) !== null);
+  const barra = mudouAsLinhas || (mudouAEntrada && !rascunho) || (temValor && (mudouAEntrada || agora.total !== antes.total));
+  return barra ? erro : null;
+}
+
 /** O que vai ao `salvarPedidoAcao`: os itens so com o que a tela edita. */
-export function entradaDoFormulario(formulario) {
+export function entradaDoFormulario({ doSite, parcelasDoPagamento, ...formulario }) {
   return {
     ...formulario,
+    ...(!doSite && { parcelasDoPagamento: linhasParaSalvar(parcelasDoPagamento) }),
     itens: formulario.itens.map((item) => ({
       id: item.id,
       quantidade: item.quantidade,

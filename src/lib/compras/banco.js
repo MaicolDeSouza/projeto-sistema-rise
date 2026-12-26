@@ -40,6 +40,8 @@ import { alertaDoRastreio, codigoDaJT, faseDoRastreio } from "@/lib/compras/rast
 import { colunaDate } from "@/lib/financeiro/banco";
 import { sincronizarContasDoPedidoDeCompra } from "@/lib/financeiro/pagar/doPedidoDeCompra";
 import { erroDasParcelasDoPedido, linhasPelosPrazos } from "@/lib/financeiro/pagar/parcelasDoPedido";
+import { situacaoDaContaAPagar } from "@/lib/financeiro/pagar/regras";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { diaDe } from "@/lib/financeiro/regras";
 
 /**
@@ -498,6 +500,7 @@ function pedidoParaTela(pedido) {
       vencimento: diaDe(conta.vencimento),
       status: conta.status,
       aviso: conta.aviso,
+      situacao: situacaoDaContaAPagar(conta, hojeEmSaoPaulo()),
     })),
     transportadoraId: pedido.transportadoraId,
     transportadora: pedido.transportadora,
@@ -715,7 +718,7 @@ const INCLUIR_NO_PEDIDO = {
   contasAPagar: {
     where: { origem: "COMPRA", status: { not: "CANCELADA" } },
     orderBy: { parcela: "asc" },
-    select: { id: true, numero: true, parcela: true, valor: true, valorPago: true, vencimento: true, status: true, aviso: true },
+    select: { id: true, numero: true, parcela: true, valor: true, valorPago: true, vencimento: true, status: true, valorAConfirmar: true, aviso: true },
   },
   // Pedido importado do AliExpress (spec 2026-10-28): os dados crus, as linhas (casadas e pendentes) e os pacotes.
   aliexpress: {

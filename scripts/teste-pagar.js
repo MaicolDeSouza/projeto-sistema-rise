@@ -10,6 +10,9 @@ import "dotenv/config";
  * apagados no comeco e no fim.
  */
 
+// O Next le o AsyncLocalStorage do global: sem isto o revalidatePath da acao do Fornecedor lanca (ver teste-atividades.js).
+globalThis.AsyncLocalStorage = (await import("node:async_hooks")).AsyncLocalStorage;
+
 const { register } = await import("node:module");
 const { pathToFileURL } = await import("node:url");
 register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
@@ -241,6 +244,22 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Prazos do fornecedor, escritos em texto
+  // -------------------------------------------------------------------------
+  {
+    const { prazosDoTexto } = await import("../src/lib/financeiro/pagar/regras.js");
+    const ERRO = { erro: "Prazos: use dias separados por barra, como 28/35/42." };
+    conferir("prazos com barra", prazosDoTexto("28/35/42"), [28, 35, 42]);
+    conferir("prazos com vírgula e espaço saem em ordem", [prazosDoTexto("42, 28"), prazosDoTexto(" 42 28  35 "), prazosDoTexto("28 / 35")], [[28, 42], [28, 35, 42], [28, 35]]);
+    conferir("prazos vazios", [prazosDoTexto(""), prazosDoTexto("  "), prazosDoTexto(null), prazosDoTexto(undefined)], [[], [], [], []]);
+    conferir("prazo repetido vira um", prazosDoTexto("28/28/35"), [28, 35]);
+    conferir("o que não é prazo", ["abc", "28/abc", "-5", "1.5", "28;35", "/"].map(prazosDoTexto), Array(6).fill(ERRO));
+    conferir("prazo de 0 a 365", [prazosDoTexto("0/365"), prazosDoTexto("400"), prazosDoTexto("28/366")], [[0, 365], ...Array(2).fill({ erro: "Prazos: cada um vai de 0 a 365 dias." })]);
+    const ate = (n) => prazosDoTexto(Array.from({ length: n }, (_, i) => i).join("/"));
+    conferir("até 12 prazos", [ate(12).length, ate(13)], [12, { erro: "Prazos: use até 12." }]);
+  }
+
+  // -------------------------------------------------------------------------
   // Contas esperadas (objetos literais, sem banco)
   // -------------------------------------------------------------------------
   {
@@ -299,6 +318,13 @@ try {
     conferir("entrada maior que o total", soma([{}], 1000, 1200), [false, "A entrada passa do total do pedido.", []]);
     conferir("entrada igual ao total, sem valores", soma([{}, {}], 1000, 1000), [true, null, []]);
     conferir("entrada igual ao total, com valor digitado", soma([{ valor: 10 }, {}], 1000, 1000), naoFecha("R$10,00", "R$0,00"));
+
+    // A tela mostra a diferenca sem refazer a conta.
+    const diferenca = (linhas, total = 1000) => {
+      const { soma: somadas, diferenca: falta } = parcelasDoPedido({ total, entrada: 0, linhas, enviadoEm });
+      return [somadas, falta];
+    };
+    conferir("a recusa diz a soma e a diferença", [diferenca([{ valor: 300 }, { valor: 300.1 }]), diferenca([{ valor: 600 }, { valor: 500 }]), diferenca([{ valor: 1000 }, {}])], [[600.1, 399.9], [1100, -100], [1000, 0]]);
 
     conferir("linhas pelos prazos do fornecedor", linhasPelosPrazos([28, 35]), [{ parcela: 1, dias: 28 }, { parcela: 2, dias: 35 }]);
     conferir("fornecedor sem prazos", [linhasPelosPrazos([]), linhasPelosPrazos(undefined)], [[], []]);
@@ -480,7 +506,7 @@ try {
   // -------------------------------------------------------------------------
   {
     const { sincronizarContasDoPedidoDeCompra } = await import("../src/lib/financeiro/pagar/doPedidoDeCompra.js");
-    const { statusPeloPago, faltaAPagar } = await import("../src/lib/financeiro/pagar/regras.js");
+    const { statusPeloPago, faltaAPagar, situacaoDaContaAPagar } = await import("../src/lib/financeiro/pagar/regras.js");
     const compras = await import("../src/lib/compras/banco.js");
     const { semPrecos, semPrecosNaEntrada, semContasAPagar, erroSemValores } = await import("../src/lib/compras/projecao.js");
     const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
@@ -715,8 +741,8 @@ try {
       const lidoL = await compras.lerPedido(k.id);
       conferir("(l) lerPedido traz as linhas", lidoL.parcelasDoPagamento, [{ parcela: 1, dias: 10, vencimento: null, valor: 250.5 }, { parcela: 2, dias: null, vencimento: "2027-03-01", valor: null }]);
       conferir("(l) e as contas na ordem, com os campos da tela", lidoL.contas.map(({ id, numero, ...resto }) => [typeof id, typeof numero, resto]), [
-        ["string", "number", { parcela: 1, valor: 250.5, valorPago: 0, vencimento: somarDias(hoje, 10), status: "ABERTA", aviso: null }],
-        ["string", "number", { parcela: 2, valor: 749.5, valorPago: 0, vencimento: "2027-03-01", status: "ABERTA", aviso: null }],
+        ["string", "number", { parcela: 1, valor: 250.5, valorPago: 0, vencimento: somarDias(hoje, 10), status: "ABERTA", aviso: null, situacao: { chave: "A_VENCER", texto: "A vencer", tom: "cinza", dias: -10 } }],
+        ["string", "number", { parcela: 2, valor: 749.5, valorPago: 0, vencimento: "2027-03-01", status: "ABERTA", aviso: null, situacao: situacaoDaContaAPagar({ status: "ABERTA", vencimento: "2027-03-01" }, hoje) }],
       ]);
       conferir("(l) sem erro nas parcelas", lidoL.erroDasParcelas, null);
 
@@ -726,20 +752,63 @@ try {
       conferir("sem custo: a recusa não conta o total", erroSemValores(frase), "As parcelas somam [restrito] e o pedido, menos a entrada, é [restrito].");
       conferir("sem o financeiro: o pedido vai sem as contas", ["contas" in semContasAPagar(lidoL), semContasAPagar(null)], [false, null]);
 
-      // A tela de hoje: manda sempre a quantidade de parcelas e nunca as linhas
-      const { formularioDoPedido, entradaDoFormulario } = await import("../src/components/compras/formato.js");
-      const daTela = async (id, mais) => compras.salvarPedido(id, { ...entradaDoFormulario(formularioDoPedido(await compras.lerPedido(id))), ...mais });
+      // Quem so manda a quantidade de parcelas (o MCP), nunca as linhas
+      const { formularioDoPedido, entradaDoFormulario, pagamentoDoFormulario, comLinhas, trocarPrazoOuData, previaDoPagamento, porQueNaoSalva } = await import("../src/components/compras/formato.js");
+      const formularioDe = async (id) => formularioDoPedido(await compras.lerPedido(id));
+      const daTela = async (id, mais) => {
+        const { parcelasDoPagamento, ...semLinhas } = entradaDoFormulario(await formularioDe(id));
+        void parcelasDoPagamento;
+        return compras.salvarPedido(id, { ...semLinhas, ...mais });
+      };
       const t = await enviado();
       const contasT = (await contasDe(t.id)).map((conta) => conta.atualizadoEm.getTime());
-      conferir("tela de hoje: salvar o rastreio", await daTela(t.id, { rastreio: "ZZ2" }), { ok: true });
-      conferir("tela de hoje: linhas e contas ficam iguais", [(await compras.lerPedido(t.id)).parcelasDoPagamento, (await contasDe(t.id)).map((conta) => conta.atualizadoEm.getTime())], [tresPrazos, contasT]);
+      conferir("só a quantidade: salvar o rastreio", await daTela(t.id, { rastreio: "ZZ2" }), { ok: true });
+      conferir("só a quantidade: linhas e contas ficam iguais", [(await compras.lerPedido(t.id)).parcelasDoPagamento, (await contasDe(t.id)).map((conta) => conta.atualizadoEm.getTime())], [tresPrazos, contasT]);
       await daTela(t.id, { parcelas: "2" });
       let lidoT = await compras.lerPedido(t.id);
-      conferir("tela de hoje: outra quantidade solta os prazos e pede o vencimento", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.aviso?.tipo])], [2, [], [[1000, "semPrazo"]]]);
+      conferir("só a quantidade: outra quantidade solta os prazos e pede o vencimento", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.aviso?.tipo])], [2, [], [[1000, "semPrazo"]]]);
       const u = await enviado();
       await daTela(u.id, { formaPagamento: "PIX" });
       lidoT = await compras.lerPedido(u.id);
-      conferir("tela de hoje: trocar para Pix fica à vista", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.vencimento, conta.aviso])], [1, [], [[1000, hoje, null]]]);
+      conferir("só a quantidade: trocar para Pix fica à vista", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.vencimento, conta.aviso])], [1, [], [[1000, hoje, null]]]);
+
+      // A tela, com as linhas
+      {
+        const v = await enviado();
+        const formulario = await formularioDe(v.id);
+        const linhasV = formulario.parcelasDoPagamento;
+        conferir("formulário: uma linha por prazo", linhasV, [28, 35, 42].map((dias) => ({ porData: false, dias: String(dias), vencimento: "", valor: "" })));
+        const mudado = comLinhas(formulario, [{ ...linhasV[0], valor: "1.000,50" }]);
+        conferir("formulário: a quantidade segue as linhas", [mudado.parcelas, comLinhas(formulario, []).parcelas, entradaDoFormulario(mudado).parcelasDoPagamento], ["1", "1", [{ dias: "28", vencimento: "", valor: "1.000,50" }]]);
+        conferir("formulário: sem mudança as linhas voltam iguais", [await compras.salvarPedido(v.id, entradaDoFormulario(formulario)), (await compras.lerPedido(v.id)).parcelasDoPagamento], [{ ok: true }, tresPrazos]);
+
+        const comData = trocarPrazoOuData(linhasV[0], "2026-12-10");
+        conferir("dias viram data pelo envio, e voltam", [comData, trocarPrazoOuData(comData, "2026-12-10")], [{ porData: true, dias: "", vencimento: "2027-01-07", valor: "" }, linhasV[0]]);
+        conferir("data antes do envio vira 0 dias", trocarPrazoOuData({ ...comData, vencimento: "2026-12-01" }, "2026-12-10").dias, "0");
+        conferir("data em branco vira prazo em branco", trocarPrazoOuData({ ...comData, vencimento: "" }, "2026-12-10").dias, "");
+
+        const previa = (f) => previaDoPagamento(f, v.enviadoEm);
+        conferir("prévia: a mesma conta do servidor", previa(formulario).parcelas.map((p) => p.valor), [333.33, 333.33, 333.34]);
+        conferir("prévia: o preço digitado muda na hora", previa({ ...formulario, itens: [{ ...formulario.itens[0], precoUnitario: "1200" }] }).parcelas.map((p) => p.valor), [400, 400, 400]);
+
+        const valores = (...lista) => comLinhas(formulario, lista.map((valor, i) => ({ ...linhasV[i], valor })));
+        const naoDa = "As parcelas somam R$900,00 e o pedido, menos a entrada, é R$1.000,00.";
+        const motivo = (f, base = formulario, rascunho = false) => porQueNaoSalva(f, base, { rascunho });
+        conferir("Salvar: linhas que fecham", motivo(valores("600", "400")), null);
+        conferir("Salvar: linhas que não fecham", motivo(valores("500", "400")), naoDa);
+        conferir("Salvar: a diferença que já estava no pedido não barra o rastreio", motivo({ ...valores("500", "400"), rastreio: "X" }, valores("500", "400")), null);
+        const fechadas = valores("600", "400");
+        conferir("Salvar: no rascunho, o frete que tira a soma do lugar barra", motivo({ ...fechadas, frete: "10" }, fechadas, true), "As parcelas somam R$1.000,00 e o pedido, menos a entrada, é R$1.010,00.");
+        const semPreco = { ...formulario, itens: [{ ...formulario.itens[0], precoUnitario: "" }] };
+        conferir("Salvar: a entrada antes dos preços passa no rascunho e não no enviado", [motivo({ ...semPreco, entrada: "100" }, semPreco, true), motivo({ ...semPreco, entrada: "100" }, semPreco)], [null, "A entrada passa do total do pedido."]);
+        conferir("Salvar: data em branco", motivo(comLinhas(formulario, [linhasV[0], { ...linhasV[1], porData: true, dias: "" }])), "Informe a data da parcela 2.");
+
+        await compras.mudarStatus(v.id, "FINALIZADO");
+        const soPagamento = pagamentoDoFormulario(comLinhas(await formularioDe(v.id), [comData, linhasV[1]]));
+        conferir("finalizado: a tela só manda o pagamento", Object.keys(soPagamento).sort(), ["entrada", "formaPagamento", "parcelas", "parcelasDoPagamento"]);
+        conferir("finalizado: e o Salvar aceita", [await compras.salvarPedido(v.id, soPagamento), (await compras.lerPedido(v.id)).parcelasDoPagamento.map((l) => [l.dias, l.vencimento])], [{ ok: true }, [[null, "2027-01-07"], [35, null]]]);
+        conferir("pedido de site: as linhas não vão", "parcelasDoPagamento" in entradaDoFormulario({ ...formulario, doSite: true }), false);
+      }
 
       // R12a
       const naoFecha = await novoPedido();
@@ -1440,6 +1509,47 @@ try {
     const nota = await prisma.notaFiscalCompra.create({ data: { pedidoId: pedido.id, arquivo: `${"b".repeat(32)}.xml` } });
     conferir("a nota do pedido, sem nome real usa o do disco", (await anexosDoPedidoDeCompra(pedido.id))[1], { tipo: "NOTA_FISCAL", nomeOriginal: nota.arquivo, url: `/api/compras/${pedido.id}/notas/${nota.id}` });
     conferir("sem pedido não traz os de todos", [await anexosDoPedidoDeCompra(null), await anexosDoPedidoDeCompra(undefined)], [[], []]);
+  }
+
+  // -------------------------------------------------------------------------
+  // Fornecedor: forma, prazos e categoria pela ação do cadastro
+  // -------------------------------------------------------------------------
+  {
+    const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external.js");
+    const noNext = (trabalho) => workAsyncStorage.run({ route: "/teste-pagar", incrementalCache: {} }, trabalho);
+    const { salvarParceiro } = await import("../src/app/cadastros/acoes.js");
+    const salvar = (slug, id, campos) => {
+      const dados = new FormData();
+      for (const [campo, valor] of Object.entries({ nome: "ZZ Pag Cadastro", estrangeiro: "on", ativo: "on", ...campos })) dados.set(campo, valor);
+      return noNext(() => salvarParceiro(slug, id, null, dados));
+    };
+    const lido = (id) => prisma.fornecedor.findUnique({ where: { id }, select: { formaDePagamentoPadrao: true, prazosDePagamento: true, categoriaDeDespesaId: true, condicoesPagamento: true } });
+    const cheio = { formaDePagamentoPadrao: "BOLETO", prazosDePagamento: "42, 28/35", categoriaDeDespesaId: "insumos", condicoesPagamento: "a combinar" };
+
+    const novo = await salvar("fornecedores", null, cheio);
+    conferir("fornecedor: grava os três campos e o texto livre fica", [novo.ok, novo.ok && (await lido(novo.id))], [true, { formaDePagamentoPadrao: "BOLETO", prazosDePagamento: [28, 35, 42], categoriaDeDespesaId: "insumos", condicoesPagamento: "a combinar" }]);
+    conferir(
+      "fornecedor: recusas em cada campo",
+      [
+        await salvar("fornecedores", novo.id, { ...cheio, prazosDePagamento: "abc" }),
+        await salvar("fornecedores", novo.id, { ...cheio, formaDePagamentoPadrao: "CHEQUE" }),
+        await salvar("fornecedores", novo.id, { ...cheio, categoriaDeDespesaId: "nao-existe" }),
+      ],
+      [
+        { ok: false, erros: { prazosDePagamento: "Prazos: use dias separados por barra, como 28/35/42." } },
+        { ok: false, erros: { formaDePagamentoPadrao: "Escolha Pix, Boleto ou Cartão." } },
+        { ok: false, erros: { categoriaDeDespesaId: "Escolha uma categoria ativa." } },
+      ],
+    );
+    const parada = await prisma.categoriaDeDespesa.create({ data: { nome: "ZZ PAG Parada", ativa: false, ordem: 999 } });
+    conferir("fornecedor: categoria desativada não entra", (await salvar("fornecedores", novo.id, { ...cheio, categoriaDeDespesaId: parada.id })).ok, false);
+    await prisma.fornecedor.update({ where: { id: novo.id }, data: { categoriaDeDespesaId: parada.id } });
+    conferir("fornecedor: a desativada que ele já tinha fica", [(await salvar("fornecedores", novo.id, { ...cheio, categoriaDeDespesaId: parada.id })).ok, (await lido(novo.id)).categoriaDeDespesaId === parada.id], [true, true]);
+    conferir("fornecedor: esvaziar limpa os três", [(await salvar("fornecedores", novo.id, { formaDePagamentoPadrao: "", prazosDePagamento: "", categoriaDeDespesaId: "" })).ok, await lido(novo.id)], [true, { formaDePagamentoPadrao: null, prazosDePagamento: [], categoriaDeDespesaId: null, condicoesPagamento: null }]);
+
+    const concorrente = await salvar("concorrentes", null, { ...cheio, prazosDePagamento: "abc" });
+    conferir("concorrente: os três são ignorados", concorrente.ok, true);
+    await prisma.concorrente.deleteMany({ where: { nome: "ZZ Pag Cadastro" } });
   }
 } finally {
   await limpar();

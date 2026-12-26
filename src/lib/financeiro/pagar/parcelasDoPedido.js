@@ -33,7 +33,7 @@ function vencimentoDaLinha(linha, envio) {
 
 /**
  * As parcelas pelas linhas do pedido, sem a entrada. Somam exatamente o total menos a entrada; o que nao fecha volta
- * como erro, que o Salvar do pedido mostra. Sem linhas, ou com a entrada cobrindo tudo, nao ha parcela.
+ * como erro, que o Salvar do pedido mostra, com a `soma` digitada e a `diferenca` (positiva = falta). Sem linhas, ou com a entrada cobrindo tudo, nao ha parcela.
  */
 export function parcelasDoPedido({ total, entrada, linhas = [], enviadoEm }) {
   const recusa = (erro) => ({ ok: false, erro, parcelas: [] });
@@ -53,7 +53,11 @@ export function parcelasDoPedido({ total, entrada, linhas = [], enviadoEm }) {
   const cada = semValor.length ? Math.floor(sobra / semValor.length) : 0;
   const fecha = semValor.length ? cada >= 1 : sobra === 0;
   if (!fecha) {
-    return recusa(`As parcelas somam ${emDinheiro(digitado / 100)} e o pedido, menos a entrada, é ${emDinheiro(resto / 100)}.`);
+    return {
+      ...recusa(`As parcelas somam ${emDinheiro(digitado / 100)} e o pedido, menos a entrada, é ${emDinheiro(resto / 100)}.`),
+      soma: digitado / 100,
+      diferenca: sobra / 100,
+    };
   }
 
   const envio = diaDoEnvio(enviadoEm);

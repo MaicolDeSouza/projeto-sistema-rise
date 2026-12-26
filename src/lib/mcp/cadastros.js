@@ -45,7 +45,7 @@ export async function listarFornecedores({ termos, incluirInativos = false, limi
   const where = ondeDaLista({ termos, incluirInativos }, ["nome", "cnpj", "site"]);
   const [total, linhas] = await Promise.all([
     prisma.fornecedor.count({ where }),
-    prisma.fornecedor.findMany({ where, orderBy: { nome: "asc" }, take: limite, include: { fonte: SELECAO_DA_FONTE, _count: { select: { produtos: true } } } }),
+    prisma.fornecedor.findMany({ where, orderBy: { nome: "asc" }, take: limite, include: { fonte: SELECAO_DA_FONTE, categoriaDeDespesa: { select: { nome: true } }, _count: { select: { produtos: true } } } }),
   ]);
   return {
     total,
@@ -59,6 +59,10 @@ export async function listarFornecedores({ termos, incluirInativos = false, limi
       email: linha.email ?? null,
       prazoEntregaDias: linha.prazoEntregaDias ?? null,
       condicoesPagamento: linha.condicoesPagamento ?? null,
+      // O que preenche o pedido novo e a conta a pagar dele (prazos em dias depois do envio).
+      formaDePagamentoPadrao: linha.formaDePagamentoPadrao ?? null,
+      prazosDePagamento: linha.prazosDePagamento,
+      categoriaDeDespesa: linha.categoriaDeDespesa?.nome ?? null,
       pedidoMinimo: numero(linha.pedidoMinimo),
       observacoes: linha.observacoes ?? null,
       ativo: linha.ativo,

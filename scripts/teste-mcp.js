@@ -1164,7 +1164,7 @@ try {
     // --- cadastros ---
     const fonteFornecedor = await prisma.fonteColeta.create({ data: { nome: "ZZ-MCP Distribuidora", dominio: "zz-mcp-distribuidora.invalid", tipo: "FORNECEDOR" } });
     await prisma.produtoColetado.create({ data: { fonteId: fonteFornecedor.id, chave: "codigo:D1", origem: "arquivo", codigo: "D1", nome: "Item D1" } });
-    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ-MCP Distribuidora", cnpj: "11.222.333/0001-81", contato: "Joana", prazoEntregaDias: 5, condicoesPagamento: "28 dias", pedidoMinimo: 300, fonteId: fonteFornecedor.id } });
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ-MCP Distribuidora", cnpj: "11.222.333/0001-81", contato: "Joana", prazoEntregaDias: 5, condicoesPagamento: "28 dias", pedidoMinimo: 300, fonteId: fonteFornecedor.id, formaDePagamentoPadrao: "BOLETO", prazosDePagamento: [28, 35], categoriaDeDespesaId: "insumos" } });
     await prisma.fornecedor.create({ data: { nome: "ZZ-MCP Antiga", estrangeiro: true, ativo: false } });
     await prisma.produtoFornecedor.create({ data: { produtoId: p2.id, fornecedorId: fornecedor.id, precoCusto: 20, padrao: true } });
     const fornecedores = await chamar("listarFornecedores", { termos: "zz-mcp" });
@@ -1173,6 +1173,7 @@ try {
       fornecedores.fornecedores.map((linha) => [linha.nome, linha.cnpj, linha.contato, linha.prazoEntregaDias, linha.condicoesPagamento, linha.pedidoMinimo, linha.fonte?.dominio, linha.fonte?.produtosColetados, linha.produtosVinculados]),
       [["ZZ-MCP Distribuidora", "11.222.333/0001-81", "Joana", 5, "28 dias", 300, "zz-mcp-distribuidora.invalid", 1, 1]],
     );
+    conferir("fornecedores: forma, prazos e categoria do Contas a pagar", fornecedores.fornecedores.map((linha) => [linha.formaDePagamentoPadrao, linha.prazosDePagamento, linha.categoriaDeDespesa]), [["BOLETO", [28, 35], "Insumos e embalagens"]]);
     conferir("com os inativos aparece o estrangeiro", (await chamar("listarFornecedores", { termos: "zz-mcp", incluirInativos: true })).fornecedores.map((linha) => [linha.nome, linha.estrangeiro, linha.ativo]), [["ZZ-MCP Antiga", true, false], ["ZZ-MCP Distribuidora", false, true]]);
     conferir("fornecedores sem dado.custo: recusado", (await chamar("listarFornecedores", {}, sem("dado.custo"))).erro, "Este login não pode ver os fornecedores (precisa do acesso a custo e fornecedores).");
 
