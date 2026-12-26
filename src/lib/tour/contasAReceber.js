@@ -22,7 +22,13 @@ export const PASSOS_DAS_CONTAS = [
     alvo: "conta",
     pularSemAlvo: true,
     titulo: "Abrir a conta",
-    texto: "Clique na linha para abrir a conta. Lá ficam o vencimento, os pagamentos que já entraram, o boleto, o comprovante e o que foi combinado com o cliente.",
+    texto: "Clique em qualquer lugar da linha para abrir a conta. O número da venda abre a venda em outra aba do navegador. Na conta ficam o vencimento, os pagamentos que já entraram, o boleto, o comprovante e o que foi combinado com o cliente.",
+  },
+  {
+    alvo: "parcelas",
+    pularSemAlvo: true,
+    titulo: "Venda parcelada",
+    texto: "As parcelas da mesma venda ficam juntas numa linha só, que mostra quantas já foram pagas e quanto falta. Clique nesta setinha para ver cada parcela.",
   },
   {
     alvo: "receber",
@@ -34,7 +40,7 @@ export const PASSOS_DAS_CONTAS = [
     alvo: "marcar",
     pularSemAlvo: true,
     titulo: "Receber várias de uma vez",
-    texto: "Marque o quadradinho de cada conta. Embaixo da lista aparece a soma e o botão Receber marcadas. Este quadradinho marca todas da página.",
+    texto: "Marque o quadradinho de cada conta; o da venda parcelada marca todas as parcelas em aberto dela. Embaixo da lista aparece a soma e o botão Receber marcadas. Este quadradinho marca todas da página.",
   },
   {
     alvo: "nova-conta",

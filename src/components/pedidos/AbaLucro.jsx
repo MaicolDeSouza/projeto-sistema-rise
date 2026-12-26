@@ -1,11 +1,13 @@
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import AceitarDivergencia from "./AceitarDivergencia";
+import { receitaComDesconto } from "@/lib/pedidos/lucro";
 import { mercadoPagoParaTela } from "@/lib/pedidos/mercadoPago";
 
 import { diaMes, linhasDoMercadoPago, moeda, moedaComSinal, TEXTO_DA_FONTE } from "./formato";
 
 const PARCELAS = [
   { chave: "receita", rotulo: "Receita (produtos)", sinal: 1 },
+  { chave: "desconto", rotulo: "Desconto", sinal: -1, soComValor: true },
   { chave: "comissao", rotulo: "Comissão", sinal: -1 },
   { chave: "tarifaFixa", rotulo: "Tarifa fixa", sinal: -1 },
   { chave: "frete", rotulo: "Frete pago", sinal: -1 },
@@ -21,6 +23,22 @@ function Valor({ numero, sinal, className = "" }) {
   return <span className={`tabular-nums ${className}`}>{sinal < 0 && numero !== 0 ? `−${texto}` : texto}</span>;
 }
 
+/**
+ * O lucro que a venda mostra: o REAL quando ja existe, senao o estimado (a mesma escolha da coluna Lucro da lista). A
+ * margem e o lucro ÷ a receita dos produtos ja com o desconto (regra de 23/12/2026). Venda cancelada nao tem lucro; a devolvida tem o
+ * prejuizo do frete de retorno e nenhuma margem (a receita saiu do balanco).
+ */
+export function lucroDaVenda(pedido) {
+  if (pedido.status === "CANCELADO") return null;
+  const real = valor(pedido.real?.lucro ?? pedido.lucroReal);
+  const estimado = valor((pedido.estimativa?.origem ? pedido.estimativa.lucro : null) ?? pedido.lucroEstimado);
+  const lucro = real ?? estimado;
+  if (lucro === null || Number.isNaN(lucro)) return null;
+  const receita = receitaComDesconto(pedido);
+  const margem = pedido.status !== "DEVOLVIDO" && receita > 0 ? (lucro / receita) * 100 : null;
+  return { lucro, margem, estimado: real === null };
+}
+
 /** A data da devolucao: o passo "returned" do historico do pedido, ou o do envio. */
 function dataDaDevolucao(pedido) {
   const passo = (Array.isArray(pedido.historico) ? pedido.historico : []).find((h) => /return|devolv/i.test(String(h.statusDaOrigem ?? "")));
@@ -28,7 +46,8 @@ function dataDaDevolucao(pedido) {
 }
 
 /**
- * Desde 24/12/2026 nao e mais uma aba: abre dentro do cartao Totais da venda, pelo olho (`TotaisDaVenda`).
+ * A aba Lucro da venda, em todo canal e tambem na do Bling editavel (ali com a conta da venda salva); so para quem ve custo.
+ * Voltou a ser aba em 26/12/2026 (pedido do dono); de 24 a 26/12 morou no olho do cartao Totais.
  * A conta do lucro: a estimativa (o que o editor mostrava no dia da venda) e o real (o que o canal informou), parcela a
  * parcela, com a fonte de cada numero do real em cinza. Com divergencia, a parcela que mais pesou na diferenca fica em
  * ambar. Pedido devolvido no ML: a venda sai do balanco e so o frete de retorno fica, em vermelho, como prejuizo.
@@ -61,6 +80,9 @@ export default function AbaLucro({ pedido, podeAceitar = false }) {
   const conferido = mp?.estado === "bate" && !devolvido;
   const divergeDoMP = mp?.estado === "diverge";
   const quando = devolvido ? dataDaDevolucao(pedido) : null;
+  const resultado = lucroDaVenda(pedido);
+  const cor = !resultado || resultado.lucro === 0 ? "text-suave" : resultado.lucro < 0 ? "text-red-600" : "text-emerald-700";
+  const parcelas = PARCELAS.filter(({ chave, soComValor }) => !soComValor || [real, estimativa].some((conta) => valor(conta?.[chave]) > 0));
 
   return (
     <div className="p-5">
@@ -70,6 +92,21 @@ export default function AbaLucro({ pedido, podeAceitar = false }) {
         </p>
       )}
       {cancelado && <p className="mb-4 text-sm text-suave">Venda cancelada: não entra no lucro.</p>}
+
+      {resultado && (
+        <dl className="mb-4 flex flex-wrap gap-x-10 gap-y-2 text-sm">
+          <div>
+            <dt className="text-xs text-suave">{resultado.estimado ? "Lucro estimado" : "Lucro"}</dt>
+            <dd className={`text-lg font-semibold tabular-nums ${cor}`}>{moedaComSinal(resultado.lucro)}</dd>
+          </div>
+          {resultado.margem !== null && (
+            <div>
+              <dt className="text-xs text-suave">Margem</dt>
+              <dd className={`text-lg font-semibold tabular-nums ${cor}`}>{resultado.margem.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%</dd>
+            </div>
+          )}
+        </dl>
+      )}
 
       <div className="max-w-2xl overflow-x-auto">
         <table className="w-full text-sm">
@@ -82,7 +119,7 @@ export default function AbaLucro({ pedido, podeAceitar = false }) {
                     variante="inline"
                     texto={
                       <>
-                        <span className="block">Lucro = receita − comissão − tarifa fixa − frete pago − imposto − custo dos produtos.</span>
+                        <span className="block">Lucro = receita − desconto − comissão − tarifa fixa − frete pago − imposto − custo dos produtos.</span>
                         <span className="block">A receita é o total dos produtos; o frete cobrado do cliente não entra.</span>
                         <span className="block">O custo é o do dia da venda e não muda depois.</span>
                       </>
@@ -98,7 +135,7 @@ export default function AbaLucro({ pedido, podeAceitar = false }) {
             </tr>
           </thead>
           <tbody className="divide-y divide-borda">
-            {PARCELAS.map(({ chave, rotulo, sinal }) => {
+            {parcelas.map(({ chave, rotulo, sinal }) => {
               const fonte = real?.fontes?.[chave];
               const destaque = maisPesou === chave;
               const freteDeRetorno = devolvido && chave === "frete";

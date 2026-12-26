@@ -28,7 +28,7 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
     alvo: "conta",
     pularSemAlvo: true,
     titulo: "Abrir a conta",
-    texto: "Clique na linha para abrir a conta. Lá ficam o vencimento, os pagamentos já feitos, com o Desfazer, e o boleto, a nota e o comprovante.",
+    texto: "Clique em qualquer lugar da linha para abrir a conta; o número do pedido abre o pedido em outra aba. Na conta ficam o vencimento, os pagamentos já feitos, com o Desfazer, e o boleto, a nota e o comprovante.",
   },
   {
     alvo: "pagar",

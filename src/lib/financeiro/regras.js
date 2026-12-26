@@ -301,6 +301,28 @@ export function contaParaTela(conta) {
 }
 
 /**
+ * As contas achadas pelo filtro em linhas: as parcelas da mesma venda (`irmas`, todas as nao canceladas dela) viram uma, com a
+ * proxima em aberto na frente; com tudo recebido, a ultima. A cancelada e a que ficou sozinha seguem como conta comum.
+ */
+export function linhasPorVenda(achadas, irmas) {
+  const daVenda = new Map();
+  for (const conta of [...irmas].sort((a, b) => new Date(a.vencimento) - new Date(b.vencimento) || a.parcela - b.parcela)) {
+    daVenda.set(conta.pedidoId, [...(daVenda.get(conta.pedidoId) ?? []), conta]);
+  }
+  const linhas = [];
+  const prontas = new Set();
+  for (const conta of achadas) {
+    const parcelas = conta.status === "CANCELADA" ? null : daVenda.get(conta.pedidoId);
+    if (!parcelas || parcelas.length < 2) linhas.push({ conta, parcelas: null });
+    else if (!prontas.has(conta.pedidoId)) {
+      prontas.add(conta.pedidoId);
+      linhas.push({ conta: parcelas.find((c) => c.status !== "QUITADA") ?? parcelas.at(-1), parcelas });
+    }
+  }
+  return linhas;
+}
+
+/**
  * As contas que a tela da venda e o MCP mostram, so com o que eles usam. A cancelada pela releitura (a parcela que mudou, o
  * carrinho juntado) e historia do Financeiro: so aparece quando nao sobrou nenhuma viva. A cancelada pelo dono fica a vista.
  */

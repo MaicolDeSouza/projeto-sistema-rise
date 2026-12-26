@@ -17,6 +17,7 @@ import { COR_DA_SITUACAO, TEXTO_DA_SITUACAO, TEXTO_DO_STATUS_DO_ENVIO, situacaoD
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 import { horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
+import { receitaComDesconto } from "@/lib/pedidos/lucro";
 import { TEXTO_DA_ETAPA } from "@/lib/conferencia/passos";
 
 // O prazo de envio (08/11/2026): vermelho atrasado, ambar hoje, o resto discreto.
@@ -50,7 +51,7 @@ function lucroDaLinha(linha) {
   const negativo = valor < 0;
   // O % embaixo (pedido do dono em 05/11/2026) e a MARGEM: lucro ÷ receita dos produtos (desde 23/12/2026, pedido do dono:
   // "Quero que mude tudo para margem"; era o markup, lucro ÷ custo total). O devolvido saiu do balanco (receita zero) e nao tem %.
-  const receita = linha.totalProdutos ?? linha.total;
+  const receita = receitaComDesconto(linha);
   const custoTotal = receita - valor;
   const percentual = linha.status !== "DEVOLVIDO" && receita > 0 && custoTotal > 0 ? (valor / receita) * 100 : null;
   // A bolha simples (pedido do dono em 25/12/2026): real, estimado e, na divergencia, a diferenca entre os dois. A

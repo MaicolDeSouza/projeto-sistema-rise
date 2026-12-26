@@ -1360,6 +1360,33 @@ try {
       conferir(`paginas por ${ordenar}: nenhuma repetida nem faltando`, paginas, (await emOrdem(ordenar, "asc")).map((c) => c.numero));
     }
 
+    // Uma linha por venda parcelada (26/12/2026): a proxima em aberto na frente, a paga continua junto.
+    {
+      const parcelada = await criarVenda("BLING");
+      const daVenda = (parcela, mais) => doCliente({ pedidoId: parcelada.id, parcela, parcelas: 3, grupo: "A_PRAZO", descricao: "ZZ parcelada", ...mais });
+      const p1 = await daVenda(1, { vencimento: "2026-12-01", status: "QUITADA", valor: 100, valorBaixado: 100 });
+      const p2 = await daVenda(2, { vencimento: "2027-03-01", valor: 100 });
+      const p3 = await daVenda(3, { vencimento: "2027-04-01", valor: 100 });
+      const porVenda = (filtro) => B.listarContasPorVenda({ clienteId: clienteDoTeste.id, porPagina: 500, ...filtro }, hojeDoTeste);
+      const aLinha = async (filtro) => (await porVenda(filtro)).linhas.find((l) => l.conta.pedido?.id === parcelada.id && l.parcelas);
+      const doLado = async () => { const l = await aLinha({}); return [l.conta.numero, l.parcelas.filter((c) => [p1, p2, p3].some((p) => p.id === c.id)).map((c) => c.numero)]; };
+      conferir("parcelas juntas: a linha e a proxima em aberto", await doLado(), [p2.numero, [p1.numero, p2.numero, p3.numero]]);
+      const soltas = await listar({});
+      const juntas = await porVenda({});
+      conferir("a pagina conta linhas, e `quantas` conta contas", [juntas.total, juntas.quantas, juntas.linhas.length], [soltas.total - 1, soltas.total, juntas.total]);
+      for (const ordenar of ["vencimento", "cliente", "descricao", "parcela", "valor", "falta", "situacao"]) {
+        const inteira = (await porVenda({ situacao: "todas", ordenar })).linhas.map((l) => l.conta.numero);
+        const partes = [];
+        for (let pagina = 1; pagina <= 3; pagina += 1) partes.push(...(await porVenda({ situacao: "todas", ordenar, pagina, porPagina: 40 })).linhas.map((l) => l.conta.numero));
+        conferir(`linhas por ${ordenar}: nenhuma repetida nem faltando`, [partes, new Set(partes).size], [inteira, inteira.length]);
+      }
+      conferir("por data ou pelo codigo, cada parcela por si", [Boolean(await aLinha({ de: "2027-01-01" })), Boolean(await aLinha({ situacao: "recebidas" })), Boolean(await aLinha({ busca: `CR-${p2.numero}` }))], [false, false, false]);
+      await prisma.contaFinanceira.deleteMany({ where: { id: { in: [p1.id, p2.id, p3.id] } } });
+      const c = (id, status, vencimento, pedidoId = "v") => ({ id, status, vencimento, pedidoId, parcela: 1 });
+      const [a, b, d] = [c("a", "QUITADA", "2026-01-01"), c("b", "QUITADA", "2026-02-01"), c("d", "CANCELADA", "2026-03-01")];
+      conferir("tudo recebido: a ultima; a cancelada fica fora; sozinha nao vira grupo", [R.linhasPorVenda([a, b, d], [a, b]).map((l) => [l.conta.id, l.parcelas?.length ?? 0]), R.linhasPorVenda([a], [a])[0].parcelas], [[["b", 2], ["d", 0]], null]);
+    }
+
     // A linha.
     await prisma.anexoDeConta.create({ data: { contaId: alvo.id, tipo: "BOLETO", arquivo: "zz.pdf", nomeOriginal: "boleto.pdf" } });
     const [linha] = (await listar({ busca: `CR-${alvo.numero}` })).contas;

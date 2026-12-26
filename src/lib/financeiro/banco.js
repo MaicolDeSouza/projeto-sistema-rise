@@ -10,6 +10,7 @@ import {
   erroDoValor,
   errosDeTamanho,
   falta,
+  linhasPorVenda,
   parcelasManuais,
   porQueOValorNaoMuda,
   situacaoDaConta,
@@ -171,6 +172,63 @@ export async function listarContas({ tipo = "RECEBER", ordenar, direcao, pagina 
     prisma.contaFinanceira.count({ where }),
   ]);
   return { contas: contas.map(contaParaTela), total };
+}
+
+/** Por data exata (hoje, 7 dias, periodo) e no que ja entrou, cada parcela responde por si: juntas, a data da linha seria outra. */
+const agrupaPorVenda = ({ situacao, de, ate, busca }) =>
+  !diaDe(de) && !diaDe(ate) && !["hoje", "seteDias", "recebidas", "recebidasNoMes", "canceladas"].includes(situacao) && !codigoDaBusca(String(busca ?? "").trim())?.numero;
+
+const textoEmOrdem = new Intl.Collator("pt-BR").compare;
+const comparar = (a, b) => (typeof a === "string" ? textoEmOrdem(a, b) : a - b);
+
+const CHAVE_DA_LINHA = {
+  vencimento: ({ conta }) => conta.vencimento.getTime(),
+  cliente: ({ conta }) => conta.nomeDaPessoa,
+  descricao: ({ conta }) => conta.descricao,
+  parcela: ({ conta }) => conta.parcela,
+  valor: ({ conta, parcelas }) => (parcelas ?? [conta]).reduce((soma, c) => soma + centavos(c.valor), 0),
+  falta: ({ conta, parcelas }) => (parcelas ?? [conta]).reduce((soma, c) => soma + centavos(falta(c)), 0),
+  situacao: ({ conta }, hoje) => ORDEM_EM_MEMORIA.situacao(conta, hoje),
+};
+
+/**
+ * A lista da tela Contas a receber, com as parcelas da mesma venda numa linha so (pedido do dono em 26/12/2026): `linhas` de
+ * `{ conta, parcelas }`, onde `conta` e a que a linha representa (a proxima em aberto) e `parcelas`, nula na conta sozinha, traz
+ * as irmas tambem, ja recebidas. A pagina conta LINHAS; `quantas`, contas. O MCP e a venda seguem no `listarContas`, por parcela.
+ */
+export async function listarContasPorVenda({ tipo = "RECEBER", ordenar, direcao, pagina = 1, porPagina = 25, ...filtro } = {}, { hoje = hojeEmSaoPaulo() } = {}) {
+  if (!agrupaPorVenda(filtro)) {
+    const { contas, total } = await listarContas({ tipo, ordenar, direcao, pagina, porPagina, ...filtro }, { hoje });
+    return { linhas: contas.map((conta) => ({ conta, parcelas: null })), total, quantas: total };
+  }
+  const campos = { id: true, numero: true, pedidoId: true, parcela: true, parcelas: true, status: true, grupo: true, valor: true, valorBaixado: true, vencimento: true, nomeDaPessoa: true, descricao: true };
+  const achadas = await prisma.contaFinanceira.findMany({ where: filtroDasContas({ tipo, ...filtro }, hoje), select: campos });
+  const vendas = [...new Set(achadas.filter((conta) => conta.pedidoId && conta.parcelas > 1).map((conta) => conta.pedidoId))];
+  const irmas = vendas.length > 0 ? await prisma.contaFinanceira.findMany({ where: { tipo, pedidoId: { in: vendas }, status: { not: "CANCELADA" } }, select: campos }) : [];
+
+  const chaveDe = Object.hasOwn(CHAVE_DA_LINHA, ordenar ?? "") ? CHAVE_DA_LINHA[ordenar] : CHAVE_DA_LINHA.vencimento;
+  const sinal = chaveDe === CHAVE_DA_LINHA[ordenar] && direcao === "desc" ? -1 : 1;
+  const linhas = linhasPorVenda(achadas, irmas)
+    .map((linha) => ({ ...linha, chave: chaveDe(linha, hoje) }))
+    // Sem descricao vai para o fim nos dois sentidos, como no banco.
+    .sort((a, b) => (a.chave === null) - (b.chave === null) || (a.chave === null ? 0 : sinal * comparar(a.chave, b.chave)) || a.conta.numero - b.conta.numero);
+
+  const take = Math.max(1, Number(porPagina) || 25);
+  const skip = (Math.max(1, Number(pagina) || 1) - 1) * take;
+  const daPagina = linhas.slice(skip, skip + take);
+  const ids = daPagina.flatMap(({ conta, parcelas }) => (parcelas ?? [conta]).map(({ id }) => id));
+  // O dia do ultimo recebimento vivo, para a parcela dizer "Recebida em".
+  const include = { ...INCLUDE_DA_CONTA, baixas: { where: { desfeitaEm: null }, orderBy: { data: "desc" }, take: 1, select: { data: true } } };
+  const lidas = new Map(
+    (await prisma.contaFinanceira.findMany({ where: { id: { in: ids } }, include })).map(({ baixas, ...conta }) => [conta.id, { ...contaParaTela(conta), recebidaEm: baixas[0]?.data.toISOString().slice(0, 10) ?? null }]),
+  );
+  return {
+    linhas: daPagina
+      .filter(({ conta }) => lidas.has(conta.id))
+      .map(({ conta, parcelas }) => ({ conta: lidas.get(conta.id), parcelas: parcelas && parcelas.map(({ id }) => lidas.get(id)).filter(Boolean) })),
+    total: linhas.length,
+    quantas: achadas.length,
+  };
 }
 
 /** Os cinco numeros do topo. "Recebido no mes" soma as baixas vivas pelo dia em que o dinheiro entrou, no mes de `hoje`. */

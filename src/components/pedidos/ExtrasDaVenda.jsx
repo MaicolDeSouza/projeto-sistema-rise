@@ -9,7 +9,7 @@ import { useCampoDaVenda } from "./VendaAberta";
 
 /**
  * O que so o Rise guarda da venda e continua editavel depois da nota fiscal e em qualquer canal (pedido do dono em
- * 24/12/2026): a observacao e o prazo de cada item, e a garantia. Nada disto vai ao Bling, ao ML ou a LI: aparece na
+ * 24/12/2026): a observacao de cada item, e a garantia. Nada disto vai ao Bling, ao ML ou a LI: aparece na
  * venda, no PDF e no link publico. Nenhum campo grava sozinho (25/12/2026, pedido do dono: um unico Salvar): `useCampoDaVenda`
  * guarda a mudanca e o Salvar do topo leva todas; o Desfazer esta no aviso da lista.
  */
@@ -17,7 +17,10 @@ import { useCampoDaVenda } from "./VendaAberta";
 const CAMPO = "w-full rounded-md border border-borda bg-superficie px-2 py-1.5 text-sm outline-none transition-colors focus:border-acento";
 const BOTAO = "rounded-md border border-borda bg-superficie px-2.5 py-1 text-xs font-medium transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50";
 
-/** O prazo e a observacao de um item da venda pronta: lidos por todos, editados por quem edita Vendas. */
+/**
+ * A observacao de um item da venda pronta, editada por quem edita Vendas. O prazo combinado so aparece (pedido do dono em
+ * 26/12/2026: "Alterar prazo pode remover"); ele vai junto no Salvar para nao se perder.
+ */
 export function ExtrasDoItem({ indice, item, podeEditar = false }) {
   const [aberto, setAberto] = useState(false);
   const [extras, mudarExtras, mudou] = useCampoDaVenda(`item:${indice}`, {
@@ -25,10 +28,6 @@ export function ExtrasDoItem({ indice, item, podeEditar = false }) {
     prontaEntrega: item.prontaEntrega !== false,
     prazoDiasUteis: item.prontaEntrega === false && Number(item.prazoDiasUteis) > 0 ? Number(item.prazoDiasUteis) : null,
   });
-  const mudar = (campos) => {
-    const novo = { ...extras, ...campos };
-    mudarExtras(novo, !novo.prontaEntrega && !(novo.prazoDiasUteis > 0) ? `Informe os dias do prazo de ${item.titulo}.` : null);
-  };
   const observacao = extras.observacao.trim();
   const temPrazo = !extras.prontaEntrega && extras.prazoDiasUteis > 0;
 
@@ -38,15 +37,9 @@ export function ExtrasDoItem({ indice, item, podeEditar = false }) {
         {/* O prazo do item (24/12/2026): so o que nao e pronta entrega; o geral fica no cartao Dados para a NF. */}
         {temPrazo && <span className="tabular-nums">Prazo: {textoDoPrazo(extras)}</span>}
         {podeEditar && !aberto && (
-          <>
-            {/* "Adicionar OBS" embaixo do nome, como na proposta (pedido do dono em 24/12/2026); o prazo abre o mesmo quadro. */}
-            <button type="button" onClick={() => setAberto(true)} title="Observação deste item: fica só no Rise (venda, PDF e link) e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
-              {observacao ? "Editar Observações" : "+ Adicionar Observações"}
-            </button>
-            <button type="button" onClick={() => setAberto(true)} title="Prazo deste item, em dias corridos: fica só no Rise e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
-              Alterar prazo
-            </button>
-          </>
+          <button type="button" onClick={() => setAberto(true)} title="Observação deste item: fica só no Rise (venda, PDF e link) e pode mudar mesmo depois da nota" className="font-medium text-acento hover:underline">
+            {observacao ? "Editar Observações" : "+ Adicionar Observações"}
+          </button>
         )}
         {mudou && !aberto && <span className="text-amber-700">Falta salvar</span>}
       </span>
@@ -58,19 +51,12 @@ export function ExtrasDoItem({ indice, item, podeEditar = false }) {
             maxLength={500}
             value={extras.observacao}
             autoFocus
-            onChange={(evento) => mudar({ observacao: evento.target.value })}
+            onChange={(evento) => mudarExtras({ ...extras, observacao: evento.target.value })}
             placeholder="Observação deste item (aparece no PDF e no link)"
             aria-label={`Observação de ${item.titulo}`}
             className={`${CAMPO} resize-y text-xs`}
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={extras.prontaEntrega ? "pronta" : "dias"} onChange={(evento) => mudar(evento.target.value === "dias" ? { prontaEntrega: false, prazoDiasUteis: 5 } : { prontaEntrega: true, prazoDiasUteis: null })} aria-label={`Prazo de ${item.titulo}`} className={`${CAMPO} w-auto text-xs`}>
-              <option value="pronta">Pronta entrega</option>
-              <option value="dias">Dias corridos</option>
-            </select>
-            {!extras.prontaEntrega && (
-              <input inputMode="numeric" value={extras.prazoDiasUteis ?? ""} onChange={(evento) => mudar({ prazoDiasUteis: Number(evento.target.value.replace(/\D/g, "").slice(0, 3)) || null })} aria-label={`Dias corridos de ${item.titulo}`} className={`${CAMPO} w-16 text-xs tabular-nums`} />
-            )}
+          <div className="flex">
             <button type="button" onClick={() => setAberto(false)} title="Fecha o quadro; o que mudou vai no Salvar da venda" className={`${BOTAO} ml-auto`}>
               Fechar
             </button>

@@ -30,7 +30,7 @@ const { normalizarPedidoBling, classificarLojaDoBling } = await import("../src/l
 const { statusDoPedido, statusDoEnvio, situacaoDoPedido, condicaoDaSituacao, ehPedidoSoDeServico, ONDE_SO_SERVICO, SITUACOES } = await import("../src/lib/pedidos/status.js");
 const { clienteDoPedido } = await import("../src/lib/pedidos/cliente.js");
 const { custoCongeladoDoProduto, casarItens } = await import("../src/lib/pedidos/itens.js");
-const { parcelasDaEstimativa, parcelasDoReal, devolvido, lucroDivergente, lucroFechado, estimativaValida, estimativaPelasContas, divergenciaAceitaVale } = await import("../src/lib/pedidos/lucro.js");
+const { parcelasDaEstimativa, parcelasDoReal, devolvido, lucroDivergente, lucroFechado, estimativaValida, estimativaPelasContas, divergenciaAceitaVale, descontoDaVenda, receitaComDesconto } = await import("../src/lib/pedidos/lucro.js");
 const { resumoDoMercadoPago, conferirComMercadoPago } = await import("../src/lib/pedidos/mercadoPago.js");
 const { codigoVendido } = await import("../src/lib/pedidos/codigo.js");
 const { necessidadeDoPedido, calcularPecas, saldoSemCorte } = await import("../src/lib/pedidos/pecas.js");
@@ -90,7 +90,7 @@ async function limpar() {
   if (prisma.reclamacaoLoja) await prisma.reclamacaoLoja.deleteMany({ where: { pedido: { numero: { startsWith: "ZZ-PED-" } } } });
   const pedidos = { OR: [{ numero: { startsWith: "ZZ-PED-" } }, { nomeDoComprador: { contains: "ZZ Ped" } }] };
   // A conta a receber nao sai com o pedido (SetNull): apagada antes, para nao ficar orfa no Financeiro.
-  await prisma.contaFinanceira.deleteMany({ where: { pedido: pedidos } });
+  await prisma.contaFinanceira.deleteMany({ where: { OR: [{ pedido: pedidos }, { pedidoId: null, nomeDaPessoa: { startsWith: "ZZ Ped" } }] } });
   await prisma.pedidoDeVenda.deleteMany({ where: pedidos });
   if (prisma.notificacaoDePedido) await prisma.notificacaoDePedido.deleteMany({ where: { recurso: { contains: "ZZ-PED" } } });
   await prisma.ordemDeProducao.deleteMany({ where: { produto: ZZ } });
@@ -414,6 +414,21 @@ try {
       [estimativaValida({ origem: "lucroNaLoja" }, [], { freteDaProposta: 35.33 }), estimativaValida({ origem: "lucroNaLoja", freteDaProposta: true }, [], { freteDaProposta: 35.33 }), estimativaValida({ origem: "lucroNaLoja" }, [])],
       [false, true, true],
     );
+    {
+      // O desconto geral da venda sai do lucro e do imposto (26/12/2026, a Venda 386): 100 - 10 - 5,40 de imposto - 40 = 44,60.
+      const itens = [{ quantidade: 1, precoUnitario: 100, total: 100, custoUnitarioCongelado: 40 }];
+      const base = { itens, totais: { totalProdutos: 100, desconto: 10, total: 90 } };
+      const real = (origem, mais = {}) => parcelasDoReal({ origem, ...base, envio: {}, pagamento: [], custoDoFreteManual: 0, estimativa: {}, ...mais });
+      const estimada = (origem, mais = {}) => parcelasDaEstimativa({ origem, ...base, ...mais });
+      conferir("desconto geral: real do Bling e da LI", ["BLING", "LOJA_INTEGRADA"].map((o) => { const r = real(o); return [r.receita, r.desconto, r.imposto, r.lucro]; }), [[100, 10, 5.4, 44.6], [100, 10, 5.4, 44.6]]);
+      conferir("desconto geral: a estimativa da o mesmo", [estimada("BLING").lucro, estimada("BLING").imposto, estimada("LOJA_INTEGRADA").lucro], [44.6, 5.4, 44.6]);
+      conferir("desconto geral sem NF: sem imposto", [real("BLING", { semNf: true }).lucro, estimada("BLING", { semNf: true }).lucro], [50, 50]);
+      conferir("desconto geral: no ML nao entra", [real("MERCADO_LIVRE").desconto, descontoDaVenda("MERCADO_LIVRE", { desconto: 10 })], [0, 0]);
+      const comServico = [{ quantidade: 1, precoUnitario: 50, total: 50, custoUnitarioCongelado: 0, custoOrigem: "servico" }, { quantidade: 1, precoUnitario: 50, total: 50, custoUnitarioCongelado: 20 }];
+      conferir("desconto geral dividido com o servico, que nao paga imposto", [real("BLING", { itens: comServico }).imposto, real("BLING", { itens: comServico }).lucro, estimada("BLING", { itens: comServico }).lucro], [2.7, 67.3, 67.3]);
+      conferir("estimativa sem o desconto de agora e refeita", [estimativaValida({ origem: "lucroNaLoja" }, [], { desconto: 10 }), estimativaValida({ origem: "lucroNaLoja", desconto: 10 }, [], { desconto: 10 }), estimativaValida({ origem: "lucroNaLoja" }, [])], [false, true, true]);
+      conferir("base da margem: com o desconto, menos no ML", [receitaComDesconto({ origem: "BLING", totalProdutos: 100, desconto: 10, total: 90 }), receitaComDesconto({ origem: "MERCADO_LIVRE", totalProdutos: 100, desconto: 10 }), receitaComDesconto({ origem: "BLING", totalProdutos: null, desconto: 10, total: 90 })], [90, 100, 90]);
+    }
     const cem = normalizarPedidoBling({ pedido: { ...fx("bling-pedido")[1], itens: [{ codigo: "X", descricao: "X", quantidade: 1, valor: 0, desconto: 100 }] }, formas: [], situacoes: [], nfe: null }).itens[0];
     conferir("Bling: desconto de 100% fica no valor", [cem.precoUnitario, cem.desconto, cem.total], [0, 0, 0]);
     // Prazo de envio do Bling (08/11/2026): a data prevista do pedido, ate o fim do dia; sem data, sem prazo.

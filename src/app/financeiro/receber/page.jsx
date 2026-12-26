@@ -12,7 +12,7 @@ import { LembrarLista } from "@/components/ui/ListaLembrada";
 import PageHeader from "@/components/ui/PageHeader";
 import TourGuiado from "@/components/ui/TourGuiado";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
-import { lerConfigFinanceira, listarContas, listarContasBancarias, resumoDasContas } from "@/lib/financeiro/banco";
+import { lerConfigFinanceira, listarContasBancarias, listarContasPorVenda, resumoDasContas } from "@/lib/financeiro/banco";
 import { CAMINHO_DA_LISTA, GRUPOS_DA_LISTA, GRUPO_PADRAO, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/lista";
 import { diaDe } from "@/lib/financeiro/regras";
 import { porPaginaDaUrl } from "@/lib/porPagina";
@@ -53,26 +53,26 @@ export default async function ContasAReceberPage({ searchParams }) {
   const hoje = hojeEmSaoPaulo();
   const grupos = GRUPOS_DA_LISTA[grupo].grupos;
   let resumo = null;
-  let lidas = { contas: [], total: 0 };
+  let lidas = { linhas: [], total: 0, quantas: 0 };
   let ajustes = null;
   let erro = null;
   try {
     const filtro = { grupo: grupos, situacao, busca, de, ate, ordenar, direcao, porPagina };
     const [doTopo, daLista, contasBancarias, config] = await Promise.all([
       resumoDasContas({ grupo: grupos }, { hoje }),
-      listarContas({ ...filtro, pagina: paginaPedida }, { hoje }),
+      listarContasPorVenda({ ...filtro, pagina: paginaPedida }, { hoje }),
       listarContasBancarias(),
       lerConfigFinanceira(),
     ]);
     [resumo, lidas, ajustes] = [doTopo, daLista, { contasBancarias, config }];
     // Pagina alem do fim (link antigo, ou a ultima conta da pagina recebida): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(lidas.total / porPagina));
-    if (paginaPedida > ultima) lidas = await listarContas({ ...filtro, pagina: ultima }, { hoje });
+    if (paginaPedida > ultima) lidas = await listarContasPorVenda({ ...filtro, pagina: ultima }, { hoje });
   } catch (falhou) {
     erro = falhou;
   }
 
-  const { contas, total } = lidas;
+  const { linhas, total, quantas } = lidas;
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const pagina = Math.min(paginaPedida, totalPaginas);
   const filtrando = Boolean(busca || de || ate || situacao !== SITUACAO_PADRAO);
@@ -100,7 +100,7 @@ export default async function ContasAReceberPage({ searchParams }) {
       <LembrarLista caminho={CAMINHO_DA_LISTA} />
       <PageHeader
         titulo="Contas a receber"
-        descricao={erro ? null : total === 1 ? "1 conta." : `${total} contas.`}
+        descricao={erro ? null : quantas === 1 ? "1 conta." : `${quantas} contas.`}
         voltarPara="/financeiro"
         voltarRotulo="Voltar ao Financeiro"
         somenteLeitura={podeEditar ? null : "Você pode ver as contas, mas não editar."}
@@ -125,7 +125,7 @@ export default async function ContasAReceberPage({ searchParams }) {
       />
 
       {ajustes && (
-        <ContasComJanelas contas={contas} contasBancarias={ajustes.contasBancarias} acesso={naTela} hoje={hoje} ordenar={ordenar} direcao={direcao}>
+        <ContasComJanelas linhas={linhas} contasBancarias={ajustes.contasBancarias} acesso={naTela} hoje={hoje} ordenar={ordenar} direcao={direcao}>
           <EmptyState
             icone={HandCoins}
             titulo={filtrando ? "Nenhuma conta com esses filtros." : "Nada a receber aqui."}
@@ -136,7 +136,7 @@ export default async function ContasAReceberPage({ searchParams }) {
 
       {totalPaginas > 1 && (
         <div className="mt-4">
-          <Paginacao pagina={pagina} totalPaginas={totalPaginas} total={total} primeiro={(pagina - 1) * porPagina + 1} ultimo={(pagina - 1) * porPagina + contas.length} />
+          <Paginacao pagina={pagina} totalPaginas={totalPaginas} total={total} primeiro={(pagina - 1) * porPagina + 1} ultimo={(pagina - 1) * porPagina + linhas.length} />
         </div>
       )}
     </>

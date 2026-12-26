@@ -8,6 +8,7 @@ import Card from "@/components/ui/Card";
 
 import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
+import AbaLucro from "./AbaLucro";
 import AbaPecas from "./AbaPecas";
 import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
 import { VendedorDaVenda } from "./ExtrasDaVenda";
@@ -22,8 +23,7 @@ const semErro = () => false;
 /**
  * A tela de um pedido de venda (spec 5.10): os avisos no topo e as abas lado a lado (todas montadas, so escondidas, no
  * molde do cadastro de Cliente). Os botoes moram no topo preso: Salvar e Cancelar vem do editor da venda editavel ou, nas
- * outras, do `SalvarDaVendaTravada`; um Salvar so para tudo o que muda na tela (`VendaAberta`, 25/12/2026). Peças so aparece com falta ou Aguardando peças; o lucro (so para quem ve custo) abre
- * pelo olho do cartao Totais.
+ * outras, do `SalvarDaVendaTravada`; um Salvar so para tudo o que muda na tela (`VendaAberta`, 25/12/2026). Peças so aparece com falta ou Aguardando peças, e Lucro, so para quem ve custo.
  */
 export default function PedidoDeVenda(tela) {
   return (
@@ -43,11 +43,12 @@ function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaI
     // dados da NF e observacoes numa aba so. As abas "Itens" (23/12), "Pagamento" e "Envio" sairam; os links antigos
     // `?aba=itens|pagamento|envio` caem aqui (o `envio` rola ate o cartao Frete).
     { id: "geral", rotulo: "Geral" },
+    // Aba propria desde 26/12/2026 (pedido do dono); o `?aba=lucro` e o "!" de divergencia caem nela.
+    veCusto && { id: "lucro", rotulo: "Lucro" },
     mostrarPecas && { id: "pecas", rotulo: "Peças" },
     { id: "historico", rotulo: "Histórico" },
     // As abas "Nota fiscal" e "Anexos" sairam em 24/12/2026 (10 tarefas do dono): a nota tem cartao proprio na Geral e
     // os anexos sao uma aba do ultimo cartao dela. Os links antigos `?aba=nf|anexos` caem na Geral.
-    // A aba "Lucro" saiu em 24/12/2026 (pedido do dono): o lucro abre pelo olho do cartao Totais, na aba Geral.
   ]
     .filter(Boolean)
     .map((item) =>
@@ -113,12 +114,15 @@ function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaI
             frete={frete}
             enviali={enviali}
             veCusto={Boolean(veCusto)}
-            podeAceitar={Boolean(pode.aceitarDivergencia)}
-            abrirLucro={abaInicial === "lucro"}
             edicaoNaTela={edicaoNaTela}
             trava={trava}
           />
         </Painel>
+        {veCusto && (
+          <Painel id="lucro" aba={aba}>
+            <AbaLucro pedido={pedido} podeAceitar={Boolean(pode.aceitarDivergencia)} />
+          </Painel>
+        )}
         {mostrarPecas && (
           <Painel id="pecas" aba={aba}>
             <AbaPecas pecas={pedido.pecas} />

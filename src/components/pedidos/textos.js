@@ -63,9 +63,8 @@ export const ABA_DO_AVISO = {
   produtoForaDoRise: "geral",
   produtoNaoConferido: "geral",
   semCusto: "geral",
-  // O lucro abre pelo olho do cartao Totais da aba Geral desde 24/12/2026 (a aba "Lucro" saiu).
-  lucroDivergente: "geral",
-  lucroDiferenteDoMercadoPago: "geral",
+  lucroDivergente: "lucro",
+  lucroDiferenteDoMercadoPago: "lucro",
   nfACancelar: "nf",
   notaDeDevolucao: "nf",
 };

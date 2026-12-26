@@ -56,6 +56,7 @@ export const TEXTO_DA_FONTE = {
   estimado: "estimado",
   editorML: "editor do ML",
   lucroNaLoja: "lucro na loja",
+  contaDoEditor: "pela conta do anúncio",
 };
 
 /** Os nomes dos canais na tela ("Abrir no Mercado Livre"). */

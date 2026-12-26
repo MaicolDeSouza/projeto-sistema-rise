@@ -26,7 +26,7 @@ const COLUNAS = [
   { campo: "situacao", rotulo: "Situação", largura: "9.25rem" },
 ];
 
-const link = "rounded hover:text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento";
+const FOCO = "rounded focus-visible:outline-2 focus-visible:outline-acento";
 const LONGE = 180;
 
 /**
@@ -47,7 +47,7 @@ function Vencimento({ conta, aoAbrir }) {
     );
   }
   return (
-    <button type="button" onClick={aoAbrir} title={inteira} aria-label={`Abrir a conta ${conta.codigo}, vencimento ${inteira}`} className={`${classe} ${link}`}>
+    <button type="button" onClick={aoAbrir} title={inteira} aria-label={`Abrir a conta ${conta.codigo}, vencimento ${inteira}`} className={`${classe} cursor-pointer ${FOCO}`}>
       {texto}
     </button>
   );
@@ -180,18 +180,11 @@ export default function TabelaDeContasAPagar({ contas, ordenar, direcao, acesso,
                 <td className="px-2 py-2.5">
                   <Vencimento conta={conta} aoAbrir={() => aoAbrir(conta.id)} />
                 </td>
-                <td className="truncate px-2 py-2.5 font-medium">
-                  {acesso.verFornecedor && conta.fornecedorId ? (
-                    <Link href={`/cadastros/fornecedores/${conta.fornecedorId}`} className={link}>
-                      {conta.credor}
-                    </Link>
-                  ) : (
-                    conta.credor
-                  )}
-                </td>
+                {/* Sem link: sublinhado, o nome parecia abrir o cadastro (o dono, 26/12/2026); ele esta dentro da conta. */}
+                <td className="truncate px-2 py-2.5 font-medium">{conta.credor}</td>
                 <td className="truncate px-2 py-2.5" title={dica}>
                   {acesso.verPedido && pedido ? (
-                    <Link href={`/compras/pedidos/${conta.pedido.id}`} className={`text-acento ${link}`}>
+                    <Link href={`/compras/pedidos/${conta.pedido.id}`} target="_blank" rel="noreferrer" className={`text-acento hover:underline ${FOCO}`}>
                       {descricao}
                     </Link>
                   ) : (

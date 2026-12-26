@@ -20,7 +20,9 @@ const NENHUMA = [];
  * A conta aberta mora na URL (`?conta=<id>`), para o link do Telegram e da venda abrirem direto. O endereco muda sem ir ao
  * servidor: a lista de tras e a mesma.
  */
-export default function ContasComJanelas({ contas, contasBancarias, acesso, tipo = "RECEBER", children = null, ...tabela }) {
+export default function ContasComJanelas({ linhas, contasBancarias, acesso, tipo = "RECEBER", children = null, ...tabela }) {
+  // Tudo o que da para marcar, receber ou abrir, inclusive as parcelas de uma venda fechada.
+  const contas = useMemo(() => linhas.flatMap(({ conta, parcelas }) => parcelas ?? [conta]), [linhas]);
   const searchParams = useSearchParams();
   const aberta = searchParams.get("conta");
   const [abaInicial, setAbaInicial] = useState("dados");
@@ -49,7 +51,7 @@ export default function ContasComJanelas({ contas, contasBancarias, acesso, tipo
     <>
       {contas.length > 0 ? (
         <TabelaDeContas
-          contas={contas}
+          linhas={linhas}
           acesso={acesso}
           marcadas={marcadas.map(({ id }) => id)}
           aoMarcar={marcar}

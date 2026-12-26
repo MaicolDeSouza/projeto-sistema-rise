@@ -6,7 +6,7 @@ import { clienteDoPedido } from "@/lib/pedidos/cliente";
 import { STATUS_QUE_A_FOLHA_MARCA } from "@/lib/pedidos/folha/dados";
 import { casarItens } from "@/lib/pedidos/itens";
 import { ONDE_SO_SERVICO, SITUACOES, STATUS_QUE_JA_SAIU, ehPedidoSoDeServico, condicaoDaSituacao, foraDoFaturamento, situacaoDoPedido, statusDoEnvio, statusDoPedido } from "@/lib/pedidos/status";
-import { devolvido, divergenciaAceitaVale, estimativaPelasContas, estimativaValida, lucroDivergente, lucroFechado, parcelasDaEstimativa, parcelasDoReal } from "@/lib/pedidos/lucro";
+import { descontoDaVenda, devolvido, divergenciaAceitaVale, estimativaPelasContas, estimativaValida, lucroDivergente, lucroFechado, parcelasDaEstimativa, parcelasDoReal } from "@/lib/pedidos/lucro";
 import { codigoVendido } from "@/lib/pedidos/codigo";
 import { conferirComMercadoPago, mercadoPagoParaTela } from "@/lib/pedidos/mercadoPago";
 import { calcularPecas } from "@/lib/pedidos/pecas";
@@ -169,7 +169,7 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
     if (estimativa && chaveDosItens) estimativa = { ...estimativa, chaveDosItens };
   } else {
     const freteDaProposta = origem === "BLING" ? await freteDaPropostaDoPedido(tx, pedido.idExterno) : null;
-    estimativa = estimativaValida(pedido.estimativa, itens, { freteDaProposta, semNf }) ? pedido.estimativa : null;
+    estimativa = estimativaValida(pedido.estimativa, itens, { freteDaProposta, semNf, desconto: descontoDaVenda(origem, n.totais) }) ? pedido.estimativa : null;
     if (!estimativa) {
       estimativa = parcelasDaEstimativa({ origem, itens, totais: n.totais, custosML: null, taxas, freteDaProposta, semNf, calculadoEm: agora });
       estimativa = { ...estimativa, calculadoEm: new Date(estimativa.calculadoEm).toISOString() };
@@ -179,6 +179,8 @@ async function recalcular(tx, pedido, { normalizado, taxas, agora, avisosDosIten
   // Real: refeito ate o lucro fechar; a devolucao do ML reabre e zera (so o frete de retorno fica, como prejuizo).
   let real = pedido.real ?? null;
   let fechado = Boolean(pedido.lucroFechado);
+  // Fechado sem o desconto geral de agora (o de antes de 26/12/2026, ou o que mudou no canal): refeito uma vez, e fecha de novo.
+  if (fechado && real && pedido.status !== "DEVOLVIDO" && (numero(real.desconto) ?? 0) !== descontoDaVenda(origem, n.totais)) fechado = false;
   const devolucao = origem === "MERCADO_LIVRE" ? (n.devolucao ?? null) : null;
   if (devolucao) {
     real = devolvido(devolucao.custoDoRetorno);
@@ -681,6 +683,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       total: numero(p.total),
       // A coluna Total mostra o valor do anuncio (os produtos) e, embaixo, o total com o frete que o cliente pagou.
       totalProdutos: numero(p.totalProdutos),
+      desconto: numero(p.desconto),
       freteCobrado: numero(p.freteCobrado),
       lucroEstimado: numero(p.lucroEstimado),
       lucroReal: numero(p.lucroReal),
@@ -1126,12 +1129,14 @@ export async function desmarcarDaFolha(ids) {
   return { ok: true, desmarcadas };
 }
 
+const totaisGravados = (pedido) => ({ totalProdutos: numero(pedido.totalProdutos), desconto: numero(pedido.desconto), total: numero(pedido.total) });
+
 /** O real do pedido do Bling com o frete digitado e a etiqueta do Rise, gravado com o aviso de divergencia. */
 async function refazerRealDoBling(tx, pedido, custoDoFreteManual) {
   const real = parcelasDoReal({
     origem: pedido.origem,
     itens: pedido.itens,
-    totais: { totalProdutos: numero(pedido.totalProdutos), total: numero(pedido.total) },
+    totais: totaisGravados(pedido),
     envio: pedido.envio,
     pagamento: pedido.pagamento,
     custoDoFreteManual,
@@ -1277,7 +1282,7 @@ async function refazerLucroPelaNota(id) {
     const nova = parcelasDaEstimativa({
       origem: pedido.origem,
       itens: pedido.itens,
-      totais: { totalProdutos: numero(pedido.totalProdutos), total: numero(pedido.total) },
+      totais: totaisGravados(pedido),
       taxas: await taxasDoCanal(tx, pedido.origem),
       freteDaProposta: await freteDaPropostaDoPedido(tx, pedido.idExterno),
       semNf: vendaSemNf(pedido),
@@ -1285,6 +1290,54 @@ async function refazerLucroPelaNota(id) {
     });
     await tx.pedidoDeVenda.update({ where: { id }, data: { estimativa: nova, lucroEstimado: nova.lucro } });
     await refazerRealDoBling(tx, { ...pedido, estimativa: nova }, numero(pedido.custoDoFreteManual));
+  });
+}
+
+/**
+ * O recalculo unico de 26/12/2026 (`scripts/lucro-com-desconto.js`): estimativa e real da venda do Bling ou da Loja Integrada com
+ * o desconto geral, mesmo com o lucro fechado, so com o que esta gravado (nenhum canal e lido). `confirmo` falso so calcula. Nula
+ * quando nao ha o que mudar. A divergencia aceita continua aceita: o desconto sai igual dos dois lados.
+ */
+export async function lucroComDesconto(id, { confirmo = false } = {}) {
+  return transacao(async (tx) => {
+    const pedido = await tx.pedidoDeVenda.findUnique({ where: { id }, include: { itens: { orderBy: { ordem: "asc" } } } });
+    if (!pedido || pedido.origem === "MERCADO_LIVRE" || pedido.status === "DEVOLVIDO") return null;
+    const desconto = descontoDaVenda(pedido.origem, totaisGravados(pedido));
+    const emDia = (conta) => !conta || (numero(conta.desconto) ?? 0) === desconto;
+    if (emDia(pedido.real) && emDia(pedido.estimativa)) return null;
+    const semNf = vendaSemNf(pedido);
+    const taxas = await taxasDoCanal(tx, pedido.origem);
+    const base = { origem: pedido.origem, itens: pedido.itens, totais: totaisGravados(pedido), taxas, semNf };
+    const refeita = parcelasDaEstimativa({ ...base, freteDaProposta: pedido.origem === "BLING" ? await freteDaPropostaDoPedido(tx, pedido.idExterno) : null });
+    // Congelada: so o que o desconto muda. O frete padrao das Taxas de hoje pode ser outro.
+    const antiga = pedido.estimativa;
+    const estimativa = antiga?.origem === "lucroNaLoja" && refeita.lucro !== null ? { ...refeita, frete: antiga.frete, lucro: centavos(refeita.lucro + refeita.frete - (numero(antiga.frete) ?? 0)), calculadoEm: antiga.calculadoEm } : antiga;
+    const real = pedido.real && parcelasDoReal({
+      ...base,
+      envio: pedido.envio,
+      pagamento: pedido.pagamento,
+      custoDoFreteManual: numero(pedido.custoDoFreteManual),
+      custoDaEtiqueta: await custoDaEtiquetaDoPedido(tx, pedido.id),
+      taxaCobrada: pedido.origem === "LOJA_INTEGRADA" ? (pedido.mercadoPago?.taxa ?? null) : null,
+      estimativa: estimativa ?? {},
+    });
+    // Fechado: a comissao e o frete sao os do dia; so o desconto e o imposto entram na conta.
+    if (real && pedido.lucroFechado) {
+      Object.assign(real, { comissao: pedido.real.comissao, tarifaFixa: pedido.real.tarifaFixa, frete: pedido.real.frete, fontes: pedido.real.fontes });
+      real.lucro = real.custo === null ? null : centavos(real.receita - real.desconto - real.comissao - real.tarifaFixa - real.frete - real.imposto - real.custo);
+    }
+    const lucros = { lucroEstimado: estimativa?.lucro ?? null, lucroReal: real?.lucro ?? null };
+    const liquidoMP = pedido.mercadoPago?.conferencia?.liquidoMP ?? null;
+    const aceita = divergenciaAceitaVale(pedido.divergenciaAceita, { lucroEstimado: pedido.lucroEstimado, lucroReal: pedido.lucroReal, liquidoMP });
+    const avisos = new Set(pedido.avisos.filter((aviso) => aviso !== "lucroDivergente"));
+    if (!aceita && lucroDivergente(lucros.lucroEstimado, lucros.lucroReal)) avisos.add("lucroDivergente");
+    if (confirmo) {
+      await tx.pedidoDeVenda.update({
+        where: { id },
+        data: { estimativa: jsonOuNulo(estimativa), real: jsonOuNulo(real), ...lucros, avisos: [...avisos], ...(aceita && { divergenciaAceita: { ...pedido.divergenciaAceita, ...lucros } }) },
+      });
+    }
+    return { numeroDaVenda: pedido.numeroDaVenda, origem: pedido.origem, desconto, antes: { estimado: numero(pedido.lucroEstimado), real: numero(pedido.lucroReal) }, depois: { estimado: lucros.lucroEstimado, real: lucros.lucroReal } };
   });
 }
 

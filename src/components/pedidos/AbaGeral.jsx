@@ -66,9 +66,9 @@ export function totaisDaVenda(pedido) {
  * Cliente (com o Vendedor), Itens, Totais, Pagamento e Frete lado a lado, Nota fiscal e, por ultimo, as abas Observacoes
  * internas, Anexos e Garantia. O cartao "Observacoes para a separacao" e o "Dados para a NF" sairam. A venda do Bling sem
  * nota abre editavel (`EditorDoRascunho`, que desenha os mesmos cartoes com o formulario); as demais, so leitura, com o
- * que fica so no Rise (vendedor, observacao e prazo do item, e-mails da nota, observacoes, anexos, garantia) editavel.
+ * que fica so no Rise (vendedor, observacao do item, e-mails da nota, observacoes, anexos, garantia) editavel.
  */
-export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, podeAceitar = false, abrirLucro = false, edicaoNaTela = null, trava = null, hoje = null }) {
+export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, frete = null, enviali = null, veCusto = false, edicaoNaTela = null, trava = null, hoje = null }) {
   const podeEditar = Boolean(pode.editar);
   const aberta = useVendaAberta();
   const totais = totaisDaVenda(pedido);
@@ -114,7 +114,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
             variante="inline"
             texto={
               trava.definitiva
-                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação e o prazo de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
+                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
                 : "A venda do Bling abre editável quando o Rise consegue ler o pedido no Bling. Recarregue a página para tentar de novo."
             }
           />
@@ -126,7 +126,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
           <AbaItens pedido={pedido} podeEditarExtras={podeEditar} />
         </div>
       </SecaoDoAnuncio>
-      <TotaisDaVenda pedido={pedido} totais={totais} veCusto={veCusto} podeAceitar={podeAceitar} abrirLucro={abrirLucro} />
+      <TotaisDaVenda pedido={pedido} totais={totais} veCusto={veCusto} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <AbaPagamento pedido={pedido} pode={pode} hoje={hoje} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}
