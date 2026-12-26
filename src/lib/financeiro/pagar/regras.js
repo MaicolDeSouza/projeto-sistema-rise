@@ -224,6 +224,22 @@ export function efeitoDoDesfazer(conta, valor) {
   return `A conta volta a dever ${emDinheiro(conta.falta + valor)}.`;
 }
 
+/** O alerta ao pagar uma conta cujo pedido mudou depois de `numeros` (outras contas dele) serem pagas. Avisa, nao impede. */
+export function alertaDoPedidoQueMudou(pedido, numeros) {
+  const codigos = new Intl.ListFormat("pt-BR").format(numeros.map(numeroDaContaAPagar));
+  const quais = numeros.length === 1 ? "outra conta dele ser paga" : "outras contas dele serem pagas";
+  return `O pedido ${numeroDoPedido(pedido)} mudou depois de ${quais} (${codigos}). Confira antes de pagar.`;
+}
+
+/** Os alertas das contas que vao ser pagas juntas: `[{ texto, contas }]`, cada frase uma vez com as contas dela. */
+export function juntarAlertas(contas, nomeDe = ({ codigo }) => codigo) {
+  const porTexto = new Map();
+  for (const conta of contas) {
+    if (conta.alertaDoPedido) porTexto.set(conta.alertaDoPedido, [...(porTexto.get(conta.alertaDoPedido) ?? []), nomeDe(conta)]);
+  }
+  return [...porTexto].map(([texto, nomes]) => ({ texto, contas: nomes }));
+}
+
 // Semeadas com id fixo: as contas que o Rise cria sozinho entram nelas.
 const CATEGORIAS_DO_AUTOMATICO = new Set(["mercadoria", "frete", "taxas", "outras"]);
 

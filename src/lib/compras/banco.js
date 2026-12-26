@@ -1195,10 +1195,12 @@ export async function salvarPedido(id, entrada, { veCusto = true } = {}) {
       }
 
       // So quem mexeu no pagamento e barrado: a tela manda tudo a cada Salvar, e o rastreio nao pode esperar a conta
-      // fechar. No rascunho a entrada costuma vir antes dos precos; quem confere e o envio.
+      // fechar. No rascunho a entrada costuma vir antes dos precos, com as linhas junto: com o total ainda em zero nao ha
+      // contra o que conferir, e quem confere e o envio.
       const mudouAEntrada = pedido.entrada !== undefined && pedido.entrada !== Number(atual.entrada);
       if (linhas?.length || (mudouAEntrada && !rascunho)) {
-        const erro = erroDasParcelasDoPedido(await tx.pedidoDeCompra.findUnique({ where: { id: pedidoId }, select: PARA_CONFERIR_O_PAGAMENTO }));
+        const gravado = await tx.pedidoDeCompra.findUnique({ where: { id: pedidoId }, select: PARA_CONFERIR_O_PAGAMENTO });
+        const erro = rascunho && totaisDoPedido(gravado).total === 0 ? null : erroDasParcelasDoPedido(gravado);
         if (erro) throw new PedidoRecusado(erro);
       }
       // Rascunho nao tem conta a criar, e a que ja foi paga espera o novo envio.

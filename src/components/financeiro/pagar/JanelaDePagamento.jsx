@@ -16,7 +16,7 @@ import { CAMPO, Campo, CampoDeDinheiro } from "../Campos";
 import { ACEITA_NO_ANEXO, chamar, erroDoArquivo, quantasContas, somaDoQueFalta, valorDoCampo, valorParaCampo } from "../formato";
 import { valorDepoisDaMudanca } from "../contasDaJanela";
 import { enviarAnexoAPagar } from "./anexos";
-import { SEM_ACESSO_PARA_EDITAR, comValorConfirmado, deQueConta, dinheiroDa, entraNoLote, numerosDoPagamento, porQueFicaDeFora, porQueNaoRegistra } from "./contasDaTela";
+import { SEM_ACESSO_PARA_EDITAR, alertasDoPagamento, comValorConfirmado, deQueConta, dinheiroDa, entraNoLote, numerosDoPagamento, porQueFicaDeFora, porQueNaoRegistra } from "./contasDaTela";
 
 const ANDAMENTO = { pagando: "Registrando…", enviando: "Enviando o comprovante…" };
 const FORMAS = FORMAS_DE_PAGAMENTO.filter((forma) => forma !== "A combinar").map((nome) => ({ id: nome, nome }));
@@ -49,6 +49,21 @@ function ContasDoLote({ contas, recusas, total }) {
         <span>Sai do banco</span>
         <span className="tabular-nums">{total}</span>
       </div>
+    </div>
+  );
+}
+
+/** O pedido mudou depois de outra conta dele ser paga: avisa e nao impede. No lote diz de quais contas se trata. */
+function AlertasDoPedido({ alertas, comContas }) {
+  if (alertas.length === 0) return null;
+  return (
+    <div role="note" className="mb-4 max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-pretty text-amber-900">
+      {alertas.map(({ texto, contas }) => (
+        <p key={texto}>
+          {comContas && <strong className="font-semibold">{contas.join(", ")}: </strong>}
+          {texto}
+        </p>
+      ))}
     </div>
   );
 }
@@ -261,6 +276,7 @@ export default function JanelaDePagamento({ contas: iniciais, contasBancarias, p
         </div>
       )}
     >
+      <AlertasDoPedido alertas={alertasDoPagamento(emLote ? pagaveis : contas)} comContas={emLote} />
       {emLote && <ContasDoLote contas={contas} recusas={recusas} total={somaDoQueFalta(pagaveis)} />}
 
       <form id="form-do-pagamento" onSubmit={registrar} noValidate>

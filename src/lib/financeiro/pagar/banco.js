@@ -10,6 +10,7 @@ import { escaparLike } from "@/lib/texto";
 import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
 import {
+  alertaDoPedidoQueMudou,
   contaAPagarParaTela,
   erroDaReabertura,
   faltaAPagar,
@@ -37,12 +38,36 @@ const INCLUDE_DA_CONTA = Object.freeze({
   _count: { select: { anexos: true } },
 });
 
+/** Fechada quando nao ha o que pagar: nela o alerta nao diria nada. */
+const aindaSePaga = ({ status, falta }) => (status === "ABERTA" || status === "PARCIAL") && falta > 0;
+
+/**
+ * Poe `alertaDoPedido` em cada conta (a de `contaAPagarParaTela`, lida com o pedido): a frase, quando OUTRA conta do mesmo
+ * pedido ja foi paga e ele mudou depois (R34). A paga nao muda de valor, entao a diferenca so aparece aqui; null = nada.
+ */
+export async function comAlertaDoPedido(contas) {
+  const pedidos = [...new Set(contas.filter((conta) => conta.pedido && aindaSePaga(conta)).map((conta) => conta.pedido.id))];
+  const pagas = pedidos.length
+    ? await prisma.contaAPagar.findMany({
+        where: { pedidoDeCompraId: { in: pedidos }, status: { not: "CANCELADA" }, valorPago: { gt: 0 }, aviso: { path: ["tipo"], equals: "pedidoMudou" } },
+        orderBy: { numero: "asc" },
+        select: { id: true, numero: true, pedidoDeCompraId: true },
+      })
+    : [];
+  return contas.map((conta) => {
+    const outras = aindaSePaga(conta) ? pagas.filter((paga) => paga.pedidoDeCompraId === conta.pedido?.id && paga.id !== conta.id) : [];
+    return { ...conta, alertaDoPedido: outras.length ? alertaDoPedidoQueMudou(conta.pedido.numero, outras.map(({ numero }) => numero)) : null };
+  });
+}
+
 /**
  * A conta como a tela a le, DEPOIS de gravada: dentro da transacao as relacoes seriam lidas ao mesmo tempo na mesma
  * conexao, o que o driver do Postgres nao aceita bem.
  */
 export async function contaGravada(id, hoje) {
-  return contaAPagarParaTela(await prisma.contaAPagar.findUniqueOrThrow({ where: { id }, include: INCLUDE_DA_CONTA }), hoje);
+  const gravada = await prisma.contaAPagar.findUniqueOrThrow({ where: { id }, include: INCLUDE_DA_CONTA });
+  const [conta] = await comAlertaDoPedido([contaAPagarParaTela(gravada, hoje)]);
+  return conta;
 }
 
 async function travar(tx, contaId, corpo) {
@@ -94,6 +119,9 @@ export async function gravarComStatus(tx, conta, dados) {
 
 const ABERTAS = { status: { in: ["ABERTA", "PARCIAL"] } };
 
+/** O "!" da linha, tambem o da conta ja paga: a diferenca do pedido que mudou depois nao esta em nenhum total (R34). */
+const PEDEM_ATENCAO = { status: { not: "CANCELADA" }, aviso: { not: Prisma.DbNull } };
+
 /** Os pagamentos vivos do mes de `hoje`, pelo dia em que o dinheiro saiu: o "Pago no mes" do topo e a lista que ele abre. */
 function pagoNoMesDe(hoje) {
   const [ano, mes] = hoje.split("-").map(Number);
@@ -109,6 +137,7 @@ const FILTRO_DA_SITUACAO = {
   seteDias: (hoje) => ({ ...ABERTAS, vencimento: { gt: colunaDate(hoje), lte: colunaDate(somarDias(hoje, 7)) } }),
   // Inclusive a vencida e a de hoje: a coluna mostra o que vence, o filtro mostra o que falta confirmar.
   aConfirmar: () => ({ ...ABERTAS, valorAConfirmar: true }),
+  pedemAtencao: () => PEDEM_ATENCAO,
   // A parcial tambem: o dinheiro dela saiu no mes.
   pagasNoMes: (hoje) => ({ pagamentos: { some: pagoNoMesDe(hoje) } }),
   pagas: () => ({ status: "QUITADA" }),
@@ -201,7 +230,7 @@ export async function listarContasAPagar({ ordenar, direcao, pagina = 1, porPagi
       .slice(skip, skip + take)
       .map((conta) => conta.id);
     const daPagina = new Map((await prisma.contaAPagar.findMany({ where: { id: { in: ids } }, include: INCLUDE_DA_CONTA })).map((conta) => [conta.id, conta]));
-    return { contas: ids.filter((id) => daPagina.has(id)).map((id) => contaAPagarParaTela(daPagina.get(id), hoje)), total: todas.length };
+    return { contas: await comAlertaDoPedido(ids.filter((id) => daPagina.has(id)).map((id) => contaAPagarParaTela(daPagina.get(id), hoje))), total: todas.length };
   }
 
   const ordem = daTabela(ORDEM_NO_BANCO, ordenar, null)?.(sentido) ?? ORDEM_NO_BANCO.vencimento("asc");
@@ -209,22 +238,26 @@ export async function listarContasAPagar({ ordenar, direcao, pagina = 1, porPagi
     prisma.contaAPagar.findMany({ where, orderBy: [ordem, { numero: "asc" }], skip, take, include: INCLUDE_DA_CONTA }),
     prisma.contaAPagar.count({ where }),
   ]);
-  return { contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)), total };
+  return { contas: await comAlertaDoPedido(contas.map((conta) => contaAPagarParaTela(conta, hoje))), total };
 }
+
+/** Quantas contas tem aviso: a mesma contagem no topo, no cartao do Financeiro, no MCP e no Telegram. */
+export const contarContasPedindoAtencao = ({ origem } = {}) => prisma.contaAPagar.count({ where: { ...daOrigem(origem), ...PEDEM_ATENCAO } });
 
 /**
  * Os cinco numeros do topo, cada um `{ valor, n }`. "Pago no mes" soma o que saiu do banco, pelo dia do pagamento; o `n`
- * dele conta CONTAS, e nao pagamentos, para bater com a lista que o clique abre.
+ * dele conta CONTAS, e nao pagamentos, para bater com a lista que o clique abre. `pedemAtencao` so tem `n`.
  */
 export async function resumoDasContasAPagar({ origem } = {}, { hoje = hojeEmSaoPaulo() } = {}) {
   const conta = daOrigem(origem);
   const doMes = pagoNoMesDe(hoje);
-  const [abertas, pago, n] = await Promise.all([
+  const [abertas, pago, n, atencao] = await Promise.all([
     prisma.contaAPagar.findMany({ where: { ...conta, ...ABERTAS }, select: { status: true, valor: true, valorPago: true, vencimento: true, valorAConfirmar: true, aviso: true } }),
     prisma.pagamentoDeContaAPagar.aggregate({ where: { ...doMes, conta }, _sum: { valorEmReais: true } }),
     prisma.contaAPagar.count({ where: { ...conta, pagamentos: { some: doMes } } }),
+    contarContasPedindoAtencao({ origem }),
   ]);
-  return { ...totaisDoTopoAPagar(abertas, hoje), pagoNoMes: { valor: Number(pago._sum.valorEmReais ?? 0), n } };
+  return { ...totaisDoTopoAPagar(abertas, hoje), pagoNoMes: { valor: Number(pago._sum.valorEmReais ?? 0), n }, pedemAtencao: { n: atencao } };
 }
 
 /**
@@ -250,8 +283,9 @@ export async function lerContaAPagar(id, { hoje = hojeEmSaoPaulo() } = {}) {
     },
   });
   if (!conta) return null;
+  const [naTela] = await comAlertaDoPedido([contaAPagarParaTela(conta, hoje)]);
   return {
-    ...contaAPagarParaTela(conta, hoje),
+    ...naTela,
     fornecedor: conta.fornecedor,
     pagamentos: conta.pagamentos.map(pagamentoAPagarParaTela),
     seDesfizer: await seDesfizer(conta),
@@ -440,10 +474,32 @@ async function erroDoPedidoAoReabrir(tx, conta) {
   return status === "CANCELADA" ? "O pedido de compra não tem mais esta parcela." : null;
 }
 
+const contasDoPedido = async (tx, conta) =>
+  conta.origem === "COMPRA" && conta.pedidoDeCompraId
+    ? tx.contaAPagar.findMany({ where: { pedidoDeCompraId: conta.pedidoDeCompraId, origem: "COMPRA", id: { not: conta.id } }, orderBy: [{ parcela: "asc" }, { numero: "asc" }] })
+    : [];
+
+/**
+ * O que a reabertura fez nas OUTRAS contas do pedido: a sincronizacao acerta todas, e quem reabriu uma precisa saber. Na
+ * simulacao a criada vem sem codigo: o numero dela so existe quando grava.
+ */
+function outrasMexidas(antes, depois, hoje, simular) {
+  const comoEra = new Map(antes.map((conta) => [conta.id, conta.atualizadoEm.getTime()]));
+  return depois
+    .filter((conta) => comoEra.get(conta.id) !== conta.atualizadoEm.getTime())
+    .map((conta) => {
+      const { codigo, parcela, valor, vencimento, situacao, aviso } = contaAPagarParaTela(conta, hoje);
+      const criada = !comoEra.has(conta.id);
+      const oQue = criada ? "criada" : conta.status === "CANCELADA" ? "cancelada" : "mudou";
+      return { codigo: criada && simular ? null : codigo, parcela, valor, vencimento, situacao: situacao.texto, aviso: aviso?.texto ?? null, oQue };
+    });
+}
+
 /**
  * Desfaz o cancelamento feito a mao. A conta de pedido volta como o pedido esta AGORA: quem decide e a sincronizacao, e,
  * se ele nao a pede mais, nada muda. `simular` (a previa do MCP) faz tudo, devolve a conta como ela ficaria e volta atras:
- * uma conferencia separada seria uma segunda versao do que a sincronizacao decide.
+ * uma conferencia separada seria uma segunda versao do que a sincronizacao decide. `outras` = as demais contas do pedido
+ * que a reabertura criou, mudou ou cancelou.
  */
 export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo(), simular = false } = {}) {
   let motivo = null;
@@ -458,20 +514,22 @@ export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo(), si
         const outra = await tx.contaAPagar.count({ where: { pedidoDeCompraId: conta.pedidoDeCompraId, parcela: conta.parcela, origem: "COMPRA", status: { not: "CANCELADA" } } });
         if (outra > 0) return recusa("O pedido de compra já tem outra conta desta parcela.");
       }
+      const antes = await contasDoPedido(tx, conta);
       await gravarComStatus(tx, conta, { canceladaAMao: false, motivoDoCancelamento: null });
       motivo = doPedido ? await erroDoPedidoAoReabrir(tx, conta) : null;
       // So o erro lancado desfaz o que a transacao ja escreveu; uma recusa devolvida gravaria a conta pela metade.
       if (motivo) throw new Error(motivo);
+      const outras = outrasMexidas(antes, await contasDoPedido(tx, conta), hoje, simular);
       if (simular) {
-        simulada = contaAPagarParaTela(await tx.contaAPagar.findUniqueOrThrow({ where: { id } }), hoje);
+        simulada = { conta: contaAPagarParaTela(await tx.contaAPagar.findUniqueOrThrow({ where: { id } }), hoje), outras };
         throw new Error("simulacao");
       }
-      return { ok: true };
+      return { ok: true, outras };
     });
-    return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
+    return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje), outras: resultado.outras } : resultado;
   } catch (erro) {
     if (motivo) return recusa(motivo);
-    if (simulada) return { ok: true, conta: simulada };
+    if (simulada) return { ok: true, ...simulada };
     throw erro;
   }
 }

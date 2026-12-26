@@ -4,6 +4,7 @@ import AcoesDoAPagar from "@/components/financeiro/pagar/AcoesDoAPagar";
 import ContasAPagarComJanelas from "@/components/financeiro/pagar/ContasAPagarComJanelas";
 import FiltrosDasContasAPagar from "@/components/financeiro/pagar/FiltrosDasContasAPagar";
 import TopoDasContasAPagar from "@/components/financeiro/pagar/TopoDasContasAPagar";
+import { textoDaListaVazia } from "@/components/financeiro/pagar/contasDaTela";
 import NavegacaoDoTopo from "@/components/mercados/NavegacaoDoTopo";
 import Paginacao from "@/components/mercados/Paginacao";
 import AvisoBanco from "@/components/ui/AvisoBanco";
@@ -127,7 +128,7 @@ export default async function ContasAPagarPage({ searchParams }) {
           <EmptyState
             icone={Banknote}
             titulo={filtrando ? "Nenhuma conta com esses filtros." : "Nada a pagar aqui."}
-            descricao={filtrando ? "Mude a origem, a situação, o período ou a busca." : "O pedido de compra enviado ao fornecedor vira conta sozinho, uma por parcela."}
+            descricao={filtrando ? "Mude a origem, a situação, o período ou a busca." : textoDaListaVazia({ desde: ajustes.config.desde, editar: naTela.editar })}
           />
         </ContasAPagarComJanelas>
       )}

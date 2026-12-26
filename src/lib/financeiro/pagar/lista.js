@@ -22,6 +22,7 @@ export const SITUACOES_DA_LISTA = {
   hoje: "Vencem hoje",
   seteDias: "Próximos 7 dias",
   aConfirmar: "A confirmar",
+  pedemAtencao: "Pedem atenção",
   pagasNoMes: "Pagas no mês",
   pagas: "Pagas",
   naFatura: "Na fatura",

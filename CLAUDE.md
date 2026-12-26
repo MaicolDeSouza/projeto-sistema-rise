@@ -7388,9 +7388,11 @@ categorias num nível só; acessos separados; um aviso por dia no Telegram com h
   (que nasce paga), **só a partir do corte `ConfigDeContasAPagar.desde`** (⚙ da tela; vazio = nenhuma conta nasce). O corte só
   decide se contas NASCEM: pedido que já tem conta continua acompanhado. Pedido enviado antes de o dono preencher o corte, com
   data de envio dentro dele, ganha as contas no próximo Salvar, Finalizar ou Reabrir.
-- **Mudou o pedido, a conta acompanha; o que é da pessoa fica:** conta com pagamento ou valor editado ganha o "!"
-  `pedidoMudou` em vez de mudar. Mudar só o vencimento não apaga esse aviso. Conta que deixou de ser esperada e tem pagamento
+- **Mudou o pedido, a conta acompanha; o que é da pessoa fica:** conta com pagamento feito por alguém ou editada à mão
+  (`editadaAMao`, inclusive só o vencimento) para de acompanhar e, se o valor da parcela muda, ganha o "!" `pedidoMudou`. A
+  Entrada cujo único pagamento é o do próprio sistema segue o pedido corrigido. Mudar só o vencimento não apaga esse aviso. Conta que deixou de ser esperada e tem pagamento
   vivo fica encerrada, com o "!" (`pedirDevolucao`, `parcelaSobrou`), e nunca mostra falta. Voltar o pedido a Rascunho cancela só as sem pagamento.
+- **Conta paga com "!" é vista:** "N contas pedem atenção" (`contarContasPedindoAtencao`) no topo, no cartão do Financeiro, no MCP e no fim do Telegram (que não sai só por isso); pagar outra conta do mesmo pedido mostra o alerta (`comAlertaDoPedido`), sem impedir.
 - **Parcelas do pedido** (`parcelasDoPagamento` em todo lugar; o Int `parcelas` é a quantidade): prazo ou data, valor
   opcional, centavos na última, até 24. Se não fecham com o total, o pedido não é enviado. **Quem não vê custo nunca apaga
   parcelas:** `salvarPedido(id, entrada, { veCusto })` ignora a quantidade dessa pessoa e recusa a troca para Pix. O padrão é
@@ -7410,7 +7412,7 @@ categorias num nível só; acessos separados; um aviso por dia no Telegram com h
   pedido e prazos do fornecedor. **Não vistos na tela:** lote com conta recusada, conta em dólar, fatura, Nova conta e lote
   no celular, o "!" e a conta sem linha dentro do pedido, "Passam R$…" no rodapé das parcelas, pedido de site importado de
   verdade, a mensagem real no Telegram e a VPS.
-- **Falta:** entrega 2 (sites, recarga do Melhor Envio, cartões e fatura, contas fixas, dólar) e entrega 3 (carga única das contas em
+- **Falta:** entrega 2 (sites, recarga do Melhor Envio, cartões e fatura, contas fixas) e entrega 3 (compras em dólar e a carga única das contas em
   aberto do Bling e dos pedidos, corte 01/12/2026, com simulação), cada uma com plano próprio.
 - **Depois do deploy, com o dono:** acessos de quem mais for usar, prazos dos fornecedores e a data de corte no ⚙.
 

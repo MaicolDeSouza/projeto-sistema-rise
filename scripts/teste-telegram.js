@@ -1059,6 +1059,15 @@ try {
     const devido = await aviso("2020-03-10");
     conferir("pagar: chave, link e totais de todas", [devido?.chave, devido?.url, devido?.hoje, devido?.atrasadas, devido?.proximas, devido?.contas.length], ["contas-pagar:2020-03-10", "/financeiro/pagar", { n: 2, valor: 1380 }, { n: 1, valor: 240 }, { n: 3, valor: 2150 }, 6]);
     conferir("pagar: texto, 5 linhas na ordem", await linhas("2020-03-10"), texto);
+    // R34: a paga com aviso nao soma em lugar nenhum; entra so na contagem do fim. A cancelada nao conta.
+    const comAviso = { aviso: { tipo: "pedidoMudou", texto: "x" } };
+    await conta("Atencao 1", "2020-01-01", 1, { status: "QUITADA", valorPago: 1, ...comAviso });
+    await conta("Atencao fora", "2020-01-01", 1, { status: "CANCELADA", ...comAviso });
+    conferir("pagar: uma pede atencao", await linhas("2020-03-10"), [`${texto[0]} · 1 pede atenção`, ...texto.slice(1)]);
+    await conta("Atencao 2", "2020-01-01", 1, { status: "QUITADA", valorPago: 1, ...comAviso });
+    conferir("pagar: duas pedem atencao", (await linhas("2020-03-10"))?.[0], `${texto[0]} · 2 pedem atenção`);
+    conferir("pagar: so contas que pedem atencao nao fazem o aviso sair", await aviso("2020-02-10"), null);
+    await prisma.contaAPagar.deleteMany({ where: { nomeDoCredor: { startsWith: "ZZ PAG TG Atencao" } } });
 
     // Quem recebe: pelas regras de acesso de verdade (funcao e excecao).
     const semPagar = await prisma.funcaoRise.create({

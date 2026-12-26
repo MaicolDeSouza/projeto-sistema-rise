@@ -6,13 +6,19 @@
 export const PASSOS_DAS_CONTAS_A_PAGAR = [
   {
     titulo: "Contas a pagar",
-    texto: "Aqui fica todo o dinheiro que a loja ainda vai pagar. O pedido de compra enviado ao fornecedor vira conta sozinho, uma por parcela. Use Avançar ou a seta do teclado.",
+    texto: "Aqui fica todo o dinheiro que a loja ainda vai pagar. Com a data de início preenchida na engrenagem, o pedido de compra enviado ao fornecedor a partir dela vira conta, uma por parcela. Use Avançar ou a seta do teclado.",
   },
   {
     alvo: "topo",
     pularSemAlvo: true,
     titulo: "Quanto falta pagar",
     texto: "O que está atrasado, o que vence hoje, o que vence nos próximos 7 dias, tudo o que falta e o que já saiu no mês. Clique num número para ver as contas dele.",
+  },
+  {
+    alvo: "atencao",
+    pularSemAlvo: true,
+    titulo: "Contas que pedem atenção",
+    texto: "São as contas com o \"!\", também as já pagas. Exemplo: o pedido mudou de valor depois de a conta ser paga, e a diferença não está em nenhum total. Clique para ver só elas.",
   },
   { alvo: "origens", titulo: "De onde vem a conta", texto: "Fornecedores são os pedidos de compra. Em Outras ficam as contas que você digita, como a luz e o contador. Todas mostra tudo junto." },
   { alvo: "situacao", titulo: "Situação", texto: "Escolha o que a lista mostra. Ela abre em \"Em aberto\"; para ver as que já foram pagas, escolha \"Pagas\"." },

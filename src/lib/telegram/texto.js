@@ -194,15 +194,16 @@ function valorDaContaAPagar({ valor, moeda, aConfirmar }) {
 }
 
 /**
- * "Contas a pagar: 2 vencem hoje (R$1.380,00) · 1 atrasada (R$240,00) · 3 nos próximos 3 dias (R$2.150,00)" (so a parte
+ * "Contas a pagar: 2 vencem hoje (R$1.380,00) · 1 atrasada (R$240,00) · 3 nos próximos 3 dias (R$2.150,00) · 1 pede atenção" (so a parte
  * que existe) e as 5 primeiras: atrasadas, hoje, proximas. Os valores sao o que FALTA.
  */
-function contasAPagar({ hoje, atrasadas, proximas, contas = [] }) {
+function contasAPagar({ hoje, atrasadas, proximas, atencao = 0, contas = [] }) {
   const parte = (grupo, frase) => (grupo?.n > 0 ? `${frase(grupo.n)} (${grupo.valor === null ? "valor a confirmar" : emDinheiro(grupo.valor)})` : "");
   const partes = [
     parte(hoje, (n) => `${tantos(n, "vence", "vencem")} hoje`),
     parte(atrasadas, (n) => tantos(n, "atrasada", "atrasadas")),
     parte(proximas, (n) => `${n} nos próximos 3 dias`),
+    atencao > 0 && tantos(atencao, "pede atenção", "pedem atenção"),
   ];
   return {
     linhas: [

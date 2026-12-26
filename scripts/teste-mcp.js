@@ -2673,6 +2673,8 @@ try {
     conferir("lerContaAPagar", [lida.conta, lida.credor, lida.categoria, lida.parcela, lida.faltaTexto, lida.numeroDoDocumento, lida.pagamentos, lida.anexos, lida.seDesfizer, JSON.stringify(lida).includes("11.222.333")], [cp(c1), fornecedor.nome, "Outras", "1/2", "R$50,00", "BOL-88", [], [], null, false]);
     conferir("lerContaAPagar que nao existe", /Conta CP-999999 não encontrada/.test(await recusaDe("lerContaAPagar", { conta: "CP-999999" })), true);
     const topo = await pedir("resumoDasContasAPagar", {});
+    conferir("resumoDasContasAPagar conta as que pedem atencao, sem valor", [typeof topo.pedemAtencao?.n, Object.keys(topo.pedemAtencao ?? {})], ["number", ["n"]]);
+    conferir("a pagar: as instrucoes so aceitam pagamento ja feito", [/já fez ou vai fazer/.test(INSTRUCOES), /pagamento futuro não se registra/.test(INSTRUCOES)], [false, true]);
     conferir("resumoDasContasAPagar traz os cinco numeros", ["atrasadas", "venceHoje", "proximos7Dias", "aPagar", "pagoNoMes"].filter((chave) => typeof topo[chave]?.n !== "number" || !topo[chave]?.valorTexto), []);
 
     // ---- Pagar
@@ -2803,6 +2805,7 @@ try {
       const mudanca = { desde: "2026-01-01", categorias: [{ nome: "ZZ-MCP Categoria" }] };
       const previaConfig = await pedir("configurarContasAPagar", mudanca);
       const lerConfig = () => pedir("lerConfiguracaoDoAPagar", {});
+      conferir("a previa do corte diz que a troca da data nao cria nem apaga", /não cria nem apaga/.test(previaConfig.aviso ?? ""), true);
       conferir("configurarContasAPagar sem confirmo: antes e depois, nada grava", [previaConfig.previa, previaConfig.antes, previaConfig.depois, (await lerConfig()).desde], [true, { desde: null, categorias: [null] }, { desde: "2026-01-01", categorias: [{ nome: "ZZ-MCP Categoria", ativa: true }] }, null]);
       conferir("configurarContasAPagar sem editar recusa", NAO_PODE.test(await recusaDe("configurarContasAPagar", mudanca, semNivel("tela.financeiro.pagar", "editar"))), true);
       await pedir("configurarContasAPagar", { ...mudanca, confirmo: true });
@@ -2887,6 +2890,28 @@ try {
       const reabreDoPedido = await pedir("reabrirContaAPagar", { conta: segunda });
       conferir("a previa de reabrir mostra a conta como o pedido a pede agora", [reabreDoPedido.previa, reabreDoPedido.valor, /R\$40,00/.test(reabreDoPedido.aviso ?? "")], [true, 50, true]);
       conferir("e nao grava nada", await prisma.contaAPagar.findMany({ where: { pedidoDeCompraId: pedidoNoBanco.id }, orderBy: { parcela: "asc" } }), antesDaPrevia);
+      conferir("sem outra conta mexida a previa de reabrir nao fala delas", "outrasContas" in reabreDoPedido, false);
+
+      // R34: a primeira ja foi paga por R$60,00 e o pedido passa a pedir R$70,00 dela. Sem forma, a segunda volta com aviso.
+      const mudarPrimeiraLinha = (valor) => prisma.parcelaDoPedidoDeCompra.updateMany({ where: { pedidoId: pedidoNoBanco.id, parcela: 1 }, data: { valor } });
+      await mudarPrimeiraLinha(70);
+      await prisma.pedidoDeCompra.update({ where: { id: pedidoNoBanco.id }, data: { formaPagamento: null } });
+      const daPrimeira = [{ conta: primeira, parcela: "1/2", oQueAcontece: "mudou", situacao: "Paga", aviso: "O pedido mudou: parcela de R$60,00 para R$70,00." }];
+      const semDinheiro = (outras) => outras?.map(({ conta, parcela, oQueAcontece, situacao, aviso }) => ({ conta, parcela, oQueAcontece, situacao, aviso }));
+      const reabreComAviso = await pedir("reabrirContaAPagar", { conta: segunda });
+      conferir("a previa de reabrir traz o aviso com que a conta volta e as outras que mudam", [/Complete a forma de pagamento/.test(reabreComAviso.aviso ?? ""), semDinheiro(reabreComAviso.outrasContas)], [true, daPrimeira]);
+      const reaberta = await pedir("reabrirContaAPagar", { conta: segunda, confirmo: true });
+      conferir("reabrir confirmada responde o mesmo", [reaberta.gravado, semDinheiro(reaberta.outrasContas)], [true, daPrimeira]);
+      const alerta = `O pedido ${codigo} mudou depois de outra conta dele ser paga (${primeira}). Confira antes de pagar.`;
+      const previaComAlerta = await pedir("pagarConta", { conta: segunda });
+      conferir("a previa de pagar traz o alerta e nao impede", [previaComAlerta.previa, previaComAlerta.alerta], [true, alerta]);
+      const loteComAlerta = await pedir("pagarContas", { contas: [segunda, cp(c2)] });
+      conferir("a previa do lote traz o alerta com as contas", [loteComAlerta.contas?.length, loteComAlerta.alertas], [2, [{ alerta, contas: [segunda] }]]);
+      conferir("sem pedido mudado nao ha alerta", ["alerta" in (await pedir("pagarConta", { conta: cp(c2) })), "alertas" in (await pedir("pagarContas", { contas: [cp(c2)] }))], [false, false]);
+      const queAtentam = await pedir("listarContasAPagar", { situacao: "pedemAtencao", pedido: codigo });
+      conferir("listarContasAPagar com pedemAtencao traz a paga", queAtentam.contas?.map((c) => c.conta), [primeira, segunda]);
+      await pedir("cancelarContaAPagar", { conta: segunda, motivo: "engano", confirmo: true });
+
       await prisma.pedidoDeCompra.update({ where: { id: pedidoNoBanco.id }, data: { status: "CANCELADO" } });
       const semParcela = "O pedido de compra não tem mais esta parcela.";
       conferir("reabrir a que o pedido nao pede mais recusa nos dois passos", [await recusaDe("reabrirContaAPagar", { conta: segunda }), await recusaDe("reabrirContaAPagar", { conta: segunda, confirmo: true })], [semParcela, semParcela]);

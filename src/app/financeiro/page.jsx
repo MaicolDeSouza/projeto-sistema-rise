@@ -1,5 +1,6 @@
 import { ArrowDownToLine, ArrowUpFromLine, ChartNoAxesCombined } from "lucide-react";
 
+import { textoDaAtencao } from "@/components/financeiro/pagar/contasDaTela";
 import CartaoDeAtalho from "@/components/ui/CartaoDeAtalho";
 import GradeDeCartoes from "@/components/ui/GradeDeCartoes";
 import PageHeader from "@/components/ui/PageHeader";
@@ -17,19 +18,34 @@ export const dynamic = "force-dynamic";
 // So as contas que a loja cobra: as do ML e da Loja Integrada esperam o intermediario.
 const resumoDoReceber = () => resumoDasContas({ grupo: GRUPOS_DA_LISTA.prazo.grupos });
 
-/** O que esta atrasado ou vence hoje, numa linha. A falha nao derruba a pagina. */
+const noVencimento = ({ atrasadas, hoje }) => {
+  if (atrasadas.n > 0) {
+    return (
+      <span className="font-medium text-red-700">
+        {atrasadas.n} {atrasadas.n === 1 ? "atrasada" : "atrasadas"} · {emDinheiro(atrasadas.valor)}
+      </span>
+    );
+  }
+  return hoje.n > 0 ? `${hoje.n} ${hoje.n === 1 ? "vence" : "vencem"} hoje` : null;
+};
+
+/**
+ * O que esta atrasado ou vence hoje e, no a pagar, quantas contas tem aviso: com alguma nao esta "tudo em dia", mesmo sem
+ * nada a vencer. A falha nao derruba a pagina.
+ */
 async function detalheDasContas(lerResumo, quais) {
   try {
-    const { atrasadas, hoje } = await lerResumo();
-    if (atrasadas.n > 0) {
-      return (
-        <span className="font-medium text-red-700">
-          {atrasadas.n} {atrasadas.n === 1 ? "atrasada" : "atrasadas"} · {emDinheiro(atrasadas.valor)}
-        </span>
-      );
-    }
-    if (hoje.n > 0) return `${hoje.n} ${hoje.n === 1 ? "vence" : "vencem"} hoje`;
-    return "Tudo em dia";
+    const resumo = await lerResumo();
+    const vencimento = noVencimento(resumo);
+    const comAviso = resumo.pedemAtencao?.n ?? 0;
+    if (comAviso === 0) return vencimento ?? "Tudo em dia";
+    return (
+      <>
+        {vencimento}
+        {vencimento && " · "}
+        <span className="font-medium text-amber-700">{textoDaAtencao(comAviso)}</span>
+      </>
+    );
   } catch (erro) {
     console.error("[financeiro] detalhe das contas não lido:", quais, erro?.message ?? erro);
     return undefined;

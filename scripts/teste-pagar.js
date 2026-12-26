@@ -506,7 +506,7 @@ try {
   // -------------------------------------------------------------------------
   {
     const { sincronizarContasDoPedidoDeCompra } = await import("../src/lib/financeiro/pagar/doPedidoDeCompra.js");
-    const { statusPeloPago, faltaAPagar, situacaoDaContaAPagar } = await import("../src/lib/financeiro/pagar/regras.js");
+    const { statusPeloPago, faltaAPagar, situacaoDaContaAPagar, numeroDaContaAPagar } = await import("../src/lib/financeiro/pagar/regras.js");
     const compras = await import("../src/lib/compras/banco.js");
     const { semPrecos, semPrecosNaEntrada, semContasAPagar, erroSemValores } = await import("../src/lib/compras/projecao.js");
     const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
@@ -838,6 +838,8 @@ try {
         conferir("Salvar: no rascunho, o frete que tira a soma do lugar barra", motivo({ ...fechadas, frete: "10" }, fechadas, true), "As parcelas somam R$1.000,00 e o pedido, menos a entrada, é R$1.010,00.");
         const semPreco = { ...formulario, itens: [{ ...formulario.itens[0], precoUnitario: "" }] };
         conferir("Salvar: a entrada antes dos preços passa no rascunho e não no enviado", [motivo({ ...semPreco, entrada: "100" }, semPreco, true), motivo({ ...semPreco, entrada: "100" }, semPreco)], [null, "A entrada passa do total do pedido."]);
+        const comLinhasNovas = { ...comLinhas(semPreco, [linhasV[0], { ...linhasV[1], valor: "50" }]), entrada: "100" };
+        conferir("Salvar: sem preços, a entrada com linhas novas passa no rascunho e não no enviado", [motivo(comLinhasNovas, semPreco, true), motivo(comLinhasNovas, semPreco)], [null, "A entrada passa do total do pedido."]);
         conferir("Salvar: data em branco", motivo(comLinhas(formulario, [linhasV[0], { ...linhasV[1], porData: true, dias: "" }])), "Informe a data da parcela 2.");
         const valorRuim = (n) => `Confira o valor da parcela ${n}: no mínimo R$0,01, com até 2 casas.`;
         for (const ruim of ["0", "0,00", "1,2,3", ",", "0,005", "10,123"]) {
@@ -867,6 +869,17 @@ try {
       conferir("R12b: lerPedido conta o erro", (await compras.lerPedido(naoFecha.id)).erroDasParcelas, fraseA);
       conferir("R12a: enviar sem fechar recusa", await compras.mudarStatus(naoFecha.id, "ENVIADO"), { ok: false, erro: fraseA });
       conferir("R12a: e o pedido continua rascunho", [(await compras.lerPedido(naoFecha.id)).status, await resumo(naoFecha.id)], ["RASCUNHO", []]);
+
+      // Rascunho ainda sem precos: a entrada (e as linhas) entram antes; quem confere e o envio.
+      const semPrecoAinda = await novoPedido();
+      await prisma.itemDoPedidoDeCompra.update({ where: { id: semPrecoAinda.item.id }, data: { precoUnitario: null } });
+      const antesDosPrecos = { entrada: "100", parcelasDoPagamento: linhas(null, null) };
+      conferir("rascunho sem preços: a entrada com as linhas é salva", [await compras.salvarPedido(semPrecoAinda.id, antesDosPrecos), (await compras.lerPedido(semPrecoAinda.id)).parcelasDoPagamento.length], [{ ok: true }, 2]);
+      const itemDe = (precoUnitario) => [{ id: semPrecoAinda.item.id, quantidade: 1, precoUnitario }];
+      await compras.salvarPedido(semPrecoAinda.id, { itens: itemDe(0) });
+      const passa = { ok: false, erro: "A entrada passa do total do pedido." };
+      conferir("rascunho de total zero: o envio continua recusando", await compras.mudarStatus(semPrecoAinda.id, "ENVIADO"), passa);
+      conferir("rascunho com total: a entrada maior que ele recusa", await compras.salvarPedido(semPrecoAinda.id, { itens: itemDe(50), parcelasDoPagamento: linhas(null, null, null) }), passa);
 
       // R12b com o pedido ja enviado: o total muda por fora do Salvar
       const b12 = await enviado({}, { parcelasDoPagamento: linhas(600, 400) });
@@ -1110,8 +1123,74 @@ try {
           conferir(`R27: ${nome} recusa e nada muda`, [await reabrirContaAPagar(conta.id, "zz"), await comoFicou(conta.id), await outras()], [{ ok: false, erro }, CONTINUA, antesDeReabrir]);
         }
 
+        // Reabrir uma conta mexe tambem nas outras do pedido: a previa e a resposta contam quais.
+        {
+          const { pedido, conta } = await comCancelada();
+          await compras.salvarPedido(pedido.id, { parcelasDoPagamento: linhas(700, 300) });
+          // A parcela 1 ja seguiu o Salvar: aqui o pedido muda por fora, e e a reabertura que a acerta.
+          await prisma.itemDoPedidoDeCompra.update({ where: { id: pedido.item.id }, data: { precoUnitario: 1100 } });
+          await prisma.parcelaDoPedidoDeCompra.updateMany({ where: { pedidoId: pedido.id, parcela: 1 }, data: { valor: 800 } });
+          const [viva] = await vivasDe(pedido.id);
+          const mudou = [{ codigo: numeroDaContaAPagar(viva.numero), parcela: "1/2", valor: 800, vencimento: viva.vencimento.toISOString().slice(0, 10), situacao: "A vencer", aviso: null, oQue: "mudou" }];
+          conferir("reabrir: a simulação conta a outra que muda", (await reabrirContaAPagar(conta.id, "zz", { simular: true })).outras, mudou);
+          conferir("reabrir: e a gravação responde o mesmo", (await reabrirContaAPagar(conta.id, "zz")).outras, mudou);
+
+          const umaSo = await enviado({}, { parcelasDoPagamento: linhas(null) });
+          const [unica] = await vivasDe(umaSo.id);
+          await cancelarContaAPagar(unica.id, "engano ZZ", "zz");
+          await corte(null);
+          await compras.salvarPedido(umaSo.id, { parcelasDoPagamento: linhas(null, null) });
+          conferir("com o corte vazio e sem conta viva, a parcela nova não nasce", (await contasDe(umaSo.id)).length, 1);
+          const criada = ({ outras }) => outras?.map((o) => [o.parcela, o.valor, o.oQue]);
+          const previaDela = await reabrirContaAPagar(unica.id, "zz", { simular: true });
+          conferir("reabrir: a simulação conta a que será criada, sem código", [criada(previaDela), previaDela.outras?.[0]?.codigo, (await contasDe(umaSo.id)).length], [[["2/2", 500, "criada"]], null, 1]);
+          const feita = await reabrirContaAPagar(unica.id, "zz");
+          conferir("reabrir: a criada vem com o código", [criada(feita), feita.outras?.[0]?.codigo], [[["2/2", 500, "criada"]], numeroDaContaAPagar((await vivasDe(umaSo.id)).find((c) => c.parcela === 2)?.numero ?? 0)]);
+          await corte(data("2026-12-01"));
+        }
+
+        // R34: a conta paga nao muda com o pedido, mas a diferenca tem de ser vista.
+        {
+          const { contarContasPedindoAtencao, lerContaAPagar, listarContasAPagar, resumoDasContasAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+          const pedem = async () => (await resumoDasContasAPagar()).pedemAtencao?.n;
+          const pagarTudo = async (pedido) => {
+            const [conta] = await vivasDe(pedido.id);
+            await pagarConta(conta.id, { valor: Number(conta.valor), data: hoje }, "zz");
+            return conta;
+          };
+          const antesDeTudo = await pedem();
+
+          // (A) 1x de R$1.000,00 paga, e o pedido sobe para R$1.500,00
+          const a34 = await enviado({}, { parcelasDoPagamento: linhas(null) });
+          const pagaA = await pagarTudo(a34);
+          await compras.mudarStatus(a34.id, "RASCUNHO");
+          await compras.salvarPedido(a34.id, { itens: [{ id: a34.item.id, quantidade: 1, precoUnitario: 1500 }] });
+          await compras.mudarStatus(a34.id, "ENVIADO");
+          const lidaA = await lerContaAPagar(pagaA.id);
+          conferir("R34 A: a paga fica como está, só com o aviso", [(await vivasDe(a34.id)).length, lidaA.status, lidaA.valor, lidaA.falta, lidaA.aviso?.tipo], [1, "QUITADA", 1000, 0, "pedidoMudou"]);
+          conferir("R34 A: ela pede atenção", (await pedem()) - antesDeTudo, 1);
+          const pelaSituacao = async (pedidoDeCompraId) => (await listarContasAPagar({ situacao: "pedemAtencao", pedidoDeCompraId })).contas.map((c) => c.id);
+          conferir("R34 A: e o filtro a traz", await pelaSituacao(a34.id), [pagaA.id]);
+          conferir("R34 A: ela mesma não ganha o alerta das outras", lidaA.alertaDoPedido, null);
+
+          // (B) 1x de R$1.000,00 paga, e o pedido passa a 2x de R$500,00
+          const b34 = await enviado({}, { parcelasDoPagamento: linhas(null) });
+          const pagaB = await pagarTudo(b34);
+          await compras.salvarPedido(b34.id, { parcelasDoPagamento: linhas(null, null) });
+          const [, segunda] = await vivasDe(b34.id);
+          conferir("R34 B: a parcela 2 nasce, a paga avisa", (await vivasDe(b34.id)).map((c) => [c.parcela, Number(c.valor), c.status, c.aviso?.tipo ?? null]), [[1, 1000, "QUITADA", "pedidoMudou"], [2, 500, "ABERTA", null]]);
+          conferir("R34 B: a contagem soma as duas", [(await pedem()) - antesDeTudo, await contarContasPedindoAtencao({ origem: "fornecedores" })], [2, (await listarContasAPagar({ situacao: "pedemAtencao", origem: "fornecedores" })).total]);
+          const { numero } = await prisma.pedidoDeCompra.findUnique({ where: { id: b34.id } });
+          const frase = `O pedido PC-${String(numero).padStart(4, "0")} mudou depois de outra conta dele ser paga (${numeroDaContaAPagar(pagaB.numero)}). Confira antes de pagar.`;
+          const naLista = async (ordenar) => (await listarContasAPagar({ pedidoDeCompraId: b34.id, situacao: "todas", ordenar })).contas.map((c) => c.alertaDoPedido).sort();
+          conferir("R34 B: a parcela em aberto leva o alerta, lida e nas duas ordens da lista", [(await lerContaAPagar(segunda.id)).alertaDoPedido, await naLista("vencimento"), await naLista("falta")], [frase, [frase, null], [frase, null]]);
+          conferir("R34 B: e não impede o pagamento", (await pagarConta(segunda.id, { valor: 100, data: hoje }, "zz")).ok, true);
+          await prisma.contaAPagar.update({ where: { id: pagaB.id }, data: { status: "CANCELADA" } });
+          conferir("R34: a cancelada não pede atenção nem dá alerta", [(await pedem()) - antesDeTudo, (await lerContaAPagar(segunda.id)).alertaDoPedido], [1, null]);
+        }
+
         // Mesma ordem de travas: nenhum espera o outro para sempre
-        const trava = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+        const trava =await enviado({}, { parcelasDoPagamento: linhas(null, null) });
         const [trava1, trava2] = await vivasDe(trava.id);
         const pagoTrava = await pagarConta(trava1.id, { valor: 10, data: hoje }, "zz");
         const juntos = await Promise.allSettled([
@@ -1138,6 +1217,8 @@ try {
     const marcados = new Set([...fontes.matchAll(/data-tour="([^"]+)"/g)].map(([, alvo]) => alvo));
     // Alvo que mudou de nome nao da erro na tela: o passo some calado, ou o balao aparece solto no meio.
     conferir("tour: todo alvo existe na tela", passos.map(({ alvo }) => alvo).filter((alvo) => alvo && !marcados.has(alvo)), []);
+    // Com a data de inicio vazia nenhum pedido vira conta: o passo 1 vale nos dois casos.
+    conferir("tour: o primeiro passo não promete a conta sem a data de início", [/data de início/.test(passos[0].texto), /vira conta sozinho/.test(passos[0].texto)], [true, false]);
     conferir("tour: o que depende de acesso ou de conta na lista e pulado", ["conta", "marcar", "pagar", "pagar-marcadas", "nova-conta", "ajustes"].filter((alvo) => !passos.find((passo) => passo.alvo === alvo)?.pularSemAlvo), []);
   }
 
@@ -1145,8 +1226,8 @@ try {
   // As contas que as janelas fazem antes de mandar ao servidor
   // -------------------------------------------------------------------------
   {
-    const { deQueConta, comValorConfirmado, porQueNaoRegistra, porQueFicaDeFora, porQueNaoPaga } = await import("../src/components/financeiro/pagar/contasDaTela.js");
-    const { porQueOValorNaoMuda, erroDaReabertura } = await import("../src/lib/financeiro/pagar/regras.js");
+    const { deQueConta, comValorConfirmado, porQueNaoRegistra, porQueFicaDeFora, porQueNaoPaga, textoDaListaVazia, alertasDoPagamento } = await import("../src/components/financeiro/pagar/contasDaTela.js");
+    const { porQueOValorNaoMuda, erroDaReabertura, alertaDoPedidoQueMudou } = await import("../src/lib/financeiro/pagar/regras.js");
     const base = { codigo: "CP-0031", status: "ABERTA", moeda: "BRL", valor: 1000, valorPago: 0, falta: 1000, valorAConfirmar: false, parcela: "1/3", descricao: "PC-0073", pedido: { id: "p", numero: 73 } };
     conferir("de que conta se trata", [deQueConta(base), deQueConta({ ...base, parcela: "Entrada", descricao: "PC-0073 · Entrada" }), deQueConta({ ...base, parcela: "1/1", pedido: null, descricao: "Luz" }), deQueConta({ ...base, parcela: "2/2", pedido: null, descricao: null })], [
       "PC-0073 parcela 1/3", "PC-0073 entrada", "Luz", "parcela 2/2",
@@ -1165,6 +1246,17 @@ try {
       "O desconto não pode passar do valor.", "A data não pode ser no futuro.", "Esta conta já está paga.", "Informe o valor da conta: o de agora é uma estimativa.", null, "O valor passa do que falta (R$850,00).",
     ]);
     conferir("lote: por que fica de fora", [base, luz, { ...base, status: "QUITADA", falta: 0 }, { ...base, status: "CANCELADA", falta: 0 }].map(porQueFicaDeFora), [null, "Confirme o valor antes de pagar em lote.", "A conta já está paga.", "Não há nada a pagar nesta conta."]);
+    conferir("lista vazia: com a data de início", ["2026-12-01", "2026-12-01"].map((desde, i) => textoDaListaVazia({ desde, editar: i === 0 })), Array(2).fill("O pedido de compra enviado ao fornecedor vira conta sozinho, uma por parcela."));
+    conferir("lista vazia: sem a data, só quem edita lê onde pôr", [true, false].map((editar) => textoDaListaVazia({ desde: null, editar })), [
+      "Os pedidos de compra ainda não criam contas. Para ligar, abra Categorias e ajustes (⚙), aba Geral, e preencha \"Gerar contas das compras a partir de\".",
+      "Os pedidos de compra ainda não criam contas sozinhos.",
+    ]);
+    const alerta = "O pedido PC-0073 mudou depois de outra conta dele ser paga (CP-0030). Confira antes de pagar.";
+    const [comAlerta, tambem] = [{ ...base, alertaDoPedido: alerta }, { ...base, codigo: "CP-0032", parcela: "2/3", alertaDoPedido: alerta }];
+    conferir("alerta na janela: uma conta, sem repetir o nome dela", alertasDoPagamento([comAlerta]), [{ texto: alerta, contas: ["CP-0031 (PC-0073 parcela 1/3)"] }]);
+    conferir("alerta na janela do lote: o mesmo pedido uma vez, com as contas", alertasDoPagamento([base, comAlerta, tambem]), [{ texto: alerta, contas: ["CP-0031 (PC-0073 parcela 1/3)", "CP-0032 (PC-0073 parcela 2/3)"] }]);
+    conferir("alerta na janela: a que não se paga não alerta", alertasDoPagamento([{ ...comAlerta, status: "QUITADA", falta: 0 }]), []);
+    conferir("a frase do alerta", [alertaDoPedidoQueMudou(73, [30]), alertaDoPedidoQueMudou(73, [30, 31, 32])], [alerta, "O pedido PC-0073 mudou depois de outras contas dele serem pagas (CP-0030, CP-0031 e CP-0032). Confira antes de pagar."]);
     conferir("sem acesso para pagar", [porQueNaoPaga({ pagar: true }), porQueNaoPaga({ pagar: false })], [null, "Você não tem acesso para pagar contas."]);
     conferir("valor travado e reabertura, sem os pagamentos lidos ainda", [porQueOValorNaoMuda({ ...base, parcela: "Entrada" }), erroDaReabertura({ status: "CANCELADA", canceladaAMao: false })], [null, "Só a conta cancelada à mão pode ser reaberta."]);
   }
@@ -1379,6 +1471,7 @@ try {
     }
     await nova(-3, { status: "NA_FATURA", origem: "SITE" });
     await nova(-3, { status: "CANCELADA" });
+    await nova(-3, { status: "CANCELADA", aviso: { tipo: "pedidoMudou", texto: "x" } });
     await nova(-3, { status: "QUITADA", valorPago: 5, aviso: { tipo: "pedirDevolucao", texto: "x" }, origem: "COMPRA" });
     const deCompra = await nova(2, { origem: "COMPRA", documento: "NF 50% ZZ", descricao: "Peças" });
     await nova(2, { origem: "BLING", documento: "NF 501 ZZ" });
@@ -1396,6 +1489,8 @@ try {
       seteDias: (c) => aberta(c) && c.situacao.dias < 0 && c.situacao.dias >= -7,
       // R21: a vencida e a de hoje tambem esperam o valor, embora a coluna diga primeiro o vencimento.
       aConfirmar: (c) => aberta(c) && c.valorAConfirmar,
+      // R34: tambem a paga; so a cancelada fica de fora.
+      pedemAtencao: (c) => c.status !== "CANCELADA" && c.aviso !== null,
       pagasNoMes: (c) => c.valorPago === 10,
       pagas: (c) => c.situacao.chave === "PAGA",
       naFatura: (c) => c.situacao.chave === "NA_FATURA",
@@ -1416,10 +1511,10 @@ try {
       conferir(`botão de filtro ${origem}`, numeros(contas), numeros(todas.filter((c) => !origens || origens.includes(c.origem))));
       const resumo = await resumoDasContasAPagar({ origem }, { hoje });
       const quantas = {};
-      for (const [chave, situacao] of [["atrasadas", "atrasadas"], ["hoje", "hoje"], ["seteDias", "seteDias"], ["aPagar", "abertas"], ["pagoNoMes", "pagasNoMes"]]) {
+      for (const [chave, situacao] of [["atrasadas", "atrasadas"], ["hoje", "hoje"], ["seteDias", "seteDias"], ["aPagar", "abertas"], ["pagoNoMes", "pagasNoMes"], ["pedemAtencao", "pedemAtencao"]]) {
         quantas[chave] = (await listarContasAPagar({ origem, situacao }, { hoje })).total;
       }
-      conferir(`os cinco números de ${origem} batem com a lista`, Object.fromEntries(Object.entries(resumo).map(([chave, { n: quantos }]) => [chave, quantos])), quantas);
+      conferir(`os números de ${origem} batem com a lista`, Object.fromEntries(Object.entries(resumo).map(([chave, { n: quantos }]) => [chave, quantos])), quantas);
     }
     conferir("os botões de filtro", Object.fromEntries(Object.entries(ORIGENS_DA_LISTA).map(([chave, { origens }]) => [chave, origens])), {
       todas: null, fornecedores: ["COMPRA"], sites: ["SITE"], cartoes: ["FATURA"], fixas: ["MODELO"], outras: ["MANUAL", "FRETE", "BLING"],

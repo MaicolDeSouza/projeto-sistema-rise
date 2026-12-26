@@ -1,5 +1,5 @@
 import { emDinheiro } from "@/lib/dinheiro";
-import { faltaAPagar, porQueNaoEntraNoLote, validarPagamento } from "@/lib/financeiro/pagar/regras";
+import { faltaAPagar, juntarAlertas, porQueNaoEntraNoLote, validarPagamento } from "@/lib/financeiro/pagar/regras";
 import { numeroDoPedido } from "@/lib/compras/regras";
 
 import { valorDoCampo } from "../contasDaJanela";
@@ -30,6 +30,20 @@ export const dinheiroDa = (conta, valor) => `${conta.valorAConfirmar ? "~" : ""}
 export function deQueConta({ pedido, descricao, parcela }) {
   const qual = parcela === "Entrada" ? "entrada" : parcela === "1/1" ? null : `parcela ${parcela}`;
   return [pedido ? numeroDoPedido(pedido.numero) : descricao, qual].filter(Boolean).join(" ");
+}
+
+/** Quantas contas tem aviso, por extenso: o topo da lista e o cartao do Financeiro. */
+export const textoDaAtencao = (n) => (n === 1 ? "1 conta pede atenção" : `${n} contas pedem atenção`);
+
+/** Os alertas da janela de pagamento, com o nome de cada conta como a lista do lote a mostra; a que nao se paga nao alerta. */
+export const alertasDoPagamento = (contas) => juntarAlertas(contas.filter(podeSerPaga), (conta) => `${conta.codigo} (${deQueConta(conta)})`);
+
+/** O que a lista vazia diz. Sem a data de inicio nenhum pedido vira conta, e so quem edita os ajustes pode preenche-la. */
+export function textoDaListaVazia({ desde, editar }) {
+  if (desde) return "O pedido de compra enviado ao fornecedor vira conta sozinho, uma por parcela.";
+  return editar
+    ? 'Os pedidos de compra ainda não criam contas. Para ligar, abra Categorias e ajustes (⚙), aba Geral, e preencha "Gerar contas das compras a partir de".'
+    : "Os pedidos de compra ainda não criam contas sozinhos.";
 }
 
 /** A conta a confirmar como ela fica com o valor digitado: e contra ele que o pagamento e conferido, aqui e no servidor. */

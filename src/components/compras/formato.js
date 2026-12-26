@@ -126,6 +126,8 @@ export function porQueNaoSalva(formulario, base, { rascunho = false } = {}) {
   const { erro = null } = previaDoPagamento(formulario);
   if (!erro) return null;
   const [agora, antes] = [totaisDoFormulario(formulario), totaisDoFormulario(base)];
+  // Ainda sem os precos: o servidor tambem deixa passar, e quem confere e o envio.
+  if (rascunho && agora.total === 0) return null;
   const mudouAsLinhas = linhas.length > 0 && JSON.stringify(linhas) !== JSON.stringify(base.parcelasDoPagamento);
   const mudouAEntrada = agora.entrada !== antes.entrada;
   const temValor = linhas.some((linha) => doTexto(linha.valor) !== null);

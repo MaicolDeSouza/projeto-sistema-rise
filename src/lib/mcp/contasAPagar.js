@@ -8,6 +8,7 @@ import { listarContasBancarias } from "@/lib/financeiro/banco";
 import { anexosDoPedidoDeCompra } from "@/lib/financeiro/pagar/arquivos";
 import {
   cancelarContaAPagar as cancelar,
+  comAlertaDoPedido,
   conferirCategoria,
   criarContasAPagarManuais,
   editarContaAPagar as editar,
@@ -24,7 +25,7 @@ import {
 } from "@/lib/financeiro/pagar/banco";
 import { ORIGENS_DA_LISTA, SITUACOES_DA_LISTA } from "@/lib/financeiro/pagar/lista";
 import { MAXIMO_DO_LOTE, desfazerPagamento as desfazer, erroDoDesfazerAPagar, pagarConta as pagar, pagarContas as pagarLote } from "@/lib/financeiro/pagar/pagamento";
-import { contaAPagarParaTela, efeitoDoDesfazer, faltaAPagar, numeroDaContaAPagar, porQueNaoEntraNoLote, saiDoBanco, statusPeloPago, validarContaManual, validarPagamento } from "@/lib/financeiro/pagar/regras";
+import { contaAPagarParaTela, efeitoDoDesfazer, faltaAPagar, juntarAlertas, numeroDaContaAPagar, porQueNaoEntraNoLote, saiDoBanco, statusPeloPago, validarContaManual, validarPagamento } from "@/lib/financeiro/pagar/regras";
 import { centavos, diaDe, erroDoValor, parcelasManuais } from "@/lib/financeiro/regras";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
@@ -39,7 +40,9 @@ import { CONFIRMO, ESCRITA, LEITURA, exigir, exigirOk, previa } from "./doisPass
  * dois passos, e a previa recusa pelas mesmas regras da gravacao. Anexar fica so na tela: o MCP nao recebe arquivo.
  *
  * O Rise so ANOTA o pagamento; o texto diz isso em toda parte, senao o assistente contaria que o boleto foi pago.
- * Do credor sai so o nome, e o texto que alguem digita sai mascarado (`livre`). No banco fica como foi digitado.
+ * Do credor sai so o nome, e o texto que alguem digita sai mascarado (`livre`). No banco fica como foi digitado. A excecao
+ * e o numero do documento, que sai inteiro, como no receber: o numero de um boleto pode parecer um telefone, e mascarado
+ * ninguem acharia o boleto.
  */
 
 const TEXTO = (maximo) => z.string().trim().max(maximo);
@@ -154,7 +157,7 @@ export async function resumoDasContasAPagar(_, { pode }) {
   exigirVer(pode);
   const resumo = await resumoDoTopo();
   const um = ({ valor, n }) => ({ ...dinheiro("valor", valor), n });
-  return { atrasadas: um(resumo.atrasadas), venceHoje: um(resumo.hoje), proximos7Dias: um(resumo.seteDias), aPagar: um(resumo.aPagar), pagoNoMes: um(resumo.pagoNoMes) };
+  return { atrasadas: um(resumo.atrasadas), venceHoje: um(resumo.hoje), proximos7Dias: um(resumo.seteDias), aPagar: um(resumo.aPagar), pagoNoMes: um(resumo.pagoNoMes), pedemAtencao: resumo.pedemAtencao };
 }
 
 export async function listarContasAPagar({ origem, situacao, categoria, fornecedor, pedido, busca, de, ate, ordenar, direcao, pagina = 1, limite = 25 }, { pode }) {
@@ -346,7 +349,8 @@ export async function pagarConta({ conta, valor, juros, desconto, valorConfirmad
     const erro = await erroDosDados(pagamento);
     if (erro) falhar(erro);
     exigirOk(validarPagamento(pagamento, efetiva, hoje));
-    return previa({ ...resumir(pagamento), faltaVista: antes.falta, faltaDepois: (centavos(faltaAPagar(efetiva)) - centavos(pagamento.valor)) / 100 });
+    const [{ alertaDoPedido }] = await comAlertaDoPedido([antes]);
+    return previa({ ...resumir(pagamento), ...(alertaDoPedido && { alerta: alertaDoPedido }), faltaVista: antes.falta, faltaDepois: (centavos(faltaAPagar(efetiva)) - centavos(pagamento.valor)) / 100 });
   }
   const pagamento = montar(valorDoSegundoPasso(atual, { valor, valorConfirmado, faltaVista }));
   const resultado = await pagar(atual.id, { ...pagamento, valorConfirmado, faltaVista }, usuario, { hoje });
@@ -390,9 +394,11 @@ export async function pagarContas({ contas, data, forma, contaBancaria, observac
     const naoPodem = achadas.filter(motivo).map((item) => ({ conta: item.codigo, erro: motivo(item) }));
     if (!podem.length) falhar(juntarErros(naoPodem));
     const total = somar(podem.map((c) => ({ valor: c.falta })));
+    const alertas = juntarAlertas(await comAlertaDoPedido(podem)).map(({ texto, contas: quais }) => ({ alerta: texto, contas: quais }));
     return previa({
       ...resumo,
       contas: podem.map((c) => ({ ...identificacao(c), ...dinheiro("falta", c.falta) })),
+      ...(alertas.length && { alertas }),
       naoPodem,
       ...dinheiro("total", total),
       registro: textoDoRegistro({ valor: total }),
@@ -464,16 +470,33 @@ export async function cancelarContaAPagar({ conta, motivo, confirmo }, { pode, u
   return { gravado: true, ...resumo, situacao: depois.situacao.texto };
 }
 
+/** O que a reabertura faz nas outras contas do pedido. A criada na previa ainda nao tem codigo. */
+const outraConta = ({ codigo, parcela, valor, vencimento, situacao, aviso, oQue }) => ({
+  conta: codigo ?? "nova",
+  parcela,
+  oQueAcontece: oQue,
+  ...dinheiro("valor", valor),
+  vencimento,
+  situacao,
+  aviso,
+});
+
 export async function reabrirContaAPagar({ conta, confirmo }, { pode, usuario }) {
   exigirNivel(pode, "excluir", "reabrir contas a pagar");
   const atual = await acharConta(conta);
   const antes = contaAPagarParaTela(atual, hojeEmSaoPaulo());
-  const { conta: depois } = exigirOk(await reabrir(atual.id, usuario, { simular: !confirmo }));
+  const { conta: depois, outras } = exigirOk(await reabrir(atual.id, usuario, { simular: !confirmo }));
   const mudou = depois.valor !== antes.valor || depois.vencimento !== antes.vencimento;
+  const avisos = [
+    mudou && `A conta volta como o pedido de compra está agora: era ${emDinheiro(antes.valor, { currency: antes.moeda })} com vencimento em ${antes.vencimento}.`,
+    depois.aviso && `Ela volta com o aviso: ${depois.aviso.texto}`,
+    outras.length > 0 && "Reabrir também mexe em outras contas do mesmo pedido: veja outrasContas e conte à pessoa.",
+  ].filter(Boolean);
   const resumo = {
     ...resumoDaConta({ ...depois, pedido: antes.pedido }),
     motivoDoCancelamento: livre(antes.motivoDoCancelamento),
-    ...(mudou && { aviso: `A conta volta como o pedido de compra está agora: era ${emDinheiro(antes.valor, { currency: antes.moeda })} com vencimento em ${antes.vencimento}.` }),
+    ...(avisos.length && { aviso: avisos.join(" ") }),
+    ...(outras.length && { outrasContas: outras.map(outraConta) }),
   };
   return confirmo ? { gravado: true, ...resumo, situacao: depois.situacao.texto } : previa({ ...resumo, situacaoDepois: depois.situacao.texto });
 }
@@ -537,7 +560,7 @@ export async function configurarContasAPagar({ desde, categorias, confirmo }, { 
   const resumo = {
     antes: lado("antes"),
     depois: lado("depois"),
-    ...(corte && { aviso: dia ? `O pedido de compra enviado a partir de ${dia} passa a gerar conta sozinho.` : "Pedido de compra enviado deixa de gerar conta nova; as que já existem continuam." }),
+    ...(corte && { aviso: `${dia ? `O pedido de compra enviado a partir de ${dia} passa a gerar conta sozinho.` : "Pedido de compra enviado deixa de gerar conta nova."} Mudar a data não cria nem apaga o que já existe.` }),
   };
   if (!confirmo) return previa(resumo);
   await gravarConfiguracao(corte, conferidas);
@@ -552,7 +575,7 @@ const DE_ONDE_SAIU = TEXTO(100).optional().describe("De onde saiu, pelo nome: Ba
 export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
   {
     nome: "resumoDasContasAPagar",
-    descricao: "Os cinco números de Financeiro > Contas a pagar: atrasadas, vence hoje, próximos 7 dias, a pagar no total e pago no mês, em valor e quantidade.",
+    descricao: "Os cinco números de Financeiro > Contas a pagar: atrasadas, vence hoje, próximos 7 dias, a pagar no total e pago no mês, em valor e quantidade. pedemAtencao = quantas contas têm aviso, também as já pagas (ex.: o pedido mudou depois do pagamento e a diferença não está em nenhum total); liste-as com listarContasAPagar, situacao pedemAtencao.",
     esquema: z.object({}),
     anotacoes: LEITURA,
     executar: resumoDasContasAPagar,
@@ -562,7 +585,7 @@ export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
     descricao: "As contas a pagar, com o total. Sem filtro: as em aberto de todas as origens, por vencimento. Com pedido: todas as contas dele. valorAConfirmar = o valor ainda é uma estimativa.",
     esquema: z.object({
       origem: z.enum(Object.keys(ORIGENS_DA_LISTA)).optional().describe("Padrão todas; fornecedores = as que nasceram de pedido de compra"),
-      situacao: z.enum(Object.keys(SITUACOES_DA_LISTA)).optional().describe("Padrão abertas; hoje = vence hoje; seteDias = de amanhã a 7 dias"),
+      situacao: z.enum(Object.keys(SITUACOES_DA_LISTA)).optional().describe("Padrão abertas; hoje = vence hoje; seteDias = de amanhã a 7 dias; pedemAtencao = as que têm aviso, também as pagas"),
       categoria: TEXTO(100).optional().describe("Categoria de despesa, pelo nome"),
       fornecedor: TEXTO(160).optional().describe("Credor do cadastro (nome ou CNPJ); para nome digitado à mão use busca"),
       pedido: TEXTO(40).optional().describe("Pedido de compra: PC-0073 ou 73"),
@@ -596,7 +619,7 @@ export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
 export const FERRAMENTAS_DO_A_PAGAR_ESCRITA = [
   {
     nome: "criarContaAPagar",
-    descricao: "Cria uma conta a pagar digitada à mão (aluguel, contador, conserto), em parcelas mensais com os centavos na última. Pedido de compra enviado não precisa: a conta nasce sozinha. Dois passos: sem confirmo devolve as parcelas; com confirmo: true cria.",
+    descricao: "Cria uma conta a pagar digitada à mão (aluguel, contador, conserto), em parcelas mensais com os centavos na última. Pedido de compra enviado não precisa quando a data de corte está preenchida (lerConfiguracaoDoAPagar): a conta nasce sozinha. Dois passos: sem confirmo devolve as parcelas; com confirmo: true cria.",
     esquema: z.object({
       fornecedor: TEXTO(160).optional().describe("Fornecedor do cadastro (nome ou CNPJ)"),
       nome: TEXTO(200).optional().describe("Nome de quem recebe, quando não há cadastro"),
@@ -633,7 +656,7 @@ export const FERRAMENTAS_DO_A_PAGAR_ESCRITA = [
   },
   {
     nome: "pagarConta",
-    descricao: "Anota que uma conta FOI PAGA, inteira ou em parte. O Rise só registra: esta ferramenta nunca paga boleto, faz Pix nem transfere dinheiro. Dois passos: sem confirmo devolve a prévia, com o que sai do banco e a faltaVista; com confirmo: true e a mesma faltaVista grava. Só quando a pessoa pedir.",
+    descricao: "Anota que uma conta FOI PAGA, inteira ou em parte. O Rise só registra: esta ferramenta nunca paga boleto, faz Pix nem transfere dinheiro. Dois passos: sem confirmo devolve a prévia, com o que sai do banco e a faltaVista (se vier alerta, mostre-o à pessoa antes de confirmar); com confirmo: true e a mesma faltaVista grava. Só quando a pessoa pedir.",
     esquema: z.object({
       conta: CONTA,
       valor: z.number().optional().describe("O que abate da conta, sem juros nem desconto; padrão: tudo o que falta"),
@@ -652,7 +675,7 @@ export const FERRAMENTAS_DO_A_PAGAR_ESCRITA = [
   },
   {
     nome: "pagarContas",
-    descricao: "Anota de uma vez o pagamento do que falta de várias contas, com a mesma data, forma e conta bancária. O Rise só registra: nunca paga nem transfere dinheiro. Dois passos: sem confirmo lista cada conta, o total e as que não podem; com confirmo: true e as faltasVistas da prévia grava. Só quando a pessoa pedir.",
+    descricao: "Anota de uma vez o pagamento do que falta de várias contas, com a mesma data, forma e conta bancária. O Rise só registra: nunca paga nem transfere dinheiro. Dois passos: sem confirmo lista cada conta, o total e as que não podem (se vierem alertas, mostre-os à pessoa antes de confirmar); com confirmo: true e as faltasVistas da prévia grava. Só quando a pessoa pedir.",
     esquema: z.object({
       contas: z.array(CONTA).min(1).max(MAXIMO_DO_LOTE),
       data: DIA_DO_PAGAMENTO,

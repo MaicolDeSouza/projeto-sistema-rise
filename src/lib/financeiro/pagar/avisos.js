@@ -3,6 +3,7 @@ import { colunaDate, lerConfigFinanceira } from "@/lib/financeiro/banco";
 import { centavos } from "@/lib/financeiro/regras";
 import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 
+import { contarContasPedindoAtencao } from "./banco.js";
 import { faltaAPagar, situacaoDaContaAPagar } from "./regras.js";
 
 /**
@@ -24,7 +25,7 @@ function parte(contas) {
  * O aviso de hoje, ou null: antes da hora configurada, ou sem nada atrasado, de hoje ou dos proximos dias. So olha o dia
  * de `agora`: o dia em que o worker ficou parado nao e avisado depois.
  *
- * @returns {Promise<null | { chave: string, hoje: object, atrasadas: object, proximas: object, contas: object[], url: string }>}
+ * @returns {Promise<null | { chave: string, hoje: object, atrasadas: object, proximas: object, atencao: number, contas: object[], url: string }>}
  */
 export async function avisoDasContasAPagar({ agora = Date.now() } = {}) {
   const { telegramHora } = await lerConfigFinanceira();
@@ -51,6 +52,8 @@ export async function avisoDasContasAPagar({ agora = Date.now() } = {}) {
     hoje: parte(contas.filter((conta) => conta.dias === 0)),
     atrasadas: parte(contas.filter((conta) => conta.dias > 0)),
     proximas: parte(contas.filter((conta) => conta.dias < 0)),
+    // So acompanha o que ja ia sair: sozinha, a conta que pede atencao nao faz o aviso sair (R34).
+    atencao: await contarContasPedindoAtencao(),
     contas,
     url: "/financeiro/pagar",
   };
