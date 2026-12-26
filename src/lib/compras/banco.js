@@ -37,6 +37,12 @@ import { lerXmlDaNfe } from "@/lib/compras/notaFiscalXml";
 import { nomeDoCanal } from "@/lib/compras/aliexpress/casamento";
 import { rastreioParaTela } from "@/lib/compras/rastreioJT/banco";
 import { alertaDoRastreio, codigoDaJT, faseDoRastreio } from "@/lib/compras/rastreioJT/regras";
+import { colunaDate } from "@/lib/financeiro/banco";
+import { sincronizarContasDoPedidoDeCompra } from "@/lib/financeiro/pagar/doPedidoDeCompra";
+import { erroDasParcelasDoPedido, linhasPelosPrazos } from "@/lib/financeiro/pagar/parcelasDoPedido";
+import { situacaoDaContaAPagar } from "@/lib/financeiro/pagar/regras";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
+import { diaDe } from "@/lib/financeiro/regras";
 
 /**
  * Banco do modulo Compras (spec 2026-10-26-modulo-compras-design.md). Sem conferencia de acesso: quem chama (as
@@ -247,8 +253,20 @@ async function rascunhoDoFornecedor(tx, fornecedorId) {
     select: { id: true, numero: true },
   });
   if (aberto) return { ...aberto, criado: false };
+  // O pedido novo ja nasce com a forma e os prazos combinados com o fornecedor.
+  const { formaDePagamentoPadrao, prazosDePagamento } = await tx.fornecedor.findUniqueOrThrow({
+    where: { id: fornecedorId },
+    select: { formaDePagamentoPadrao: true, prazosDePagamento: true },
+  });
+  const linhas = linhasPelosPrazos(prazosDePagamento);
   const novo = await tx.pedidoDeCompra.create({
-    data: { fornecedorId, numero: await proximoNumero(tx) },
+    data: {
+      fornecedorId,
+      numero: await proximoNumero(tx),
+      formaPagamento: formaDePagamentoPadrao,
+      parcelas: Math.max(1, linhas.length),
+      parcelasDoPagamento: { create: linhas },
+    },
     select: { id: true, numero: true },
   });
   return { ...novo, criado: true };
@@ -418,6 +436,10 @@ export async function colocarItensNoRascunho(fornecedorId, itens) {
 // O pedido: listar, ler, criar, salvar, itens e status
 // ---------------------------------------------------------------------------
 
+/** As linhas do pagamento como a tela as le e o Salvar as recebe; o numero da parcela e a posicao. */
+const linhasDoPagamento = (linhas) =>
+  (linhas ?? []).map((linha) => ({ parcela: linha.parcela, dias: linha.dias, vencimento: diaDe(linha.vencimento), valor: numero(linha.valor) }));
+
 /** O pedido com os numeros como numero (o Prisma devolve Decimal), pronto para a tela e o PDF. */
 function pedidoParaTela(pedido) {
   const itens = pedido.itens.map((item) => ({
@@ -465,6 +487,21 @@ function pedidoParaTela(pedido) {
     ...editaveis,
     formaPagamento: pedido.formaPagamento,
     parcelas: pedido.parcelas,
+    parcelasDoPagamento: linhasDoPagamento(pedido.parcelasDoPagamento),
+    // Cancelado nao tem mais o que acertar.
+    erroDasParcelas: pedido.status === "CANCELADO" ? null : erroDasParcelasDoPedido(pedido),
+    // As contas a pagar que nasceram do pedido; as canceladas ficam so no Financeiro.
+    contas: (pedido.contasAPagar ?? []).map((conta) => ({
+      id: conta.id,
+      numero: conta.numero,
+      parcela: conta.parcela,
+      valor: Number(conta.valor),
+      valorPago: Number(conta.valorPago),
+      vencimento: diaDe(conta.vencimento),
+      status: conta.status,
+      aviso: conta.aviso,
+      situacao: situacaoDaContaAPagar(conta, hojeEmSaoPaulo()),
+    })),
     transportadoraId: pedido.transportadoraId,
     transportadora: pedido.transportadora,
     transportadoraNome: pedido.transportadoraNome,
@@ -677,6 +714,12 @@ const INCLUIR_NO_PEDIDO = {
     },
   },
   rastreioJT: true,
+  parcelasDoPagamento: { orderBy: { parcela: "asc" } },
+  contasAPagar: {
+    where: { origem: "COMPRA", status: { not: "CANCELADA" } },
+    orderBy: { parcela: "asc" },
+    select: { id: true, numero: true, parcela: true, valor: true, valorPago: true, vencimento: true, status: true, valorAConfirmar: true, aviso: true },
+  },
   // Pedido importado do AliExpress (spec 2026-10-28): os dados crus, as linhas (casadas e pendentes) e os pacotes.
   aliexpress: {
     include: {
@@ -984,13 +1027,62 @@ export async function buscarItensParaPedido(pedidoId, texto) {
   }));
 }
 
+/** O que ainda muda no pedido finalizado. */
+const CAMPOS_DO_PAGAMENTO = new Set(["formaPagamento", "entrada", "parcelas", "parcelasDoPagamento"]);
+
+const SO_QUEM_VE_CUSTO_POE_PIX = "Só quem vê o preço de compra pode mudar para Pix um pedido com parcelas. Recarregue o pedido para ver a forma atual.";
+
+/** Recusa depois de ja ter escrito: so um erro lancado desfaz a transacao. */
+class PedidoRecusado extends Error {}
+
+/** O que `erroDasParcelasDoPedido` le, como esta no banco. */
+const PARA_CONFERIR_O_PAGAMENTO = {
+  origem: true, icmsSt: true, descontoTipo: true, descontoValor: true, frete: true, imposto: true, entrada: true,
+  itens: { select: { quantidade: true, precoUnitario: true, ipiPercentual: true } },
+  parcelasDoPagamento: { orderBy: { parcela: "asc" } },
+};
+
+/**
+ * As linhas e a quantidade de parcelas que ficam no pedido. Quem so manda a quantidade ou a forma (a tela, o MCP) nao
+ * conhece as linhas: mudou uma das duas, os prazos gravados ja nao descrevem o pagamento e saem, sem inventar outros.
+ * `linhas` nulo = nao mexer nelas.
+ *
+ * Quem nao ve custo nunca as solta: a tela dessa pessoa recebe as linhas sem valor e pode estar aberta desde antes de o
+ * dono mudar o pagamento. A quantidade dela e ignorada, e o Pix (que as soltaria) recusa.
+ */
+function pagamentoNovo(dados, atual, veCusto) {
+  const gravadas = linhasDoPagamento(atual.parcelasDoPagamento);
+  if (!veCusto && gravadas.length > 0) {
+    if (dados.formaPagamento === "PIX" && atual.formaPagamento !== "PIX") return { erro: SO_QUEM_VE_CUSTO_POE_PIX };
+    return { linhas: null, parcelas: gravadas.length };
+  }
+  let linhas = null;
+  if (dados.parcelasDoPagamento) linhas = dados.parcelasDoPagamento.map((linha, i) => ({ parcela: i + 1, ...linha }));
+  else if (gravadas.length > 0) {
+    const outraQuantidade = dados.parcelas !== undefined && (dados.parcelas ?? 1) !== atual.parcelas;
+    const virouPix = dados.formaPagamento === "PIX" && atual.formaPagamento !== "PIX";
+    if (outraQuantidade || virouPix) linhas = [];
+  }
+  if (linhas && JSON.stringify(linhas) === JSON.stringify(gravadas)) linhas = null;
+
+  const ficam = linhas ?? gravadas;
+  let parcelas;
+  if (ficam.length > 0) parcelas = ficam.length;
+  else if (dados.formaPagamento === "PIX") parcelas = 1;
+  else if (dados.parcelas !== undefined) parcelas = dados.parcelas ?? 1;
+  else if (linhas) parcelas = 1;
+  return { linhas, parcelas };
+}
+
 /**
  * Salvar o pedido. Em RASCUNHO grava tudo (os itens que nao vieram saem; a ordem e a da lista). Depois de ENVIADO o
  * PDF ja foi ao fornecedor: so prazo dos itens, frete, rastreio, proposta, observacoes e o pagamento (entrada, forma e
- * parcelas, que costumam se definir depois do envio) mudam, e o resto recebido e ignorado. Fechado (finalizado,
- * cancelado) recusa.
+ * parcelas, que costumam se definir depois do envio) mudam, e o resto recebido e ignorado. FINALIZADO aceita so o
+ * pagamento (PC-0026 foi finalizado sem a forma) e CANCELADO recusa. As contas a pagar acompanham na mesma transacao.
+ *
+ * `veCusto` vem de quem conferiu o acesso (a acao, o MCP), nunca de dentro da `entrada`, que o navegador escreve.
  */
-export async function salvarPedido(id, entrada) {
+export async function salvarPedido(id, entrada, { veCusto = true } = {}) {
   const conferido = conferirPedido(entrada);
   if (!conferido.ok) return conferido;
   const { dados, desconto } = conferido;
@@ -1013,8 +1105,18 @@ export async function salvarPedido(id, entrada) {
     const resultado = await prisma.$transaction(async (tx) => {
       const [linha] = await tx.$queryRaw`SELECT "status"::text AS "status", "propostaArquivo" FROM "PedidoDeCompra" WHERE "id" = ${pedidoId} FOR UPDATE`;
       if (!linha) return { ok: false, erro: "Pedido não encontrado." };
-      if (["FINALIZADO", "CANCELADO"].includes(linha.status)) return { ok: false, erro: "Pedido fechado: não muda mais." };
+      if (linha.status === "CANCELADO") return { ok: false, erro: "Pedido fechado: não muda mais." };
+      if (linha.status === "FINALIZADO" && Object.keys(entrada ?? {}).some((campo) => entrada[campo] !== undefined && !CAMPOS_DO_PAGAMENTO.has(campo))) {
+        return { ok: false, erro: "Pedido finalizado: só o pagamento pode mudar." };
+      }
       const rascunho = linha.status === "RASCUNHO";
+      const atual = await tx.pedidoDeCompra.findUnique({
+        where: { id: pedidoId },
+        select: { entrada: true, formaPagamento: true, parcelas: true, parcelasDoPagamento: { orderBy: { parcela: "asc" } } },
+      });
+
+      const { linhas, parcelas, erro: recusa } = pagamentoNovo(dados, atual, veCusto);
+      if (recusa) return { ok: false, erro: recusa };
 
       const pedido = {};
       if (propostaNova || removerProposta) {
@@ -1032,13 +1134,12 @@ export async function salvarPedido(id, entrada) {
       definir("propostaNumero", dados.propostaNumero);
       definir("observacoes", dados.observacoes);
       definir("observacoesFornecedor", dados.observacoesFornecedor);
-      // A entrada pode ser paga depois de o pedido sair: muda ate o pedido fechar.
+      // A entrada pode ser paga depois de o pedido sair: muda ate no finalizado.
       if (dados.entrada !== undefined) pedido.entrada = dados.entrada ?? 0;
       // A forma e as parcelas tambem (pedido do dono em 10/11/2026: o pedido saiu do rascunho sem a forma marcada e o
       // pagamento so se definiu depois do envio). O PDF e montado na hora, entao passa a trazer a condicao nova.
       definir("formaPagamento", dados.formaPagamento);
-      if (dados.formaPagamento === "PIX") pedido.parcelas = 1;
-      else if (dados.parcelas !== undefined) pedido.parcelas = dados.parcelas ?? 1;
+      definir("parcelas", parcelas);
       if (rascunho) {
         if (dados.icmsSt !== undefined) pedido.icmsSt = dados.icmsSt ?? 0;
         if (dados.frete !== undefined) pedido.frete = dados.frete ?? 0;
@@ -1050,6 +1151,10 @@ export async function salvarPedido(id, entrada) {
       // Transportadora do cadastro tira o texto livre.
       if (pedido.transportadoraId) pedido.transportadoraNome = null;
       await tx.pedidoDeCompra.update({ where: { id }, data: pedido });
+      if (linhas) {
+        await tx.parcelaDoPedidoDeCompra.deleteMany({ where: { pedidoId } });
+        await tx.parcelaDoPedidoDeCompra.createMany({ data: linhas.map((nova) => ({ ...nova, pedidoId, vencimento: colunaDate(nova.vencimento) })) });
+      }
 
       if (dados.itens) {
         const atuais = await tx.itemDoPedidoDeCompra.findMany({
@@ -1088,6 +1193,18 @@ export async function salvarPedido(id, entrada) {
           await tx.itemDoPedidoDeCompra.update({ where: { id: atual.id }, data });
         }
       }
+
+      // So quem mexeu no pagamento e barrado: a tela manda tudo a cada Salvar, e o rastreio nao pode esperar a conta
+      // fechar. No rascunho a entrada costuma vir antes dos precos, com as linhas junto: com o total ainda em zero nao ha
+      // contra o que conferir, e quem confere e o envio.
+      const mudouAEntrada = pedido.entrada !== undefined && pedido.entrada !== Number(atual.entrada);
+      if (linhas?.length || (mudouAEntrada && !rascunho)) {
+        const gravado = await tx.pedidoDeCompra.findUnique({ where: { id: pedidoId }, select: PARA_CONFERIR_O_PAGAMENTO });
+        const erro = rascunho && totaisDoPedido(gravado).total === 0 ? null : erroDasParcelasDoPedido(gravado);
+        if (erro) throw new PedidoRecusado(erro);
+      }
+      // Rascunho nao tem conta a criar, e a que ja foi paga espera o novo envio.
+      if (!rascunho) await sincronizarContasDoPedidoDeCompra(pedidoId, tx);
       return { ok: true };
     });
     if (!resultado.ok) {
@@ -1100,7 +1217,7 @@ export async function salvarPedido(id, entrada) {
     return resultado;
   } catch (erro) {
     if (propostaNova) await apagarPropostaDoPedido(pedidoId, propostaNova.nome).catch(() => {});
-    return { ok: false, erro: `Não foi possível salvar: ${erro.message}` };
+    return { ok: false, erro: erro instanceof PedidoRecusado ? erro.message : `Não foi possível salvar: ${erro.message}` };
   }
 }
 
@@ -1125,6 +1242,11 @@ export async function excluirPedido(id) {
       }
       const vivos = await tx.lancamentoDoItemDeCompra.count({ where: { item: { pedidoId }, desfeitoEm: null } });
       if (vivos) return { ok: false, erro: "Pedido com estoque lançado não é excluído: ele guarda o histórico." };
+      // Sem o pedido, ninguem mais acerta a conta que ja teve pagamento: ela se encerra antes, como no cancelamento.
+      if (linha.status === "RASCUNHO") {
+        await tx.pedidoDeCompra.update({ where: { id: pedidoId }, data: { status: "CANCELADO" } });
+        await sincronizarContasDoPedidoDeCompra(pedidoId, tx);
+      }
       await tx.pedidoDeCompra.delete({ where: { id: pedidoId } });
       return { ok: true, numero: linha.numero };
     });
@@ -1155,6 +1277,8 @@ export async function mudarStatus(id, para) {
         if (itens.length === 0) return { ok: false, erro: "Pedido sem itens." };
         const semPreco = itens.filter((item) => item.precoUnitario === null).map((item) => item.produto.sku);
         if (semPreco.length) return { ok: false, erro: `Item sem preço: ${semPreco.join(", ")}.` };
+        const naoFecha = erroDasParcelasDoPedido(await tx.pedidoDeCompra.findUnique({ where: { id }, select: PARA_CONFERIR_O_PAGAMENTO }));
+        if (naoFecha) return { ok: false, erro: naoFecha };
         await tx.pedidoDeCompra.update({ where: { id }, data: { status: "ENVIADO", enviadoEm: agora } });
       } else if (para === "RASCUNHO") {
         // Voltar para rascunho (pedido do dono em 11/11/2026): corrigir quantidade ou preco de um pedido ja enviado e
@@ -1174,6 +1298,7 @@ export async function mudarStatus(id, para) {
       } else {
         await tx.pedidoDeCompra.update({ where: { id }, data: { status: "FINALIZADO", finalizadoEm: agora } });
       }
+      await sincronizarContasDoPedidoDeCompra(id, tx);
       return { ok: true };
     });
   } catch (erro) {
@@ -1196,6 +1321,7 @@ export async function reabrirPedido(id) {
       const vivos = await tx.lancamentoDoItemDeCompra.count({ where: { item: { pedidoId: id }, desfeitoEm: null } });
       const status = vivos ? "PARCIAL" : "ENVIADO";
       await tx.pedidoDeCompra.update({ where: { id }, data: { status, finalizadoEm: null } });
+      await sincronizarContasDoPedidoDeCompra(id, tx);
       return { ok: true, status };
     });
   } catch (erro) {

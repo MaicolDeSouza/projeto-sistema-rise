@@ -28,9 +28,11 @@ export const LIMITE_DE_LINHAS_DOS_PARADOS = 22;
 /// Contas a receber (25/12/2026): os totais, ate 5 contas e "e mais N".
 export const MAXIMO_DE_CONTAS_DO_AVISO = 5;
 export const LIMITE_DE_LINHAS_DAS_CONTAS = MAXIMO_DE_CONTAS_DO_AVISO + 2;
-const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO, produtosParados: LIMITE_DE_LINHAS_DOS_PARADOS, contasAReceber: LIMITE_DE_LINHAS_DAS_CONTAS };
+/// Contas a pagar: os totais e ate 5 contas (sem "e mais N": os totais ja contam todas).
+export const LIMITE_DE_LINHAS_DAS_CONTAS_A_PAGAR = MAXIMO_DE_CONTAS_DO_AVISO + 1;
+const LIMITE_POR_TIPO = { novaVenda: LIMITE_DE_LINHAS_DA_VENDA, resumoDoDia: LIMITE_DE_LINHAS_DO_RESUMO, produtosParados: LIMITE_DE_LINHAS_DOS_PARADOS, contasAReceber: LIMITE_DE_LINHAS_DAS_CONTAS, contasAPagar: LIMITE_DE_LINHAS_DAS_CONTAS_A_PAGAR };
 
-/** Quantas linhas o aviso de um tipo pode ter: 4, menos os que listam (venda, resumo, parados, contas a receber). */
+/** Quantas linhas o aviso de um tipo pode ter: 4, menos os que listam (venda, resumo, parados, contas). */
 export function limiteDeLinhasDoTipo(tipo) {
   return LIMITE_POR_TIPO[tipo] ?? LIMITE_DE_LINHAS;
 }
@@ -184,9 +186,38 @@ function contasAReceber({ hoje, atrasadas, contas = [] }) {
   };
 }
 
+const quandoVence = (dias) => (dias === 0 ? "hoje" : `${dias > 0 ? "há" : "em"} ${tantos(Math.abs(dias), "dia", "dias")}`);
+
+function valorDaContaAPagar({ valor, moeda, aConfirmar }) {
+  if (aConfirmar) return "valor a confirmar";
+  return emDinheiro(valor, moeda === "USD" ? { currency: "USD" } : {});
+}
+
+/**
+ * "Contas a pagar: 2 vencem hoje (R$1.380,00) · 1 atrasada (R$240,00) · 3 nos próximos 3 dias (R$2.150,00) · 1 pede atenção" (so a parte
+ * que existe) e as 5 primeiras: atrasadas, hoje, proximas. Os valores sao o que FALTA.
+ */
+function contasAPagar({ hoje, atrasadas, proximas, atencao = 0, contas = [] }) {
+  const parte = (grupo, frase) => (grupo?.n > 0 ? `${frase(grupo.n)} (${grupo.valor === null ? "valor a confirmar" : emDinheiro(grupo.valor)})` : "");
+  const partes = [
+    parte(hoje, (n) => `${tantos(n, "vence", "vencem")} hoje`),
+    parte(atrasadas, (n) => tantos(n, "atrasada", "atrasadas")),
+    parte(proximas, (n) => `${n} nos próximos 3 dias`),
+    atencao > 0 && tantos(atencao, "pede atenção", "pedem atenção"),
+  ];
+  return {
+    linhas: [
+      `Contas a pagar: ${partes.filter(Boolean).join(" · ")}`,
+      ...contas.slice(0, MAXIMO_DE_CONTAS_DO_AVISO).map((conta) => `• ${trechoSeguro(conta.nome, 60)} · ${valorDaContaAPagar(conta)} · ${quandoVence(conta.dias)}`),
+    ],
+    caminho: "/financeiro/pagar",
+  };
+}
+
 /** Cada tipo monta as linhas e diz para onde o botao "Abrir no Rise" leva. `dados` vem de quem calculou o aviso. */
 const TIPOS = {
   contasAReceber,
+  contasAPagar,
   ferias: (dados) => ({
     linhas: (FERIAS[dados.fato] ?? (() => ["Férias da loja"]))(dados),
     caminho: dados.fato === "venda" ? `/pedidos/${dados.pedidoId}` : "/canais-de-venda/ferias",

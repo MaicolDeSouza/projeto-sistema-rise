@@ -55,11 +55,13 @@ async function limpar() {
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-TG-" } } });
   await prisma.contaFinanceira.deleteMany({ where: { nomeDaPessoa: { startsWith: "ZZ TG " } } });
   await prisma.fornecedor.deleteMany({ where: { nome: { startsWith: "ZZ-TG " } } });
+  await prisma.contaAPagar.deleteMany({ where: { nomeDoCredor: { startsWith: "ZZ PAG TG " } } });
   await prisma.gastoIA.deleteMany({ where: { referencia: { startsWith: "zz-tg-" } } });
   await prisma.job.deleteMany({ where: { payload: { path: ["zzTg"], equals: true } } });
   await prisma.auditoriaDeAcesso.deleteMany({ where: { quem: { startsWith: "zz-tg-" } } });
   await prisma.usuarioFuncao.deleteMany({ where: { usuario: { login: { startsWith: "zz-tg-" } } } });
   await prisma.usuarioRise.deleteMany({ where: { login: { startsWith: "zz-tg-" } } });
+  await prisma.funcaoRise.deleteMany({ where: { nome: { startsWith: "ZZ TG " } } });
   await prisma.logIntegracao.deleteMany({ where: { servico: "TELEGRAM", endpoint: { contains: "teste-rise.invalid" } } }).catch(() => null);
 }
 
@@ -366,7 +368,7 @@ try {
     const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
     const { estadoDoTelegram } = await import("../src/lib/telegram/estado.js");
     const padrao = configuracaoPadrao("pc");
-    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, produtosParados: true, clienteBloqueado: true, emailDaNota: true, ferias: true, contasAReceber: true } });
+    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, produtosParados: true, clienteBloqueado: true, emailDaNota: true, ferias: true, contasAReceber: true, contasAPagar: true } });
     conferir("os tipos de aviso tem rotulo", TIPOS_DE_AVISO.every((tipo) => typeof ROTULO_DO_AVISO[tipo] === "string" && ROTULO_DO_AVISO[tipo].length > 5), true);
     conferir("zod recusa aviso que nao e booleano", validarConfiguracao({ ...padrao, telegram: { ligado: true, avisos: { ...padrao.telegram.avisos, orcamento: "sim" } } }).ok, false);
     conferir("zod aceita o padrao", validarConfiguracao(padrao).ok, true);
@@ -998,6 +1000,145 @@ try {
     const cheio = (await avisoDasContasAReceber({ agora: sp("2020-03-10", 8) }))?.texto.split("\n");
     conferir("contas: 5 linhas e o resto contado", [cheio?.length, cheio?.[0], cheio?.at(-1)], [7, "Contas a receber: 4 vencem hoje (R$410,00) · 3 atrasadas (R$1.240,00)", "e mais 2"]);
     await prisma.contaFinanceira.deleteMany({ where: { nomeDaPessoa: { startsWith: "ZZ TG " } } });
+  }
+
+  {
+    // Contas a pagar (spec 2026-12-25-contas-a-pagar-design.md, secao 10): uma mensagem por dia, so quando ha algo
+    // atrasado, de hoje ou dos proximos 3 dias. Datas de 2020 para nenhuma conta de verdade entrar.
+    console.log("\nContas a pagar");
+    const a = await import("../src/lib/telegram/avisos.js");
+    const { avisoDasContasAPagar } = await import("../src/lib/financeiro/pagar/avisos.js");
+    const { criarClienteTelegram } = await import("../src/lib/telegram/cliente.js");
+    const { criarTelegramFalso } = await import("./lib/telegramFalso.js");
+    const { gravarConfiguracao, lerConfiguracao } = await import("../src/lib/riseAi/configuracao.js");
+    const { permissoesDoLogin } = await import("../src/lib/acessos/banco.js");
+    const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
+    const TOKEN = "123456789:" + "D".repeat(35);
+    const sp = (dia, hora, minuto = 0) => new Date(`${dia}T${String(hora).padStart(2, "0")}:${String(minuto).padStart(2, "0")}:00.000-03:00`).getTime();
+    await prisma.configFinanceira.upsert({ where: { id: "financeiro" }, create: { id: "financeiro", telegramHora: 8 }, update: { telegramHora: 8 } });
+    conferir("pagar: tipo e rotulo", [TIPOS_DE_AVISO.includes("contasAPagar"), ROTULO_DO_AVISO.contasAPagar], [true, "Contas a pagar: vence hoje, atrasadas e próximos 3 dias"]);
+
+    const conta = (nome, vencimento, valor, extra = {}) =>
+      prisma.contaAPagar.create({
+        data: { origem: "MANUAL", categoriaId: "outras", nomeDoCredor: `ZZ PAG TG ${nome}`, valor, vencimento: new Date(`${vencimento}T00:00:00Z`), vencimentoOriginal: new Date(`${vencimento}T00:00:00Z`), ...extra },
+      });
+    const apagarContas = () => prisma.contaAPagar.deleteMany({ where: { nomeDoCredor: { startsWith: "ZZ PAG TG " } } });
+    const aviso = (dia, hora = 8) => avisoDasContasAPagar({ agora: sp(dia, hora) });
+    const linhas = async (dia) => {
+      const { mensagemDoAviso } = await import("../src/lib/telegram/texto.js");
+      const devido = await aviso(dia);
+      return devido ? mensagemDoAviso("contasAPagar", devido).texto.split("\n") : null;
+    };
+
+    conferir("pagar: sem nada devido e nulo", await aviso("2020-03-10", 9), null);
+    await conta("B", "2020-03-14", 100);
+    conferir("pagar: conta em 4 dias nao entra", await aviso("2020-03-10"), null);
+    conferir("pagar: so com conta em 3 dias sai", await linhas("2020-03-11"), ["Contas a pagar: 1 nos próximos 3 dias (R$100,00)", "• ZZ PAG TG B · R$100,00 · em 3 dias"]);
+    await apagarContas();
+
+    await conta("Fortek", "2020-03-10", 1000);
+    // Parcial: o que se avisa e o que falta.
+    await conta("Aluguel", "2020-03-10", 500, { status: "PARCIAL", valorPago: 120 });
+    await conta("Luz", "2020-03-09", 240);
+    await conta("Tres dias", "2020-03-13", 50);
+    await conta("Um dia", "2020-03-11", 2000);
+    await conta("Dois dias", "2020-03-12", 100);
+    await conta("Quatro dias", "2020-03-14", 999);
+    await conta("Quitada", "2020-03-01", 999, { status: "QUITADA", valorPago: 999 });
+    await conta("Cancelada", "2020-03-10", 999, { status: "CANCELADA" });
+    await conta("Na fatura", "2020-03-10", 999, { status: "NA_FATURA" });
+    const texto = [
+      "Contas a pagar: 2 vencem hoje (R$1.380,00) · 1 atrasada (R$240,00) · 3 nos próximos 3 dias (R$2.150,00)",
+      "• ZZ PAG TG Luz · R$240,00 · há 1 dia",
+      "• ZZ PAG TG Fortek · R$1.000,00 · hoje",
+      "• ZZ PAG TG Aluguel · R$380,00 · hoje",
+      "• ZZ PAG TG Um dia · R$2.000,00 · em 1 dia",
+      "• ZZ PAG TG Dois dias · R$100,00 · em 2 dias",
+    ];
+    conferir("pagar: antes da hora nao sai", await avisoDasContasAPagar({ agora: sp("2020-03-10", 7, 59) }), null);
+    const devido = await aviso("2020-03-10");
+    conferir("pagar: chave, link e totais de todas", [devido?.chave, devido?.url, devido?.hoje, devido?.atrasadas, devido?.proximas, devido?.contas.length], ["contas-pagar:2020-03-10", "/financeiro/pagar", { n: 2, valor: 1380 }, { n: 1, valor: 240 }, { n: 3, valor: 2150 }, 6]);
+    conferir("pagar: texto, 5 linhas na ordem", await linhas("2020-03-10"), texto);
+    // R34: a paga com aviso nao soma em lugar nenhum; entra so na contagem do fim. A cancelada nao conta.
+    const comAviso = { aviso: { tipo: "pedidoMudou", texto: "x" } };
+    await conta("Atencao 1", "2020-01-01", 1, { status: "QUITADA", valorPago: 1, ...comAviso });
+    await conta("Atencao fora", "2020-01-01", 1, { status: "CANCELADA", ...comAviso });
+    conferir("pagar: uma pede atencao", await linhas("2020-03-10"), [`${texto[0]} · 1 pede atenção`, ...texto.slice(1)]);
+    await conta("Atencao 2", "2020-01-01", 1, { status: "QUITADA", valorPago: 1, ...comAviso });
+    conferir("pagar: duas pedem atencao", (await linhas("2020-03-10"))?.[0], `${texto[0]} · 2 pedem atenção`);
+    conferir("pagar: so contas que pedem atencao nao fazem o aviso sair", await aviso("2020-02-10"), null);
+    await prisma.contaAPagar.deleteMany({ where: { nomeDoCredor: { startsWith: "ZZ PAG TG Atencao" } } });
+
+    // Quem recebe: pelas regras de acesso de verdade (funcao e excecao).
+    const semPagar = await prisma.funcaoRise.create({
+      data: { nome: "ZZ TG Sem pagar", permissoes: { create: [{ recurso: "dado.financeiro", nivel: "ver" }, { recurso: "tela.financeiro", nivel: "ver" }, { recurso: "tela.financeiro.receber", nivel: "ver" }] } },
+    });
+    const pessoa = await prisma.usuarioRise.create({ data: { login: "zz-tg-pagar", nome: "ZZ TG Pagar", funcoes: { create: [{ funcaoId: semPagar.id }] } } });
+    const acessos = async (login) => a.acessosDoAviso(await permissoesDoLogin(login));
+    conferir("pagar: dado financeiro sem a tela nao basta", await acessos("zz-tg-pagar"), { financeiro: true, pagar: false });
+    await prisma.excecaoDoUsuario.create({ data: { usuarioId: pessoa.id, recurso: "tela.financeiro.pagar", nivel: "ver" } });
+    conferir("pagar: a excecao libera a tela", await acessos("zz-tg-pagar"), { financeiro: true, pagar: true });
+    conferir("pagar: o administrador ve as duas", (await a.destinatarios()).filter((d) => d.login === "zz-tg-dono").map((d) => [d.financeiro, d.pagar]), [[true, true]]);
+
+    await gravarConfiguracao({ telegram: { ligado: true, avisos: Object.fromEntries(TIPOS_DE_AVISO.map((tipo) => [tipo, tipo === "contasAPagar" || tipo === "contasAReceber"])) } }, { usuario: "zz-tg-admin" });
+    await prisma.avisoTelegram.updateMany({ where: { chatId: { startsWith: "zz-tg-" }, enviadoEm: null }, data: { enviadoEm: new Date() } });
+    await prisma.contaFinanceira.create({
+      data: { tipo: "RECEBER", origem: "MANUAL", grupo: "OUTRO", nomeDaPessoa: "ZZ TG Cliente", valor: 10, vencimento: new Date("2020-03-10T00:00:00Z"), vencimentoOriginal: new Date("2020-03-10T00:00:00Z") },
+    });
+    // O bloco do receber ja gravou o aviso deste dia: sem apagar, a chave diaria o seguraria.
+    await prisma.avisoTelegram.deleteMany({ where: { chave: { startsWith: "contas-receber:2020-03-10:" } } });
+    const comQuemNaoVe = {
+      filtrarDestinatarios: (lista) => [
+        ...lista.filter((d) => d.login === "zz-tg-dono"),
+        { login: "zz-tg-sem-tela", chatId: "zz-tg-chat-sem-tela", financeiro: true, pagar: false },
+        { login: "zz-tg-sem-dado", chatId: "zz-tg-chat-sem-dado", financeiro: false, pagar: true },
+      ],
+    };
+    const falso = criarTelegramFalso();
+    const cliente = criarClienteTelegram({ token: TOKEN, requisitar: falso.requisitar, urlPublica: "https://rise.4hobby.com.br" });
+    const volta = (agora) => a.rodarAvisosDoTelegram({ agora, cliente, ...comQuemNaoVe, pausaMs: 0 });
+    const dePagar = () => falso.mensagens.filter((m) => m.text.startsWith("Contas a pagar"));
+    const deReceber = () => falso.mensagens.filter((m) => m.text.startsWith("Contas a receber"));
+    await volta(sp("2020-03-10", 7, 59));
+    conferir("pagar: as 07:59 nao sai", falso.mensagens.length, 0);
+    await volta(sp("2020-03-10", 8));
+    await volta(sp("2020-03-10", 8, 1));
+    await volta(sp("2020-03-10", 23, 30));
+    conferir("pagar: sai uma vez no dia, so a quem ve a tela e o dado", dePagar().map((m) => [m.chat_id, m.text]), [["zz-tg-chat-dono", texto.join("\n")]]);
+    conferir("pagar: o botao abre a lista", dePagar()[0]?.reply_markup?.inline_keyboard[0][0], { text: "Abrir no Rise", url: "https://rise.4hobby.com.br/financeiro/pagar" });
+    // O corte do receber nao mudou: basta o dado Financeiro.
+    conferir("pagar: o aviso do receber continua saindo igual", deReceber().map((m) => [m.chat_id, m.text]).sort(), [["zz-tg-chat-dono", "Contas a receber: 1 vence hoje (R$10,00)\n• ZZ TG Cliente · R$10,00 · hoje"], ["zz-tg-chat-sem-tela", "Contas a receber: 1 vence hoje (R$10,00)\n• ZZ TG Cliente · R$10,00 · hoje"]]);
+    await prisma.contaFinanceira.deleteMany({ where: { nomeDaPessoa: { startsWith: "ZZ TG " } } });
+    await apagarContas();
+
+    // Valor a confirmar e dolar: contam na quantidade e ficam fora da soma em reais (R31).
+    await conta("DAS", "2020-06-10", 80, { valorAConfirmar: true });
+    await conta("Frete", "2020-06-11", 70);
+    await conta("Agua", "2020-06-12", 30, { valorAConfirmar: true });
+    await conta("Dolar", "2020-06-09", 12.5, { moeda: "USD" });
+    conferir("pagar: a confirmar e dolar fora da soma", await linhas("2020-06-10"), [
+      "Contas a pagar: 1 vence hoje (valor a confirmar) · 1 atrasada (valor a confirmar) · 2 nos próximos 3 dias (R$70,00)",
+      "• ZZ PAG TG Dolar · US$12,50 · há 1 dia",
+      "• ZZ PAG TG DAS · valor a confirmar · hoje",
+      "• ZZ PAG TG Frete · R$70,00 · em 1 dia",
+      "• ZZ PAG TG Agua · valor a confirmar · em 2 dias",
+    ]);
+    await apagarContas();
+
+    // Virada do dia em Sao Paulo: 23:59 ainda e dia 10 (02:59Z do dia 11); 00:00 ja e dia 11.
+    await prisma.configFinanceira.update({ where: { id: "financeiro" }, data: { telegramHora: 0 } });
+    await conta("Virada", "2020-06-10", 1);
+    const antes = await avisoDasContasAPagar({ agora: sp("2020-06-10", 23, 59) });
+    const depois = await avisoDasContasAPagar({ agora: sp("2020-06-11", 0) });
+    conferir("pagar: o dia e o de Sao Paulo", [antes?.chave, antes?.hoje.n, depois?.chave, depois?.atrasadas.n], ["contas-pagar:2020-06-10", 1, "contas-pagar:2020-06-11", 1]);
+    await apagarContas();
+
+    // Configuracao gravada antes deste tipo existir: nasce marcado.
+    const linha = await prisma.configuracaoIA.findUnique({ where: { id: "unica" } });
+    const semOTipo = structuredClone(linha.dados);
+    delete semOTipo.telegram.avisos.contasAPagar;
+    await prisma.configuracaoIA.update({ where: { id: "unica" }, data: { dados: semOTipo } });
+    conferir("pagar: nasce marcado para quem ja tinha configuracao salva", (await lerConfiguracao()).telegram.avisos.contasAPagar, true);
   }
 
   // MARCADOR: blocos novos entram acima desta linha.

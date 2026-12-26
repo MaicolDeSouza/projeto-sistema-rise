@@ -4,7 +4,7 @@
  * `avisosDevidos` (avisos.js).
  */
 
-export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "produtosParados", "clienteBloqueado", "emailDaNota", "ferias", "contasAReceber"];
+export const TIPOS_DE_AVISO = ["resumoDoDia", "produtoZerou", "orcamento", "varreduraPeloPc", "varreduraFalhou", "saudeDoRise", "catalogoML", "novaVenda", "aguardandoPecas", "reclamacaoML", "notaDevolucao", "saldoFrete", "perguntaML", "mensagemML", "insumoMinimo", "promocaoFalhou", "produtosParados", "clienteBloqueado", "emailDaNota", "ferias", "contasAReceber", "contasAPagar"];
 
 export const ROTULO_DO_AVISO = {
   resumoDoDia: "Resumo do dia às 20h",
@@ -39,6 +39,8 @@ export const ROTULO_DO_AVISO = {
   ferias: "Férias da loja",
   // Contas a receber (25/12/2026): uma vez por dia, so A prazo e manuais, a quem ve o Financeiro.
   contasAReceber: "Contas a receber: vence hoje e atrasadas",
+  // Contas a pagar (25/12/2026): uma vez por dia, a quem ve o Financeiro e a tela de Contas a pagar.
+  contasAPagar: "Contas a pagar: vence hoje, atrasadas e próximos 3 dias",
 };
 
 /**

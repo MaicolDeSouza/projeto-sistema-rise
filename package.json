@@ -93,7 +93,8 @@
     "teste:conferencia": "node scripts/teste-conferencia.js",
     "teste:rascunhos": "node scripts/teste-rascunho-venda.js",
     "teste:financeiro": "node scripts/teste-financeiro.js",
-    "teste:pagali": "node scripts/teste-pagali.js"
+    "teste:pagali": "node scripts/teste-pagali.js",
+    "teste:pagar": "node scripts/teste-pagar.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.126.0",

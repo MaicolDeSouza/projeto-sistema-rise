@@ -11,9 +11,10 @@ import {
   salvarPedido,
 } from "@/lib/compras/banco";
 import { conferirPedido } from "@/lib/compras/esquema";
-import { semPrecos } from "@/lib/compras/projecao";
+import { erroSemValores, semContasAPagar, semPrecos } from "@/lib/compras/projecao";
 import { faltaLancar, numeroDoPedido, quantidadeSugerida, unidadesNoRise } from "@/lib/compras/regras";
 import { formatarCnpj } from "@/lib/documentos";
+import { faltaAPagar, numeroDaContaAPagar } from "@/lib/financeiro/pagar/regras";
 import { RESTRITO } from "@/lib/riseAi/busca";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 
@@ -166,8 +167,25 @@ function aliexpressParaConversa(ali) {
   };
 }
 
-function pedidoParaConversa(pedido, veCusto) {
-  const visto = veCusto ? pedido : semPrecos(pedido);
+/** A situacao das contas do pedido e do Financeiro: a mesma regra da tela do pedido. */
+const veContas = (pode) => pode("dado.financeiro", "ver") && pode("tela.financeiro.pagar", "ver");
+
+/** Uma conta a pagar que nasceu do pedido, com o codigo que as ferramentas de Contas a pagar aceitam. */
+const contaParaConversa = (conta, linhas) => ({
+  conta: numeroDaContaAPagar(conta.numero),
+  parcela: conta.parcela === 0 ? "Entrada" : `${conta.parcela}/${Math.max(linhas, conta.parcela)}`,
+  valor: conta.valor,
+  pago: conta.valorPago,
+  falta: faltaAPagar(conta),
+  vencimento: conta.vencimento,
+  situacao: conta.situacao.texto,
+  aviso: conta.aviso?.texto ?? null,
+});
+
+function pedidoParaConversa(pedido, pode) {
+  const veCusto = pode("dado.custo", "ver");
+  const lido = veContas(pode) ? pedido : semContasAPagar(pedido);
+  const visto = veCusto ? lido : semPrecos(lido);
   return {
     codigo: visto.codigo,
     situacao: visto.status,
@@ -193,6 +211,10 @@ function pedidoParaConversa(pedido, veCusto) {
       ? { produtos: visto.totais.produtos, ipi: visto.totais.ipi, icmsSt: visto.icmsSt, frete: visto.frete, desconto: visto.totais.desconto, total: visto.totais.total, entrada: visto.totais.entrada, faltaPagar: visto.totais.faltaPagar }
       : RESTRITO,
     pagamento: { forma: visto.formaPagamento, parcelas: visto.parcelas },
+    // Vazia: o pedido vence inteiro no envio. Sem `valor`, a parcela divide por igual o que falta.
+    parcelas: visto.parcelasDoPagamento.map(({ parcela, dias, vencimento, valor }) => ({ parcela, dias, vencimento, valor: veCusto ? valor : RESTRITO })),
+    // Sem o custo, "nenhuma conta" seria mentira: ha contas, e o valor delas e que nao se mostra.
+    ...(veContas(pode) && { contas: veCusto ? visto.contas.map((conta) => contaParaConversa(conta, visto.parcelasDoPagamento.length)) : RESTRITO }),
     frete: {
       transportadora: visto.transportadora?.nome ?? visto.transportadoraNome ?? null,
       porConta: visto.fretePorConta,
@@ -342,7 +364,7 @@ export async function comprasACaminhoDoProduto({ produto, limite = 10 }, { pode 
 export async function lerPedidoDeCompra({ pedido }, { pode }) {
   exigir(pode, "tela.compras.pedidos", "ver", "ver os pedidos de compra");
   const lido = await lerPedido(await acharPedido(pedido));
-  return pedidoParaConversa(lido, pode("dado.custo", "ver"));
+  return pedidoParaConversa(lido, pode);
 }
 
 // ---------------------------------------------------------------------------
@@ -351,17 +373,35 @@ export async function lerPedidoDeCompra({ pedido }, { pode }) {
 
 const CAMPOS_DE_PRECO = ["icmsSt", "frete", "desconto", "entrada"];
 
+/**
+ * O que o Salvar fez com as parcelas gravadas sem a pessoa ter pedido (`pagamentoNovo` em compras/banco.js): as linhas saem
+ * quando mudam a quantidade ou a forma vira Pix, e a quantidade de quem nao ve custo e ignorada. null = nada a contar.
+ */
+function avisoDasParcelas({ parcelas, formaPagamento }, antes, depois) {
+  const gravadas = antes.parcelasDoPagamento.length;
+  if (!gravadas || Array.isArray(parcelas)) return null;
+  if (!depois.parcelasDoPagamento.length) {
+    const porque = formaPagamento === "PIX" && antes.formaPagamento !== "PIX" ? "a forma virou Pix" : "a quantidade mudou";
+    return `As ${gravadas} parcelas que estavam no pedido (prazos e valores) saíram, porque ${porque}. Para defini-las de novo, mande a lista em parcelas.`;
+  }
+  if (parcelas === undefined || parcelas === gravadas) return null;
+  return `A quantidade de parcelas foi ignorada: o pedido já tem ${gravadas} parcelas definidas, e só quem vê o preço de compra pode mudá-las.`;
+}
+
 export async function montarPedidoDeCompra(argumentos, { pode }) {
   exigir(pode, "tela.compras.pedidos", "editar", "montar pedido de compra (precisa editar Compras › Pedidos de compra)");
   const veCusto = pode("dado.custo", "ver");
   const informaPreco = argumentos.itens.some((item) => item.precoUnitario !== undefined || item.ipiPercentual !== undefined) || CAMPOS_DE_PRECO.some((campo) => argumentos[campo] !== undefined);
   if (informaPreco && !veCusto) throw new ErroDeFerramenta("Este login não pode gravar preço de compra (precisa do acesso a custo e fornecedores). Mande o pedido sem preços: o Rise usa os do cadastro.");
+  const linhas = Array.isArray(argumentos.parcelas) ? argumentos.parcelas : null;
+  if (linhas && !veCusto) throw new ErroDeFerramenta("Este login não pode definir as parcelas do pedido (precisa ver o preço de compra). Mande o pedido sem elas.");
 
   // O cabecalho e conferido ANTES de qualquer gravacao, com o mesmo esquema da tela.
   const cabecalho = {};
-  for (const campo of ["icmsSt", "frete", "desconto", "entrada", "formaPagamento", "parcelas", "fretePorConta", "transportadoraNome", "propostaNumero", "observacoes"]) {
+  for (const campo of ["icmsSt", "frete", "desconto", "entrada", "formaPagamento", "fretePorConta", "transportadoraNome", "propostaNumero", "observacoes"]) {
     if (argumentos[campo] !== undefined) cabecalho[campo] = argumentos[campo];
   }
+  if (argumentos.parcelas !== undefined) cabecalho[linhas ? "parcelasDoPagamento" : "parcelas"] = argumentos.parcelas;
   const conferido = conferirPedido(cabecalho);
   if (!conferido.ok) throw new ErroDeFerramenta(`Nada foi gravado. ${Object.entries(conferido.erros).map(([campo, msg]) => `${campo}: ${msg}`).join("; ")}`);
 
@@ -371,11 +411,23 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
   if (!gravado.ok) throw new ErroDeFerramenta(gravado.erro);
 
   const avisos = [];
+  let antes = null;
   if (Object.keys(cabecalho).length) {
-    const salvo = await salvarPedido(gravado.pedidoId, cabecalho);
-    if (!salvo.ok) avisos.push(`Os itens entraram, mas o cabeçalho não: ${salvo.erro ?? Object.values(salvo.erros ?? {}).join("; ")}`);
+    // Depois dos itens: o rascunho novo ja nasce com os prazos do fornecedor.
+    antes = await lerPedido(gravado.pedidoId);
+    const salvo = await salvarPedido(gravado.pedidoId, cabecalho, { veCusto });
+    if (!salvo.ok) {
+      const motivo = salvo.erro ?? Object.values(salvo.erros ?? {}).join("; ");
+      avisos.push(`Os itens entraram, mas o cabeçalho não: ${veCusto ? motivo : erroSemValores(motivo)}`);
+      antes = null;
+    }
   }
   const lido = await lerPedido(gravado.pedidoId);
+  const dasParcelas = antes && avisoDasParcelas(argumentos, antes, lido);
+  if (dasParcelas) avisos.push(dasParcelas);
+  // O item novo muda o total e as parcelas com valor param de fechar: so o envio recusaria, e a tela mostra na hora.
+  const naoFecha = veCusto ? lido.erroDasParcelas : erroSemValores(lido.erroDasParcelas);
+  if (naoFecha && !avisos.some((aviso) => aviso.includes(naoFecha))) avisos.push(naoFecha);
   const semPreco = lido.itens.filter((item) => item.precoUnitario === null).map((item) => item.sku);
   if (semPreco.length) avisos.push(`Sem preço: ${semPreco.join(", ")}. O pedido só pode ser enviado com o preço de todos os itens.`);
   const acaoDe = new Map(gravado.itens.map((item) => [item.produtoId, item.acao]));
@@ -384,17 +436,18 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
     mensagem: gravado.criado ? `Rascunho ${numeroDoPedido(gravado.numero)} criado.` : `Itens postos no rascunho ${numeroDoPedido(gravado.numero)}, que já estava aberto para ${fornecedor.nome}.`,
     itensDestaVez: itens.map((item) => ({ sku: item.sku, nome: item.nome, quantidade: item.quantidade, acao: acaoDe.get(item.produtoId), semVinculoComOFornecedor: !item.vinculoId })),
     avisos,
-    pedido: pedidoParaConversa(lido, veCusto),
+    pedido: pedidoParaConversa(lido, pode),
   };
 }
 
 export async function mudarSituacaoDoPedidoDeCompra({ pedido, para }, { pode }) {
   exigir(pode, "tela.compras.pedidos", "editar", "mudar a situação de pedido de compra (precisa editar Compras › Pedidos de compra)");
   const id = await acharPedido(pedido);
+  const veCusto = pode("dado.custo", "ver");
   const mudado = await mudarStatus(id, para);
-  if (!mudado.ok) throw new ErroDeFerramenta(mudado.erro);
+  if (!mudado.ok) throw new ErroDeFerramenta(veCusto ? mudado.erro : erroSemValores(mudado.erro));
   const lido = await lerPedido(id);
-  return { mensagem: `${lido.codigo} agora está ${TEXTO_DA_SITUACAO[lido.status].toLowerCase()}.`, pedido: pedidoParaConversa(lido, pode("dado.custo", "ver")) };
+  return { mensagem: `${lido.codigo} agora está ${TEXTO_DA_SITUACAO[lido.status].toLowerCase()}.`, pedido: pedidoParaConversa(lido, pode) };
 }
 
 // ---------------------------------------------------------------------------
@@ -445,7 +498,7 @@ export const FERRAMENTAS_DE_COMPRAS_LEITURA = [
   },
   {
     nome: "lerPedidoDeCompra",
-    descricao: "Abre um pedido de compra inteiro: fornecedor, itens (código e nome no fornecedor, quantidade, preço, IPI, quanto já chegou e quanto falta chegar), totais, pagamento, frete, rastreio e as datas de cada situação. Pedido do AliExpress traz também o número no site, a loja, a situação lá e os pacotes com transportadora, último evento e previsão de entrega.",
+    descricao: "Abre um pedido de compra inteiro: fornecedor, itens (código e nome no fornecedor, quantidade, preço, IPI, quanto já chegou e quanto falta chegar), totais, pagamento com as parcelas, as contas a pagar dele (só com o acesso ao Financeiro), frete, rastreio e as datas de cada situação. Pedido do AliExpress traz também o número no site, a loja, a situação lá e os pacotes com transportadora, último evento e previsão de entrega.",
     esquema: z.object({ pedido: PEDIDO }),
     anotacoes: LEITURA,
     executar: lerPedidoDeCompra,
@@ -480,7 +533,21 @@ export const FERRAMENTAS_DE_COMPRAS_ESCRITA = [
       desconto: z.string().trim().max(30).optional().describe('Desconto: "5%" ou "12,50" (reais)'),
       entrada: VALOR.optional().describe("Valor já pago ao fazer o pedido"),
       formaPagamento: z.enum(["PIX", "BOLETO", "CARTAO"]).optional(),
-      parcelas: z.number().int().min(1).max(24).optional(),
+      parcelas: z
+        .union([
+          z.number().int().min(1).max(24),
+          z
+            .array(
+              z.object({
+                dias: z.number().int().min(0).max(3650).optional().describe("Dias depois do envio do pedido"),
+                vencimento: z.string().trim().max(10).optional().describe("Data fixa, AAAA-MM-DD (vale no lugar dos dias)"),
+                valor: z.number().min(0.01).max(99_999_999).optional().describe("Em reais; sem valor, divide por igual o que falta"),
+              }),
+            )
+            .max(24),
+        ])
+        .optional()
+        .describe("A quantidade (3) ou a lista das parcelas com prazo e valor, sem a entrada; lista vazia limpa. Mudar só a quantidade tira a lista que estava no pedido"),
       fretePorConta: z.enum(["CIF", "FOB"]).optional().describe("CIF = o fornecedor paga; FOB = a loja paga"),
       transportadoraNome: z.string().trim().max(120).optional(),
       propostaNumero: z.string().trim().max(60).optional().describe("Número da proposta/orçamento do fornecedor"),

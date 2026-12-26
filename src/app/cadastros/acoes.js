@@ -6,6 +6,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { negarSemAcesso, podeAgora } from "@/lib/acessos/servidor";
 import { PARCEIROS } from "@/lib/cadastros";
+import { prazosDoTexto } from "@/lib/financeiro/pagar/regras";
 import { recursoDaSecao } from "@/lib/secoesDeCadastros";
 import {
   cnpjOpcional,
@@ -54,6 +55,18 @@ const FornecedorSchema = exigirCnpjSalvoEstrangeiro(
     contato: opcional(z.string()),
     prazoEntregaDias,
     condicoesPagamento: opcional(z.string()),
+    // Contas a pagar: o que preenche o pedido novo e a conta dele. O texto livre acima continua a parte.
+    formaDePagamentoPadrao: opcional(z.enum(["PIX", "BOLETO", "CARTAO"], { message: "Escolha Pix, Boleto ou Cartão." })),
+    prazosDePagamento: z
+      .string()
+      .optional()
+      .transform((texto, contexto) => {
+        const prazos = prazosDoTexto(texto);
+        if (!prazos.erro) return prazos;
+        contexto.addIssue({ code: "custom", message: prazos.erro });
+        return z.NEVER;
+      }),
+    categoriaDeDespesaId: opcional(z.string()),
     pedidoMinimo: decimal(),
     // Lista em moeda estrangeira (NexMind, 04/11/2026): a moeda e o fator de importacao (frete + impostos). Ausente =
     // lista em reais e sem fator.
@@ -175,6 +188,15 @@ export async function salvarParceiro(slug, id, _anterior, formData) {
     if (!fonte || !config.tiposDeFonte.includes(fonte.tipo)) {
       return { ok: false, erros: { fonteId: `Escolha uma fonte de ${config.singular}.` } };
     }
+  }
+
+  // Desativada depois de escolhida: a que o fornecedor ja tinha fica, senao salvar o telefone dele seria recusado.
+  if (dados.categoriaDeDespesaId) {
+    const categoria = await prisma.categoriaDeDespesa.findFirst({
+      where: { id: dados.categoriaDeDespesaId, OR: [{ ativa: true }, ...(id ? [{ fornecedores: { some: { id } } }] : [])] },
+      select: { id: true },
+    });
+    if (!categoria) return { ok: false, erros: { categoriaDeDespesaId: "Escolha uma categoria ativa." } };
   }
 
   const modelo = prisma[config.modelo];

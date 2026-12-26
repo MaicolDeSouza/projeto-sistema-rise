@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import { listarAtividades } from "@/lib/atividades/banco";
 import { TIPOS, dataEmSP, marca, rotuloDaAcao } from "@/lib/atividades/regras";
+import { numeroDoPedido } from "@/lib/compras/regras";
+import { numeroDaContaAPagar } from "@/lib/financeiro/pagar/regras";
 import { numeroDaConta, numeroDigitado } from "@/lib/financeiro/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 import { mascararDadosPessoais } from "@/lib/riseAi/mascarar";
@@ -34,7 +36,8 @@ function codigosDeProduto(argumentos) {
  * compra recem-criado so vem na resposta (montarPedidoDeCompra).
  */
 function pedidos(nome, argumentos, resultado) {
-  if (/Proposta/.test(nome)) return [];
+  // Na conta a pagar o pedido e o de compra: `contasAPagar` o marca.
+  if (/Proposta|ContaAPagar/.test(nome)) return [];
   if (/PedidoDeCompra/.test(nome)) return [argumentos?.pedido, resultado?.resultado?.pedido?.codigo].map((codigo) => marca("pedidoDeCompra", codigo));
   if (ehCodigo(argumentos?.pedido)) return [marca("pedidoDeVenda", argumentos.pedido)];
   return [];
@@ -52,6 +55,18 @@ function contas(nome, argumentos, resultado) {
   const digitados = [argumentos?.contas ?? []].flat().map((conta) => numeroDigitado(conta)).filter(Boolean);
   const doLote = dados ? [] : digitados.map((numero) => numeroDaConta(numero));
   return [...[...codigos, ...doLote].map((codigo) => marca("conta", codigo)), ...[dados?.venda, ...(dados?.vendas ?? [])].map((venda) => marca("pedidoDeVenda", venda))];
+}
+
+const numeroDepoisDe = (letras, texto) => Number(new RegExp(`^(?:${letras})?[\\s-]*(\\d{1,9})$`, "i").exec(String(texto ?? "").trim())?.[1]) || null;
+
+/** A conta a pagar, no mesmo molde: da resposta e, na recusa, do que a pessoa digitou. O pedido de compra dela entra junto. */
+function contasAPagar(nome, argumentos, resultado) {
+  if (!/Conta(s)?APagar|^pagarContas?$|^desfazerPagamento$/.test(nome)) return [];
+  const dados = resultado?.resultado;
+  const digitados = (letras, numeroDe, ...textos) => textos.flat().map((texto) => numeroDepoisDe(letras, texto)).filter(Boolean).map(numeroDe);
+  const codigos = dados ? [dados.codigos ?? dados.conta].flat() : digitados("cp", numeroDaContaAPagar, argumentos?.conta, argumentos?.contas ?? []);
+  const dosPedidos = dados ? [dados.pedido, dados.pedidos ?? []].flat() : digitados("pc", numeroDoPedido, argumentos?.pedido);
+  return [...codigos.map((codigo) => marca("conta", codigo)), ...dosPedidos.map((codigo) => marca("pedidoDeCompra", codigo))];
 }
 
 // O codigo do anuncio do ML tem 10 digitos depois do MLB, e um deles pode passar por telefone: "MLB(79) ****-**44".
@@ -72,7 +87,7 @@ const mascararFrase = (frase) =>
 export function atividadeDaChamadaMcp({ nome, argumentos, resultado, gravadora, temConfirmo }) {
   if (!gravadora || nome === "anotarDuvida") return null;
   if (temConfirmo && argumentos?.confirmo !== true) return null;
-  const relacionados = [...codigosDeProduto(argumentos).map((codigo) => marca("produto", codigo)), ...pedidos(nome, argumentos, resultado), ...contas(nome, argumentos, resultado)].filter(Boolean);
+  const relacionados = [...codigosDeProduto(argumentos).map((codigo) => marca("produto", codigo)), ...pedidos(nome, argumentos, resultado), ...contas(nome, argumentos, resultado), ...contasAPagar(nome, argumentos, resultado)].filter(Boolean);
   return {
     acao: `mcp.${nome}`,
     origem: "mcp",

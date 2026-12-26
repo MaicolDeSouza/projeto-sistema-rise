@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { projetarCliente } from "@/lib/acessos/projecoes";
 import { prisma } from "@/lib/db";
+import { listarCategorias } from "@/lib/financeiro/pagar/banco";
 import { recursoDaSecao } from "@/lib/secoesDeCadastros";
 import { PARCEIROS } from "@/lib/cadastros";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
@@ -185,6 +186,7 @@ export default async function EditarCadastroPage({ params, searchParams }) {
   let dadosDoCliente = null;
   let dadosDaTransportadora = null;
   let fontes = [];
+  let categorias = [];
   let usos = 0;
   let erro = null;
 
@@ -227,6 +229,8 @@ export default async function EditarCadastroPage({ params, searchParams }) {
         }
         if (tipo === "fornecedores") {
           usos = await prisma.produtoFornecedor.count({ where: { fornecedorId: id } });
+          // A que ele ja tem entra mesmo desativada, senao salvar outro campo a apagaria.
+          categorias = (await listarCategorias()).filter((categoria) => categoria.ativa || categoria.id === registro.categoriaDeDespesaId);
         }
       }
     }
@@ -292,7 +296,7 @@ export default async function EditarCadastroPage({ params, searchParams }) {
           somenteLeitura={somenteLeitura}
         />
       ) : (
-        <FormularioParceiro slug={tipo} parceiro={parceiro} fontes={fontes} usos={usos} somenteLeitura={somenteLeitura} />
+        <FormularioParceiro slug={tipo} parceiro={parceiro} fontes={fontes} categorias={categorias} usos={usos} somenteLeitura={somenteLeitura} />
       )}
     </>
   );

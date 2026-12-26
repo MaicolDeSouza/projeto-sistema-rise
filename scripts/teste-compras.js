@@ -499,7 +499,7 @@ try {
     lidoEntrada = await banco.lerPedido(comEntrada.pedidoId);
     conferir("entrada muda depois de enviado; falta pagar nao fica negativo", [lidoEntrada.entrada, lidoEntrada.totais.faltaPagar], [100, 0]);
 
-    // Forma e parcelas tambem mudam ate o pedido fechar (pedido do dono em 10/11/2026: o pedido saiu do rascunho sem a
+    // Forma e parcelas tambem mudam depois de enviado (pedido do dono em 10/11/2026: o pedido saiu do rascunho sem a
     // forma marcada e o pagamento so se definiu depois do envio). Frete e desconto continuam so do rascunho.
     await banco.salvarPedido(comEntrada.pedidoId, { formaPagamento: "BOLETO", parcelas: "3" });
     lidoEntrada = await banco.lerPedido(comEntrada.pedidoId);
@@ -510,7 +510,9 @@ try {
     await banco.salvarPedido(comEntrada.pedidoId, { frete: "99", desconto: "10%" });
     lidoEntrada = await banco.lerPedido(comEntrada.pedidoId);
     conferir("frete e desconto continuam so do rascunho", [lidoEntrada.frete, lidoEntrada.descontoValor, lidoEntrada.formaPagamento], [0, 0, "PIX"]);
-    conferir("finalizado nao muda a forma", (await banco.salvarPedido(criado.pedidoId, { formaPagamento: "CARTAO" })).ok, false);
+    // No finalizado so o pagamento muda (Contas a pagar, 25/12/2026: o PC-0026 foi finalizado sem a forma).
+    conferir("finalizado muda a forma", [(await banco.salvarPedido(criado.pedidoId, { formaPagamento: "CARTAO" })).ok, (await banco.lerPedido(criado.pedidoId)).formaPagamento], [true, "CARTAO"]);
+    conferir("finalizado: a forma com outro campo junto recusa", (await banco.salvarPedido(criado.pedidoId, { formaPagamento: "PIX", rastreio: "X" })).ok, false);
 
     // Excluir (pedido do dono em 26/10/2026): so rascunho e cancelado; enviado pede cancelar antes.
     conferir("excluir pedido enviado recusa", (await banco.excluirPedido(comEntrada.pedidoId)).ok, false);
@@ -822,6 +824,20 @@ try {
     conferir("item que ja estava troca a quantidade e mantem o preco", [m1.quantidade, m1.precoUnitario, segundo.itensDestaVez.find((item) => item.sku === "ZZ-COMPRA-M1").acao], [8, 12, "atualizado"]);
 
     conferir("sem custo nao grava preco", (await recusa(mcp.montarPedidoDeCompra({ fornecedor: "ZZ Compra MCP Alfa", itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1, precoUnitario: 1 }] }, semCusto)))?.includes("preço de compra"), true);
+    {
+      // R30: o rascunho do fornecedor com prazos ja tem as linhas, e quem nao ve custo nao as apaga pelo cabecalho.
+      const comPrazos = await prisma.fornecedor.create({ data: { nome: "ZZ Compra MCP Prazos", prazosDePagamento: [28, 35], formaDePagamentoPadrao: "BOLETO" } });
+      const montar = (mais, quem) => mcp.montarPedidoDeCompra({ fornecedor: comPrazos.nome, itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1 }], ...mais }, quem);
+      const diasGravados = async () => (await prisma.parcelaDoPedidoDeCompra.findMany({ where: { pedido: { fornecedorId: comPrazos.id } }, orderBy: { parcela: "asc" } })).map((linha) => linha.dias);
+      await montar({ parcelas: 5, observacoes: "ZZ" }, semCusto);
+      conferir("mcp sem custo: outra quantidade nao apaga as parcelas", await diasGravados(), [28, 35]);
+      const comPix = await montar({ formaPagamento: "PIX" }, semCusto);
+      conferir("mcp sem custo: Pix num pedido com parcelas vira aviso", [comPix.avisos.some((aviso) => aviso.includes("Só quem vê o preço de compra pode mudar para Pix")), await diasGravados()], [true, [28, 35]]);
+      conferir("mcp sem custo: a lista de parcelas e recusada", [(await recusa(montar({ parcelas: [] }, semCusto)))?.includes("preço de compra"), await diasGravados()], [true, [28, 35]]);
+      const comData = await montar({ parcelas: [{ dias: 7 }, { vencimento: "2027-04-01" }] }, tudo);
+      conferir("mcp: a lista grava dias e data fixa, sem aviso das parcelas", [comData.avisos.filter((aviso) => /parcela/.test(aviso)), comData.pedido.parcelas.map((p) => [p.dias, p.vencimento])], [[], [[7, null], [null, "2027-04-01"]]]);
+      conferir("mcp: data torta na lista recusa antes de gravar", [Boolean(await recusa(montar({ parcelas: [{ vencimento: "01/04/2027" }] }, tudo))), (await diasGravados()).length], [true, 2]);
+    }
     conferir("so ver nao monta pedido", (await recusa(mcp.montarPedidoDeCompra({ fornecedor: "ZZ Compra MCP Alfa", itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1 }] }, soVer)))?.includes("não pode"), true);
 
     const lidoSemCusto = await mcp.lerPedidoDeCompra({ pedido: segundo.pedido.codigo.replace("PC-", "pc") }, semCusto);

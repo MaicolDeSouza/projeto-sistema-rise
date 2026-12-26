@@ -26,15 +26,22 @@ import {
 } from "@/lib/compras/banco";
 import { linkPublicoDoPedido } from "@/lib/compras/linkPublico";
 import { atualizarRastreioDaCompra } from "@/lib/compras/rastreioJT/banco";
-import { semPrecos, semPrecosNaEntrada, semValorDasNotas } from "@/lib/compras/projecao";
+import { erroSemValores, semContasAPagar, semPrecos, semPrecosNaEntrada, semValorDasNotas } from "@/lib/compras/projecao";
 import { prisma } from "@/lib/db";
 
 const revalidar = () => revalidatePath("/compras", "layout");
 
-/** O pedido como a pessoa pode ve-lo: sem `dado.custo`, sem precos. */
+/** O pedido como a pessoa pode ve-lo: sem `dado.custo`, sem precos; sem o Contas a pagar, sem a situacao das contas. */
 async function pedidoParaQuemVe(id) {
-  const pedido = await lerPedido(id);
+  const lido = await lerPedido(id);
+  const veContas = (await podeAgora("dado.financeiro", "ver")) && (await podeAgora("tela.financeiro.pagar", "ver"));
+  const pedido = veContas ? lido : semContasAPagar(lido);
   return (await podeAgora("dado.custo", "ver")) ? pedido : semPrecos(pedido);
+}
+
+/** A recusa das parcelas conta o total do pedido, que e preco de compra. */
+async function recusaParaQuemVe(resultado) {
+  return (await podeAgora("dado.custo", "ver")) ? resultado : { ...resultado, erro: erroSemValores(resultado.erro) };
 }
 
 /** Novo pedido para um fornecedor (ou o rascunho que ele ja tem). */
@@ -49,9 +56,9 @@ export async function criarPedidoAcao(fornecedorId) {
 export async function salvarPedidoAcao(id, entrada) {
   const negado = await negarSemAcesso("tela.compras.pedidos", "editar");
   if (negado) return negado;
-  const dados = (await podeAgora("dado.custo", "ver")) ? entrada : semPrecosNaEntrada(entrada);
-  const resultado = await salvarPedido(String(id ?? ""), dados);
-  if (!resultado.ok) return resultado;
+  const veCusto = await podeAgora("dado.custo", "ver");
+  const resultado = await salvarPedido(String(id ?? ""), veCusto ? entrada : semPrecosNaEntrada(entrada), { veCusto });
+  if (!resultado.ok) return recusaParaQuemVe(resultado);
   revalidar();
   return { ok: true, pedido: await pedidoParaQuemVe(id) };
 }
@@ -87,7 +94,7 @@ export async function mudarStatusAcao(id, para) {
   const negado = await negarSemAcesso("tela.compras.pedidos", "editar");
   if (negado) return negado;
   const resultado = await mudarStatus(String(id ?? ""), String(para ?? ""));
-  if (!resultado.ok) return resultado;
+  if (!resultado.ok) return recusaParaQuemVe(resultado);
   revalidar();
   return { ok: true, pedido: await pedidoParaQuemVe(id) };
 }

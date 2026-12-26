@@ -18,6 +18,7 @@ import { aCaminhoDosProdutos } from "@/lib/compras/banco";
 import { entraNaListaDeMinimo } from "@/lib/compras/regras";
 import { avisosDasFerias } from "@/lib/ferias/avisos";
 import { avisoDasContasAReceber } from "@/lib/financeiro/avisos";
+import { avisoDasContasAPagar } from "@/lib/financeiro/pagar/avisos";
 import { dadosDoAvisoDeFalha } from "@/lib/promocoes/falha";
 import { listarParaCentral } from "@/lib/promocoes/lista";
 import { DIAS_PARADO } from "@/lib/promocoes/regras";
@@ -94,9 +95,12 @@ export function janelaDoResumo(dia) {
   return { inicio: new Date(fim.getTime() - UM_DIA_MS), fim };
 }
 
+/** O que a sessao libera nos avisos de dinheiro: `financeiro` = o dado; `pagar` = a tela Contas a pagar. */
+export const acessosDoAviso = (sessao) => ({ financeiro: sessao.pode("dado.financeiro", "ver"), pagar: sessao.pode("tela.financeiro.pagar", "ver") });
+
 /**
- * Quem recebe: usuario ativo, com chat vinculado e com a aba Canais (nao delegavel: o Administrador). `financeiro` diz
- * quem tambem pode ver dinheiro a receber (o aviso das contas exige os dois).
+ * Quem recebe: usuario ativo, com chat vinculado e com a aba Canais (nao delegavel: o Administrador). `financeiro` e
+ * `pagar` vem de `acessosDoAviso` e cortam os avisos das contas.
  */
 export async function destinatarios({ env = process.env } = {}) {
   const usuarios = await prisma.usuarioRise.findMany({
@@ -107,7 +111,7 @@ export async function destinatarios({ env = process.env } = {}) {
   const lista = [];
   for (const usuario of usuarios) {
     const sessao = await permissoesDoLogin(usuario.login, { env });
-    if (sessao.pode("riseAi.configuracoes.canais", "ver")) lista.push({ login: usuario.login, chatId: usuario.telegramChatId, financeiro: sessao.pode("dado.financeiro", "ver") });
+    if (sessao.pode("riseAi.configuracoes.canais", "ver")) lista.push({ login: usuario.login, chatId: usuario.telegramChatId, ...acessosDoAviso(sessao) });
   }
   return lista;
 }
@@ -646,8 +650,14 @@ async function contasAReceberDevidas({ agora }) {
   return aviso ? [{ chave: aviso.chave, dados: aviso.dados }] : [];
 }
 
+async function contasAPagarDevidas({ agora }) {
+  const aviso = await avisoDasContasAPagar({ agora });
+  return aviso ? [{ chave: aviso.chave, dados: aviso }] : [];
+}
+
 const CALCULO = {
   contasAReceber: contasAReceberDevidas,
+  contasAPagar: contasAPagarDevidas,
   produtosParados: relatoriosDeParadosDevidos,
   novaVenda: novasVendas,
   clienteBloqueado: vendasDeClienteBloqueado,
@@ -672,6 +682,12 @@ const CALCULO = {
   ferias: avisosDasFerias,
 };
 
+// Os tipos que nao vao a todos os destinatarios.
+const QUEM_PODE = {
+  contasAReceber: (destino) => destino.financeiro,
+  contasAPagar: (destino) => destino.financeiro && destino.pagar,
+};
+
 /** Os avisos devidos de um tipo, ainda SEM o destinatario (a chave final e `<chave>:<chatId>`). */
 export function avisosDevidos(tipo, contexto) {
   return CALCULO[tipo](contexto);
@@ -682,6 +698,7 @@ export function caminhoDoAviso(chave, texto = "") {
   const [fato, id] = chave.split(":");
   // A chave e uma por dia: se ha atrasada, quem diz e a 1a linha do proprio aviso (os nomes vem depois dela).
   if (fato === "contas-receber") return `/financeiro/receber?situacao=${texto.split("\n")[0].includes("atrasada") ? "atrasadas" : "hoje"}`;
+  if (fato === "contas-pagar") return "/financeiro/pagar";
   if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao" || fato === "email-nota" || fato === "cliente-bloqueado") return `/pedidos/${id}`;
   if (fato === "produto-zerou") return `/produtos/${id}`;
   if (fato === "orcamento") return "/rise-ai/configuracoes";
@@ -717,8 +734,9 @@ export async function rodarAvisosDoTelegram({ agora = Date.now(), env = process.
 
     for (const tipo of TIPOS_DE_AVISO) {
       if (!config.telegram.avisos?.[tipo]) continue;
-      // So o aviso das contas a receber exige tambem o dado Financeiro.
-      const paraQuem = tipo === "contasAReceber" ? quem.filter((destino) => destino.financeiro) : quem;
+      // Os avisos das contas exigem tambem o dado Financeiro; o das contas a pagar, ainda a tela dele.
+      const corte = QUEM_PODE[tipo];
+      const paraQuem = corte ? quem.filter(corte) : quem;
       const devidos = await avisosDevidos(tipo, { agora, config });
       if (devidos.length === 0) continue;
       // Produto zerado vai DENTRO do resumo das 20h, e nao numa mensagem por produto (pedido do dono em 22/11/2026): a

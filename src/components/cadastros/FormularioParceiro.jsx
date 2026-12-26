@@ -6,14 +6,47 @@ import { useRouter } from "next/navigation";
 import { Loader } from "lucide-react";
 
 import { salvarParceiro } from "@/app/cadastros/acoes";
+import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import { PARCEIROS } from "@/lib/cadastros";
 import Campo, { CLASSE_CAMPO, bordaDoCampo } from "./Campo";
 import CampoCnpjFornecedor from "./CampoCnpjFornecedor";
 import CampoSite from "./CampoSite";
 
+const FORMAS_DE_PAGAMENTO = [
+  { valor: "", rotulo: "Nenhuma" },
+  { valor: "PIX", rotulo: "Pix" },
+  { valor: "BOLETO", rotulo: "Boleto" },
+  { valor: "CARTAO", rotulo: "Cartão" },
+];
+
+/** Radios de verdade e sem estado, como o nivel do cliente: o envio le o marcado, e a cor vem do `:checked`. */
+function EscolhaDaForma({ forma, erro }) {
+  return (
+    <div>
+      <span id="rotulo-forma" className="flex items-center gap-1 text-sm font-semibold">
+        Forma de pagamento padrão
+        <BolhaDeAjuda texto="O pedido de compra novo já nasce com esta forma e com os prazos. No pedido dá para mudar." variante="inline" />
+      </span>
+      <div role="radiogroup" aria-labelledby="rotulo-forma" className="mt-1 flex w-fit flex-wrap overflow-hidden rounded border border-borda text-[15px]">
+        {FORMAS_DE_PAGAMENTO.map((opcao) => (
+          <label
+            key={opcao.valor || "nenhuma"}
+            className="cursor-pointer px-3 py-2 font-medium text-suave transition-colors hover:bg-fundo has-[:checked]:bg-acento has-[:checked]:text-white has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acento has-[:focus-visible]:ring-inset"
+          >
+            <input type="radio" name="formaDePagamentoPadrao" value={opcao.valor} defaultChecked={(forma ?? "") === opcao.valor} className="sr-only" />
+            {opcao.rotulo}
+          </label>
+        ))}
+      </div>
+      {erro && <p className="mt-1 text-[11px] text-red-700">{erro}</p>}
+    </div>
+  );
+}
+
 /**
  * Formulario de fornecedor ou concorrente (`slug`). `parceiro` nulo = cadastro
- * novo. `fontes` sao as de Mercados que podem ser ligadas a este tipo.
+ * novo. `fontes` sao as de Mercados que podem ser ligadas a este tipo;
+ * `categorias`, as de despesa que o fornecedor pode ter.
  *
  * Campos nao controlados (`defaultValue`). O envio e MANUAL (`onSubmit`), e nao
  * `<form action>`: o React 19 limpa o formulario depois de uma action de
@@ -22,7 +55,7 @@ import CampoSite from "./CampoSite";
  * a action a mao, nada e limpo e o que o operador digitou fica. (Antes o que foi
  * enviado virava o valor inicial, o que nao alcancava a lista.)
  */
-export default function FormularioParceiro({ slug, parceiro, fontes, usos, somenteLeitura = false }) {
+export default function FormularioParceiro({ slug, parceiro, fontes, categorias = [], usos, somenteLeitura = false }) {
   const router = useRouter();
   const config = PARCEIROS[slug];
   // Concorrente nao e alguem com quem se negocia: sem CNPJ, contato nem prazo.
@@ -147,6 +180,38 @@ export default function FormularioParceiro({ slug, parceiro, fontes, usos, somen
                 placeholder="Ex.: pix à vista, boleto 28 dias"
               />
             </div>
+            <div className="md:col-span-2">
+              <EscolhaDaForma forma={inicial.formaDePagamentoPadrao} erro={erros.formaDePagamentoPadrao} />
+            </div>
+            <Campo
+              nome="prazosDePagamento"
+              rotulo="Prazos (dias após o envio)"
+              erro={erros.prazosDePagamento}
+              defaultValue={(inicial.prazosDePagamento ?? []).join("/")}
+              placeholder="28/35/42"
+              autoComplete="off"
+              ajuda="Uma parcela por prazo, contada do dia em que o pedido é enviado."
+            />
+            <Campo
+              nome="categoriaDeDespesaId"
+              rotulo="Categoria de despesa"
+              erro={erros.categoriaDeDespesaId}
+              ajuda="Em que categoria entram as contas a pagar dos pedidos deste fornecedor. Nenhuma: Mercadoria para revenda."
+            >
+              <select
+                id="categoriaDeDespesaId"
+                name="categoriaDeDespesaId"
+                defaultValue={valor("categoriaDeDespesaId")}
+                className={`${CLASSE_CAMPO} ${bordaDoCampo(erros.categoriaDeDespesaId)}`}
+              >
+                <option value="">Nenhuma</option>
+                {categorias.map((categoria) => (
+                  <option key={categoria.id} value={categoria.id}>
+                    {categoria.ativa ? categoria.nome : `${categoria.nome} (desativada)`}
+                  </option>
+                ))}
+              </select>
+            </Campo>
           </>
         )}
 

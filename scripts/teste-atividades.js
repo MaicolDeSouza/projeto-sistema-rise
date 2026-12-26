@@ -70,6 +70,10 @@ const falhaInterna = atividadeDaChamadaMcp({ nome: "gravarSecao", argumentos: { 
 conferir("mcp: falha interna e erro, nao recusa", falhaInterna?.resultado, "erro");
 const doPedido = atividadeDaChamadaMcp({ nome: "marcarPedidoEmSeparacao", argumentos: { pedido: "311", confirmo: true }, resultado: { ok: true }, gravadora: true, temConfirmo: true });
 conferir("mcp: pedido de venda pelo argumento pedido", doPedido?.relacionados, ["pedidoDeVenda:311"]);
+const doPagar = (nome, argumentos, resultado) => atividadeDaChamadaMcp({ nome, argumentos: { ...argumentos, confirmo: true }, resultado, gravadora: true, temConfirmo: true })?.relacionados;
+conferir("mcp: a conta a pagar e o pedido de compra dela", doPagar("pagarConta", { conta: "12" }, { ok: true, resultado: { conta: "CP-0012", pedido: "PC-0073" } }), ["conta:CP-0012", "pedidoDeCompra:PC-0073"]);
+conferir("mcp: recusada, vale o digitado, e o pedido e de compra", doPagar("criarContaAPagar", { pedido: "73" }, { ok: false, erro: "x" }), ["pedidoDeCompra:PC-0073"]);
+conferir("mcp: CR digitada numa conta a pagar nao vira CP", doPagar("pagarConta", { conta: "CR-0012" }, { ok: false, erro: "x" }), []);
 const comCpf = atividadeDaChamadaMcp({
   nome: "criarContaAReceber",
   argumentos: { cliente: "111.444.777-35", confirmo: true },
@@ -130,8 +134,23 @@ async function limparFinanceiro() {
   await prisma.pedidoDeVenda.deleteMany({ where: { numero: { startsWith: "ZZ-AT-" } } });
   await prisma.contaBancaria.deleteMany({ where: { nome: { startsWith: "ZZ AT" } } });
 }
+async function limparAPagar() {
+  await limparAcessos();
+  const { rm, rmdir } = await import("node:fs/promises");
+  const contas = await prisma.contaAPagar.findMany({ where: { nomeDoCredor: { startsWith: "ZZ AT" } }, select: { id: true, numero: true } });
+  for (const { id } of contas) await rm(`dados/financeiro/pagar/${id}`, { recursive: true, force: true });
+  // So sai vazia: anexo que nao e do teste segura a pasta.
+  await rmdir("dados/financeiro/pagar").catch(() => {});
+  const marcas = contas.map(({ numero }) => regras.marca("conta", `CP-${String(numero).padStart(4, "0")}`));
+  await prisma.atividade.deleteMany({ where: { OR: [{ relacionados: { hasSome: marcas } }, { acao: { startsWith: "contaAPagar." }, alvoCodigo: null, quando: { gte: COMECO } }] } });
+  await prisma.contaAPagar.deleteMany({ where: { nomeDoCredor: { startsWith: "ZZ AT" } } });
+  await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { startsWith: "ZZ AT" } } } });
+  await prisma.fornecedor.deleteMany({ where: { nome: { startsWith: "ZZ AT" } } });
+  await prisma.categoriaDeDespesa.deleteMany({ where: { nome: { startsWith: "ZZ AT" } } });
+}
 async function limparDados() {
   await limparFinanceiro();
+  await limparAPagar();
   await prisma.atividade.deleteMany({
     where: { OR: [{ login: { startsWith: "zz-at-" } }, { alvoCodigo: { startsWith: "ZZ-AT-" } }, { relacionados: { hasSome: ["produto:ZZ-AT-6"] } }] },
   });
@@ -400,6 +419,150 @@ conferir("salvar: formulario invalido vira recusado com os campos", [recusaDoSal
   await limparFinanceiro();
 }
 
+// --- acoes de Contas a pagar (25/12/2026) ---------------------------------------------------------------------------
+{
+  const pagar = await import("../src/app/financeiro/pagar/acoes.js").catch((erro) => ({ falhou: erro.code }));
+  conferir("a pagar: o arquivo de acoes existe", pagar.falhou ?? null, null);
+  if (!pagar.falhou) await conferirAPagar(pagar);
+  await limparAPagar();
+}
+
+async function conferirAPagar(pagar) {
+  const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+  const { lerConfigDoAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+  const HOJE = hojeEmSaoPaulo();
+  const NOMES = Object.keys(pagar).length;
+  const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ AT Fornecedor" } });
+  const { _max } = await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } });
+  const pedido = await prisma.pedidoDeCompra.create({ data: { numero: (_max.numero ?? 0) + 1, fornecedorId: fornecedor.id } });
+  const pc = `PC-${String(pedido.numero).padStart(4, "0")}`;
+  const nova = { nome: "ZZ AT Credor", categoriaId: "outras", descricao: "Aluguel", valor: 100, parcelas: 2, primeiroVencimento: HOJE, pedidoDeCompraId: pedido.id };
+  const criadas = await noNext(() => pagar.criarContasAPagarAcao(nova));
+  const [primeira, segunda] = criadas.contas ?? [];
+  const daConta = async (conta) => (await banco.listarAtividades({ codigo: conta.codigo, tipo: "conta", direcao: "asc" })).linhas;
+  const [criou] = await daConta(segunda);
+  conferir(
+    "a pagar: criar registra as parcelas e o pedido numa linha",
+    [criou?.acao, criou?.alvoCodigo, criou?.relacionados, criou?.resumo],
+    ["contaAPagar.criar", primeira.codigo, [...criadas.contas.map((c) => `conta:${c.codigo}`), `pedidoDeCompra:${pc}`], "Criou 2 contas a pagar de ZZ AT Credor (R$100,00)"],
+  );
+
+  // R23: sem o que faltava na tela, um pagamento parcial repetido entraria duas vezes.
+  const semFalta = await noNext(() => pagar.pagarContaAcao(primeira.id, { valor: 20, data: HOJE }));
+  conferir("a pagar: pagar sem faltaVista recusa com frase, e registra", [semFalta.ok, /quanto falta/.test(semFalta.erro), (await daConta(primeira)).at(-1)?.resultado], [false, true, "recusado"]);
+  conferir("a pagar: faltaVista em branco tambem recusa", (await noNext(() => pagar.pagarContaAcao(primeira.id, { valor: 20, data: HOJE, faltaVista: "" }))).erro, semFalta.erro);
+  for (const [nome, faltasVistas] of [["sem o mapa", undefined], ["com uma conta fora dele", { [primeira.id]: 50 }]]) {
+    const r = await noNext(() => pagar.pagarContasAcao([primeira.id, segunda.id], { data: HOJE, faltasVistas }));
+    conferir(`a pagar: lote ${nome} recusa inteiro`, [r.ok, /quanto falta/.test(r.erro), await prisma.pagamentoDeContaAPagar.count({ where: { conta: { nomeDoCredor: "ZZ AT Credor" } } })], [false, true, 0]);
+  }
+
+  const pagou = await noNext(() => pagar.pagarContaAcao(primeira.id, { valor: 20, juros: 2, desconto: 1, data: HOJE, faltaVista: 50 }));
+  const doPagar = (await daConta(primeira)).at(-1);
+  conferir(
+    "a pagar: pagar registra a conta, o pedido e o que saiu do banco",
+    [pagou.ok, doPagar?.acao, doPagar?.relacionados, doPagar?.antes?.valorPago, doPagar?.depois?.valorPago, doPagar?.depois?.status, doPagar?.depois?.pagamento?.valorEmReais, doPagar?.resumo],
+    [true, "contaAPagar.pagar", [`conta:${primeira.codigo}`, `pedidoDeCompra:${pc}`], "0", "20", "PARCIAL", 21, `Pagou R$20,00 da conta ${primeira.codigo} (ZZ AT Credor)`],
+  );
+  conferir("a pagar: o pedido de compra acha o pagamento", (await banco.listarAtividades({ codigo: pc, tipo: "pedidoDeCompra" })).linhas[0]?.acao, "contaAPagar.pagar");
+  const mudou = await noNext(() => pagar.pagarContaAcao(primeira.id, { valor: 20, data: HOJE, faltaVista: 50 }));
+  conferir("a pagar: o mesmo pagamento de novo volta com mudou", [mudou.ok, mudou.mudou, (await daConta(primeira)).at(-1)?.mensagem], [false, true, mudou.erro]);
+
+  const lote = await noNext(() => pagar.pagarContasAcao([primeira.id, segunda.id], { data: HOJE, faltasVistas: { [primeira.id]: 1, [segunda.id]: 50 } }));
+  const doLote = (await daConta(segunda)).at(-1);
+  conferir(
+    "a pagar: lote numa linha so, com a recusada",
+    [lote.pagas.length, lote.recusadas[0]?.mudou, doLote?.acao, doLote?.resumo, doLote?.relacionados.includes(`conta:${primeira.codigo}`)],
+    [1, true, "contaAPagar.pagarLote", "Pagou 1 conta (R$50,00) · 1 recusada", true],
+  );
+
+  await noNext(() => pagar.desfazerPagamentoAcao(pagou.pagamento.id));
+  const doDesfazer = (await daConta(primeira)).at(-1);
+  conferir("a pagar: desfazer guarda o dia e o status de antes", [doDesfazer?.acao, doDesfazer?.antes?.data, doDesfazer?.antes?.status, doDesfazer?.depois?.status], ["contaAPagar.desfazerPagamento", HOJE, "PARCIAL", "ABERTA"]);
+  await noNext(() => pagar.editarContaAPagarAcao(primeira.id, { documento: "54988990008", vencimento: "2027-03-01", categoriaId: "taxas" }));
+  const doEditar = (await daConta(primeira)).at(-1);
+  conferir(
+    "a pagar: editar mostra dia, boleto sem mascara e o nome da categoria",
+    [doEditar?.antes?.vencimento, doEditar?.depois?.vencimento, doEditar?.depois?.numeroDoDocumento, Boolean(doEditar?.antes?.categoria) && doEditar.antes.categoria !== doEditar?.depois?.categoria],
+    [HOJE, "2027-03-01", "54988990008", true],
+  );
+  const formulario = new FormData();
+  formulario.set("contaId", primeira.id);
+  formulario.set("tipo", "NOTA_FISCAL");
+  formulario.set("arquivo", new File([Buffer.from("%PDF-1.4 teste")], "nota 529.982.247-25.pdf"));
+  const anexou = await noNext(() => pagar.anexarNaContaAPagarAcao(formulario));
+  await prisma.comprovanteDePagamentoCompra.create({ data: { pedidoId: pedido.id, arquivo: `${"a".repeat(32)}.pdf`, nomeOriginal: "pix ZZ.pdf" } });
+  const lida = await noNext(() => pagar.lerContaAPagarAcao(primeira.id));
+  conferir("a pagar: ler traz a conta e os arquivos do pedido", [lida.ok, lida.conta?.anexos.length, lida.conta?.pagamentos[0]?.desfeitoPor, lida.conta?.anexosDoPedido?.map((a) => a.nomeOriginal)], [true, 1, "pc", ["pix ZZ.pdf"]]);
+  await noNext(() => pagar.excluirAnexoDaContaAPagarAcao(anexou.anexo?.id));
+  conferir("a pagar: o CPF no nome do anexo nao entra no registro", JSON.stringify(await daConta(primeira)).includes("529.982"), false);
+  await noNext(() => pagar.cancelarContaAPagarAcao(primeira.id, "servico desfeito"));
+  const reaberta = await noNext(() => pagar.reabrirContaAPagarAcao(primeira.id));
+  const doReabrir = (await daConta(primeira)).at(-1);
+  conferir("a pagar: reabrir registra o status de antes e o de depois", [reaberta.ok, doReabrir?.antes?.status, doReabrir?.depois?.status, doReabrir?.resumo], [true, "CANCELADA", "ABERTA", `Reabriu a conta ${primeira.codigo} (ZZ AT Credor)`]);
+  conferir(
+    "a pagar: cada acao com o nome dela, e ler nao registra",
+    (await daConta(primeira)).map((l) => l.acao.replace("contaAPagar.", "")),
+    ["criar", "pagar", "pagar", "pagarLote", "pagarLote", "pagar", "pagar", "pagarLote", "desfazerPagamento", "editar", "anexar", "excluirAnexo", "cancelar", "reabrir"],
+  );
+  conferir("a pagar: toda acao tem nome na tela Atividades", (await daConta(primeira)).filter((l) => regras.rotuloDaAcao(l.acao) === l.acao).length, 0);
+
+  conferir("a pagar: argumento torto e recusado, nao derruba", (await noNext(() => pagar.pagarContaAcao(null, null))).ok, false);
+  console.log("(a proxima linha de erro e do teste)");
+  conferir("a pagar: o que falha antes do lote comecar volta como frase", (await noNext(() => pagar.pagarContasAcao([Object.create(null)], { data: HOJE })).catch((erro) => erro.name)).incerta, true);
+
+  await noNext(() => pagar.salvarCategoriaAcao({ nome: "ZZ AT Categoria" }));
+  await noNext(async () => pagar.salvarConfigDoAPagarAcao({ desde: (await lerConfigDoAPagar()).desde }));
+  const gerais = await prisma.atividade.findMany({ where: { acao: { in: ["contaAPagar.categoria", "contaAPagar.config"] } }, orderBy: { quando: "desc" }, take: 2 });
+  conferir("a pagar: categoria e configuracao", gerais.map((l) => [l.resultado, l.resumo]), [["ok", "Salvou a configuração de Contas a pagar"], ["ok", "Salvou a categoria de despesa ZZ AT Categoria"]]);
+
+  // Cada nivel libera so o dele, e sem o dado financeiro nada passa.
+  const comAcesso = async (permissoes, trabalho) => {
+    const papel = await prisma.funcaoRise.create({ data: { nome: "ZZ AT Papel", permissoes: { create: Object.entries(permissoes).map(([recurso, nivel]) => ({ recurso, nivel })) } } });
+    await prisma.usuarioRise.create({ data: { login: "zz-at-parcial", nome: "ZZ AT Parcial", funcoes: { create: { funcaoId: papel.id } } } });
+    process.env.RISE_SIMULAR_LOGIN = "zz-at-parcial";
+    try {
+      return await noNext(trabalho);
+    } finally {
+      delete process.env.RISE_SIMULAR_LOGIN;
+      await limparAcessos();
+    }
+  };
+  const barrada = (r) => r.ok === false && r.erro?.startsWith("Sem permissão") === true;
+  const [aberta] = (await noNext(() => pagar.criarContasAPagarAcao({ ...nova, valor: 10, parcelas: 1 }))).contas;
+  const emTodas = async () => {
+    const respostas = [];
+    for (const acao of Object.values(pagar)) respostas.push(barrada(await acao(aberta.id, { nome: "ZZ AT Barrada", valor: 1, data: HOJE, faltaVista: 10 })));
+    return respostas;
+  };
+  conferir("a pagar: sem acesso nenhum, todas recusam", await comAcesso({ "tela.painel": "ver" }, emTodas), Array(NOMES).fill(true));
+  conferir(
+    "a pagar: tudo menos o dado financeiro, todas recusam",
+    await comAcesso({ "tela.financeiro": "excluir", "tela.financeiro.pagar": "excluir", "acao.financeiro.pagar": "executar" }, emTodas),
+    Array(NOMES).fill(true),
+  );
+  const VER = { "tela.financeiro": "ver", "dado.financeiro": "ver" };
+  const tentar = async () => {
+    const lidaAgora = await pagar.lerContaAPagarAcao(aberta.id);
+    return [
+      lidaAgora.ok && lidaAgora.conta.anexosDoPedido.length,
+      !barrada(await pagar.editarContaAPagarAcao(aberta.id, { observacoes: "ok" })),
+      !barrada(await pagar.cancelarContaAPagarAcao(aberta.id, "x")),
+      !barrada(await pagar.reabrirContaAPagarAcao(aberta.id)),
+      !barrada(await pagar.pagarContaAcao(aberta.id, { valor: 1, data: HOJE, faltaVista: 999 })),
+      !barrada(await pagar.pagarContasAcao([aberta.id], { data: HOJE, faltasVistas: { [aberta.id]: 999 } })),
+    ];
+  };
+  const buscar = async () => [await pagar.buscarFornecedoresAcao("ZZ AT Forn"), await pagar.buscarPedidosDeCompraAcao(pc)];
+  const [semCadastro, semCompras] = await comAcesso({ ...VER, "tela.financeiro.pagar": "editar" }, buscar);
+  conferir("a pagar: sem Compras a busca de pedido recusa; o CNPJ so com o cadastro", [semCadastro.fornecedores.map((f) => Object.keys(f)), barrada(semCompras), semCompras.pedidos], [[["id", "nome"]], true, []]);
+  const [comCadastro, comCompras] = await comAcesso({ ...VER, "tela.financeiro.pagar": "editar", "tela.compras": "ver", "tela.compras.pedidos": "ver", "tela.cadastros": "ver", "tela.cadastros.fornecedores": "ver" }, buscar);
+  conferir("a pagar: com os acessos a busca traz os dois", [Object.keys(comCadastro.fornecedores[0]), comCompras.pedidos.map((p) => p.id)], [["id", "nome", "documento"], [pedido.id]]);
+  conferir("a pagar: quem so ve le, sem os arquivos do pedido", await comAcesso({ ...VER, "tela.financeiro.pagar": "ver" }, tentar), [0, false, false, false, false, false]);
+  conferir("a pagar: quem edita nao cancela nem paga; com Compras ve os arquivos", await comAcesso({ ...VER, "tela.financeiro.pagar": "editar", "tela.compras": "ver", "tela.compras.pedidos": "ver" }, tentar), [1, true, false, false, false, false]);
+  conferir("a pagar: excluir libera cancelar e reabrir", await comAcesso({ ...VER, "tela.financeiro.pagar": "excluir" }, tentar), [0, true, true, true, false, false]);
+  conferir("a pagar: quem paga nao edita", await comAcesso({ ...VER, "tela.financeiro.pagar": "ver", "acao.financeiro.pagar": "executar" }, tentar), [0, false, false, false, true, true]);
+}
+
 // Guarda estatico: toda acao da lista passa pelo comAtividade (acao nova de Produtos nao nasce sem registro).
 const { readFileSync } = await import("node:fs");
 const ACOES_QUE_REGISTRAM = {
@@ -409,6 +572,7 @@ const ACOES_QUE_REGISTRAM = {
   "src/app/produtos/acoes-bling.js": ["sincronizarComBling", "cadastrarProdutoNoBling", "enviarEstoqueAoBling"],
   "src/app/produtos/acoes-li.js": ["sincronizarComLI", "cadastrarProdutoNaLI", "completarCadastroNaLI"],
   "src/app/financeiro/receber/acoes.js": ["receberContaAcao", "receberContasAcao", "desfazerBaixaAcao", "criarContasAcao", "editarContaAcao", "cancelarContaAcao", "anotarCobrancaAcao", "anexarAcao", "excluirAnexoAcao", "salvarContaBancariaAcao", "salvarConfigFinanceiraAcao"],
+  "src/app/financeiro/pagar/acoes.js": ["pagarContaAcao", "pagarContasAcao", "desfazerPagamentoAcao", "criarContasAPagarAcao", "editarContaAPagarAcao", "cancelarContaAPagarAcao", "reabrirContaAPagarAcao", "anexarNaContaAPagarAcao", "excluirAnexoDaContaAPagarAcao", "salvarCategoriaAcao", "salvarConfigDoAPagarAcao"],
   "src/app/integracoes/acoes.js": ["salvarChavesAction", "desconectarAction"],
 };
 const semRegistro = [];
