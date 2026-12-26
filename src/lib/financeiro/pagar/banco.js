@@ -102,8 +102,8 @@ const FILTRO_DA_SITUACAO = {
   hoje: (hoje) => ({ ...ABERTAS, vencimento: colunaDate(hoje) }),
   // Comeca amanha, como no topo: o de hoje ja tem o numero dele.
   seteDias: (hoje) => ({ ...ABERTAS, vencimento: { gt: colunaDate(hoje), lte: colunaDate(somarDias(hoje, 7)) } }),
-  // Vencida ou de hoje, a coluna diz "Atrasada" ou "Vence hoje", e e la que ela aparece.
-  aConfirmar: (hoje) => ({ ...ABERTAS, valorAConfirmar: true, vencimento: { gt: colunaDate(hoje) } }),
+  // Inclusive a vencida e a de hoje: a coluna mostra o que vence, o filtro mostra o que falta confirmar.
+  aConfirmar: () => ({ ...ABERTAS, valorAConfirmar: true }),
   // A parcial tambem: o dinheiro dela saiu no mes.
   pagasNoMes: (hoje) => ({ pagamentos: { some: pagoNoMesDe(hoje) } }),
   pagas: () => ({ status: "QUITADA" }),
@@ -292,10 +292,14 @@ export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPa
   return { ok: true, contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)) };
 }
 
+/** A entrada que o pedido pagou sozinho: solta dele, o pagamento automatico ficaria preso, porque nao se desfaz a mao. */
+const segueAEntrada = (conta) =>
+  (conta.parcela === 0 || conta.parcela === "Entrada") && conta.pagamentos.some((pagamento) => pagamento.automatico && !pagamento.desfeitoEm);
+
 /**
- * O que a edicao mudaria numa conta (a linha do banco ou a da tela), ou a recusa; nao grava nada. Separado para a previa
- * do MCP recusar com as mesmas regras da gravacao. Muda so os campos presentes em `dados`; vazio limpa o texto. A
- * categoria nova e conferida a parte (`erroDaCategoria`), porque esta no banco.
+ * O que a edicao mudaria numa conta (a linha do banco ou a de `lerContaAPagar`, sempre com `pagamentos`), ou a recusa;
+ * nao grava nada. Separado para a previa do MCP recusar com as mesmas regras da gravacao. Muda so os campos presentes em
+ * `dados`; vazio limpa o texto. A categoria nova e conferida a parte (`erroDaCategoria`), porque esta no banco.
  */
 export function mudancasDaEdicaoAPagar(conta, dados) {
   if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
@@ -326,6 +330,7 @@ export function mudancasDaEdicaoAPagar(conta, dados) {
 
   if ("valor" in mudar || "vencimento" in mudar) {
     if (contaEncerrada(conta)) return recusa("A conta está encerrada: não há mais nada a pagar dela.");
+    if (segueAEntrada(conta)) return recusa("A entrada segue o pedido: mude no pedido de compra.");
     if ("valor" in mudar && centavos(mudar.valor) < centavos(conta.valorPago)) {
       return recusa(`O valor não pode ser menor que o já pago (${emDinheiro(Number(conta.valorPago))}).`);
     }
@@ -347,7 +352,8 @@ export async function editarContaAPagar(id, dados, quem, { hoje = hojeEmSaoPaulo
     if (erro) return recusa(erro);
   }
   const resultado = await comPedidoEContaTravados(id, async (tx, conta) => {
-    const edicao = mudancasDaEdicaoAPagar(conta, dados);
+    const pagamentos = await tx.pagamentoDeContaAPagar.findMany({ where: { contaId: id }, select: { automatico: true, desfeitoEm: true } });
+    const edicao = mudancasDaEdicaoAPagar({ ...conta, pagamentos }, dados);
     if (!edicao.ok) return edicao;
     await gravarComStatus(tx, conta, edicao.mudar);
     if (edicao.mudar.editadaAMao) await acompanharOPedido(tx, conta);

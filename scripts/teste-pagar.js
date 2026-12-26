@@ -840,6 +840,19 @@ try {
         const comEntrada = await enviado({}, { entrada: "100" });
         const automatico = (await contasDe(comEntrada.id))[0].pagamentos[0];
         conferir("pagamento automático não se desfaz", await desfazerPagamento(automatico.id, "zz"), { ok: false, erro: "Pagamento automático não se desfaz à mão: mude a origem." });
+        // R21
+        const daEntrada = (await contasDe(comEntrada.id))[0];
+        const SEGUE_O_PEDIDO = { ok: false, erro: "A entrada segue o pedido: mude no pedido de compra." };
+        conferir("R21: a entrada não muda de valor nem de vencimento", [
+          await editarContaAPagar(daEntrada.id, { valor: 150 }, "zz"),
+          await editarContaAPagar(daEntrada.id, { vencimento: somarDias(hoje, 5) }, "zz"),
+        ], [SEGUE_O_PEDIDO, SEGUE_O_PEDIDO]);
+        const outrosCampos = await editarContaAPagar(daEntrada.id, { valor: 100, vencimento: hoje, categoriaId: "insumos", documento: "ZZ 2", observacoes: "ok" }, "zz");
+        conferir("R21: com o mesmo valor e vencimento, os outros campos passam", [outrosCampos.ok, outrosCampos.conta?.categoriaId, outrosCampos.conta?.documento, outrosCampos.conta?.observacoes, outrosCampos.conta?.editadaAMao], [true, "insumos", "ZZ 2", "ok", false]);
+        const { mudancasDaEdicaoAPagar, lerContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+        conferir("R21: a prévia, com a conta da tela, recusa igual", mudancasDaEdicaoAPagar(await lerContaAPagar(daEntrada.id), { valor: 150 }), SEGUE_O_PEDIDO);
+        await compras.salvarPedido(comEntrada.id, { entrada: "200" });
+        conferir("R21: a entrada continua seguindo o pedido", [Number((await contasDe(comEntrada.id))[0].valor), (await contasDe(comEntrada.id))[0].aviso], [200, null]);
 
         // Mesma ordem de travas: nenhum espera o outro para sempre
         const trava = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
@@ -1055,7 +1068,8 @@ try {
       atrasadas: (c) => c.situacao.chave === "ATRASADA",
       hoje: (c) => c.situacao.chave === "VENCE_HOJE",
       seteDias: (c) => aberta(c) && c.situacao.dias < 0 && c.situacao.dias >= -7,
-      aConfirmar: (c) => c.situacao.chave === "A_CONFIRMAR",
+      // R21: a vencida e a de hoje tambem esperam o valor, embora a coluna diga primeiro o vencimento.
+      aConfirmar: (c) => aberta(c) && c.valorAConfirmar,
       pagasNoMes: (c) => c.valorPago === 10,
       pagas: (c) => c.situacao.chave === "PAGA",
       naFatura: (c) => c.situacao.chave === "NA_FATURA",
@@ -1067,7 +1081,7 @@ try {
     for (const [situacao, serve] of Object.entries(PELA_SITUACAO)) {
       const { contas, total } = await minhas({ situacao });
       const esperadas = numeros(todas.filter(serve));
-      conferir(`filtro ${situacao} diz o mesmo que a coluna Situação`, [numeros(contas), total, esperadas.length > 0], [esperadas, esperadas.length, true]);
+      conferir(`filtro ${situacao} traz as contas certas`, [numeros(contas), total, esperadas.length > 0], [esperadas, esperadas.length, true]);
     }
     conferir("sem situação, em aberto", (await minhas()).total, (await minhas({ situacao: "abertas" })).total);
     conferir("situação e origem desconhecidas não abrem um filtro qualquer", (await minhas({ situacao: "constructor", origem: "constructor" })).total, (await minhas()).total);
