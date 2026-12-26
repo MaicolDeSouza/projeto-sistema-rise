@@ -162,6 +162,10 @@ const LISTA = [
   // excluir = cancelar conta. Tudo tambem exige `dado.financeiro`, conferido em codigo.
   sub("tela.financeiro.receber", "Financeiro › Contas a receber", "tela.financeiro"),
   acao("acao.financeiro.baixar", "Receber e desfazer recebimento de contas", "tela.financeiro.receber"),
+  // Contas a pagar (spec 2026-12-25), nos mesmos niveis do receber: ver, editar (criar, mudar, anexar, configurar) e
+  // excluir = cancelar conta. Tudo tambem exige `dado.financeiro`.
+  sub("tela.financeiro.pagar", "Financeiro › Contas a pagar", "tela.financeiro"),
+  acao("acao.financeiro.pagar", "Registrar e desfazer pagamento de contas", "tela.financeiro.pagar"),
   tela("tela.relatorios", "Relatórios", "/relatorios"),
 
   tela("tela.ferramentas", "Ferramentas", "/ferramentas"),

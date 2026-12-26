@@ -172,6 +172,7 @@ try {
         "acao.produtos.sincronizarBling", "acao.vps.deploy", "tela.riseAi", "riseAi.chat", "riseAi.revisao", "riseAi.conhecimento",
         "riseAi.consumo", "riseAi.configuracoes", "tela.configuracoes", "tela.configuracoes.usuarios", "tela.integracoes",
         "riseAi.configuracoes.modelos", "riseAi.configuracoes.orcamentos", "riseAi.configuracoes.atendimento", "riseAi.configuracoes.promptCliente",
+        "tela.financeiro.pagar", "acao.financeiro.pagar",
       ].filter((id) => !recursoPorId(id)),
       [],
     );
