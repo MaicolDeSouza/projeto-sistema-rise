@@ -814,6 +814,39 @@ try {
         const r19d = (await vivasDe(r19.id))[1];
         conferir("e a categoria escolhida fica quando o pedido muda", [r19d.categoriaId, Number(r19d.valor)], ["insumos", 300]);
 
+        // R22: so o valor novo responde ao "o pedido mudou"
+        const AVISO_600 = ["pedidoMudou", "O pedido mudou: parcela de R$500,00 para R$600,00."];
+        const avisoDe = (conta) => [conta?.aviso?.tipo, conta?.aviso?.texto];
+        for (const [qual, preparar] of [
+          ["paga em parte", (conta) => pagarConta(conta.id, { valor: 200, data: hoje }, "zz")],
+          ["editada e sem pagamento", (conta) => editarContaAPagar(conta.id, { vencimento: somarDias(hoje, 40) }, "zz")],
+        ]) {
+          const r22 = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+          const [r22a] = await vivasDe(r22.id);
+          await preparar(r22a);
+          await compras.salvarPedido(r22.id, { parcelasDoPagamento: linhas(600, 400) });
+          const adiada = await editarContaAPagar(r22a.id, { vencimento: somarDias(hoje, 50) }, "zz");
+          conferir(`R22: ${qual}, mudar só o vencimento não apaga o aviso`, [adiada.conta?.vencimento, adiada.conta?.editadaAMao, avisoDe(adiada.conta)], [somarDias(hoje, 50), true, AVISO_600]);
+          await sincronizarContasDoPedidoDeCompra(r22.id);
+          conferir(`R22: ${qual}, e a leitura seguinte também não`, avisoDe((await vivasDe(r22.id))[0]), AVISO_600);
+        }
+        const naoFechou = await enviado({}, { parcelasDoPagamento: linhas(600, 400) });
+        const [naoFechou1] = await vivasDe(naoFechou.id);
+        await prisma.itemDoPedidoDeCompra.update({ where: { id: naoFechou.item.id }, data: { precoUnitario: 1100 } });
+        conferir("R22: editar o valor com as parcelas sem fechar", [(await editarContaAPagar(naoFechou1.id, { valor: 650 }, "zz")).ok, Number((await vivasDe(naoFechou.id))[0].valorDaOrigem)], [true, 600]);
+        await compras.salvarPedido(naoFechou.id, { parcelasDoPagamento: linhas(700, 400) });
+        const [fechou1] = await vivasDe(naoFechou.id);
+        conferir("R22: o pedido acertado com outro valor avisa", [Number(fechou1.valor), avisoDe(fechou1)], [650, ["pedidoMudou", "O pedido mudou: parcela de R$600,00 para R$700,00."]]);
+        // De volta ao rascunho a sincronizacao tambem nao olha a conta paga.
+        const rascunho = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+        const [rascunho1] = await vivasDe(rascunho.id);
+        await pagarConta(rascunho1.id, { valor: 200, data: hoje }, "zz");
+        await compras.mudarStatus(rascunho.id, "RASCUNHO");
+        await editarContaAPagar(rascunho1.id, { valor: 450 }, "zz");
+        await compras.salvarPedido(rascunho.id, { parcelasDoPagamento: linhas(600, 400) });
+        await compras.mudarStatus(rascunho.id, "ENVIADO");
+        conferir("R22: valor editado com o pedido em rascunho, o novo envio avisa", avisoDe((await vivasDe(rascunho.id))[0]), AVISO_600);
+
         // R20: desfazer devolve a conta ao pedido
         const r20 = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
         const [r20a] = await vivasDe(r20.id);

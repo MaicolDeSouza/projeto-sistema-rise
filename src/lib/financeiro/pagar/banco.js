@@ -334,15 +334,20 @@ export function mudancasDaEdicaoAPagar(conta, dados) {
     if ("valor" in mudar && centavos(mudar.valor) < centavos(conta.valorPago)) {
       return recusa(`O valor não pode ser menor que o já pago (${emDinheiro(Number(conta.valorPago))}).`);
     }
-    if (conta.origem === "COMPRA") Object.assign(mudar, { editadaAMao: true, valorDaOrigem: null });
+    if (conta.origem === "COMPRA") {
+      mudar.editadaAMao = true;
+      // So o valor novo responde ao "o pedido mudou". Adiar o vencimento guarda a base e o aviso: sem eles a diferenca
+      // sumiria da tela, e o dono pagaria a menos sem saber.
+      if ("valor" in mudar) mudar.valorDaOrigem = null;
+    }
   }
   return { ok: true, mudar };
 }
 
 /**
- * Grava o que `mudancasDaEdicaoAPagar` decidiu. Valor ou vencimento que muda numa conta de pedido a solta dele: a base do
- * "o pedido mudou" e refeita aqui mesmo, senao o "!" acusaria a edicao do proprio dono, ou deixaria passar a proxima
- * mudanca do pedido. Quem editou fica no registro de atividades (a acao e o MCP passam por ele).
+ * Grava o que `mudancasDaEdicaoAPagar` decidiu. Valor ou vencimento que muda numa conta de pedido a solta dele. Com valor
+ * novo, a base do "o pedido mudou" e refeita aqui mesmo, senao o "!" acusaria a edicao do proprio dono, ou deixaria passar
+ * a proxima mudanca do pedido. Quem editou fica no registro de atividades (a acao e o MCP passam por ele).
  */
 export async function editarContaAPagar(id, dados, quem, { hoje = hojeEmSaoPaulo() } = {}) {
   if (dados.categoriaId) {
@@ -356,7 +361,12 @@ export async function editarContaAPagar(id, dados, quem, { hoje = hojeEmSaoPaulo
     const edicao = mudancasDaEdicaoAPagar({ ...conta, pagamentos }, dados);
     if (!edicao.ok) return edicao;
     await gravarComStatus(tx, conta, edicao.mudar);
-    if (edicao.mudar.editadaAMao) await acompanharOPedido(tx, conta);
+    if (edicao.mudar.valorDaOrigem === null) {
+      await acompanharOPedido(tx, conta);
+      // Parcelas que nao fecham ou pedido em rascunho: a sincronizacao nao olhou a conta. Sem a base antiga, a proxima
+      // mudanca do pedido passaria calada.
+      await tx.contaAPagar.updateMany({ where: { id, valorDaOrigem: null }, data: { valorDaOrigem: conta.valorDaOrigem } });
+    }
     return { ok: true };
   });
   return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
