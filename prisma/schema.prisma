@@ -3097,7 +3097,9 @@ model PedidoDeVenda {
   emMediacao         Boolean          @default(false)
   /// Nota de devolucao do ML (20/11/2026): "FALTA" (a devolucao foi postada e a nota nao foi marcada; liga o aviso
   /// `notaDeDevolucao`) ou "EMITIDA"; nulo sem devolucao postada. A rotina `reclamacoesML` e o botao da tela mantem.
+  /// Desde 26/12/2026 vale para todo canal: o registro a mao (`notaDeRetorno`) manda, ver `marcarNotasDeDevolucao`.
   notaDeDevolucao    String?
+  notaDeRetorno      NotaDeRetorno?
   reclamacoes        ReclamacaoML[]
   /// Reclamacao aberta a mao pela loja nos pedidos do Bling e da Loja Integrada (pos-venda, 04/12/2026).
   reclamacoesLoja    ReclamacaoLoja[]
@@ -3940,6 +3942,24 @@ model Envio {
   @@index([propostaId])
   @@index([pedidoDeCompraId])
   @@index([caixaDeEnvioId])
+}
+
+/// A nota de retorno (devolucao) de uma venda, registrada no icone da nota em Vendas (26/12/2026). O Rise nao emite: so guarda.
+/// Sem `emitidaEm` = o cliente devolveu e a nota falta. O `valor` abate a receita do mes de `emitidaEm` no imposto.
+model NotaDeRetorno {
+  pedidoId      String        @id
+  pedido        PedidoDeVenda @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  numero        String?
+  emitidaEm     DateTime?     @db.Date
+  valor         Decimal?      @db.Decimal(12, 2)
+  chave         String?
+  xml           String?
+  nomeDoXml     String?
+  registradaPor String?
+  criadoEm      DateTime      @default(now())
+  atualizadoEm  DateTime      @updatedAt
+
+  @@index([emitidaEm])
 }
 
 /// Reclamacao do Mercado Livre (20/11/2026, pedido do dono: contar as reclamacoes por arrependimento e por problema no

@@ -34,11 +34,11 @@ export const TEXTO_DO_AVISO = {
   espelhoNoBlingAusente: "Sem cópia no Bling há mais de 1 hora: o estoque não baixou.",
   // Ate 20/11/2026 dizia "cancele a NF": depois que a mercadoria circulou a NF de venda nao se cancela (168 h no RS e so sem
   // circulacao); o que abate o imposto e a nota de devolucao.
-  nfACancelar: "Pedido devolvido com NF autorizada: emita a nota de devolução no faturador do Mercado Livre.",
+  nfACancelar: "Pedido devolvido com NF autorizada: registre a nota de retorno no ícone da nota, em Vendas.",
   // Reclamacao aberta no Mercado Livre (20/11/2026): o detalhe (motivo, reputacao) esta em Vendas > Reclamações.
   emMediacao: "Reclamação aberta no Mercado Livre: a venda está fora do faturamento e do lucro até a mediação fechar.",
   // O cliente postou a devolucao (20/11/2026, pedido do dono: emitir na postagem, "muitos produtos nunca chegam").
-  notaDeDevolucao: "Devolução postada pelo cliente: emita a nota de devolução no faturador do Mercado Livre e marque em Vendas > Reclamações.",
+  notaDeDevolucao: "O cliente devolveu: emita a nota de retorno e registre no ícone da nota, em Vendas.",
   // Pos-venda (04/12/2026): pedido NOVO de um cliente que o dono bloqueou por reclamacoes (nasce so na criacao do pedido).
   clienteBloqueado: "Cliente bloqueado por reclamações: a venda não deveria ter sido aceita.",
   leituraFalhou: "A última leitura deste pedido falhou.",

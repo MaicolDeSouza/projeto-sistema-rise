@@ -1,12 +1,14 @@
 import { z } from "zod";
 
+import { comAtividade } from "@/lib/atividades/banco";
 import { prisma } from "@/lib/db";
 import { lerPedidoDeVenda, marcarEmSeparacao, salvarExtrasDaVenda, vincularCliente } from "@/lib/pedidos/banco";
 import { lerParaEnvioAMao, marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
 import { NOME_DO_PASSO, motivoDoPasso } from "@/lib/pedidos/envioAMaoRegras";
 import { extrasGuardados } from "@/lib/pedidos/extras";
 import { marcarParcela } from "@/lib/pedidos/parcelas";
-import { marcarNotaDeDevolucao } from "@/lib/pedidos/reclamacoesML";
+import { descritorDoRetorno, desfazerNotaDeRetorno, lerVendaDoRetorno, prepararNotaDeRetorno, salvarNotaDeRetorno } from "@/lib/pedidos/notaDeRetorno";
+import { textoDoRetorno } from "@/lib/pedidos/notaDeRetornoRegras";
 import { TEXTO_DO_STATUS } from "@/lib/pedidos/status";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
@@ -16,7 +18,7 @@ import { acharPedido } from "./pedidosDeVenda.js";
 
 /**
  * Pedidos de venda pelo MCP, a escrita (26/11/2026, grupo "Pedidos de venda"): as acoes da tela do pedido que a
- * conversa pede (em separacao, os passos do envio a mao, o Pago de uma parcela, Sem NF, vincular o cliente e a nota de devolucao do ML emitida), pelas MESMAS funcoes de
+ * conversa pede (em separacao, os passos do envio a mao, o Pago de uma parcela, Sem NF, vincular o cliente e a nota de retorno), pelas MESMAS funcoes de
  * `lib/pedidos` e com o acesso de cada uma (`acao.pedidos.*` em executar). So o passo Entregue (25/12/2026) escreve fora do
  * Rise: muda a situacao do pedido no Bling, com a trava por codigo de la.
  */
@@ -115,20 +117,31 @@ export async function vincularClienteAoPedido({ pedido, cliente, confirmo }, { p
   return { gravado: true, ...resumo };
 }
 
-export async function marcarNotaDeDevolucaoEmitida({ pedido, numeroDaNota, emitida = true, confirmo }, { pode, usuario }) {
-  exigir(pode, "acao.pedidos.marcarNotaDeDevolucao", "executar", "marcar a nota de devolução");
-  const atual = await lerResumo(await acharPedido(pedido));
-  const reclamacoes = await prisma.reclamacaoML.findMany({
-    where: { pedidoId: atual.id },
-    orderBy: { abertaEm: "desc" },
-    select: { id: true, devolucaoStatus: true, notaDevolucaoEm: true, notaDevolucaoNumero: true },
-  });
-  if (!reclamacoes.length) throw new ErroDeFerramenta(`O pedido ${atual.numero} não tem reclamação do Mercado Livre com devolução.`);
-  const reclamacao = reclamacoes.find((r) => (emitida ? !r.notaDevolucaoEm : r.notaDevolucaoEm)) ?? reclamacoes[0];
-  if (emitida && reclamacao.notaDevolucaoEm) throw new ErroDeFerramenta(`A nota de devolução do pedido ${atual.numero} já está marcada (nº ${reclamacao.notaDevolucaoNumero ?? "sem número"}).`);
-  const resumo = { pedido: atual.numero, notaDeDevolucao: emitida ? `marcar como emitida${numeroDaNota ? ` (nº ${numeroDaNota})` : ""}` : "desfazer a marcação" };
+/** A nota de retorno da venda em qualquer canal (26/12/2026), pela mesma regra e com o mesmo registro da janela do icone da nota. */
+export async function registrarNotaDeRetorno({ pedido, numeroDaNota, data, valor, desfazer = false, confirmo }, { pode, usuario }) {
+  exigir(pode, "acao.pedidos.marcarNotaDeDevolucao", "executar", "registrar a nota de retorno");
+  const id = await acharPedido(pedido);
+  const antes = await lerVendaDoRetorno(id);
+  const situacaoAtual = textoDoRetorno(antes.retorno) ?? "sem nota de retorno";
+  if (desfazer) {
+    if (!antes.retorno?.aMao) throw new ErroDeFerramenta(antes.retorno ? "A devolução veio do Mercado Livre: não há o que desfazer." : `O pedido ${antes.numero} não tem nota de retorno.`);
+    const resumo = { pedido: antes.numero, situacaoAtual, vaiFicar: antes.retorno.estado === "EMITIDA" ? "Falta a nota de retorno" : "sem a devolução marcada à mão" };
+    if (!confirmo) return previa(resumo);
+    exigirOk(await comAtividade("pedidoDeVenda.desfazerNotaDeRetorno", descritorDoRetorno(id), () => desfazerNotaDeRetorno(id, { por: usuario ?? null })));
+    return { gravado: true, ...resumo };
+  }
+  // Como na janela: com numero, a data que falta e hoje e o valor que falta e o da nota de venda.
+  const dados = { numero: numeroDaNota, data: data ?? antes.retorno?.data ?? hojeEmSaoPaulo(), valor: valor ?? antes.retorno?.valor ?? antes.valorDaNota };
+  const preparado = exigirOk(await prepararNotaDeRetorno(id, dados));
+  const { numero, emitidaEm } = preparado.dados;
+  const resumo = {
+    pedido: antes.numero,
+    situacaoAtual,
+    notaDeVenda: { numero: antes.nf?.numero ?? null, valor: antes.valorDaNota },
+    vaiFicar: emitidaEm ? { numero, data: emitidaEm, valor: preparado.dados.valor, efeito: "o valor é descontado no imposto do mês da nota de retorno" } : "Falta a nota de retorno (o cliente devolveu)",
+  };
   if (!confirmo) return previa(resumo);
-  exigirOk(await marcarNotaDeDevolucao({ reclamacaoId: reclamacao.id, numero: numeroDaNota ?? null, por: usuario ?? null, emitida }));
+  exigirOk(await comAtividade("pedidoDeVenda.notaDeRetorno", descritorDoRetorno(id), () => salvarNotaDeRetorno(id, dados, { por: usuario ?? null })));
   return { gravado: true, ...resumo };
 }
 
@@ -187,16 +200,18 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA_ESCRITA = [
     executar: vincularClienteAoPedido,
   },
   {
-    nome: "marcarNotaDeDevolucaoEmitida",
+    nome: "registrarNotaDeRetorno",
     descricao:
-      "Marca como emitida (ou desfaz, com emitida: false) a nota fiscal de devolução de um pedido do Mercado Livre com devolução postada, com o número da nota. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava. Não emite nota: só registra a que foi emitida.",
+      "Registra a nota de retorno (devolução) de uma venda de qualquer canal com a nota de venda autorizada, como a janela do ícone da nota em Vendas. Sem numeroDaNota: o cliente devolveu e a nota ainda falta (seta vermelha). Com numeroDaNota: a nota foi emitida (seta verde) e o valor é descontado no imposto do mês dela. desfazer: true volta um passo. Não emite nota: a emissão é no Bling ou no Mercado Livre, e o XML só entra pela tela. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
     esquema: z.object({
       pedido: PEDIDO,
-      numeroDaNota: TEXTO(20).optional(),
-      emitida: z.boolean().optional().describe("Padrão true; false desfaz"),
+      numeroDaNota: TEXTO(20).optional().describe("O número da nota de retorno já emitida"),
+      data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("A data da nota de retorno (AAAA-MM-DD); sem ela, hoje"),
+      valor: z.number().positive().optional().describe("O valor da nota de retorno; sem ele, o da nota de venda inteira"),
+      desfazer: z.boolean().optional().describe("true volta um passo (padrão false)"),
       confirmo: CONFIRMO,
     }),
     anotacoes: ESCRITA,
-    executar: marcarNotaDeDevolucaoEmitida,
+    executar: registrarNotaDeRetorno,
   },
 ];

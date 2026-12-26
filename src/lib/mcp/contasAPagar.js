@@ -24,6 +24,7 @@ import {
   salvarConfigDoAPagar,
 } from "@/lib/financeiro/pagar/banco";
 import { ORIGENS_DA_LISTA, SITUACOES_DA_LISTA } from "@/lib/financeiro/pagar/lista";
+import { impostoDoMes as calcularImpostoDoMes } from "@/lib/financeiro/pagar/imposto";
 import { MAXIMO_DO_LOTE, desfazerPagamento as desfazer, erroDoDesfazerAPagar, pagarConta as pagar, pagarContas as pagarLote } from "@/lib/financeiro/pagar/pagamento";
 import { contaAPagarParaTela, efeitoDoDesfazer, faltaAPagar, juntarAlertas, numeroDaContaAPagar, porQueNaoEntraNoLote, saiDoBanco, statusPeloPago, validarContaManual, validarPagamento } from "@/lib/financeiro/pagar/regras";
 import { centavos, diaDe, erroDoValor, parcelasManuais } from "@/lib/financeiro/regras";
@@ -572,7 +573,31 @@ export async function configurarContasAPagar({ desde, categorias, confirmo }, { 
 const DIA_DO_PAGAMENTO = TEXTO(10).optional().describe("Quando o dinheiro saiu, AAAA-MM-DD; padrão hoje");
 const DE_ONDE_SAIU = TEXTO(100).optional().describe("De onde saiu, pelo nome: Banrisul, Nubank, Caixa...");
 
+export async function impostoDoMes({ mes, aliquotaPercentual }, { pode }) {
+  exigirVer(pode);
+  const { ok: _ok, vendas, totalDosRetornos, base, imposto, aliquota, retornos, ...resto } = exigirOk(await calcularImpostoDoMes({ mes, ...(aliquotaPercentual && { aliquota: aliquotaPercentual / 100 }) }));
+  return {
+    ...resto,
+    aliquotaPercentual: Math.round(aliquota * 10000) / 100,
+    ...dinheiro("notasDeVenda", vendas),
+    ...dinheiro("notasDeRetorno", totalDosRetornos),
+    ...dinheiro("base", base),
+    ...dinheiro("imposto", imposto),
+    retornos: retornos.map(({ pedidoId: _id, valor, ...nota }) => ({ ...nota, ...dinheiro("valor", valor) })),
+  };
+}
+
 export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
+  {
+    nome: "impostoDoMes",
+    descricao: "O imposto do Simples de um mês, como a janela Imposto do mês de Contas a pagar: notas de venda autorizadas emitidas no mês, menos as notas de retorno emitidas no mês, vezes a alíquota (padrão 6%). Conta só as vendas que estão no Rise; peloTotalDaVenda = em quantas notas valeu o total da venda, por falta do valor da nota. contaJaCriada = a conta a pagar desse mês, se já existe; para criar, criarContaAPagar com a descricao e o vencimento daqui e a categoria Impostos.",
+    esquema: z.object({
+      mes: TEXTO(7).regex(/^\d{4}-\d{2}$/).describe("AAAA-MM"),
+      aliquotaPercentual: z.number().positive().max(99).optional().describe("Ex.: 6 para 6%"),
+    }),
+    anotacoes: LEITURA,
+    executar: impostoDoMes,
+  },
   {
     nome: "resumoDasContasAPagar",
     descricao: "Os cinco números de Financeiro > Contas a pagar: atrasadas, vence hoje, próximos 7 dias, a pagar no total e pago no mês, em valor e quantidade. pedemAtencao = quantas contas em aberto têm aviso, mais as já pagas em que o pedido mudou, foi cancelado ou perdeu a parcela depois do pagamento (essa diferença não está em nenhum total); liste-as com listarContasAPagar, situacao pedemAtencao.",

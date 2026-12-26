@@ -14,7 +14,8 @@ export default function useLugarFlutuante(altura) {
 
   useEffect(() => {
     if (!lugar) return undefined;
-    const fechar = () => setLugar(null);
+    // Janela aberta de dentro da caixa (a da nota de retorno): fechar a caixa agora a levaria junto, com o digitado.
+    const fechar = () => !caixa.current?.querySelector('[aria-modal="true"]') && setLugar(null);
     const fora = (evento) => {
       if (caixa.current?.contains(evento.target) || botao.current?.contains(evento.target)) return;
       fechar();

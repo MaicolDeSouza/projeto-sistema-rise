@@ -132,6 +132,8 @@ export const ROTULOS_DAS_ACOES = {
   "contaAPagar.excluirAnexo": "Excluir anexo da conta a pagar",
   "contaAPagar.categoria": "Categoria de despesa",
   "contaAPagar.config": "Configuração de Contas a pagar",
+  "pedidoDeVenda.notaDeRetorno": "Nota de retorno",
+  "pedidoDeVenda.desfazerNotaDeRetorno": "Desfazer nota de retorno",
   "integracao.pagali.guardar": "Guardar a chave do Pagali",
   "integracao.pagali.remover": "Remover a chave do Pagali",
 };

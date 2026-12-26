@@ -1,7 +1,10 @@
 import { prisma } from "@/lib/db";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { sincronizarContasDoPedido, tentarSincronizarContas } from "@/lib/financeiro/doPedido";
+import { colunaDate } from "@/lib/financeiro/banco";
+import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ondeEstaOPedidoML } from "./carrinhoML";
+import { valorDaNotaDeVenda } from "./notaDeRetornoRegras";
 
 import { GRUPOS, TEXTO_DA_CHEGADA, TEXTO_DA_NOTA, grupoDoMotivo, situacaoDaChegada, situacaoDaNota, textoDoMotivo } from "./reclamacoesTextos";
 
@@ -22,7 +25,7 @@ const POR_PAGINA = 50;
 const NOVENTA_DIAS_MS = 90 * 24 * 60 * 60 * 1000;
 /// A devolucao nestas situacoes nao muda mais: nao e relida.
 const DEVOLUCAO_ENCERRADA = ["delivered", "cancelled", "expired", "closed"];
-const DEVOLUCAO_POSTADA = ["shipped", "pending_delivered", "delivered", "not_delivered"];
+export const DEVOLUCAO_POSTADA = ["shipped", "pending_delivered", "delivered", "not_delivered"];
 /// Freio da primeira carga (a conta tinha 346 em 20/11/2026): 40 paginas de 50.
 const MAXIMO_DE_PAGINAS = 40;
 const SESSENTA_DIAS_MS = 60 * 24 * 60 * 60 * 1000;
@@ -297,6 +300,9 @@ async function lerDevolucoes(ml, agora, prefixo) {
  * marcada (liga o aviso `notaDeDevolucao`), "EMITIDA" quando todas as postadas tem a nota, nulo nos outros. Com a nota em
  * jogo, o aviso antigo `nfACancelar` sai: a NF de venda nao se cancela depois que a mercadoria circulou (168 h no RS e so sem
  * circulacao), o certo e a nota de devolucao. `soDoPedido` restringe a um pedido (o botao da tela).
+ *
+ * O registro do icone da nota (`NotaDeRetorno`, 26/12/2026) vale em qualquer canal e manda: com a nota emitida, a devolucao
+ * que o ML so mostrou como postada DEPOIS dela ganha a mesma nota, senao a seta voltaria a vermelha e o Telegram avisaria.
  */
 export async function marcarNotasDeDevolucao({ soDoPedido = null } = {}) {
   const postadas = await prisma.reclamacaoML.findMany({
@@ -307,6 +313,16 @@ export async function marcarNotasDeDevolucao({ soDoPedido = null } = {}) {
   for (const r of postadas) {
     if (!r.notaDevolucaoEm) devido.set(r.pedidoId, "FALTA");
     else if (!devido.has(r.pedidoId)) devido.set(r.pedidoId, "EMITIDA");
+  }
+  const registros = await prisma.notaDeRetorno.findMany({ where: soDoPedido ? { pedidoId: soDoPedido } : {}, select: { pedidoId: true, numero: true, emitidaEm: true, registradaPor: true } });
+  for (const registro of registros) {
+    if (registro.emitidaEm && devido.get(registro.pedidoId) === "FALTA") {
+      await prisma.reclamacaoML.updateMany({
+        where: { pedidoId: registro.pedidoId, devolucaoStatus: { in: DEVOLUCAO_POSTADA }, notaDevolucaoEm: null },
+        data: { notaDevolucaoEm: new Date(), notaDevolucaoNumero: registro.numero, notaDevolucaoPor: registro.registradaPor },
+      });
+    }
+    devido.set(registro.pedidoId, registro.emitidaEm ? "EMITIDA" : "FALTA");
   }
   const pedidos = await prisma.pedidoDeVenda.findMany({
     where: soDoPedido ? { id: soDoPedido } : { OR: [{ id: { in: [...devido.keys()] } }, { notaDeDevolucao: { not: null } }] },
@@ -326,7 +342,9 @@ export async function marcarNotasDeDevolucao({ soDoPedido = null } = {}) {
 
 /**
  * O operador marca (ou desmarca, `emitida: false`) a nota de devolucao de uma reclamacao. So vale para a devolucao postada:
- * antes de o cliente postar nao ha o que emitir. Devolve `{ ok, pedidoId }` ou `{ ok: false, erro }`.
+ * antes de o cliente postar nao ha o que emitir. A nota entra tambem no registro da venda (`NotaDeRetorno`), pelo valor cheio
+ * e no dia de hoje, para contar no imposto do mes; o icone da nota em Vendas acerta a data e o valor.
+ * Devolve `{ ok, pedidoId }` ou `{ ok: false, erro }`.
  */
 export async function marcarNotaDeDevolucao({ reclamacaoId, numero = null, por = null, emitida = true, agora = new Date() } = {}) {
   const r = reclamacaoId ? await prisma.reclamacaoML.findUnique({ where: { id: String(reclamacaoId) }, select: { id: true, pedidoId: true, devolucaoStatus: true } }) : null;
@@ -337,7 +355,14 @@ export async function marcarNotaDeDevolucao({ reclamacaoId, numero = null, por =
     where: { id: r.id },
     data: emitida ? { notaDevolucaoEm: agora, notaDevolucaoNumero: numeroLimpo, notaDevolucaoPor: texto(por) } : { notaDevolucaoEm: null, notaDevolucaoNumero: null, notaDevolucaoPor: null },
   });
-  if (r.pedidoId) await marcarNotasDeDevolucao({ soDoPedido: r.pedidoId });
+  if (r.pedidoId) {
+    if (emitida) {
+      const venda = await prisma.pedidoDeVenda.findUnique({ where: { id: r.pedidoId }, select: { nf: true, total: true, itens: { select: { total: true, custoOrigem: true } } } });
+      const nota = { numero: numeroLimpo, emitidaEm: colunaDate(hojeEmSaoPaulo(agora)), valor: valorDaNotaDeVenda(venda), registradaPor: texto(por) };
+      await prisma.notaDeRetorno.upsert({ where: { pedidoId: r.pedidoId }, create: { pedidoId: r.pedidoId, ...nota }, update: nota });
+    } else await prisma.notaDeRetorno.deleteMany({ where: { pedidoId: r.pedidoId } });
+    await marcarNotasDeDevolucao({ soDoPedido: r.pedidoId });
+  }
   return { ok: true, pedidoId: r.pedidoId };
 }
 

@@ -16,7 +16,7 @@ import { parcelasManuais } from "@/lib/financeiro/regras";
 import { FORMAS_DE_PAGAMENTO, dataBR, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { CAMPO, Campo, CampoDeDinheiro } from "../Campos";
-import { chamar, quantasContas, valorDoCampo } from "../formato";
+import { chamar, quantasContas, valorDoCampo, valorParaCampo } from "../formato";
 import CampoDeBusca from "./CampoDeBusca";
 
 const FORMAS = FORMAS_DE_PAGAMENTO.map((nome) => ({ id: nome, nome }));
@@ -27,9 +27,9 @@ const VAZIA = { nome: "", fornecedorId: null, pedido: "", pedidoDeCompraId: null
 const doFornecedor = ({ nome, documento }) => ({ nome, detalhe: documento });
 const doPedido = ({ numero, fornecedor }) => ({ nome: numeroDoPedido(numero), detalhe: fornecedor });
 
-/** Conta digitada (contador, luz, frete de uma compra): N parcelas mensais, mostradas antes de criar. */
-export default function JanelaNovaContaAPagar({ categorias, verPedido, aoFechar }) {
-  const [campos, setCampos] = useState(() => ({ ...VAZIA, primeiroVencimento: hojeEmSaoPaulo() }));
+/** Conta digitada (contador, luz, frete de uma compra): N parcelas mensais, mostradas antes de criar. `inicial` = ja preenchida (o imposto do mes). */
+export default function JanelaNovaContaAPagar({ categorias, verPedido, inicial = null, aoFechar }) {
+  const [campos, setCampos] = useState(() => ({ ...VAZIA, primeiroVencimento: hojeEmSaoPaulo(), ...inicial, valor: valorParaCampo(inicial?.valor) }));
   const [mexeu, setMexeu] = useState(false);
   const [erros, setErros] = useState({});
   const [erro, setErro] = useState(null);

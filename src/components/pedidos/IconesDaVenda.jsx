@@ -1,4 +1,6 @@
-import { CircleDollarSign, Clock, FileText, FileX2, Printer, Truck } from "lucide-react";
+import { CircleDollarSign, Clock, FileText, FileX2, Printer, Truck, Undo2 } from "lucide-react";
+
+import { textoDoRetorno } from "@/lib/pedidos/notaDeRetornoRegras";
 
 import { abrirNoCanal, linkNoCanal, moeda } from "./formato";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
@@ -70,6 +72,19 @@ function SeloDaEtiqueta({ etiqueta }) {
   );
 }
 
+/**
+ * A seta de retorno no canto inferior esquerdo da nota (pedido do dono em 26/12/2026): o cliente devolveu. Vermelha = falta a
+ * nota de retorno; verde = emitida. So o selo muda: o icone inteiro vermelho ja quer dizer cancelada ou recusada.
+ */
+function SeloDoRetorno({ retorno }) {
+  if (!retorno) return null;
+  return (
+    <span aria-hidden="true" className={`absolute -bottom-1.5 -left-1 flex h-3.5 w-3.5 items-center justify-center rounded-full text-white ring-1 ring-superficie ${retorno.estado === "FALTA" ? "bg-red-600" : "bg-emerald-600"}`}>
+      <Undo2 size={9} strokeWidth={3} />
+    </span>
+  );
+}
+
 function Icone({ tipo, dica, linha, acoes, className, children }) {
   if (acoes)
     return (
@@ -119,9 +134,10 @@ export default function IconesDaVenda({ linha, acoes = null }) {
       ) : (
         canal
       )}
-      <Icone tipo="nota" dica={nota.texto} linha={linha} acoes={acoes} className={nota.estado === "lancada" ? "text-emerald-600" : nota.estado === "cancelada" || nota.estado === "erro" ? "text-red-600" : SEM_COR}>
+      <Icone tipo="nota" dica={[nota.texto, textoDoRetorno(linha.retorno)].filter(Boolean).join("\n")} linha={linha} acoes={acoes} className={nota.estado === "lancada" ? "text-emerald-600" : nota.estado === "cancelada" || nota.estado === "erro" ? "text-red-600" : SEM_COR}>
         {nota.estado === "cancelada" ? <FileX2 size={16} aria-hidden="true" /> : <FileText size={16} aria-hidden="true" />}
         {nota.estado === "erro" && <Erro />}
+        <SeloDoRetorno retorno={linha.retorno} />
       </Icone>
       <Icone tipo="contas" dica={dicaDasContas} linha={linha} acoes={acoes} className={contas?.cor ?? SEM_COR}>
         <CircleDollarSign size={16} aria-hidden="true" />

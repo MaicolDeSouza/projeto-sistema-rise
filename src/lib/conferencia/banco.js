@@ -706,6 +706,7 @@ export async function informarNotaPeloXml(conferenciaId, arquivos = {}, { login 
           urlXml: null,
           xml: null,
           manual: true,
+          valor: nota.valorTotal,
         },
       },
     });

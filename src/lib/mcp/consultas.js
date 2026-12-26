@@ -89,6 +89,7 @@ const RESUMOS = {
   listarContasAPagar: (a) => `contas a pagar: lista${a.busca ? ` (${a.busca})` : a.fornecedor ? ` de ${a.fornecedor}` : a.pedido ? ` do pedido ${a.pedido}` : ""}`,
   lerContaAPagar: (a) => `contas a pagar: ${a.conta}`,
   lerConfiguracaoDoAPagar: () => "contas a pagar: configuração",
+  impostoDoMes: ({ mes }) => `contas a pagar: imposto do mês ${mes ?? ""}`.trim(),
   criarContaAPagar: (a) => `contas a pagar: nova conta de ${a.fornecedor ?? a.nome} (${a.confirmo ? "criou" : "prévia"})`,
   editarContaAPagar: (a) => `contas a pagar: edição da ${a.conta} (${a.confirmo ? "gravou" : "prévia"})`,
   pagarConta: (a) => `contas a pagar: pagamento da ${a.conta} (${a.confirmo ? "gravou" : "prévia"})`,

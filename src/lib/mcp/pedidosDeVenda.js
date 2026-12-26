@@ -176,6 +176,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
       envio: TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio,
       prazoDeEnvio: prazoDeEnvio(linha, agora),
       etiquetaDeEnvio: conferidas.get(linha.id)?.etiqueta?.texto ?? null,
+      notaDeRetorno: linha.retorno?.estado ?? null,
       total: linha.total,
       lucro: veCusto ? lucroQueConta(linha) : RESTRITO,
       itens: linha.quantidadeDeItens,
@@ -291,6 +292,8 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
       entregueEm: p.envio?.historico?.entregueEm ?? p.entregueAMao?.em ?? null,
     },
     nf: p.nf ? { numero: p.nf.numero ?? null, serie: p.nf.serie ?? null, chave: p.nf.chave ?? null, emitidaEm: p.nf.emitidaEm ?? null, status: p.nf.status ?? null } : null,
+    // A nota de retorno (devolucao): estado FALTA ou EMITIDA; nulo quando o cliente nao devolveu.
+    notaDeRetorno: p.retorno && { estado: p.retorno.estado, numero: p.retorno.numero, data: p.retorno.data, valor: p.retorno.valor, temXml: Boolean(p.retorno.nomeDoXml) },
     lucro: veCusto ? { estimado: p.lucroEstimado, real: p.lucroReal, fechado: p.lucroFechado, parcelasEstimadas: p.estimativa ?? null, parcelasReais: p.real ?? null } : RESTRITO,
     pecasEmFalta: (p.pecas?.pecas ?? []).filter((peca) => peca.falta > 0).map((peca) => ({ sku: peca.sku, falta: peca.falta, previsao: peca.previsao ?? null })),
     avisos: p.avisos,
@@ -321,7 +324,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "listarPedidosDeVenda",
-    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, prazo de envio (prazoDeEnvio: o mesmo texto da coluna Status de Vendas, \"Enviar amanhã até 16:30\", \"Enviar qua 16/12\" ou \"Atrasado: era hoje até 16:30\", só enquanto o pedido não saiu, e a data-limite despacharAte), a etiqueta de envio da venda conferida (etiquetaDeEnvio: pronta para imprimir ou quando o Mercado Livre libera; nula quando impressa ou ainda sem conferir), total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
+    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, prazo de envio (prazoDeEnvio: o mesmo texto da coluna Status de Vendas, \"Enviar amanhã até 16:30\", \"Enviar qua 16/12\" ou \"Atrasado: era hoje até 16:30\", só enquanto o pedido não saiu, e a data-limite despacharAte), a etiqueta de envio da venda conferida (etiquetaDeEnvio: pronta para imprimir ou quando o Mercado Livre libera; nula quando impressa ou ainda sem conferir), a nota de retorno (notaDeRetorno: FALTA quando o cliente devolveu e a nota não foi registrada, EMITIDA, ou nula), total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
     esquema: z.object({
       ...PERIODO,
       status: z.array(z.enum(STATUS)).max(9).optional().describe("AGUARDANDO_PAGAMENTO, PAGO, AGUARDANDO_PECAS, EM_SEPARACAO, ENVIADO, ENTREGUE, FINALIZADO, CANCELADO, DEVOLVIDO; vazio = todos"),

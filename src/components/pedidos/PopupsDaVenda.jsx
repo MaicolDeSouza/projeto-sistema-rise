@@ -3,16 +3,19 @@
 import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Download, ExternalLink, Loader2, Mail, Printer, X } from "lucide-react";
+import { Download, ExternalLink, Loader2, Mail, Printer, Undo2, X } from "lucide-react";
 
 import { imprimirEtiquetaAcao as imprimirDoEnvioAcao } from "@/app/envios/acoes";
 import { imprimirEtiquetaAcao as imprimirDaConferenciaAcao, reenviarEmailDaNotaAcao } from "@/app/pedidos/conferencia/acoes";
 import { lerVendaDoPopupAcao } from "@/app/pedidos/acoesDoPopup";
 import { CAMINHO_DA_LISTA } from "@/lib/financeiro/lista";
+import { motivoSemRetorno, textoDoRetorno } from "@/lib/pedidos/notaDeRetornoRegras";
 import { retratoDoEnvio } from "@/lib/pedidos/retratoDoEnvio";
+import { dataBR } from "@/lib/propostas/regras";
 
 import { linhasDasParcelas } from "./AbaPagamento";
 import CopiarCodigo from "./CopiarCodigo";
+import JanelaNotaDeRetorno from "./JanelaNotaDeRetorno";
 import { abrirNoCanal, dataCompleta, linkDoRastreio, linkNoBling, linkNoCanal, NOME_DO_CANAL } from "./formato";
 import ParcelasDaVenda, { FaltaReceber } from "./ParcelasDaVenda";
 import PassosDoEnvio from "./PassosDoEnvio";
@@ -109,6 +112,7 @@ function PopupDoCanal({ linha, acoes, fechar }) {
 function PopupDaNota({ venda, acoes, fechar, reler }) {
   const { pedido, pode } = venda;
   const [enviando, setEnviando] = useState(false);
+  const [noRetorno, setNoRetorno] = useState(false);
   const [recado, setRecado] = useState(null); // { ok, texto }
   const [ocupado, iniciar] = useTransition();
   const { nf } = pedido;
@@ -144,6 +148,11 @@ function PopupDaNota({ venda, acoes, fechar, reler }) {
       </>
     );
 
+  // Na nota cancelada so aparece com um registro para desfazer.
+  const botaoDoRetorno = (
+    <Botao acao={{ rotulo: "Nota de retorno", icone: Undo2, dica: "O cliente devolveu: registrar a nota de retorno", aoClicar: () => (setRecado(null), setNoRetorno(true)), motivo: pode.notaDeRetorno ? (pedido.retorno?.aMao ? null : motivoSemRetorno(nf)) : "Sem permissão para registrar a nota de retorno" }} />
+  );
+
   return (
     <>
       <Dados
@@ -154,6 +163,19 @@ function PopupDaNota({ venda, acoes, fechar, reler }) {
           ["Enviada ao cliente", estado === "autorizada" && pedido.origem !== "MERCADO_LIVRE" ? (enviada ? (nota?.emailEm ? dataCompleta(nota.emailEm) : "Sim") : "Não") : null],
         ]}
       />
+      {pedido.retorno && (
+        <p className={`mt-2 flex gap-2 text-sm font-medium ${pedido.retorno.estado === "FALTA" ? "text-red-700" : "text-emerald-700"}`}>
+          <Undo2 size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <span className="min-w-0">
+            {[textoDoRetorno(pedido.retorno), pedido.retorno.data && `em ${dataBR(pedido.retorno.data)}`].filter(Boolean).join(" ")}
+            {pedido.retorno.nomeDoXml && pode.baixarNF && (
+              <a href={`/api/pedidos/${pedido.id}/nota-de-retorno`} className="ml-2 whitespace-nowrap font-normal text-acento hover:underline">
+                Baixar XML
+              </a>
+            )}
+          </span>
+        </p>
+      )}
       {recado && (recado.ok ? <p role="status" className="mt-2 text-sm text-emerald-700">{recado.texto}</p> : <Recusa>{recado.texto}</Recusa>)}
       <Botoes>
         {["autorizada", "emitida"].includes(estado) ? (
@@ -161,12 +183,17 @@ function PopupDaNota({ venda, acoes, fechar, reler }) {
             <Botao acao={{ rotulo: "Imprimir DANFE", icone: Printer, href: `/api/pedidos/${pedido.id}/nf?tipo=pdf`, motivo: motivoDeNaoBaixar(nf, "pdf", pode) }} />
             <Botao acao={{ rotulo: "Baixar XML", icone: Download, href: `/api/pedidos/${pedido.id}/nf?tipo=xml`, motivo: motivoDeNaoBaixar(nf, "xml", pode) }} />
             <Botao acao={{ rotulo: "Enviar ao cliente", icone: Mail, aoClicar: () => (setRecado(null), setEnviando(true)), motivo: motivoDeNaoEnviarNota(pedido, pode) }} />
+            {botaoDoRetorno}
             <Botao aoUsar={fechar} acao={acoes.cancelarNota && { ...acoes.cancelarNota, perigo: true }} />
           </>
         ) : (
-          <Botao aoUsar={fechar} acao={{ ...acoes.emitirNota, motivo: acoes.emitirNota.motivo ?? (pedido.semNf ? "Venda marcada como Sem NF" : null) }} />
+          <>
+            <Botao aoUsar={fechar} acao={{ ...acoes.emitirNota, motivo: acoes.emitirNota.motivo ?? (pedido.semNf ? "Venda marcada como Sem NF" : null) }} />
+            {pedido.retorno?.aMao && botaoDoRetorno}
+          </>
         )}
       </Botoes>
+      {noRetorno && <JanelaNotaDeRetorno venda={pedido} hoje={venda.hoje} aoFechar={() => setNoRetorno(false)} aoMudar={reler} />}
     </>
   );
 }
@@ -269,7 +296,7 @@ function PopupDoFrete({ venda, acoes, fechar, reler }) {
 
 const POPUPS = {
   canal: { largura: "w-80", altura: 260, titulo: (linha) => `${NOME_DO_CANAL[linha.canal] ?? NOME_DO_CANAL[linha.origem]} · Venda ${linha.numeroDaVenda}`, Conteudo: PopupDoCanal },
-  nota: { largura: "w-96", altura: 270, titulo: () => "Nota fiscal", Conteudo: PopupDaNota, le: true },
+  nota: { largura: "w-96", altura: 330, titulo: () => "Nota fiscal", Conteudo: PopupDaNota, le: true },
   contas: { largura: "w-[27rem]", altura: 300, titulo: () => "Contas a receber", Conteudo: PopupDasContas, le: true },
   frete: { largura: "w-96", altura: 330, titulo: () => "Frete", Conteudo: PopupDoFrete, le: true },
 };

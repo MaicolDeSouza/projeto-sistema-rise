@@ -19,6 +19,7 @@ import {
   vincularCliente,
 } from "@/lib/pedidos/banco";
 import { marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
+import { descritorDoRetorno, desfazerNotaDeRetorno, salvarNotaDeRetorno } from "@/lib/pedidos/notaDeRetorno";
 import { marcarParcela } from "@/lib/pedidos/parcelas";
 import { desfazerNoRise, salvarNoRise } from "@/lib/pedidos/salvarNoRise";
 import { progressoMercadoLider, salvarMetaMercadoLider } from "@/lib/pedidos/mercadoLiderML";
@@ -202,6 +203,25 @@ export async function marcarNotaDeDevolucaoAcao(reclamacaoId, numero, emitida) {
       if (resultado.pedidoId) revalidar(resultado.pedidoId, { ok: true });
     }
     return resultado.ok ? { ok: true } : resultado;
+  });
+}
+
+/** A nota de retorno da venda, em qualquer canal (26/12/2026), com o numero ou so "o cliente devolveu". So no Rise. */
+export async function salvarNotaDeRetornoAcao(id, { numero, data, valor, xml, nomeDoXml } = {}) {
+  return comAtividade("pedidoDeVenda.notaDeRetorno", descritorDoRetorno(ehId(id) ? id : null), async () => {
+    const negado = await negarSemAcesso("acao.pedidos.marcarNotaDeDevolucao", "executar");
+    if (negado) return negado;
+    if (!ehId(id)) return INVALIDO;
+    return protegendo(async () => revalidar(id, await salvarNotaDeRetorno(id, { numero, data, valor, xml, nomeDoXml }, { por: (await sessaoDeAcessos()).login ?? "pc" })));
+  });
+}
+
+export async function desfazerNotaDeRetornoAcao(id) {
+  return comAtividade("pedidoDeVenda.desfazerNotaDeRetorno", descritorDoRetorno(ehId(id) ? id : null), async () => {
+    const negado = await negarSemAcesso("acao.pedidos.marcarNotaDeDevolucao", "executar");
+    if (negado) return negado;
+    if (!ehId(id)) return INVALIDO;
+    return protegendo(async () => revalidar(id, await desfazerNotaDeRetorno(id, { por: (await sessaoDeAcessos()).login ?? "pc" })));
   });
 }
 

@@ -88,7 +88,7 @@ const DIA_A_DIA_ESCRITA = [
   "marcarParcelaPaga",
   "marcarVendaSemNF",
   "vincularClienteAoPedido",
-  "marcarNotaDeDevolucaoEmitida",
+  "registrarNotaDeRetorno",
   "alterarPrecoDeVenda",
   "alterarLocalizacao",
   "ajustarEstoque",
@@ -107,7 +107,7 @@ const FERIAS = ["lerFerias", "agendarFerias", "desligarFerias"];
 const FINANCEIRO_LEITURA = ["resumoDasContasAReceber", "listarContasAReceber", "lerContaAReceber", "lerConfiguracaoDoFinanceiro"];
 const FINANCEIRO_ESCRITA = ["criarContaAReceber", "editarContaAReceber", "receberConta", "desfazerRecebimento", "cancelarContaAReceber", "anotarCobranca", "receberContas", "configurarFinanceiro"];
 // Contas a pagar (25/12/2026): 4 leituras e 8 que gravam, em dois passos.
-const A_PAGAR_LEITURA = ["resumoDasContasAPagar", "listarContasAPagar", "lerContaAPagar", "lerConfiguracaoDoAPagar"];
+const A_PAGAR_LEITURA = ["impostoDoMes", "resumoDasContasAPagar", "listarContasAPagar", "lerContaAPagar", "lerConfiguracaoDoAPagar"];
 const A_PAGAR_ESCRITA = ["criarContaAPagar", "editarContaAPagar", "pagarConta", "pagarContas", "desfazerPagamento", "cancelarContaAPagar", "reabrirContaAPagar", "configurarContasAPagar"];
 
 async function lerRespostaMcp(resposta) {
@@ -839,7 +839,8 @@ try {
         // -1 linha de instrucao: as Correcoes da descricao sairam do Rise, 25/12/2026.
         // +4 de leitura das Contas a receber (resumo, lista, ler e a configuracao), 25/12/2026.
         // +4 de leitura das Contas a pagar (resumo, lista, ler e a configuracao), 25/12/2026.
-        63,
+        // +1 de leitura do imposto do mes (impostoDoMes), 26/12/2026.
+        64,
         true,
       ],
     );
@@ -2601,11 +2602,12 @@ try {
 
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), tudo)))?.result?.tools ?? [];
     const daLista = (nome) => lista.find((ferramenta) => ferramenta.name === nome);
-    conferir("a pagar: as 4 leituras sao so leitura", A_PAGAR_LEITURA.map((nome) => daLista(nome)?.annotations?.readOnlyHint), [true, true, true, true]);
+    conferir("a pagar: as 5 leituras sao so leitura", A_PAGAR_LEITURA.map((nome) => daLista(nome)?.annotations?.readOnlyHint), [true, true, true, true, true]);
     conferir("a pagar: as 8 que gravam tem confirmo e nao sao so leitura", A_PAGAR_ESCRITA.filter((nome) => daLista(nome)?.annotations?.readOnlyHint !== false || !daLista(nome)?.inputSchema?.properties?.confirmo), []);
     conferir("a pagar: pagar diz que so registra, na descricao e nas instrucoes", [...["pagarConta", "pagarContas"].map((nome) => /só registra/.test(daLista(nome)?.description ?? "")), /Contas a pagar[^"]*só registra/.test(INSTRUCOES)], [true, true, true]);
 
     const todasAsChamadas = [
+      ["impostoDoMes", { mes: "2019-03" }],
       ["resumoDasContasAPagar", {}],
       ["listarContasAPagar", {}],
       ["lerContaAPagar", { conta: "CP-0001" }],
@@ -2624,13 +2626,30 @@ try {
       for (const [nome, argumentos] of todasAsChamadas) if (!NAO_PODE.test(await recusaDe(nome, argumentos, autenticacao))) passaram.push(nome);
       return passaram;
     };
-    conferir("a pagar: sem dado.financeiro as 12 recusam", await quePassam(sem("dado.financeiro")), []);
-    conferir("a pagar: sem a tela as 12 recusam", await quePassam(sem("tela.financeiro.pagar")), []);
+    conferir("a pagar: sem dado.financeiro as 13 recusam", await quePassam(sem("dado.financeiro")), []);
+    conferir("a pagar: sem a tela as 13 recusam", await quePassam(sem("tela.financeiro.pagar")), []);
     const DO_RECEBER = ["dado.financeiro", "tela.financeiro.receber", "acao.financeiro.baixar", "tela.compras.pedidos", "dado.custo"];
     conferir("a pagar: os acessos do receber nao dao nenhuma", await quePassam(quem((recurso) => DO_RECEBER.includes(recurso))), []);
-    conferir("a pagar: so ver abre as 4 leituras", await quePassam(quem((recurso, nivel) => nivel === "ver" && recurso !== "acao.financeiro.pagar")), A_PAGAR_LEITURA);
+    conferir("a pagar: so ver abre as 5 leituras", await quePassam(quem((recurso, nivel) => nivel === "ver" && recurso !== "acao.financeiro.pagar")), A_PAGAR_LEITURA);
     conferir("a pagar: sem a acao de pagar, as 3 do pagamento recusam", (await quePassam(sem("acao.financeiro.pagar"))).filter((nome) => /^pagar|^desfazer/.test(nome)), []);
     conferir("a pagar: sem excluir, cancelar e reabrir recusam", todasAsChamadas.length - (await quePassam(semNivel("tela.financeiro.pagar", "excluir"))).length, 2);
+
+    // A nota de retorno (26/12/2026) e o desconto dela no imposto do mes. 2018: nenhuma venda de verdade entra na soma.
+    await prisma.pedidoDeVenda.deleteMany({ where: { id: "ZZ-MCP-RET-1" } });
+    await prisma.pedidoDeVenda.create({ data: { id: "ZZ-MCP-RET-1", origem: "BLING", canal: "BLING", idExterno: "ZZ-MCP-RET-1", numero: "ZZ-MCP-RET-1", dataDaVenda: new Date("2018-05-05T15:00:00Z"), atualizadoNaOrigemEm: new Date("2018-05-05T15:00:00Z"), status: "ENTREGUE", statusDaOrigem: "x", enderecoDeEntrega: {}, pagamento: {}, envio: {}, historico: [], totalProdutos: 200, desconto: 0, freteCobrado: 0, total: 200, nf: { status: "autorizada", numero: "9", valor: 200, emitidaEm: "2018-05-06T15:00:00.000Z" } } });
+    const retorno = (dados) => pedir("registrarNotaDeRetorno", { pedido: "ZZ-MCP-RET-1", ...dados });
+    const gravada = async () => {
+      const nota = await prisma.notaDeRetorno.findUnique({ where: { pedidoId: "ZZ-MCP-RET-1" } });
+      return nota && [nota.numero, nota.valor && Number(nota.valor)];
+    };
+    conferir("nota de retorno sem confirmo: a previa traz o valor da venda e nada grava", [(await retorno({ numeroDaNota: "10", data: "2018-06-02" })).vaiFicar?.valor, await gravada()], [200, null]);
+    conferir("nota de retorno sem o acesso recusa", (await chamar("registrarNotaDeRetorno", { pedido: "ZZ-MCP-RET-1", confirmo: true }, sem("acao.pedidos.marcarNotaDeDevolucao")))?.isError, true);
+    conferir("sem numero e com confirmo: falta a nota", [(await retorno({ confirmo: true })).gravado, await gravada()], [true, [null, null]]);
+    await retorno({ numeroDaNota: "10", data: "2018-05-20", valor: 50, confirmo: true });
+    const maio = await pedir("impostoDoMes", { mes: "2018-05" });
+    conferir("imposto do mes: vendas menos retornos, 6%", [maio.notasDeVenda, maio.notasDeRetorno, maio.base, maio.impostoTexto, maio.retornos?.length], [200, 50, 150, "R$9,00", 1]);
+    conferir("desfazer volta a faltar a nota", [(await retorno({ desfazer: true, confirmo: true })).gravado, await gravada()], [true, [null, null]]);
+    await prisma.pedidoDeVenda.delete({ where: { id: "ZZ-MCP-RET-1" } });
 
     // ---- Criar
     const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ-MCP Fornecedor Pagar", cnpj: "11.222.333/0001-81", prazosDePagamento: [28, 35], formaDePagamentoPadrao: "BOLETO" } });

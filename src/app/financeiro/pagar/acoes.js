@@ -17,6 +17,7 @@ import {
   descritorDoPagamento,
 } from "@/lib/financeiro/pagar/atividades";
 import { buscarFornecedores, buscarPedidosDeCompra, cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
+import { impostoDoMes } from "@/lib/financeiro/pagar/imposto";
 import { MAXIMO_DO_LOTE, desfazerPagamento, pagarConta, pagarContas } from "@/lib/financeiro/pagar/pagamento";
 
 /**
@@ -50,6 +51,13 @@ async function concluir(acao) {
     console.error("[financeiro]", erro);
     return { ok: false, incerta: true, erro: "Não foi possível concluir. Confira a conta antes de tentar de novo." };
   }
+}
+
+/** O imposto do Simples de um mes, para a janela "Imposto do mes". So le. */
+export async function impostoDoMesAcao(mes) {
+  const negado = await negarSemAcessos(...VER);
+  if (negado) return negado;
+  return impostoDoMes({ mes: String(mes ?? "") });
 }
 
 /**

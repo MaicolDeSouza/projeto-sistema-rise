@@ -44,6 +44,11 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
   },
   { alvo: "pagar-marcadas", pularSemAlvo: true, titulo: "Pagar marcadas", texto: "Registra de uma vez o pagamento de todas as contas marcadas, cada uma pelo que falta nela." },
   {
+    alvo: "imposto",
+    titulo: "Imposto do mês",
+    texto: "Soma as notas de venda do mês, desconta as notas de retorno e mostra quanto dá de imposto. Dali você já cria a conta a pagar.",
+  },
+  {
     alvo: "nova-conta",
     pularSemAlvo: true,
     titulo: "Nova conta",

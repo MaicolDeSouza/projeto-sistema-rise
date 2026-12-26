@@ -59,7 +59,7 @@ export const PASSOS_DE_VENDAS = [
     alvo: "tabela",
     pularSemAlvo: true,
     titulo: "A lista de vendas",
-    texto: "Cada linha é uma venda, com o status e o prazo de envio. O olho ao lado do Total mostra o lucro. Clique na linha para abrir a venda. Os ícones da coluna Ações abrem o canal, a nota, as contas a receber e o frete daquela venda. No caminhão, a impressora amarela quer dizer etiqueta pronta para imprimir, e o relógio cinza, que o Mercado Livre ainda não liberou. Os títulos das colunas ordenam.",
+    texto: "Cada linha é uma venda, com o status e o prazo de envio. O olho ao lado do Total mostra o lucro. Clique na linha para abrir a venda. Os ícones da coluna Ações abrem o canal, a nota, as contas a receber e o frete daquela venda. No caminhão, a impressora amarela quer dizer etiqueta pronta para imprimir, e o relógio cinza, que o Mercado Livre ainda não liberou. Na nota, a setinha quer dizer que o cliente devolveu: vermelha falta a nota de retorno, verde já foi emitida. Os títulos das colunas ordenam.",
   },
   { alvo: "metricas", titulo: "Métricas de faturamento", texto: "Mostra quanto vendeu e quanto lucrou em cada canal, no mês ou no período que você escolher." },
   { alvo: "reputacao", titulo: "Reputação", texto: "Sua reputação no Mercado Livre e quanto falta para o MercadoLíder." },

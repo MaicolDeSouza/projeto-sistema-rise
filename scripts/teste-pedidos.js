@@ -1671,6 +1671,64 @@ try {
     conferir("filtro: falta a nota, com a devolucao na linha", [faltando.total, faltando.linhas[0]?.devolucao?.nota, faltando.linhas[0]?.devolucao?.chegada, (await listarDV({ prefixo: "ZZ-PED-DV-", nota: "emitida" })).total], [1, "FALTA_NOTA", "CHEGOU", 0]);
     conferir("resumo: quantas faltam a nota e quantas foram emitidas", [(await resumoDV({ prefixo: "ZZ-PED-DV-" })).faltaNota, (await resumoDV({ prefixo: "ZZ-PED-DV-" })).notaEmitida], [1, 0]);
     conferir("marcar reclamacao que nao existe recusa", (await marcarNotaDeDevolucao({ reclamacaoId: "ZZ-PED-DV-0000", numero: "1", por: "zz", agora })).ok, false);
+
+    // A nota de retorno em qualquer canal (pedido do dono em 26/12/2026), pelo icone da nota.
+    console.log("\nNota de retorno");
+    const { conferirNotaDeRetorno, lerXmlDoRetorno, valorDaNotaDeVenda } = await import("../src/lib/pedidos/notaDeRetornoRegras.js");
+    const { salvarNotaDeRetorno, desfazerNotaDeRetorno, lerVendaDoRetorno, prepararNotaDeRetorno } = await import("../src/lib/pedidos/notaDeRetorno.js");
+    const { marcarNotasDeDevolucao } = await import("../src/lib/pedidos/reclamacoesML.js");
+    const { impostoDoMes } = await import("../src/lib/financeiro/pagar/imposto.js");
+    const regra = (dados) => conferirNotaDeRetorno(dados, { nf: { emitidaEm: "2026-12-02T02:00:00.000Z" }, valorDaVenda: 100, hoje: "2026-12-26" });
+    conferir("regra: sem numero e so a devolucao, o resto nem e olhado", regra({ numero: " ", data: "x", valor: -1 }), { ok: true, dados: { numero: null, emitidaEm: null, valor: null } });
+    conferir("regra: com numero pede data e valor", Object.keys(regra({ numero: "9" }).erros), ["data", "valor"]);
+    conferir("regra: nota de 01/12 em Sao Paulo aceita 01/12 e recusa 30/11 e o futuro", ["2026-12-01", "2026-11-30", "2026-12-27"].map((data) => regra({ numero: "9", data, valor: 40 }).ok), [true, false, false]);
+    conferir("regra: valor parcial vale, zero e acima da venda nao", [40, 100, 0, 100.01].map((valor) => regra({ numero: "9", data: "2026-12-10", valor }).ok), [true, true, false, false]);
+    conferir("valor da nota: o da nota; sem ele, o total menos os servicos", [valorDaNotaDeVenda({ nf: { valor: 80 }, total: 100 }), valorDaNotaDeVenda({ nf: {}, total: 100, itens: [{ custoOrigem: "servico", total: 30.1 }, { custoOrigem: "produto", total: 69.9 }] })], [80, 69.9]);
+    const xmlDe = (chave, numero = "77", valor = "25.50") => `<?xml version="1.0"?><nfeProc><NFe><infNFe Id="NFe${chave}"><ide><serie>1</serie><nNF>${numero}</nNF><dhEmi>2031-03-05T23:30:00-03:00</dhEmi></ide><emit><CNPJ>1</CNPJ></emit><total><ICMSTot><vNF>${valor}</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`;
+    const [CHAVE_DA_VENDA, CHAVE_DO_RETORNO] = ["1".repeat(44), "2".repeat(44)];
+    conferir("xml: preenche numero, dia de Sao Paulo e valor", lerXmlDoRetorno(xmlDe(CHAVE_DO_RETORNO)).nota, { numero: "77", data: "2031-03-05", valor: 25.5, chave: CHAVE_DO_RETORNO });
+    conferir("xml: o da propria venda e um arquivo qualquer sao recusados", [lerXmlDoRetorno(xmlDe(CHAVE_DA_VENDA), { chaveDaVenda: CHAVE_DA_VENDA }).ok, lerXmlDoRetorno("oi").ok], [false, false]);
+
+    const idDaVenda = "ZZ-PED-RET-1";
+    const novaVenda = (id, nf) => prisma.pedidoDeVenda.create({ data: { id, origem: "BLING", canal: "BLING", idExterno: id, numero: id, dataDaVenda: new Date("2019-03-05T15:00:00Z"), atualizadoNaOrigemEm: new Date("2019-03-05T15:00:00Z"), status: "ENTREGUE", statusDaOrigem: "x", enderecoDeEntrega: {}, pagamento: {}, envio: {}, historico: [], desconto: 0, freteCobrado: 0, totalProdutos: 100, total: 100, nf } });
+    await prisma.pedidoDeVenda.deleteMany({ where: { id: { startsWith: "ZZ-PED-RET-" } } });
+    // Meses de 2019: nenhuma venda de verdade entra na soma.
+    await novaVenda(idDaVenda, { status: "emitida_danfe", numero: "70", chave: CHAVE_DA_VENDA, emitidaEm: "2019-03-10T15:00:00.000Z" });
+    await novaVenda("ZZ-PED-RET-2", { status: "authorized", numero: "71", valor: 60, emitidaEm: "2019-04-01T02:00:00.000Z" }); // 31/03 em Sao Paulo
+    await novaVenda("ZZ-PED-RET-3", { status: "cancelada", numero: "72", emitidaEm: "2019-03-11T15:00:00.000Z" });
+    const agoraNaVenda = async () => {
+      const v = await lerVendaDoRetorno(idDaVenda);
+      const { avisos } = await prisma.pedidoDeVenda.findUnique({ where: { id: idDaVenda }, select: { avisos: true } });
+      return [v.retorno?.estado ?? null, v.retorno?.numero ?? null, v.retorno?.valor ?? null, avisos.includes("notaDeDevolucao")];
+    };
+    conferir("nota cancelada nao tem retorno", (await salvarNotaDeRetorno("ZZ-PED-RET-3", {})).ok, false);
+    conferir("sem numero: falta a nota, com o aviso", [(await salvarNotaDeRetorno(idDaVenda, {}, { por: "zz" })).ok, ...(await agoraNaVenda())], [true, "FALTA", null, null, true]);
+    conferir("marcar a falta duas vezes recusa", (await prepararNotaDeRetorno(idDaVenda, {})).ok, false);
+    await marcarNotasDeDevolucao();
+    conferir("a rotina das reclamacoes nao apaga a falta marcada a mao", (await agoraNaVenda())[0], "FALTA");
+    conferir("xml de outro numero recusa", (await salvarNotaDeRetorno(idDaVenda, { numero: "78", data: "2019-04-20", valor: 25.5, xml: xmlDe(CHAVE_DO_RETORNO) })).ok, false);
+    conferir("com a nota: emitida, sem o aviso", [(await salvarNotaDeRetorno(idDaVenda, { numero: "77", data: "2019-04-20", valor: 25.5, xml: xmlDe(CHAVE_DO_RETORNO), nomeDoXml: "r.xml" }, { por: "zz" })).ok, ...(await agoraNaVenda())], [true, "EMITIDA", "77", 25.5, false]);
+    const marco = await impostoDoMes({ mes: "2019-03" });
+    const abril = await impostoDoMes({ mes: "2019-04", aliquota: 0.1 });
+    conferir("imposto de marco: as duas autorizadas (a das 23h de 31/03 tambem), 6%", [marco.quantasVendas, marco.peloTotalDaVenda, marco.vendas, marco.base, marco.imposto, marco.vencimento], [2, 1, 160, 160, 9.6, "2019-04-20"]);
+    conferir("imposto de abril: o retorno e do mes dele, e a base nao fica negativa", [abril.quantasVendas, abril.totalDosRetornos, abril.base, abril.imposto], [0, 25.5, 0, 0]);
+    await salvarNotaDeRetorno(idDaVenda, { numero: "77", data: "2019-03-20", valor: 25.5 });
+    const comRetorno = await impostoDoMes({ mes: "2019-03" });
+    conferir("editar a data muda o mes do desconto e mantem o XML", [comRetorno.base, comRetorno.imposto, (await lerVendaDoRetorno(idDaVenda)).retorno.nomeDoXml], [134.5, 8.07, "r.xml"]);
+    conferir("mes invalido recusa", (await impostoDoMes({ mes: "2019-13" })).ok, false);
+    await desfazerNotaDeRetorno(idDaVenda);
+    conferir("desfazer: volta a faltar", await agoraNaVenda(), ["FALTA", null, null, true]);
+    await desfazerNotaDeRetorno(idDaVenda);
+    conferir("desfazer de novo: a venda fica sem devolucao; mais um recusa", [...(await agoraNaVenda()), (await desfazerNotaDeRetorno(idDaVenda)).ok], [null, null, null, false, false]);
+    await prisma.pedidoDeVenda.deleteMany({ where: { id: { startsWith: "ZZ-PED-RET-" } } });
+
+    // No ML a mesma nota: registrar na venda fecha a devolucao postada, e desfazer volta a faltar.
+    const totalDV = (await lerVendaDoRetorno(criado.id)).valorDaNota;
+    const doML = await salvarNotaDeRetorno(criado.id, { numero: "913", data: agora.toISOString().slice(0, 10), valor: totalDV }, { por: "zz" });
+    conferir("ML: a nota da venda marca a reclamacao", [doML.ok, (await linhaDV()).notaDevolucaoNumero, (await pedidoDV()).notaDeDevolucao], [true, "913", "EMITIDA"]);
+    await desfazerNotaDeRetorno(criado.id);
+    await desfazerNotaDeRetorno(criado.id);
+    conferir("ML: desfeita, a falta continua (a devolucao foi postada) e nao se desfaz", [(await linhaDV()).notaDevolucaoEm, (await pedidoDV()).notaDeDevolucao, (await desfazerNotaDeRetorno(criado.id)).ok], [null, "FALTA", false]);
   }
 
   {

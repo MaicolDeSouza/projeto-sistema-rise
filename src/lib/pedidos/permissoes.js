@@ -11,6 +11,7 @@ export function permissoesDaVenda(pode) {
     vincularCliente: pode("acao.pedidos.vincularCliente", "executar"),
     aceitarDivergencia: pode("acao.pedidos.aceitarDivergencia", "executar"),
     baixarNF: pode("acao.pedidos.baixarNF", "executar"),
+    notaDeRetorno: pode("acao.pedidos.marcarNotaDeDevolucao", "executar"),
     cotarFrete: pode("acao.envios.cotarNoPedido", "executar"),
     reclamarNaLoja: pode("acao.posVenda.reclamacaoLoja", "executar"),
     // O "Enviar NF ao cliente" e o "Emitir NF" do cartao Nota fiscal usam as acoes da conferencia.

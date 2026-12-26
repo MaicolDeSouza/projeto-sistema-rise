@@ -13,6 +13,7 @@ import { calcularPecas } from "@/lib/pedidos/pecas";
 import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
+import { retornoParaTela, valorDaNotaDeVenda } from "@/lib/pedidos/notaDeRetornoRegras";
 import { comEnvioAMao, envioComAMao } from "@/lib/pedidos/envioAMaoRegras";
 import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA, vendaSemNf } from "@/lib/pedidos/extras";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
@@ -293,7 +294,7 @@ async function juntarCarrinhoNoBanco(tx, n) {
   const linhas = await tx.pedidoDeVenda.findMany({
     where: { origem: "MERCADO_LIVRE", idExterno: { in: [packId, ...n.pedidosDoCarrinho.map(String)] } },
     orderBy: { criadoEm: "asc" },
-    select: { id: true, idExterno: true, clienteId: true, blingPedidoId: true, blingNumero: true, emSeparacao: true, emMediacao: true, notaDeDevolucao: true },
+    select: { id: true, idExterno: true, clienteId: true, blingPedidoId: true, blingNumero: true, emSeparacao: true, emMediacao: true, notaDeDevolucao: true, notaDeRetorno: { select: { emitidaEm: true } } },
   });
   if (linhas.length === 0) return;
   const destino = linhas.find((l) => l.idExterno === packId) ?? linhas[0];
@@ -311,6 +312,9 @@ async function juntarCarrinhoNoBanco(tx, n) {
     await tx.reclamacaoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
     await tx.reclamacaoLoja.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
     await tx.atendimentoML.updateMany({ where: { pedidoId: para }, data: { pedidoId: destino.id } });
+    // A venda tem uma nota de retorno so: a do destino fica; sem ela, vai a de outra linha, antes do delete em cascata.
+    const comRetorno = outras.find((o) => o.notaDeRetorno?.emitidaEm) ?? outras.find((o) => o.notaDeRetorno);
+    if (comRetorno && !destino.notaDeRetorno) await tx.notaDeRetorno.update({ where: { pedidoId: comRetorno.id }, data: { pedidoId: destino.id } });
     await tx.pedidoDeVenda.deleteMany({ where: { id: para } });
   }
   const algum = (campo) => linhas.find((l) => l[campo])?.[campo] ?? null;
@@ -623,6 +627,8 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
         _count: { select: { itens: true } },
         // O selo "Conferida" embaixo do numero da venda (conferencia de vendas, entrega 1).
         conferencia: { select: { situacao: true } },
+        // A seta de retorno do icone da nota (26/12/2026); o XML fica no banco.
+        notaDeRetorno: { omit: { xml: true } },
         // O icone das contas a receber (25/12/2026): tudo pago, falta receber ou vencida.
         contasFinanceiras: { where: { tipo: "RECEBER", status: { not: "CANCELADA" } }, select: { status: true, grupo: true, valor: true, valorBaixado: true, vencimento: true } },
       },
@@ -657,6 +663,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       // O icone da nota na coluna Canal (24/12/2026): so a situacao e o numero, nunca a chave nem os links.
       // `noBling` (24/12/2026): o endereco da nota no painel do Bling, para o "Cancelar NF" dos tres pontinhos.
       nf: p.nf ? { status: p.nf.status ?? null, numero: p.nf.numero ?? null, noBling: linkDaNotaNoBling(p.nf) } : null,
+      retorno: retornoParaTela(p),
       contas: resumoDasContasDaVenda(p.contasFinanceiras, hoje),
       dataDaVenda: p.dataDaVenda,
       cliente: p.cliente ? { id: p.cliente.id, nome: p.cliente.nome, nivel: p.cliente.nivel } : null,
@@ -944,11 +951,12 @@ export async function lerPedidoDeVenda(id) {
       // (entrega 3a: as colunas da nota, do Como vai e da etiqueta alimentam `dadosDosPassos`); null quando ninguem conferiu.
       conferencia: { include: { embalagem: { select: { id: true, numero: true, tipo: true, nome: true, comprimentoCm: true, larguraCm: true, alturaCm: true } } } },
       contasFinanceiras: { where: { tipo: "RECEBER" }, orderBy: [{ parcela: "asc" }, { numero: "asc" }] },
+      notaDeRetorno: { omit: { xml: true } },
     },
   });
   if (!p) return null;
   // `semAsContas`: a venda como veio do banco, sem a relacao crua (ela vai a tela ja cortada, em `contas`).
-  const { contasFinanceiras, ...semAsContas } = p;
+  const { contasFinanceiras, notaDeRetorno: _registro, ...semAsContas } = p;
   // Frete diluido da proposta (30/11/2026, pedido do dono no 18409 do SENAI): o cliente pagou o frete dentro do preco dos
   // itens, entao o Bling (e a NF) nao tem frete, e a aba Envio mostrava R$ 0,00 cobrado. A proposta que gerou o pedido diz
   // quanto foi; e so para a tela, o total e o lucro nao mudam (o valor ja esta nos itens).
@@ -1005,6 +1013,8 @@ export async function lerPedidoDeVenda(id) {
   return {
     ...semAsContas,
     contas: contasDaVenda(contasFinanceiras),
+    retorno: retornoParaTela(p),
+    valorDaNota: valorDaNotaDeVenda(p),
     freteNoPreco,
     proposta: proposta ? { numero: proposta.numero, oc: proposta.ocCliente || null, anexos: proposta.anexos } : null,
     anexos,

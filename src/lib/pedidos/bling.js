@@ -38,6 +38,8 @@ export function nfDoBling(nfe) {
     emitidaEm: dataDeSaoPaulo(nfe.dataEmissao),
     status: SITUACAO_DA_NFE[Number(nfe.situacao)] ?? (nfe.situacao === undefined || nfe.situacao === null ? null : String(nfe.situacao)),
     urlPdf: texto(nfe.linkPDF) ?? texto(nfe.linkDanfe),
+    // O total da nota: a base do imposto do mes.
+    valor: nfe.valorNota > 0 ? dinheiro(nfe.valorNota) : null,
     // O Bling entrega o XML no proprio campo, nao por link.
     urlXml: null,
     xml: texto(nfe.xml),

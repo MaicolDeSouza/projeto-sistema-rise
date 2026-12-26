@@ -126,7 +126,7 @@ const LISTA = [
   acao("acao.pedidos.aceitarDivergencia", "Aceitar a divergência do lucro de um pedido", "tela.pedidos"),
   acao("acao.pedidos.emitirNF", "Emitir NF pela conferência e pelo pedido", "tela.pedidos", "Desligada pela trava NFE_EMISSAO e, por canal, pela NFE_EMISSAO_CANAIS (lista vazia nega todos)."),
   acao("acao.pedidos.baixarNF", "Baixar NF e XML do pedido", "tela.pedidos"),
-  acao("acao.pedidos.marcarNotaDeDevolucao", "Marcar a nota de devolução do Mercado Livre", "tela.pedidos"),
+  acao("acao.pedidos.marcarNotaDeDevolucao", "Registrar a nota de retorno (devolução) de uma venda", "tela.pedidos"),
   // Cartao MercadoLider das Metricas de faturamento (03/12/2026): a meta e digitada porque o ML nao a publica na API.
   acao("acao.pedidos.metaMercadoLider", "Editar a meta do MercadoLíder nas métricas", "tela.pedidos"),
   // Atendimento do ML (spec 2026-11-24): o dono pediu "apenas eu" e, pelo MCP, "apenas Maicol e futuramente a Andrea".

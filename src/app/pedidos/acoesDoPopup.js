@@ -8,7 +8,7 @@ import { projetarPedido } from "@/lib/pedidos/projecao";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 // So o que os popups mostram vai ao navegador: a lista tem ate 100 linhas, e a venda e lida quando o icone e clicado.
-const CAMPOS = ["id", "origem", "canal", "numero", "numeroDaVenda", "idExterno", "status", "statusDoEnvio", "dataDaVenda", "nf", "semNf", "emailsDaNota", "contas", "anexos", "pagamento", "envio", "envioAMao", "entregueAMao", "soServico"];
+const CAMPOS = ["id", "origem", "canal", "numero", "numeroDaVenda", "idExterno", "status", "statusDoEnvio", "dataDaVenda", "nf", "retorno", "valorDaNota", "semNf", "emailsDaNota", "contas", "anexos", "pagamento", "envio", "envioAMao", "entregueAMao", "soServico"];
 
 /** A venda para o popup de um icone da lista de Vendas (25/12/2026), cortada pelo acesso como na tela dela. So le. */
 export async function lerVendaDoPopupAcao(id) {
