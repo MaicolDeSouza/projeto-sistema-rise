@@ -219,6 +219,174 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Contas esperadas (objetos literais, sem banco)
+  // -------------------------------------------------------------------------
+  {
+    const { parcelasDoPedido, linhasPelosPrazos, contasEsperadasDoPedidoDeCompra } = await import(
+      "../src/lib/financeiro/pagar/doPedidoDeCompra.js"
+    );
+    const { Prisma } = await import("../src/generated/prisma/client.ts");
+    const dia = (texto) => new Date(`${texto}T00:00:00Z`);
+
+    const enviadoEm = new Date("2026-12-10T15:00:00Z");
+    const tres = [{ parcela: 1, dias: 28 }, { parcela: 2, dias: 35 }, { parcela: 3, dias: 42 }];
+    const parcelas = (mais) => parcelasDoPedido({ total: 100, entrada: 0, linhas: tres, enviadoEm, ...mais });
+    const valores = (r) => r.parcelas.map((p) => p.valor);
+    const datas = (r) => r.parcelas.map((p) => p.vencimento);
+
+    const emTres = parcelas();
+    conferir("100 em 3: centavos na ultima", [emTres.ok, valores(emTres)], [true, [33.33, 33.33, 33.34]]);
+    conferir("vencimento pelo envio mais os dias", datas(emTres), ["2027-01-07", "2027-01-14", "2027-01-21"]);
+    conferir(
+      "linhas fora de ordem saem pela parcela",
+      parcelas({ linhas: [tres[2], tres[0], tres[1]] }).parcelas.map((p) => p.parcela),
+      [1, 2, 3],
+    );
+    conferir("linhas sem numero valem pela ordem", parcelas({ linhas: [{ dias: 1 }, { dias: 2 }] }).parcelas.map((p) => p.parcela), [1, 2]);
+    // 01h30 de 11/12 no UTC ainda e dia 10 em Sao Paulo.
+    conferir(
+      "dia do envio e o de Sao Paulo",
+      datas(parcelas({ enviadoEm: new Date("2026-12-11T01:30:00Z"), linhas: [{ parcela: 1, dias: 0 }, { parcela: 2 }] })),
+      ["2026-12-10", "2026-12-10"],
+    );
+    conferir(
+      "vencimento fixo ganha dos dias",
+      datas(parcelas({ linhas: [{ parcela: 1, dias: 28, vencimento: dia("2027-03-01") }, { parcela: 2, vencimento: "2027-04-01" }] })),
+      ["2027-03-01", "2027-04-01"],
+    );
+    conferir("antes do envio so o fixo tem data", datas(parcelas({ enviadoEm: null, linhas: [{ dias: 28 }, { vencimento: "2027-04-01" }] })), [null, "2027-04-01"]);
+    conferir("sem linhas nao ha parcela nem erro", parcelas({ linhas: [] }), { ok: true, parcelas: [] });
+    conferir(
+      "valores do Prisma (Decimal)",
+      valores(parcelas({ total: new Prisma.Decimal("1000"), entrada: new Prisma.Decimal("100"), linhas: [{ valor: new Prisma.Decimal("500") }, {}] })),
+      [500, 400],
+    );
+    conferir("valores que fecham", valores(parcelas({ linhas: [{ valor: 60 }, { valor: 40 }] })), [60, 40]);
+
+    const soma = (linhas, total = 1000, entrada = 0) => {
+      const r = parcelasDoPedido({ total, entrada, linhas, enviadoEm });
+      return [r.ok, r.erro ?? null, r.parcelas];
+    };
+    const naoFecha = (somadas, resto) => [false, `As parcelas somam ${somadas} e o pedido, menos a entrada, é ${resto}.`, []];
+    conferir("valores que somam menos", soma([{ valor: 300 }, { valor: 300 }]), naoFecha("R$600,00", "R$1.000,00"));
+    conferir("valores que somam mais", soma([{ valor: 600 }, { valor: 500 }]), naoFecha("R$1.100,00", "R$1.000,00"));
+    conferir("resto negativo para a linha sem valor", soma([{ valor: 1100 }, {}]), naoFecha("R$1.100,00", "R$1.000,00"));
+    conferir("resto zero para a linha sem valor", soma([{ valor: 1000 }, {}]), naoFecha("R$1.000,00", "R$1.000,00"));
+    conferir("linha sem valor com menos de um centavo", soma([{}, {}, {}], 0.02), naoFecha("R$0,00", "R$0,02"));
+    conferir("um centavo para cada passa", soma([{}, {}, {}], 0.03)[0], true);
+    conferir("entrada maior que o total", soma([{}], 1000, 1200), [false, "A entrada passa do total do pedido.", []]);
+    conferir("entrada igual ao total, sem valores", soma([{}, {}], 1000, 1000), [true, null, []]);
+    conferir("entrada igual ao total, com valor digitado", soma([{ valor: 10 }, {}], 1000, 1000), naoFecha("R$10,00", "R$0,00"));
+
+    conferir("linhas pelos prazos do fornecedor", linhasPelosPrazos([28, 35]), [{ parcela: 1, dias: 28 }, { parcela: 2, dias: 35 }]);
+    conferir("fornecedor sem prazos", [linhasPelosPrazos([]), linhasPelosPrazos(undefined)], [[], []]);
+
+    const pedido = (mais) => ({
+      numero: 73, origem: "RISE", status: "ENVIADO", enviadoEm, formaPagamento: "BOLETO",
+      itens: [{ quantidade: 10, precoUnitario: new Prisma.Decimal("100"), ipiPercentual: new Prisma.Decimal("0") }],
+      icmsSt: new Prisma.Decimal("0"), descontoTipo: null, descontoValor: new Prisma.Decimal("0"),
+      frete: new Prisma.Decimal("0"), imposto: new Prisma.Decimal("0"), entrada: new Prisma.Decimal("0"),
+      parcelasDoPagamento: [], ...mais,
+    });
+    const esperadas = (mais, opcoes) =>
+      contasEsperadasDoPedidoDeCompra(pedido(mais), {
+        fornecedor: { moedaLista: "BRL", categoriaDeDespesaId: null },
+        config: { desde: dia("2026-12-01") },
+        ...opcoes,
+      });
+    const avisos = (r) => r.contas.map((c) => c.aviso?.tipo ?? null);
+    const duasLinhas = [{ parcela: 2, dias: 60 }, { parcela: 1, dias: 30, valor: new Prisma.Decimal("500") }];
+
+    conferir("boleto sem linhas: uma conta no dia do envio, com o aviso", esperadas(), {
+      gera: true, cancelar: false, encerrar: false, erro: null,
+      contas: [
+        {
+          parcela: 1, parcelas: 1, valor: 1000, vencimento: "2026-12-10", forma: "Boleto", descricao: "PC-0073",
+          categoriaId: "mercadoria", quitar: null, aviso: { tipo: "semPrazo", texto: "Complete a forma e o vencimento." },
+        },
+      ],
+    });
+    const comEntrada = esperadas({ entrada: new Prisma.Decimal("100"), parcelasDoPagamento: duasLinhas });
+    conferir("entrada quitada mais as duas parcelas", comEntrada.contas, [
+      {
+        parcela: 0, parcelas: 2, valor: 100, vencimento: "2026-12-10", forma: "Boleto", descricao: "PC-0073 · Entrada",
+        categoriaId: "mercadoria", quitar: { data: "2026-12-10" }, aviso: null,
+      },
+      {
+        parcela: 1, parcelas: 2, valor: 500, vencimento: "2027-01-09", forma: "Boleto", descricao: "PC-0073",
+        categoriaId: "mercadoria", quitar: null, aviso: null,
+      },
+      {
+        parcela: 2, parcelas: 2, valor: 400, vencimento: "2027-02-08", forma: "Boleto", descricao: "PC-0073",
+        categoriaId: "mercadoria", quitar: null, aviso: null,
+      },
+    ]);
+    conferir(
+      "PIX sem linhas nao leva aviso",
+      esperadas({ formaPagamento: "PIX" }).contas.map((c) => [c.forma, c.aviso]),
+      [["Pix", null]],
+    );
+    conferir("sem forma e sem linhas", [esperadas({ formaPagamento: null }).contas[0].forma, avisos(esperadas({ formaPagamento: null }))], [null, ["semPrazo"]]);
+    conferir(
+      "cartao avisa em todas menos na entrada",
+      [
+        esperadas({ formaPagamento: "CARTAO" }).contas[0].forma,
+        avisos(esperadas({ formaPagamento: "CARTAO" })),
+        avisos(esperadas({ formaPagamento: "CARTAO", entrada: 100, parcelasDoPagamento: duasLinhas })),
+      ],
+      ["Cartão", ["cartaoSemFatura"], [null, "cartaoSemFatura", "cartaoSemFatura"]],
+    );
+    const emDolar = { fornecedor: { moedaLista: "USD" } };
+    conferir("dolar avisa, com o texto", esperadas({ formaPagamento: "PIX" }, emDolar).contas[0].aviso, {
+      tipo: "dolarEstimado", texto: "Fornecedor em dólar: valor em reais estimado pelo pedido.",
+    });
+    conferir(
+      "um aviso so: semPrazo, depois dolar, depois cartao",
+      [avisos(esperadas({}, emDolar)), avisos(esperadas({ formaPagamento: "CARTAO" }, emDolar))],
+      [["semPrazo"], ["dolarEstimado"]],
+    );
+    conferir("texto do aviso de cartao", esperadas({ formaPagamento: "CARTAO" }).contas[0].aviso.texto, "Compra no cartão: confira o vencimento pela fatura.");
+    conferir(
+      "categoria do fornecedor vale para todas",
+      esperadas({ entrada: 100, parcelasDoPagamento: duasLinhas }, { fornecedor: { categoriaDeDespesaId: "insumos" } }).contas.map((c) => c.categoriaId),
+      ["insumos", "insumos", "insumos"],
+    );
+    conferir(
+      "entrada igual ao total: so a conta da entrada",
+      esperadas({ entrada: 1000, parcelasDoPagamento: duasLinhas.map(({ parcela, dias }) => ({ parcela, dias })) }).contas.map((c) => [c.parcela, c.parcelas, c.valor]),
+      [[0, 1, 1000]],
+    );
+    conferir("entrada igual ao total e sem linhas", esperadas({ entrada: 1000 }).contas.map((c) => c.parcela), [0]);
+    const comErro = esperadas({ parcelasDoPagamento: [{ parcela: 1, valor: 300 }, { parcela: 2, valor: 300 }] });
+    conferir("parcelas que nao fecham: erro e nenhuma conta", comErro, {
+      gera: true, cancelar: false, encerrar: false,
+      erro: "As parcelas somam R$600,00 e o pedido, menos a entrada, é R$1.000,00.", contas: [],
+    });
+    conferir("entrada acima do total nas contas", esperadas({ entrada: 1200 }).erro, "A entrada passa do total do pedido.");
+
+    const nada = (mais, opcoes) => {
+      const r = esperadas(mais, opcoes);
+      return [r.gera, r.cancelar, r.encerrar, r.erro, r.contas.length];
+    };
+    conferir("parcial e finalizado tambem geram", [nada({ status: "PARCIAL" }), nada({ status: "FINALIZADO" })], [[true, false, false, null, 1], [true, false, false, null, 1]]);
+    conferir("rascunho", nada({ status: "RASCUNHO", enviadoEm: null }), [false, true, false, null, 0]);
+    conferir("cancelado encerra", nada({ status: "CANCELADO" }), [false, true, true, null, 0]);
+    conferir("pedido do AliExpress", nada({ origem: "ALIEXPRESS" }), [false, false, false, null, 0]);
+    conferir(
+      "sem corte",
+      [nada({}, { config: { desde: null } }), nada({}, { config: null })],
+      [[false, false, false, null, 0], [false, false, false, null, 0]],
+    );
+    conferir("enviado antes do corte", nada({ enviadoEm: new Date("2026-11-30T15:00:00Z") }), [false, false, false, null, 0]);
+    // 02h de 01/12 no UTC ainda e 30/11 em Sao Paulo.
+    conferir(
+      "o corte vale pelo dia de Sao Paulo",
+      [nada({ enviadoEm: new Date("2026-12-01T02:00:00Z") })[0], nada({ enviadoEm: new Date("2026-12-01T03:00:00Z") })[0]],
+      [false, true],
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Banco
   // -------------------------------------------------------------------------
   {
