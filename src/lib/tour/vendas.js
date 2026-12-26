@@ -20,12 +20,6 @@ export const PASSOS_DE_VENDAS = [
     texto: "As vendas que precisam sair hoje (as atrasadas também) e ainda não foram impressas na folha. O número é quantas faltam.",
   },
   {
-    alvo: "em-separacao",
-    pularSemAlvo: true,
-    titulo: "Em separação",
-    texto: "As vendas já impressas na folha, esperando o envio. Número vermelho quer dizer prazo vencido.",
-  },
-  {
     alvo: "marcar",
     pularSemAlvo: true,
     titulo: "Marcar vendas",
@@ -42,6 +36,24 @@ export const PASSOS_DE_VENDAS = [
     pularSemAlvo: true,
     titulo: "Conferir vendas",
     texto: "Abre a janela do leitor: bipe o código da folha e depois cada saquinho. Vermelho é o que falta, verde é o que fechou.",
+  },
+  {
+    alvo: "emitir-nf",
+    pularSemAlvo: true,
+    titulo: "Emitir NF",
+    texto: "Com vendas marcadas, emite a nota fiscal delas, uma por vez. A venda precisa ter passado pelo Conferir vendas.",
+  },
+  {
+    alvo: "emitir-etiquetas",
+    pularSemAlvo: true,
+    titulo: "Emitir etiquetas",
+    texto: "Com vendas marcadas, compra a etiqueta de envio delas. Antes de gastar, mostra o preço de cada uma e o total.",
+  },
+  {
+    alvo: "em-separacao",
+    pularSemAlvo: true,
+    titulo: "Em separação",
+    texto: "As vendas já impressas na folha, esperando o envio. Número vermelho quer dizer prazo vencido.",
   },
   {
     alvo: "tabela",

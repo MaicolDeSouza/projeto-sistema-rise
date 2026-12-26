@@ -7,6 +7,7 @@ import { Copy, FileText, FileX2, Printer, ScanBarcode, Tag, Trash2, X } from "lu
 import { desfazerFolhaAcao, imprimirFolhaAcao } from "@/app/pedidos/acoes";
 import { clonarVendaAcao } from "@/app/pedidos/rascunhos/acoes";
 import { motivoParaNaoExcluir } from "@/lib/pedidos/excluirRegras";
+import { BOTAO_DE_ACAO } from "@/components/ui/estilosDeBotao";
 import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
 
 import AvisoDeVendaSalva from "./AvisoDeVendaSalva";
@@ -107,45 +108,43 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
 
   const semMarcacao = ids.length === 0 ? "Marque as vendas na lista (o quadradinho de cada linha)" : undefined;
   const contagem = <span className="tabular-nums">({ids.length})</span>;
-  const principal = "inline-flex items-center gap-1.5 rounded-full bg-acento px-3 py-1 text-xs font-semibold whitespace-nowrap text-white transition-[opacity,scale] duration-150 hover:opacity-90 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none";
-  const apagado = "cursor-not-allowed opacity-45";
-  const daFila = "inline-flex items-center gap-1.5 rounded-full border border-acento bg-superficie px-3 py-1 text-xs font-semibold whitespace-nowrap text-acento transition-[background-color,scale] duration-150 hover:bg-acento/5 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-superficie disabled:active:scale-100";
 
-  const acoes = (
-    <>
-      {pode.imprimir &&
-        (ids.length > 0 ? (
-          <a href={`/api/pedidos/folha?ids=${ids.join(",")}`} target="_blank" rel="noopener" onClick={() => imprimir(ids)} data-tour="imprimir" aria-busy={ocupado} className={principal}>
-            <Printer size={14} aria-hidden="true" />
-            Imprimir folha de separação {contagem}
-          </a>
-        ) : (
-          <button type="button" disabled data-tour="imprimir" title={semMarcacao} className={`${principal} ${apagado}`}>
-            <Printer size={14} aria-hidden="true" />
-            Imprimir folha de separação {contagem}
-          </button>
-        ))}
-      {pode.emitirNF && (
-        <button type="button" onClick={() => setJanela({ tipo: "notas", ids })} disabled={ids.length === 0} title={semMarcacao ?? "Emitir a nota fiscal das vendas marcadas, uma por vez"} className={daFila}>
-          <FileText size={14} aria-hidden="true" />
-          Emitir NF {contagem}
-        </button>
-      )}
-      {pode.etiqueta && (
-        <button type="button" onClick={() => setJanela({ tipo: "etiquetas", ids })} disabled={ids.length === 0} title={semMarcacao ?? "Comprar a etiqueta de envio das vendas marcadas, uma por vez"} className={daFila}>
-          <Tag size={14} aria-hidden="true" />
-          Emitir etiquetas {contagem}
-        </button>
-      )}
-    </>
+  // Cada passo da embalagem e um botao; a ordem deles na faixa e do `FiltrosDePedidos` (26/12/2026).
+  const imprimirFolha = !pode.imprimir ? null : ids.length > 0 ? (
+    <a href={`/api/pedidos/folha?ids=${ids.join(",")}`} target="_blank" rel="noopener" onClick={() => imprimir(ids)} data-tour="imprimir" aria-busy={ocupado} className={BOTAO_DE_ACAO}>
+      <Printer size={14} aria-hidden="true" />
+      Imprimir folha de separação {contagem}
+    </a>
+  ) : (
+    <button type="button" disabled data-tour="imprimir" title={semMarcacao} className={BOTAO_DE_ACAO}>
+      <Printer size={14} aria-hidden="true" />
+      Imprimir folha de separação {contagem}
+    </button>
   );
+  const emitir =
+    pode.emitirNF || pode.etiqueta ? (
+      <>
+        {pode.emitirNF && (
+          <button type="button" onClick={() => setJanela({ tipo: "notas", ids })} disabled={ids.length === 0} data-tour="emitir-nf" title={semMarcacao ?? "Emitir a nota fiscal das vendas marcadas, uma por vez"} className={BOTAO_DE_ACAO}>
+            <FileText size={14} aria-hidden="true" />
+            Emitir NF {contagem}
+          </button>
+        )}
+        {pode.etiqueta && (
+          <button type="button" onClick={() => setJanela({ tipo: "etiquetas", ids })} disabled={ids.length === 0} data-tour="emitir-etiquetas" title={semMarcacao ?? "Comprar a etiqueta de envio das vendas marcadas, uma por vez"} className={BOTAO_DE_ACAO}>
+            <Tag size={14} aria-hidden="true" />
+            Emitir etiquetas {contagem}
+          </button>
+        )}
+      </>
+    ) : null;
 
   const conferir = pode.conferir ? (
     <button
       type="button"
       onClick={() => setConferindo(true)}
       data-tour="conferir"
-      className="inline-flex items-center gap-1.5 rounded-full border border-borda bg-superficie px-3 py-1 text-xs font-medium whitespace-nowrap text-texto transition-[background-color,scale] duration-150 hover:bg-fundo active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-2 focus-visible:outline-none"
+      className={BOTAO_DE_ACAO}
     >
       <ScanBarcode size={14} aria-hidden="true" />
       Conferir vendas
@@ -193,7 +192,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
   return (
     <>
       <AvisoDeVendaSalva />
-      <FiltrosDePedidos {...filtros} conferir={conferir} acaoPrincipal={acoes} navegacao={navegacao} />
+      <FiltrosDePedidos {...filtros} imprimirFolha={imprimirFolha} conferir={conferir} emitir={emitir} navegacao={navegacao} />
       {conferindo && <JanelaConferencia aoFechar={() => setConferindo(false)} />}
       {janela?.tipo === "notas" && <JanelaEmitirNotas ids={janela.ids} aoFechar={fecharJanela} />}
       {janela?.tipo === "etiquetas" && <JanelaEmitirEtiquetas ids={janela.ids} aoFechar={fecharJanela} />}

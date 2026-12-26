@@ -426,7 +426,13 @@ precisa ver primeiro X e a ação principal é Y", e desenha a partir dela. Cada
 10. **Revisão antes de entregar:** a sessão passa a tela por `ecc:make-interfaces-feel-better` (espaço, alinhamento,
     estados de botão) e confere no navegador em largura de notebook. Tela nova segue o desenho anotado do dono, sem
     acrescentar o que ele não pediu. Para o desenho inicial, chamar a skill `frontend-design` (plugin oficial da
-    Anthropic, ativado pelo dono em 12/10/2026), com estas 10 regras como restrição.
+    Anthropic, ativado pelo dono em 12/10/2026), com estas 11 regras como restrição.
+11. **Cor do botão diz o que ele é** (padrão do dono em 26/12/2026): **azul = ação** (faz algo: imprime, emite, abre janela),
+    letra e contorno azuis; **preto = informação** (filtra ou só mostra), e o filtro LIGADO tem fundo preto com letra branca,
+    nunca azul; **cinza = não ativo**, com o motivo no `title`. O azul CHEIO é só da ação principal da tela (o Salvar).
+    Número amarelo ou vermelho no botão continua sendo aviso. As classes moram em `src/components/ui/estilosDeBotao.js`
+    (`BOTAO_DE_ACAO`, `botaoDeFiltro(ativo)`): tela nova usa essas. Botões de um processo ficam **na ordem em que o trabalho é
+    feito**. Aplicado só em Vendas (faixa "Processo de embalagem" e os filtros); as telas que já existem mudam quando o dono pedir.
 
 ## Estado
 

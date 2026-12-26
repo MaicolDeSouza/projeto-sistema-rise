@@ -728,7 +728,7 @@ try {
       conferir("despacho: coluna gravada", (await prisma.pedidoDeVenda.findUnique({ where: { id: hoje.id } })).despacharAte?.toISOString(), hojeAs.toISOString());
       const doDia = (await listarPedidosDeVenda({ busca: "ZZ-PED-11", despacho: "hoje", agora, desde: new Date("2030-01-01"), ate: new Date("2030-01-02") })).linhas.map((l) => l.numero);
       conferir("filtro enviar hoje: so o de hoje, ignorando o periodo", doDia, ["ZZ-PED-110"]);
-      conferir("linha leva o prazo", (await listarPedidosDeVenda({ busca: "ZZ-PED-111" })).linhas[0]?.despacharAte?.toISOString?.() ?? null, amanha.toISOString());
+      conferir("linha leva o prazo", (await listarPedidosDeVenda({ busca: "ZZ-PED-111" })).linhas.find((l) => l.numero === "ZZ-PED-111")?.despacharAte?.toISOString?.() ?? null, amanha.toISOString());
       void depois;
     }
     conferir("marcar separacao", [(await marcarEmSeparacao(pago.id, true)).ok, (await prisma.pedidoDeVenda.findUnique({ where: { id: pago.id } })).emSeparacao], [true, true]);
@@ -2238,7 +2238,8 @@ try {
       const achados = await prisma.pedidoDeVenda.findMany({ where: { id: { in: ids } }, select: { id: true, status: true } });
       return ids.map((id) => achados.find((x) => x.id === id)?.status);
     };
-    const paga = await gravar("ZZ-PED-H1", "PAGO");
+    // Sem falta gravada: as pecas lidas na criacao dependem do estoque e das vendas de verdade do banco do PC.
+    const paga = await gravar("ZZ-PED-H1", "PAGO", { pecas: { falta: false, pecas: [] } });
     const semPeca = await gravar("ZZ-PED-H2", "AGUARDANDO_PECAS", { pecas: { falta: true, pecas: [{ produtoId: pA.id, sku: "ZZ-PED-A", falta: 2 }] } });
     const separando = await gravar("ZZ-PED-H3", "EM_SEPARACAO");
     const enviada = await gravar("ZZ-PED-H4", "ENVIADO");
