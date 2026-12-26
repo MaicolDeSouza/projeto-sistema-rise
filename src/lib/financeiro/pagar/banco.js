@@ -442,10 +442,12 @@ async function erroDoPedidoAoReabrir(tx, conta) {
 
 /**
  * Desfaz o cancelamento feito a mao. A conta de pedido volta como o pedido esta AGORA: quem decide e a sincronizacao, e,
- * se ele nao a pede mais, nada muda.
+ * se ele nao a pede mais, nada muda. `simular` (a previa do MCP) faz tudo, devolve a conta como ela ficaria e volta atras:
+ * uma conferencia separada seria uma segunda versao do que a sincronizacao decide.
  */
-export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo() } = {}) {
+export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo(), simular = false } = {}) {
   let motivo = null;
+  let simulada = null;
   try {
     const resultado = await comPedidoEContaTravados(id, async (tx, conta) => {
       const erro = erroDaReabertura(conta);
@@ -460,11 +462,16 @@ export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo() } =
       motivo = doPedido ? await erroDoPedidoAoReabrir(tx, conta) : null;
       // So o erro lancado desfaz o que a transacao ja escreveu; uma recusa devolvida gravaria a conta pela metade.
       if (motivo) throw new Error(motivo);
+      if (simular) {
+        simulada = contaAPagarParaTela(await tx.contaAPagar.findUniqueOrThrow({ where: { id } }), hoje);
+        throw new Error("simulacao");
+      }
       return { ok: true };
     });
     return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
   } catch (erro) {
     if (motivo) return recusa(motivo);
+    if (simulada) return { ok: true, conta: simulada };
     throw erro;
   }
 }

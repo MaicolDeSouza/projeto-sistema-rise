@@ -833,6 +833,10 @@ try {
       conferir("mcp sem custo: outra quantidade nao apaga as parcelas", await diasGravados(), [28, 35]);
       const comPix = await montar({ formaPagamento: "PIX" }, semCusto);
       conferir("mcp sem custo: Pix num pedido com parcelas vira aviso", [comPix.avisos.some((aviso) => aviso.includes("Só quem vê o preço de compra pode mudar para Pix")), await diasGravados()], [true, [28, 35]]);
+      conferir("mcp sem custo: a lista de parcelas e recusada", [(await recusa(montar({ parcelas: [] }, semCusto)))?.includes("preço de compra"), await diasGravados()], [true, [28, 35]]);
+      const comData = await montar({ parcelas: [{ dias: 7 }, { vencimento: "2027-04-01" }] }, tudo);
+      conferir("mcp: a lista grava dias e data fixa, sem aviso das parcelas", [comData.avisos.filter((aviso) => /parcela/.test(aviso)), comData.pedido.parcelas.map((p) => [p.dias, p.vencimento])], [[], [[7, null], [null, "2027-04-01"]]]);
+      conferir("mcp: data torta na lista recusa antes de gravar", [Boolean(await recusa(montar({ parcelas: [{ vencimento: "01/04/2027" }] }, tudo))), (await diasGravados()).length], [true, 2]);
     }
     conferir("so ver nao monta pedido", (await recusa(mcp.montarPedidoDeCompra({ fornecedor: "ZZ Compra MCP Alfa", itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1 }] }, soVer)))?.includes("não pode"), true);
 

@@ -1084,6 +1084,8 @@ try {
         const CONTINUA = ["CANCELADA", true, "engano ZZ"];
         const segue = await comCancelada();
         await compras.salvarPedido(segue.pedido.id, { parcelasDoPagamento: linhas(700, 300) });
+        const simulada = await reabrirContaAPagar(segue.conta.id, "zz", { simular: true });
+        conferir("a simulação de reabrir mostra como a conta ficaria e não grava", [simulada.ok, simulada.conta?.status, simulada.conta?.valor, await comoFicou(segue.conta.id)], [true, "ABERTA", 300, CONTINUA]);
         const voltou = await reabrirContaAPagar(segue.conta.id, "zz");
         conferir("R27: reaberta, a conta segue o pedido de agora", [voltou.ok, voltou.conta?.status, voltou.conta?.valor, voltou.conta?.canceladaAMao], [true, "ABERTA", 300, false]);
         conferir("R27: e a sincronização seguinte não faz nada", await sincronizarContasDoPedidoDeCompra(segue.pedido.id), ZEROS);
@@ -1104,6 +1106,7 @@ try {
           await mexer(pedido, conta);
           const outras = async () => (await contasDe(pedido.id)).map((c) => c.atualizadoEm.getTime());
           const antesDeReabrir = await outras();
+          conferir(`a simulação de reabrir, ${nome}, recusa igual`, await reabrirContaAPagar(conta.id, "zz", { simular: true }), { ok: false, erro });
           conferir(`R27: ${nome} recusa e nada muda`, [await reabrirContaAPagar(conta.id, "zz"), await comoFicou(conta.id), await outras()], [{ ok: false, erro }, CONTINUA, antesDeReabrir]);
         }
 

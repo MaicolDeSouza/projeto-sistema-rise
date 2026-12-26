@@ -1,3 +1,4 @@
+import { numeroDoPedido } from "../../compras/regras.js";
 import { emDinheiro } from "../../dinheiro.js";
 import { dataISO, diasEntre } from "../../propostas/regras.js";
 import { centavos, diaDe, erroDoValor, errosDeTamanho, numeroDaConta } from "../regras.js";
@@ -207,6 +208,21 @@ export const pagamentoAPagarParaTela = (pagamento) => ({
   desfeitoEm: pagamento.desfeitoEm ? new Date(pagamento.desfeitoEm).toISOString() : null,
   desfeitoPor: pagamento.desfeitoPor,
 });
+
+const PORQUE_CANCELA = { RASCUNHO: "está em Rascunho", CANCELADO: "foi cancelado", SEM_PARCELA: "não tem mais esta parcela" };
+
+/**
+ * O que acontece com a conta ao desfazer o pagamento de `valor`, dito antes do clique. A de pedido que perde o ultimo pagamento
+ * volta a segui-lo, e o servidor ja leu no que isso da (`seDesfizer`).
+ */
+export function efeitoDoDesfazer(conta, valor) {
+  const { seDesfizer } = conta;
+  const pedido = conta.pedido && numeroDoPedido(conta.pedido.numero);
+  if (seDesfizer?.status === "CANCELADA") return `A conta será cancelada, porque o pedido ${pedido} ${PORQUE_CANCELA[seDesfizer.motivo]}.`;
+  if (seDesfizer && seDesfizer.valor !== conta.valor) return `A conta volta a dever ${emDinheiro(seDesfizer.valor)}, o valor de agora no pedido ${pedido}.`;
+  if (contaEncerrada(conta)) return conta.valorPago > valor ? "A conta continua encerrada, pelos outros pagamentos." : "Sem outro pagamento, a conta fica cancelada.";
+  return `A conta volta a dever ${emDinheiro(conta.falta + valor)}.`;
+}
 
 // Semeadas com id fixo: as contas que o Rise cria sozinho entram nelas.
 const CATEGORIAS_DO_AUTOMATICO = new Set(["mercadoria", "frete", "taxas", "outras"]);

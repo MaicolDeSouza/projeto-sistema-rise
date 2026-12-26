@@ -1,10 +1,12 @@
 import { emDinheiro } from "@/lib/dinheiro";
-import { contaEncerrada, faltaAPagar, porQueNaoEntraNoLote, validarPagamento } from "@/lib/financeiro/pagar/regras";
+import { faltaAPagar, porQueNaoEntraNoLote, validarPagamento } from "@/lib/financeiro/pagar/regras";
 import { numeroDoPedido } from "@/lib/compras/regras";
 
 import { valorDoCampo } from "../contasDaJanela";
 
 /** O que a tela e as janelas de Contas a pagar repartem. Puro: sem React e sem as acoes. */
+
+export { efeitoDoDesfazer } from "@/lib/financeiro/pagar/regras";
 
 export const SEM_ACESSO_PARA_PAGAR = "Você não tem acesso para pagar contas.";
 export const SEM_ACESSO_PARA_EDITAR = "Você pode ver as contas, mas não editar.";
@@ -35,21 +37,6 @@ export function comValorConfirmado(conta, confirmado) {
   if (!conta.valorAConfirmar || !(confirmado > 0)) return conta;
   const nova = { ...conta, valor: confirmado };
   return { ...nova, falta: faltaAPagar(nova) };
-}
-
-const PORQUE_CANCELA = { RASCUNHO: "está em Rascunho", CANCELADO: "foi cancelado", SEM_PARCELA: "não tem mais esta parcela" };
-
-/**
- * O que acontece com a conta ao desfazer o pagamento de `valor`, dito antes do clique. A de pedido que perde o ultimo pagamento
- * volta a segui-lo, e o servidor ja leu no que isso da (`seDesfizer`).
- */
-export function efeitoDoDesfazer(conta, valor) {
-  const { seDesfizer } = conta;
-  const pedido = conta.pedido && numeroDoPedido(conta.pedido.numero);
-  if (seDesfizer?.status === "CANCELADA") return `A conta será cancelada, porque o pedido ${pedido} ${PORQUE_CANCELA[seDesfizer.motivo]}.`;
-  if (seDesfizer && seDesfizer.valor !== conta.valor) return `A conta volta a dever ${emDinheiro(seDesfizer.valor)}, o valor de agora no pedido ${pedido}.`;
-  if (contaEncerrada(conta)) return conta.valorPago > valor ? "A conta continua encerrada, pelos outros pagamentos." : "Sem outro pagamento, a conta fica cancelada.";
-  return `A conta volta a dever ${emDinheiro(conta.falta + valor)}.`;
 }
 
 const NAO_ENTENDI = { valorDaConta: "o valor da conta", valor: "o valor", juros: "os juros", desconto: "o desconto" };

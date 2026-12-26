@@ -70,6 +70,10 @@ const falhaInterna = atividadeDaChamadaMcp({ nome: "gravarSecao", argumentos: { 
 conferir("mcp: falha interna e erro, nao recusa", falhaInterna?.resultado, "erro");
 const doPedido = atividadeDaChamadaMcp({ nome: "marcarPedidoEmSeparacao", argumentos: { pedido: "311", confirmo: true }, resultado: { ok: true }, gravadora: true, temConfirmo: true });
 conferir("mcp: pedido de venda pelo argumento pedido", doPedido?.relacionados, ["pedidoDeVenda:311"]);
+const doPagar = (nome, argumentos, resultado) => atividadeDaChamadaMcp({ nome, argumentos: { ...argumentos, confirmo: true }, resultado, gravadora: true, temConfirmo: true })?.relacionados;
+conferir("mcp: a conta a pagar e o pedido de compra dela", doPagar("pagarConta", { conta: "12" }, { ok: true, resultado: { conta: "CP-0012", pedido: "PC-0073" } }), ["conta:CP-0012", "pedidoDeCompra:PC-0073"]);
+conferir("mcp: recusada, vale o digitado, e o pedido e de compra", doPagar("criarContaAPagar", { pedido: "73" }, { ok: false, erro: "x" }), ["pedidoDeCompra:PC-0073"]);
+conferir("mcp: CR digitada numa conta a pagar nao vira CP", doPagar("pagarConta", { conta: "CR-0012" }, { ok: false, erro: "x" }), []);
 const comCpf = atividadeDaChamadaMcp({
   nome: "criarContaAReceber",
   argumentos: { cliente: "111.444.777-35", confirmo: true },
