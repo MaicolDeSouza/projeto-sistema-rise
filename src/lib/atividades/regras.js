@@ -127,6 +127,7 @@ export const ROTULOS_DAS_ACOES = {
   "contaAPagar.criar": "Criar conta a pagar",
   "contaAPagar.editar": "Editar conta a pagar",
   "contaAPagar.cancelar": "Cancelar conta a pagar",
+  "contaAPagar.reabrir": "Reabrir conta a pagar",
   "contaAPagar.anexar": "Anexar na conta a pagar",
   "contaAPagar.excluirAnexo": "Excluir anexo da conta a pagar",
   "contaAPagar.categoria": "Categoria de despesa",

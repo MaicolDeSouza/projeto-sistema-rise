@@ -906,6 +906,44 @@ try {
         await compras.salvarPedido(comEntrada.id, { entrada: "200" });
         conferir("R21: a entrada continua seguindo o pedido", [Number((await contasDe(comEntrada.id))[0].valor), (await contasDe(comEntrada.id))[0].aviso], [200, null]);
 
+        // R27: reabrir a conta de pedido; quem decide o que ela vira e a sincronizacao
+        const { cancelarContaAPagar, reabrirContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+        const comCancelada = async (parcela = 2) => {
+          const pedido = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+          const conta = (await vivasDe(pedido.id)).find((c) => c.parcela === parcela);
+          await cancelarContaAPagar(conta.id, "engano ZZ", "zz");
+          return { pedido, conta };
+        };
+        const comoFicou = async (id) => {
+          const c = await prisma.contaAPagar.findUnique({ where: { id } });
+          return [c.status, c.canceladaAMao, c.motivoDoCancelamento];
+        };
+        const CONTINUA = ["CANCELADA", true, "engano ZZ"];
+        const segue = await comCancelada();
+        await compras.salvarPedido(segue.pedido.id, { parcelasDoPagamento: linhas(700, 300) });
+        const voltou = await reabrirContaAPagar(segue.conta.id, "zz");
+        conferir("R27: reaberta, a conta segue o pedido de agora", [voltou.ok, voltou.conta?.status, voltou.conta?.valor, voltou.conta?.canceladaAMao], [true, "ABERTA", 300, false]);
+        conferir("R27: e a sincronização seguinte não faz nada", await sincronizarContasDoPedidoDeCompra(segue.pedido.id), ZEROS);
+        const recusas = [
+          ["pedido cancelado", (pedido) => compras.mudarStatus(pedido.id, "CANCELADO"), "O pedido de compra não tem mais esta parcela."],
+          ["pedido de volta ao rascunho", (pedido) => compras.mudarStatus(pedido.id, "RASCUNHO"), "O pedido de compra não tem mais esta parcela."],
+          ["parcela que saiu do pedido", (pedido) => compras.salvarPedido(pedido.id, { parcelasDoPagamento: linhas(null) }), "O pedido de compra não tem mais esta parcela."],
+          ["parcelas que não fecham", (pedido) => prisma.itemDoPedidoDeCompra.update({ where: { id: pedido.item.id }, data: { precoUnitario: 1100 } }).then(() => prisma.parcelaDoPedidoDeCompra.updateMany({ where: { pedidoId: pedido.id }, data: { valor: 500 } })), "As parcelas somam R$1.000,00 e o pedido, menos a entrada, é R$1.100,00."],
+          ["pedido excluído", (_, conta) => prisma.contaAPagar.update({ where: { id: conta.id }, data: { pedidoDeCompraId: null } }), "O pedido de compra desta conta não existe mais."],
+          [
+            "outra conta viva na mesma parcela",
+            (pedido, conta) => prisma.contaAPagar.create({ data: { origem: "COMPRA", nomeDoCredor: "ZZ PAG Dupla", categoriaId: "outras", valor: 500, vencimento: data(hoje), vencimentoOriginal: data(hoje), pedidoDeCompraId: pedido.id, parcela: conta.parcela, parcelas: 2 } }),
+            "O pedido de compra já tem outra conta desta parcela.",
+          ],
+        ];
+        for (const [nome, mexer, erro] of recusas) {
+          const { pedido, conta } = await comCancelada();
+          await mexer(pedido, conta);
+          const outras = async () => (await contasDe(pedido.id)).map((c) => c.atualizadoEm.getTime());
+          const antesDeReabrir = await outras();
+          conferir(`R27: ${nome} recusa e nada muda`, [await reabrirContaAPagar(conta.id, "zz"), await comoFicou(conta.id), await outras()], [{ ok: false, erro }, CONTINUA, antesDeReabrir]);
+        }
+
         // Mesma ordem de travas: nenhum espera o outro para sempre
         const trava = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
         const [trava1, trava2] = await vivasDe(trava.id);
@@ -928,7 +966,7 @@ try {
   // -------------------------------------------------------------------------
   {
     const { pagarConta, pagarContas, desfazerPagamento, MAXIMO_DO_LOTE } = await import("../src/lib/financeiro/pagar/pagamento.js");
-    const { lerContaAPagar, resumoDasContasAPagar, editarContaAPagar, cancelarContaAPagar, comContaAPagarTravada } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { lerContaAPagar, resumoDasContasAPagar, editarContaAPagar, cancelarContaAPagar, reabrirContaAPagar, comContaAPagarTravada } = await import("../src/lib/financeiro/pagar/banco.js");
     const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
     const hoje = hojeEmSaoPaulo();
     const data = (dia) => new Date(`${dia}T00:00:00Z`);
@@ -1048,6 +1086,17 @@ try {
       (await pagar(mudou, { valor: 70, faltaVista: 70 })).erro,
       (await cancelarContaAPagar(mudou.id, "de novo", "zz")).erro,
     ], ["A conta está cancelada.", "A conta está cancelada.", "A conta já está cancelada."]);
+    // R27: reabrir a cancelada a mao
+    const reabrir = await Promise.all([reabrirContaAPagar(mudou.id, "zz"), reabrirContaAPagar(mudou.id, "zz")]);
+    const deVolta = reabrir.find((r) => r.ok)?.conta;
+    conferir("reabrir devolve a conta em aberto", [deVolta?.status, deVolta?.canceladaAMao, deVolta?.motivoDoCancelamento, deVolta?.falta], ["ABERTA", false, null, 70]);
+    conferir("reabrir com dois cliques: um só", reabrir.filter((r) => !r.ok), [{ ok: false, erro: "A conta não está cancelada." }]);
+    conferir("reaberta, paga de novo", (await pagar(mudou, { valor: 70, faltaVista: 70 })).conta?.status, "QUITADA");
+    const doSistema = await nova(15, { status: "CANCELADA" });
+    conferir("reabrir o que não foi cancelado à mão", [await reabrirContaAPagar(doSistema.id, "zz"), await reabrirContaAPagar("zz-nao-existe", "zz")], [
+      { ok: false, erro: "Só a conta cancelada à mão pode ser reaberta." },
+      { ok: false, erro: "Conta não encontrada." },
+    ]);
     conferir("a trava entrega a conta", await comContaAPagarTravada(l1.id, async (_, conta) => conta.status), "QUITADA");
   }
 
@@ -1057,7 +1106,7 @@ try {
   {
     const {
       listarContasAPagar, resumoDasContasAPagar, lerContaAPagar, criarContasAPagarManuais, listarCategorias, salvarCategoria,
-      lerConfigDoAPagar, salvarConfigDoAPagar,
+      lerConfigDoAPagar, salvarConfigDoAPagar, buscarFornecedores, buscarPedidosDeCompra,
     } = await import("../src/lib/financeiro/pagar/banco.js");
     const { ORIGENS_DA_LISTA, SITUACOES_DA_LISTA, CAMINHO_DA_LISTA_A_PAGAR } = await import("../src/lib/financeiro/pagar/lista.js");
     const { pagarConta } = await import("../src/lib/financeiro/pagar/pagamento.js");
@@ -1085,6 +1134,14 @@ try {
     const pedido = await prisma.pedidoDeCompra.create({ data: { numero: (_max.numero ?? 0) + 1, fornecedorId: fornecedor.id } });
     const [doPedido] = (await criarContasAPagarManuais({ ...digitada, nome: "outro nome", parcelas: "", fornecedorId: fornecedor.id, pedidoDeCompraId: pedido.id }, "zz")).contas;
     conferir("com fornecedor vale o nome do cadastro, e o pedido fica ligado", [doPedido.credor, doPedido.fornecedorId, doPedido.pedido], ["ZZ Pag Lista", fornecedor.id, { id: pedido.id, numero: pedido.numero }]);
+
+    // As buscas da janela Nova conta
+    conferir("buscar fornecedor pelo nome, em qualquer caixa", (await buscarFornecedores("zz pag lis")).map((f) => [f.id, f.nome]), [[fornecedor.id, "ZZ Pag Lista"]]);
+    const doisOuMais = [await buscarFornecedores("z"), await buscarFornecedores("zz % lista"), await buscarPedidosDeCompra(" ")];
+    conferir("busca curta, vazia ou com % não traz tudo", doisOuMais, [[], [], []]);
+    const achado = [{ id: pedido.id, numero: pedido.numero, fornecedor: "ZZ Pag Lista" }];
+    conferir("buscar pedido pelo número, pelo PC- e pelo fornecedor", [await buscarPedidosDeCompra(String(pedido.numero)), await buscarPedidosDeCompra(`pc-${pedido.numero}`), await buscarPedidosDeCompra("zz pag lista")], [achado, achado, achado]);
+    conferir("número grande demais não derruba a busca de pedidos", await buscarPedidosDeCompra("9999999999999999"), []);
 
     const inteira = await lerContaAPagar(doPedido.id);
     conferir("ler a conta inteira", [inteira.fornecedor, inteira.pagamentos, inteira.anexos, inteira.criadoPor, inteira.pedido], [{ id: fornecedor.id, nome: "ZZ Pag Lista" }, [], [], "zz", { id: pedido.id, numero: pedido.numero }]);

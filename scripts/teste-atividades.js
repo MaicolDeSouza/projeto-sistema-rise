@@ -492,10 +492,13 @@ async function conferirAPagar(pagar) {
   await noNext(() => pagar.excluirAnexoDaContaAPagarAcao(anexou.anexo?.id));
   conferir("a pagar: o CPF no nome do anexo nao entra no registro", JSON.stringify(await daConta(primeira)).includes("529.982"), false);
   await noNext(() => pagar.cancelarContaAPagarAcao(primeira.id, "servico desfeito"));
+  const reaberta = await noNext(() => pagar.reabrirContaAPagarAcao(primeira.id));
+  const doReabrir = (await daConta(primeira)).at(-1);
+  conferir("a pagar: reabrir registra o status de antes e o de depois", [reaberta.ok, doReabrir?.antes?.status, doReabrir?.depois?.status, doReabrir?.resumo], [true, "CANCELADA", "ABERTA", `Reabriu a conta ${primeira.codigo} (ZZ AT Credor)`]);
   conferir(
     "a pagar: cada acao com o nome dela, e ler nao registra",
     (await daConta(primeira)).map((l) => l.acao.replace("contaAPagar.", "")),
-    ["criar", "pagar", "pagar", "pagarLote", "pagarLote", "pagar", "pagar", "pagarLote", "desfazerPagamento", "editar", "anexar", "excluirAnexo", "cancelar"],
+    ["criar", "pagar", "pagar", "pagarLote", "pagarLote", "pagar", "pagar", "pagarLote", "desfazerPagamento", "editar", "anexar", "excluirAnexo", "cancelar", "reabrir"],
   );
   conferir("a pagar: toda acao tem nome na tela Atividades", (await daConta(primeira)).filter((l) => regras.rotuloDaAcao(l.acao) === l.acao).length, 0);
 
@@ -540,14 +543,20 @@ async function conferirAPagar(pagar) {
       lidaAgora.ok && lidaAgora.conta.anexosDoPedido.length,
       !barrada(await pagar.editarContaAPagarAcao(aberta.id, { observacoes: "ok" })),
       !barrada(await pagar.cancelarContaAPagarAcao(aberta.id, "x")),
+      !barrada(await pagar.reabrirContaAPagarAcao(aberta.id)),
       !barrada(await pagar.pagarContaAcao(aberta.id, { valor: 1, data: HOJE, faltaVista: 999 })),
       !barrada(await pagar.pagarContasAcao([aberta.id], { data: HOJE, faltasVistas: { [aberta.id]: 999 } })),
     ];
   };
-  conferir("a pagar: quem so ve le, sem os arquivos do pedido", await comAcesso({ ...VER, "tela.financeiro.pagar": "ver" }, tentar), [0, false, false, false, false]);
-  conferir("a pagar: quem edita nao cancela nem paga; com Compras ve os arquivos", await comAcesso({ ...VER, "tela.financeiro.pagar": "editar", "tela.compras": "ver", "tela.compras.pedidos": "ver" }, tentar), [1, true, false, false, false]);
-  conferir("a pagar: excluir libera cancelar", await comAcesso({ ...VER, "tela.financeiro.pagar": "excluir" }, tentar), [0, true, true, false, false]);
-  conferir("a pagar: quem paga nao edita", await comAcesso({ ...VER, "tela.financeiro.pagar": "ver", "acao.financeiro.pagar": "executar" }, tentar), [0, false, false, true, true]);
+  const buscar = async () => [await pagar.buscarFornecedoresAcao("ZZ AT Forn"), await pagar.buscarPedidosDeCompraAcao(pc)];
+  const [semCadastro, semCompras] = await comAcesso({ ...VER, "tela.financeiro.pagar": "editar" }, buscar);
+  conferir("a pagar: sem Compras a busca de pedido recusa; o CNPJ so com o cadastro", [semCadastro.fornecedores.map((f) => Object.keys(f)), barrada(semCompras), semCompras.pedidos], [[["id", "nome"]], true, []]);
+  const [comCadastro, comCompras] = await comAcesso({ ...VER, "tela.financeiro.pagar": "editar", "tela.compras": "ver", "tela.compras.pedidos": "ver", "tela.cadastros": "ver", "tela.cadastros.fornecedores": "ver" }, buscar);
+  conferir("a pagar: com os acessos a busca traz os dois", [Object.keys(comCadastro.fornecedores[0]), comCompras.pedidos.map((p) => p.id)], [["id", "nome", "documento"], [pedido.id]]);
+  conferir("a pagar: quem so ve le, sem os arquivos do pedido", await comAcesso({ ...VER, "tela.financeiro.pagar": "ver" }, tentar), [0, false, false, false, false, false]);
+  conferir("a pagar: quem edita nao cancela nem paga; com Compras ve os arquivos", await comAcesso({ ...VER, "tela.financeiro.pagar": "editar", "tela.compras": "ver", "tela.compras.pedidos": "ver" }, tentar), [1, true, false, false, false, false]);
+  conferir("a pagar: excluir libera cancelar e reabrir", await comAcesso({ ...VER, "tela.financeiro.pagar": "excluir" }, tentar), [0, true, true, true, false, false]);
+  conferir("a pagar: quem paga nao edita", await comAcesso({ ...VER, "tela.financeiro.pagar": "ver", "acao.financeiro.pagar": "executar" }, tentar), [0, false, false, false, true, true]);
 }
 
 // Guarda estatico: toda acao da lista passa pelo comAtividade (acao nova de Produtos nao nasce sem registro).
@@ -559,7 +568,7 @@ const ACOES_QUE_REGISTRAM = {
   "src/app/produtos/acoes-bling.js": ["sincronizarComBling", "cadastrarProdutoNoBling", "enviarEstoqueAoBling"],
   "src/app/produtos/acoes-li.js": ["sincronizarComLI", "cadastrarProdutoNaLI", "completarCadastroNaLI"],
   "src/app/financeiro/receber/acoes.js": ["receberContaAcao", "receberContasAcao", "desfazerBaixaAcao", "criarContasAcao", "editarContaAcao", "cancelarContaAcao", "anotarCobrancaAcao", "anexarAcao", "excluirAnexoAcao", "salvarContaBancariaAcao", "salvarConfigFinanceiraAcao"],
-  "src/app/financeiro/pagar/acoes.js": ["pagarContaAcao", "pagarContasAcao", "desfazerPagamentoAcao", "criarContasAPagarAcao", "editarContaAPagarAcao", "cancelarContaAPagarAcao", "anexarNaContaAPagarAcao", "excluirAnexoDaContaAPagarAcao", "salvarCategoriaAcao", "salvarConfigDoAPagarAcao"],
+  "src/app/financeiro/pagar/acoes.js": ["pagarContaAcao", "pagarContasAcao", "desfazerPagamentoAcao", "criarContasAPagarAcao", "editarContaAPagarAcao", "cancelarContaAPagarAcao", "reabrirContaAPagarAcao", "anexarNaContaAPagarAcao", "excluirAnexoDaContaAPagarAcao", "salvarCategoriaAcao", "salvarConfigDoAPagarAcao"],
   "src/app/integracoes/acoes.js": ["salvarChavesAction", "desconectarAction"],
 };
 const semRegistro = [];

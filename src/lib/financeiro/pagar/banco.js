@@ -253,6 +253,28 @@ export async function erroDaCategoria(categoriaId) {
   return categoria.ativa ? null : `A categoria ${categoria.nome} está desativada.`;
 }
 
+const ACHADOS = 8;
+
+/** Os fornecedores do cadastro para a conta digitada. Com uma letra so viria meio cadastro. */
+export async function buscarFornecedores(digitado) {
+  const nome = texto(digitado) ?? "";
+  if (nome.length < 2) return [];
+  const achados = await prisma.fornecedor.findMany({ where: { ativo: true, nome: { contains: escaparLike(nome), mode: "insensitive" } }, orderBy: { nome: "asc" }, take: ACHADOS, select: { id: true, nome: true, cnpj: true } });
+  return achados.map(({ cnpj, ...fornecedor }) => ({ ...fornecedor, documento: cnpj }));
+}
+
+/** Os pedidos de compra que a conta digitada pode ligar: pelo numero ("PC-73", "73") ou pelo fornecedor, o mais novo primeiro. */
+export async function buscarPedidosDeCompra(digitado) {
+  const busca = texto(digitado) ?? "";
+  if (!busca) return [];
+  // Mais de 9 digitos nao cabem na coluna inteira.
+  const [, numero] = /^(?:pc[\s-]*)?(\d{1,9})$/i.exec(busca) ?? [];
+  if (!numero && busca.length < 2) return [];
+  const where = numero ? { numero: Number(numero) } : { fornecedor: { nome: { contains: escaparLike(busca), mode: "insensitive" } } };
+  const achados = await prisma.pedidoDeCompra.findMany({ where, orderBy: { numero: "desc" }, take: ACHADOS, select: { id: true, numero: true, fornecedor: { select: { nome: true } } } });
+  return achados.map(({ fornecedor, ...pedido }) => ({ ...pedido, fornecedor: fornecedor.nome }));
+}
+
 /** Conta digitada (aluguel, contador): uma por parcela, mensais. `erros` diz o campo; `erro` e o primeiro deles. */
 export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPaulo() } = {}) {
   const comErros = (erros) => ({ ok: false, erro: Object.values(erros)[0], erros });
@@ -394,6 +416,51 @@ export async function cancelarContaAPagar(id, motivo, quem, { hoje = hojeEmSaoPa
     return { ok: true };
   });
   return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
+}
+
+/** Por que a conta cancelada nao volta; null = pode. O pedido de compra ainda decide depois (`reabrirContaAPagar`). */
+export function erroDaReabertura(conta) {
+  if (conta.status !== "CANCELADA") return "A conta não está cancelada.";
+  // A que a sincronizacao cancelou volta sozinha se o pedido voltar a pedi-la.
+  return conta.canceladaAMao ? null : "Só a conta cancelada à mão pode ser reaberta.";
+}
+
+/** Poe a conta reaberta de acordo com o pedido e diz por que ela nao pode voltar; null = voltou. */
+async function erroDoPedidoAoReabrir(tx, conta) {
+  if (!conta.pedidoDeCompraId) return "O pedido de compra desta conta não existe mais.";
+  const { erro } = await sincronizarContasDoPedidoDeCompra(conta.pedidoDeCompraId, tx);
+  if (erro) return erro;
+  const { status } = await tx.contaAPagar.findUniqueOrThrow({ where: { id: conta.id }, select: { status: true } });
+  return status === "CANCELADA" ? "O pedido de compra não tem mais esta parcela." : null;
+}
+
+/**
+ * Desfaz o cancelamento feito a mao. A conta de pedido volta como o pedido esta AGORA: quem decide e a sincronizacao, e,
+ * se ele nao a pede mais, nada muda.
+ */
+export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo() } = {}) {
+  let motivo = null;
+  try {
+    const resultado = await comPedidoEContaTravados(id, async (tx, conta) => {
+      const erro = erroDaReabertura(conta);
+      if (erro) return recusa(erro);
+      const doPedido = conta.origem === "COMPRA";
+      if (doPedido && conta.pedidoDeCompraId) {
+        // O banco so aceita uma viva por parcela; sem esta conferencia a pessoa leria um erro cru.
+        const outra = await tx.contaAPagar.count({ where: { pedidoDeCompraId: conta.pedidoDeCompraId, parcela: conta.parcela, origem: "COMPRA", status: { not: "CANCELADA" } } });
+        if (outra > 0) return recusa("O pedido de compra já tem outra conta desta parcela.");
+      }
+      await gravarComStatus(tx, conta, { canceladaAMao: false, motivoDoCancelamento: null });
+      motivo = doPedido ? await erroDoPedidoAoReabrir(tx, conta) : null;
+      // So o erro lancado desfaz o que a transacao ja escreveu; uma recusa devolvida gravaria a conta pela metade.
+      if (motivo) throw new Error(motivo);
+      return { ok: true };
+    });
+    return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
+  } catch (erro) {
+    if (motivo) return recusa(motivo);
+    throw erro;
+  }
 }
 
 // ---- Categorias e configuracao ----

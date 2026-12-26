@@ -16,7 +16,7 @@ import {
   descritorDoLoteAPagar,
   descritorDoPagamento,
 } from "@/lib/financeiro/pagar/atividades";
-import { cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
+import { buscarFornecedores, buscarPedidosDeCompra, cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
 import { MAXIMO_DO_LOTE, desfazerPagamento, pagarConta, pagarContas } from "@/lib/financeiro/pagar/pagamento";
 
 /**
@@ -64,6 +64,22 @@ export async function lerContaAPagarAcao(id) {
   const { pode } = await sessaoDeAcessos();
   const anexosDoPedido = conta.pedido && pode("tela.compras.pedidos", "ver") ? await anexosDoPedidoDeCompra(conta.pedido.id) : [];
   return { ok: true, conta: { ...conta, anexosDoPedido } };
+}
+
+const curto = (texto) => String(texto ?? "").slice(0, 80);
+
+/** Os fornecedores para a Nova conta. O CNPJ e do cadastro: so vai para quem o ve la. */
+export async function buscarFornecedoresAcao(texto) {
+  const negado = await negarSemAcessos(...EDITAR);
+  if (negado) return { ...negado, fornecedores: [] };
+  const { pode } = await sessaoDeAcessos();
+  const achados = await buscarFornecedores(curto(texto));
+  return { ok: true, fornecedores: pode("tela.cadastros.fornecedores", "ver") ? achados : achados.map(({ id, nome }) => ({ id, nome })) };
+}
+
+export async function buscarPedidosDeCompraAcao(texto) {
+  const negado = await negarSemAcessos(...EDITAR, ["tela.compras.pedidos", "ver"]);
+  return negado ? { ...negado, pedidos: [] } : { ok: true, pedidos: await buscarPedidosDeCompra(curto(texto)) };
 }
 
 /**
@@ -116,6 +132,11 @@ export async function editarContaAPagarAcao(id, dados) {
 export async function cancelarContaAPagarAcao(id, motivo) {
   const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Cancelou" : "Tentou cancelar"} a conta ${conta}`);
   return concluir(() => comAtividade("contaAPagar.cancelar", descritor, async () => (await negarSemAcessos(...EXCLUIR)) ?? cancelarContaAPagar(comoId(id), motivo, await quemFez())));
+}
+
+export async function reabrirContaAPagarAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Reabriu" : "Tentou reabrir"} a conta ${conta}`);
+  return concluir(() => comAtividade("contaAPagar.reabrir", descritor, async () => (await negarSemAcessos(...EXCLUIR)) ?? reabrirContaAPagar(comoId(id), await quemFez())));
 }
 
 /** `FormData` com `contaId`, `tipo` (BOLETO, NOTA_FISCAL, COMPROVANTE, OUTRO) e `arquivo`. */
