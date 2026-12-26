@@ -23,9 +23,13 @@ const faltaEmCentavos = (conta) =>
 
 export const faltaAPagar = (conta) => faltaEmCentavos(conta) / 100;
 
-/** O status pelo que ja foi pago. Cancelada, na fatura e encerrada sao decididas por quem chama, nao passam por aqui. */
-export function statusPeloPago({ valor, valorPago }) {
+/**
+ * O status pelo que ja foi pago. A encerrada fica paga enquanto houver pagamento e cancelada quando o ultimo se desfaz:
+ * nunca volta a ser devida. Cancelada a mao e na fatura sao decididas por quem chama, nao passam por aqui.
+ */
+export function statusPeloPago({ valor, valorPago, aviso = null }) {
   const pago = centavos(valorPago);
+  if (contaEncerrada({ aviso })) return pago > 0 ? "QUITADA" : "CANCELADA";
   if (pago >= centavos(valor)) return "QUITADA";
   return pago > 0 ? "PARCIAL" : "ABERTA";
 }

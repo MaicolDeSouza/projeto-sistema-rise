@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { lerDesconto } from "@/lib/compras/regras";
+import { diaDe } from "@/lib/financeiro/regras";
 
 /**
  * O que a tela do pedido manda ao Salvar. Os campos chegam como texto (o operador digita "10,50"): o esquema converte
@@ -44,6 +45,15 @@ const EsquemaDoItem = z.object({
   fator: numero("Fator: número inteiro de 1 a 1.000.000.", { minimo: 1, maximo: 1_000_000, inteiro: true }).optional(),
 });
 
+/** Uma linha do pagamento. O numero da parcela e a posicao na lista; data fixa ganha dos dias; sem valor = divide igual. */
+const EsquemaDaParcela = z
+  .object({
+    dias: numero("Prazo em dias inteiros.", { maximo: 3650, inteiro: true }).optional(),
+    vencimento: textoOpcional(10).refine((dia) => dia === null || diaDe(dia) !== null, "Informe uma data válida.").optional(),
+    valor: numero("O valor da parcela é de no mínimo R$0,01.", { minimo: 0.01, maximo: 99_999_999 }).optional(),
+  })
+  .transform(({ dias, vencimento, valor }) => ({ dias: vencimento ? null : (dias ?? null), vencimento: vencimento ?? null, valor: valor ?? null }));
+
 export const EsquemaDoPedido = z.object({
   itens: z.array(EsquemaDoItem).max(500).optional(),
   icmsSt: numero("Valor inválido.", { maximo: 99_999_999 }).optional(),
@@ -52,6 +62,7 @@ export const EsquemaDoPedido = z.object({
   entrada: numero("Valor inválido.", { maximo: 99_999_999 }).optional(),
   formaPagamento: z.enum(["PIX", "BOLETO", "CARTAO"]).nullable().optional(),
   parcelas: numero("De 1 a 24 parcelas.", { minimo: 1, maximo: 24, inteiro: true }).optional(),
+  parcelasDoPagamento: z.array(EsquemaDaParcela).max(24, "Até 24 parcelas.").optional(),
   transportadoraId: textoOpcional(40).optional(),
   transportadoraNome: textoOpcional(120).optional(),
   fretePorConta: z.enum(["CIF", "FOB"]).optional(),

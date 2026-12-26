@@ -44,6 +44,8 @@ async function limpar() {
   });
   // O pedido segura o fornecedor (Restrict).
   await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: fornecedores } });
+  // O produto segura o item do pedido (Restrict) e leva junto os vinculos com o fornecedor.
+  await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-PAG-" } } });
   await prisma.fornecedor.deleteMany({ where: fornecedores });
 }
 
@@ -451,6 +453,330 @@ try {
         ["acao.financeiro.pagar", "Registrar e desfazer pagamento de contas", "acao", "tela.financeiro.pagar"],
       ],
     );
+  }
+
+  // -------------------------------------------------------------------------
+  // Sincronização com o pedido de compra
+  // -------------------------------------------------------------------------
+  {
+    const { sincronizarContasDoPedidoDeCompra } = await import("../src/lib/financeiro/pagar/doPedidoDeCompra.js");
+    const { statusPeloPago, faltaAPagar } = await import("../src/lib/financeiro/pagar/regras.js");
+    const compras = await import("../src/lib/compras/banco.js");
+    const { semPrecos, semPrecosNaEntrada, semContasAPagar, erroSemValores } = await import("../src/lib/compras/projecao.js");
+    const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
+
+    const hoje = hojeEmSaoPaulo(new Date());
+    const ZEROS = { criadas: 0, atualizadas: 0, canceladas: 0, encerradas: 0, avisos: 0 };
+    const data = (dia) => new Date(`${dia}T00:00:00Z`);
+    const corte = (desde) => prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde } });
+    const antes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
+    const produto = await prisma.produto.create({ data: { sku: "ZZ-PAG-1", tituloBase: "ZZ PAG Produto" } });
+
+    let quantos = 0;
+    /** Um fornecedor por pedido: só existe um rascunho por fornecedor. O pedido nasce com 1 item de `total`. */
+    const novoPedido = async ({ total = 1000, prazos = [28, 35, 42], forma = "BOLETO" } = {}) => {
+      quantos += 1;
+      const fornecedor = await prisma.fornecedor.create({ data: { nome: `ZZ Pag Fornecedor ${quantos}`, prazosDePagamento: prazos, formaDePagamentoPadrao: forma } });
+      const { pedidoId } = await compras.criarPedido(fornecedor.id);
+      const item = await prisma.itemDoPedidoDeCompra.create({ data: { pedidoId, produtoId: produto.id, quantidade: 1, precoUnitario: total } });
+      return { id: pedidoId, fornecedor, item };
+    };
+    const enviado = async (opcoes, entrada) => {
+      const pedido = await novoPedido(opcoes);
+      if (entrada) await compras.salvarPedido(pedido.id, entrada);
+      const r = await compras.mudarStatus(pedido.id, "ENVIADO");
+      if (!r.ok) throw new Error(r.erro);
+      return pedido;
+    };
+    const contasDe = (pedidoDeCompraId) =>
+      prisma.contaAPagar.findMany({ where: { pedidoDeCompraId }, orderBy: [{ parcela: "asc" }, { numero: "asc" }], include: { pagamentos: { orderBy: { criadoEm: "asc" } } } });
+    const resumo = async (id) => (await contasDe(id)).map((c) => [c.parcela, Number(c.valor), c.status]);
+    const vivasDe = async (id) => (await contasDe(id)).filter((c) => c.status !== "CANCELADA");
+    /** O pagamento a mao e da tarefa seguinte: aqui ele entra direto no banco. */
+    const pagar = async (conta, valor) => {
+      await prisma.pagamentoDeContaAPagar.create({ data: { contaId: conta.id, valor, valorEmReais: valor, data: data(hoje) } });
+      const quitou = valor >= Number(conta.valor);
+      await prisma.contaAPagar.update({ where: { id: conta.id }, data: { valorPago: valor, status: quitou ? "QUITADA" : "PARCIAL", quitadaEm: quitou ? new Date() : null } });
+    };
+    const linhas = (...valores) => valores.map((valor, i) => ({ dias: 30 * (i + 1), ...(valor === null ? {} : { valor }) }));
+
+    try {
+      // R4 e R9
+      conferir(
+        "conta encerrada: paga enquanto houver pagamento, senão cancelada",
+        ["pedirDevolucao", "parcelaSobrou", "pedidoMudou"].map((tipo) => [40, 0].map((valorPago) => statusPeloPago({ valor: 100, valorPago, aviso: { tipo } }))),
+        [["QUITADA", "CANCELADA"], ["QUITADA", "CANCELADA"], ["PARCIAL", "ABERTA"]],
+      );
+
+      await corte(data("2026-12-01"));
+
+      // (a) e R3: os tres caminhos que criam rascunho
+      const a = await novoPedido();
+      const lidoA = await compras.lerPedido(a.id);
+      const tresPrazos = [28, 35, 42].map((dias, i) => ({ parcela: i + 1, dias, vencimento: null, valor: null }));
+      conferir("(a) pedido novo copia forma e prazos", [lidoA.formaPagamento, lidoA.parcelas, lidoA.parcelasDoPagamento], ["BOLETO", 3, tresPrazos]);
+      {
+        const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ Pag Popup", prazosDePagamento: [15, 30], formaDePagamentoPadrao: "BOLETO" } });
+        const vinculo = await prisma.produtoFornecedor.create({ data: { produtoId: produto.id, fornecedorId: fornecedor.id, precoFornecedor: 10 } });
+        const pelo = async (r) => {
+          const p = await compras.lerPedido(r.pedidoId);
+          return [r.ok, p.formaPagamento, p.parcelas, p.parcelasDoPagamento.map((l) => l.dias)];
+        };
+        const popup = await compras.adicionarAoPedido({ produtoId: produto.id, vinculoId: vinculo.id, quantidade: 1 });
+        conferir("R3: rascunho pelo popup copia forma e prazos", await pelo(popup), [true, "BOLETO", 2, [15, 30]]);
+        await compras.salvarPedido(popup.pedidoId, { parcelasDoPagamento: [{ dias: 7 }] });
+        conferir("R3: rascunho que já existia não é refeito", (await pelo(await compras.criarPedido(fornecedor.id)))[3], [7]);
+        await compras.excluirPedido(popup.pedidoId);
+        const mcp = await compras.colocarItensNoRascunho(fornecedor.id, [{ produtoId: produto.id, vinculoId: vinculo.id, quantidade: 1 }]);
+        conferir("R3: rascunho pelo MCP copia forma e prazos", await pelo(mcp), [true, "BOLETO", 2, [15, 30]]);
+        const simples = await novoPedido({ prazos: [], forma: null });
+        const lido = await compras.lerPedido(simples.id);
+        conferir("fornecedor sem forma e sem prazos: como antes", [lido.formaPagamento, lido.parcelas, lido.parcelasDoPagamento], [null, 1, []]);
+      }
+
+      // (b)
+      conferir("rascunho não tem conta", await resumo(a.id), []);
+      conferir("(b) marcar como enviado", await compras.mudarStatus(a.id, "ENVIADO"), { ok: true });
+      const contasB = await contasDe(a.id);
+      conferir("(b) 3 contas somando o total", contasB.map((c) => [c.parcela, c.parcelas, Number(c.valor), c.status]), [[1, 3, 333.33, "ABERTA"], [2, 3, 333.33, "ABERTA"], [3, 3, 333.34, "ABERTA"]]);
+      conferir(
+        "(b) campos da conta",
+        [contasB[0].origem, contasB[0].nomeDoCredor, contasB[0].fornecedorId === a.fornecedor.id, contasB[0].forma, contasB[0].categoriaId, Number(contasB[0].valorDaOrigem), contasB[0].vencimento.toISOString().slice(0, 10), contasB[0].aviso],
+        ["COMPRA", "ZZ Pag Fornecedor 1", true, "Boleto", "mercadoria", 333.33, somarDias(hoje, 28), null],
+      );
+      conferir("(b) a 2ª sincronização não faz nada", await sincronizarContasDoPedidoDeCompra(a.id), ZEROS);
+      conferir("(b) e não sobe o atualizadoEm", (await contasDe(a.id)).map((c) => c.atualizadoEm.getTime()), contasB.map((c) => c.atualizadoEm.getTime()));
+      await compras.mudarStatus(a.id, "FINALIZADO");
+      await compras.reabrirPedido(a.id);
+      conferir("finalizar e reabrir não mudam as contas", (await contasDe(a.id)).map((c) => c.atualizadoEm.getTime()), contasB.map((c) => c.atualizadoEm.getTime()));
+
+      // (c)
+      const c = await enviado({}, { entrada: "100" });
+      const entradaC = (await contasDe(c.id))[0];
+      conferir(
+        "(c) entrada nasce paga, com um pagamento automático sem conta bancária",
+        [entradaC.parcela, entradaC.status, Number(entradaC.valorPago), Boolean(entradaC.quitadaEm), entradaC.pagamentos.map((p) => [Number(p.valor), Number(p.valorEmReais), p.automatico, p.contaBancariaId, p.data.toISOString().slice(0, 10)])],
+        [0, "QUITADA", 100, true, [[100, 100, true, null, hoje]]],
+      );
+      conferir("(c) o resto dividido", (await resumo(c.id)).map((l) => l[1]), [100, 300, 300, 300]);
+      conferir("(c) a 2ª sincronização não faz nada", [await sincronizarContasDoPedidoDeCompra(c.id), (await contasDe(c.id))[0].pagamentos.length], [ZEROS, 1]);
+      const banco = await prisma.contaBancaria.findFirst({ select: { id: true } });
+      await prisma.pagamentoDeContaAPagar.updateMany({ where: { contaId: entradaC.id }, data: { contaBancariaId: banco?.id ?? null } });
+      await compras.salvarPedido(c.id, { entrada: "400" });
+      const entradaMudou = (await contasDe(c.id))[0];
+      conferir(
+        "entrada corrigida no pedido: o pagamento automático acompanha",
+        [Number(entradaMudou.valor), Number(entradaMudou.valorPago), entradaMudou.status, entradaMudou.aviso, entradaMudou.pagamentos.map((p) => [Number(p.valor), Boolean(p.desfeitoEm), p.contaBancariaId === (banco?.id ?? null)])],
+        [400, 400, "QUITADA", null, [[100, true, true], [400, false, true]]],
+      );
+      conferir("entrada corrigida: as parcelas também", (await resumo(c.id)).map((l) => l[1]), [400, 200, 200, 200]);
+      await compras.salvarPedido(c.id, { entrada: "0" });
+      conferir("entrada tirada: a conta dela sai", (await resumo(c.id)).map((l) => [l[0], l[2]]), [[0, "CANCELADA"], [1, "ABERTA"], [2, "ABERTA"], [3, "ABERTA"]]);
+
+      // (d)
+      const d = await enviado();
+      conferir("(d) salvar com 2 parcelas", await compras.salvarPedido(d.id, { parcelasDoPagamento: linhas(null, null) }), { ok: true });
+      conferir("(d) 2 abertas e a 3ª cancelada", await resumo(d.id), [[1, 500, "ABERTA"], [2, 500, "ABERTA"], [3, 333.34, "CANCELADA"]]);
+      conferir("(d) o número de parcelas segue as linhas", (await compras.lerPedido(d.id)).parcelas, 2);
+      {
+        const [paga] = await vivasDe(d.id);
+        await pagar(paga, 500);
+        await compras.salvarPedido(d.id, { parcelasDoPagamento: [{ dias: 30 }] });
+        const [mudou] = await vivasDe(d.id);
+        conferir("paga e a parcela mudou: só o aviso", [Number(mudou.valor), mudou.status, mudou.aviso?.tipo], [500, "QUITADA", "pedidoMudou"]);
+      }
+
+      // R4: parcela paga em parte que sobra, e volta
+      const sobra = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+      await pagar((await vivasDe(sobra.id))[1], 50);
+      await compras.salvarPedido(sobra.id, { parcelasDoPagamento: linhas(null) });
+      const sobrou = (await vivasDe(sobra.id))[1];
+      conferir(
+        "parcela paga que sobrou é encerrada",
+        [sobrou.status, sobrou.aviso?.tipo, sobrou.aviso?.texto, faltaAPagar(sobrou), Boolean(sobrou.quitadaEm)],
+        ["QUITADA", "parcelaSobrou", "O pedido não tem mais esta parcela.", 0, true],
+      );
+      conferir("encerrada: reler não muda nada", await sincronizarContasDoPedidoDeCompra(sobra.id), ZEROS);
+      await compras.salvarPedido(sobra.id, { parcelasDoPagamento: linhas(null, null) });
+      const voltou = (await vivasDe(sobra.id))[1];
+      conferir("R4: a parcela volta a ser esperada", [voltou.status, voltou.aviso, voltou.quitadaEm, faltaAPagar(voltou)], ["PARCIAL", null, null, 450]);
+
+      // (e)
+      const e = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+      await pagar((await vivasDe(e.id))[0], 50);
+      await compras.salvarPedido(e.id, { parcelasDoPagamento: linhas(600, 400) });
+      const [e1, e2] = await vivasDe(e.id);
+      conferir("(e) paga em parte: valor igual, com o aviso", [Number(e1.valor), e1.status, e1.aviso?.tipo, e1.aviso?.texto], [500, "PARCIAL", "pedidoMudou", "O pedido mudou: parcela de R$500,00 para R$600,00."]);
+      conferir("(e) a outra acompanha", [Number(e2.valor), e2.aviso], [400, null]);
+      conferir("(e) reler não repete o aviso", await sincronizarContasDoPedidoDeCompra(e.id), ZEROS);
+      await compras.salvarPedido(e.id, { parcelasDoPagamento: linhas(500, 500) });
+      conferir("(e) o pedido volta ao valor: o aviso sai", (await vivasDe(e.id))[0].aviso, null);
+
+      // (f)
+      const f = await enviado();
+      const [f1] = await vivasDe(f.id);
+      await prisma.contaAPagar.update({ where: { id: f1.id }, data: { vencimento: data("2027-06-01"), editadaAMao: true, valorDaOrigem: null } });
+      await sincronizarContasDoPedidoDeCompra(f.id);
+      const [editada] = await vivasDe(f.id);
+      conferir("(f) vencimento editado fica, a base é refeita sem aviso", [editada.vencimento.toISOString().slice(0, 10), Number(editada.valorDaOrigem), editada.aviso], ["2027-06-01", 333.33, null]);
+      conferir("(f) e a leitura seguinte não faz nada", await sincronizarContasDoPedidoDeCompra(f.id), ZEROS);
+      await prisma.contaAPagar.update({ where: { id: (await vivasDe(f.id))[1].id }, data: { status: "CANCELADA", canceladaAMao: true } });
+      await sincronizarContasDoPedidoDeCompra(f.id);
+      conferir("cancelada à mão não renasce", (await vivasDe(f.id)).map((conta) => conta.parcela), [1, 3]);
+
+      // (g)
+      const g = await enviado();
+      await pagar((await vivasDe(g.id))[0], 50);
+      const pagaAntes = (await vivasDe(g.id))[0];
+      conferir("(g) voltar para rascunho", await compras.mudarStatus(g.id, "RASCUNHO"), { ok: true });
+      const noRascunho = await contasDe(g.id);
+      conferir("(g) sem pagamento cancelada, com pagamento intacta", noRascunho.map((conta) => conta.status), ["PARCIAL", "CANCELADA", "CANCELADA"]);
+      conferir("(g) intacta mesmo, sem aviso", [noRascunho[0].aviso, noRascunho[0].atualizadoEm.getTime()], [null, pagaAntes.atualizadoEm.getTime()]);
+      await compras.mudarStatus(g.id, "ENVIADO");
+      conferir("(g) novo envio recria só as que faltam", (await vivasDe(g.id)).map((conta) => [conta.parcela, conta.status, conta.id === pagaAntes.id]), [[1, "PARCIAL", true], [2, "ABERTA", false], [3, "ABERTA", false]]);
+
+      // (h)
+      const h = await enviado();
+      await pagar((await vivasDe(h.id))[0], 50);
+      await compras.mudarStatus(h.id, "CANCELADO");
+      const canceladas = await contasDe(h.id);
+      conferir(
+        "(h) pedido cancelado com pagamento",
+        [canceladas.map((conta) => conta.status), canceladas[0].aviso?.tipo, canceladas[0].aviso?.texto, faltaAPagar(canceladas[0])],
+        [["QUITADA", "CANCELADA", "CANCELADA"], "pedirDevolucao", "Pedido cancelado: pedir devolução ao fornecedor.", 0],
+      );
+      conferir("cancelado não salva nem o pagamento", await compras.salvarPedido(h.id, { formaPagamento: "PIX" }), { ok: false, erro: "Pedido fechado: não muda mais." });
+
+      // Rascunho com pagamento que e excluido: sem pedido, ninguem mais acertaria a conta.
+      const x = await enviado();
+      const [pagaX] = await vivasDe(x.id);
+      await pagar(pagaX, 50);
+      await compras.mudarStatus(x.id, "RASCUNHO");
+      conferir("excluir o rascunho", (await compras.excluirPedido(x.id)).ok, true);
+      const orfa = await prisma.contaAPagar.findUnique({ where: { id: pagaX.id } });
+      conferir("a conta paga do pedido excluído não cobra o resto", [orfa.pedidoDeCompraId, orfa.status, orfa.aviso?.tipo], [null, "QUITADA", "pedirDevolucao"]);
+
+      // (i)
+      const i = await enviado();
+      await compras.mudarStatus(i.id, "FINALIZADO");
+      const SO_O_PAGAMENTO = { ok: false, erro: "Pedido finalizado: só o pagamento pode mudar." };
+      conferir("(i) finalizado: o pagamento passa", await compras.salvarPedido(i.id, { formaPagamento: "PIX", entrada: "100", parcelasDoPagamento: linhas(null, null) }), { ok: true });
+      conferir("(i) e as contas acompanham", (await vivasDe(i.id)).map((conta) => [conta.parcela, Number(conta.valor), conta.forma]), [[0, 100, "Pix"], [1, 450, "Pix"], [2, 450, "Pix"]]);
+      conferir("(i) com observações junto recusa", await compras.salvarPedido(i.id, { parcelasDoPagamento: linhas(null), observacoes: "x" }), SO_O_PAGAMENTO);
+      conferir("(i) e nada mudou", (await compras.lerPedido(i.id)).parcelas, 2);
+
+      // (j)
+      await corte(null);
+      const j = await novoPedido();
+      conferir("(j) sem o corte: envia e não cria conta", [await compras.mudarStatus(j.id, "ENVIADO"), await resumo(j.id)], [{ ok: true }, []]);
+      await corte(data("2026-12-01"));
+
+      // (k), R11 e a entrada das linhas
+      const k = await enviado();
+      const frase = "As parcelas somam R$600,00 e o pedido, menos a entrada, é R$1.000,00.";
+      conferir("(k) parcelas que não fecham", await compras.salvarPedido(k.id, { rastreio: "ZZ1", parcelasDoPagamento: linhas(300, 300) }), { ok: false, erro: frase });
+      const lidoK = await compras.lerPedido(k.id);
+      conferir("(k) nada é gravado", [lidoK.rastreio, lidoK.parcelasDoPagamento, lidoK.contas.length], [null, tresPrazos, 3]);
+      conferir("entrada maior que o total depois de enviado", await compras.salvarPedido(k.id, { entrada: "1200" }), { ok: false, erro: "A entrada passa do total do pedido." });
+      const errosDe = async (parcelasDoPagamento) => (await compras.salvarPedido(k.id, { parcelasDoPagamento })).erros;
+      conferir(
+        "R11: valor de parcela zero ou negativo",
+        [await errosDe([{ valor: "0" }]), await errosDe([{ dias: 1 }, { valor: -5 }])],
+        [{ "parcelasDoPagamento.0.valor": "O valor da parcela é de no mínimo R$0,01." }, { "parcelasDoPagamento.1.valor": "O valor da parcela é de no mínimo R$0,01." }],
+      );
+      conferir(
+        "prazo, data e quantidade de linhas",
+        [await errosDe([{ dias: "1,5" }]), await errosDe([{ vencimento: "2027-02-30" }]), await errosDe(Array(25).fill({ dias: 1 }))],
+        [{ "parcelasDoPagamento.0.dias": "Prazo em dias inteiros." }, { "parcelasDoPagamento.0.vencimento": "Informe uma data válida." }, { parcelasDoPagamento: "Até 24 parcelas." }],
+      );
+      conferir("linhas em texto, como a tela manda", await compras.salvarPedido(k.id, { parcelasDoPagamento: [{ dias: "10", vencimento: "", valor: "250,50" }, { dias: "", vencimento: "2027-03-01", valor: "" }] }), { ok: true });
+
+      // (l)
+      const lidoL = await compras.lerPedido(k.id);
+      conferir("(l) lerPedido traz as linhas", lidoL.parcelasDoPagamento, [{ parcela: 1, dias: 10, vencimento: null, valor: 250.5 }, { parcela: 2, dias: null, vencimento: "2027-03-01", valor: null }]);
+      conferir("(l) e as contas na ordem, com os campos da tela", lidoL.contas.map(({ id, numero, ...resto }) => [typeof id, typeof numero, resto]), [
+        ["string", "number", { parcela: 1, valor: 250.5, valorPago: 0, vencimento: somarDias(hoje, 10), status: "ABERTA", aviso: null }],
+        ["string", "number", { parcela: 2, valor: 749.5, valorPago: 0, vencimento: "2027-03-01", status: "ABERTA", aviso: null }],
+      ]);
+      conferir("(l) sem erro nas parcelas", lidoL.erroDasParcelas, null);
+
+      // Quem nao ve custo ou nao ve o financeiro
+      conferir("sem custo: linhas sem valor e nenhuma conta", [semPrecos(lidoL).parcelasDoPagamento.map((l) => l.valor), semPrecos(lidoL).contas], [[null, null], []]);
+      conferir("sem custo: o Salvar não mexe nas linhas", "parcelasDoPagamento" in semPrecosNaEntrada({ parcelasDoPagamento: [{ dias: 1 }] }), false);
+      conferir("sem custo: a recusa não conta o total", erroSemValores(frase), "As parcelas somam [restrito] e o pedido, menos a entrada, é [restrito].");
+      conferir("sem o financeiro: o pedido vai sem as contas", ["contas" in semContasAPagar(lidoL), semContasAPagar(null)], [false, null]);
+
+      // A tela de hoje: manda sempre a quantidade de parcelas e nunca as linhas
+      const { formularioDoPedido, entradaDoFormulario } = await import("../src/components/compras/formato.js");
+      const daTela = async (id, mais) => compras.salvarPedido(id, { ...entradaDoFormulario(formularioDoPedido(await compras.lerPedido(id))), ...mais });
+      const t = await enviado();
+      const contasT = (await contasDe(t.id)).map((conta) => conta.atualizadoEm.getTime());
+      conferir("tela de hoje: salvar o rastreio", await daTela(t.id, { rastreio: "ZZ2" }), { ok: true });
+      conferir("tela de hoje: linhas e contas ficam iguais", [(await compras.lerPedido(t.id)).parcelasDoPagamento, (await contasDe(t.id)).map((conta) => conta.atualizadoEm.getTime())], [tresPrazos, contasT]);
+      await daTela(t.id, { parcelas: "2" });
+      let lidoT = await compras.lerPedido(t.id);
+      conferir("tela de hoje: outra quantidade solta os prazos e pede o vencimento", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.aviso?.tipo])], [2, [], [[1000, "semPrazo"]]]);
+      const u = await enviado();
+      await daTela(u.id, { formaPagamento: "PIX" });
+      lidoT = await compras.lerPedido(u.id);
+      conferir("tela de hoje: trocar para Pix fica à vista", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.vencimento, conta.aviso])], [1, [], [[1000, hoje, null]]]);
+
+      // R12a
+      const naoFecha = await novoPedido();
+      await compras.salvarPedido(naoFecha.id, { parcelasDoPagamento: linhas(600, 400) });
+      const item = { id: naoFecha.item.id, quantidade: 1, precoUnitario: 1100 };
+      conferir("R12b: mudar o item segue, mesmo sem fechar", await compras.salvarPedido(naoFecha.id, { itens: [item], parcelasDoPagamento: linhas(600, 400) }), { ok: true });
+      const fraseA = "As parcelas somam R$1.000,00 e o pedido, menos a entrada, é R$1.100,00.";
+      conferir("R12b: lerPedido conta o erro", (await compras.lerPedido(naoFecha.id)).erroDasParcelas, fraseA);
+      conferir("R12a: enviar sem fechar recusa", await compras.mudarStatus(naoFecha.id, "ENVIADO"), { ok: false, erro: fraseA });
+      conferir("R12a: e o pedido continua rascunho", [(await compras.lerPedido(naoFecha.id)).status, await resumo(naoFecha.id)], ["RASCUNHO", []]);
+
+      // R12b com o pedido ja enviado: o total muda por fora do Salvar
+      const b12 = await enviado({}, { parcelasDoPagamento: linhas(600, 400) });
+      await prisma.itemDoPedidoDeCompra.update({ where: { id: b12.item.id }, data: { precoUnitario: 1100 } });
+      conferir("R12b: a sincronização devolve o erro e não mexe em conta", [await sincronizarContasDoPedidoDeCompra(b12.id), await resumo(b12.id)], [{ ...ZEROS, erro: fraseA }, [[1, 600, "ABERTA"], [2, 400, "ABERTA"]]]);
+      conferir("R12b: e o resto do pedido ainda salva", await compras.salvarPedido(b12.id, { rastreio: "ZZ3", parcelasDoPagamento: linhas(600, 400) }), { ok: true });
+
+      // R13
+      const r13 = await enviado({ forma: null });
+      conferir("R13: linhas sem forma avisam", (await vivasDe(r13.id)).map((conta) => [conta.parcela, conta.aviso?.tipo, conta.aviso?.texto]), [1, 2, 3].map((n) => [n, "semPrazo", "Complete a forma de pagamento."]));
+      await compras.salvarPedido(r13.id, { formaPagamento: "BOLETO" });
+      conferir("R13: com a forma o aviso sai", (await vivasDe(r13.id)).map((conta) => [conta.forma, conta.aviso]), [1, 2, 3].map(() => ["Boleto", null]));
+
+      // R14
+      const r14 = await enviado();
+      const manual = (pedidoDeCompraId) =>
+        prisma.contaAPagar.create({ data: { origem: "MANUAL", nomeDoCredor: "ZZ PAG Frete", pedidoDeCompraId, parcela: 1, categoriaId: "frete", valor: 70, vencimento: data(hoje), vencimentoOriginal: data(hoje) } });
+      const doFrete = await manual(r14.id);
+      await compras.mudarStatus(r14.id, "CANCELADO");
+      const site = await novoPedido();
+      await prisma.pedidoDeCompra.update({ where: { id: site.id }, data: { origem: "ALIEXPRESS", status: "CANCELADO" } });
+      const doSite = await manual(site.id);
+      conferir("R14: pedido de site cancelado", await sincronizarContasDoPedidoDeCompra(site.id), ZEROS);
+      conferir(
+        "R14: a conta digitada fica como está",
+        (await prisma.contaAPagar.findMany({ where: { id: { in: [doFrete.id, doSite.id] } } })).map((conta) => [conta.status, Number(conta.valor), conta.aviso]),
+        [["ABERTA", 70, null], ["ABERTA", 70, null]],
+      );
+      const doAli = await novoPedido();
+      await prisma.pedidoDeCompra.update({ where: { id: doAli.id }, data: { origem: "ALIEXPRESS" } });
+      conferir("pedido de site enviado não cria conta de fornecedor", [await compras.mudarStatus(doAli.id, "ENVIADO"), await resumo(doAli.id)], [{ ok: true }, []]);
+
+      // Ao mesmo tempo
+      const junto = await novoPedido();
+      const envios = await Promise.all([compras.mudarStatus(junto.id, "ENVIADO"), compras.mudarStatus(junto.id, "ENVIADO")]);
+      conferir("dois envios ao mesmo tempo: um só vale", envios.filter((r) => r.ok).length, 1);
+      const salvos = await Promise.all([
+        compras.salvarPedido(junto.id, { entrada: "100", parcelasDoPagamento: linhas(null, null, null, null) }),
+        compras.salvarPedido(junto.id, { entrada: "100", parcelasDoPagamento: linhas(null, null, null, null) }),
+        sincronizarContasDoPedidoDeCompra(junto.id),
+      ]);
+      conferir("dois Salvar ao mesmo tempo passam", salvos.slice(0, 2), [{ ok: true }, { ok: true }]);
+      const doJunto = await contasDe(junto.id);
+      conferir("e não duplicam conta nem pagamento", [doJunto.map((conta) => [conta.parcela, Number(conta.valor)]), doJunto[0].pagamentos.length], [[[0, 100], [1, 225], [2, 225], [3, 225], [4, 225]], 1]);
+    } finally {
+      await corte(antes?.desde ?? null);
+    }
   }
 } finally {
   if (!MANTER) await limpar();

@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import EditorDoPedidoCompleto from "@/components/compras/EditorDoPedidoCompleto";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { lerPedido } from "@/lib/compras/banco";
-import { semPrecos } from "@/lib/compras/projecao";
+import { semContasAPagar, semPrecos } from "@/lib/compras/projecao";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,9 @@ export default async function PedidoPage({ params }) {
   const { id } = await params;
   const lido = await lerPedido(id);
   if (!lido) notFound();
-  const pedido = acesso.pode("dado.custo", "ver") ? lido : semPrecos(lido);
+  const veContas = acesso.pode("dado.financeiro", "ver") && acesso.pode("tela.financeiro.pagar", "ver");
+  const comContas = veContas ? lido : semContasAPagar(lido);
+  const pedido = acesso.pode("dado.custo", "ver") ? comContas : semPrecos(comContas);
 
   const transportadoras = await prisma.transportadora.findMany({
     where: { OR: [{ ativo: true }, ...(pedido.transportadoraId ? [{ id: pedido.transportadoraId }] : [])] },

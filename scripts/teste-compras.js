@@ -499,7 +499,7 @@ try {
     lidoEntrada = await banco.lerPedido(comEntrada.pedidoId);
     conferir("entrada muda depois de enviado; falta pagar nao fica negativo", [lidoEntrada.entrada, lidoEntrada.totais.faltaPagar], [100, 0]);
 
-    // Forma e parcelas tambem mudam ate o pedido fechar (pedido do dono em 10/11/2026: o pedido saiu do rascunho sem a
+    // Forma e parcelas tambem mudam depois de enviado (pedido do dono em 10/11/2026: o pedido saiu do rascunho sem a
     // forma marcada e o pagamento so se definiu depois do envio). Frete e desconto continuam so do rascunho.
     await banco.salvarPedido(comEntrada.pedidoId, { formaPagamento: "BOLETO", parcelas: "3" });
     lidoEntrada = await banco.lerPedido(comEntrada.pedidoId);
@@ -510,7 +510,9 @@ try {
     await banco.salvarPedido(comEntrada.pedidoId, { frete: "99", desconto: "10%" });
     lidoEntrada = await banco.lerPedido(comEntrada.pedidoId);
     conferir("frete e desconto continuam so do rascunho", [lidoEntrada.frete, lidoEntrada.descontoValor, lidoEntrada.formaPagamento], [0, 0, "PIX"]);
-    conferir("finalizado nao muda a forma", (await banco.salvarPedido(criado.pedidoId, { formaPagamento: "CARTAO" })).ok, false);
+    // No finalizado so o pagamento muda (Contas a pagar, 25/12/2026: o PC-0026 foi finalizado sem a forma).
+    conferir("finalizado muda a forma", [(await banco.salvarPedido(criado.pedidoId, { formaPagamento: "CARTAO" })).ok, (await banco.lerPedido(criado.pedidoId)).formaPagamento], [true, "CARTAO"]);
+    conferir("finalizado: a forma com outro campo junto recusa", (await banco.salvarPedido(criado.pedidoId, { formaPagamento: "PIX", rastreio: "X" })).ok, false);
 
     // Excluir (pedido do dono em 26/10/2026): so rascunho e cancelado; enviado pede cancelar antes.
     conferir("excluir pedido enviado recusa", (await banco.excluirPedido(comEntrada.pedidoId)).ok, false);
