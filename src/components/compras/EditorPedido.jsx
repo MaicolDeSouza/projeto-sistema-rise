@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCheck, FileDown, Loader2, MoreVertical, RotateCcw, Send, Ship, Undo2 } from "lucide-react";
+import { ArrowLeft, Check, CheckCheck, FileDown, Loader2, MoreVertical, RotateCcw, Send, Ship, Undo2 } from "lucide-react";
 
 import { adicionarItemAcao, desfazerCasamentoAliExpressAcao, mudarStatusAcao, reabrirPedidoAcao, salvarPedidoAcao } from "@/app/compras/acoes";
 import { iniciarEstudoDoPedidoAcao } from "@/app/compras/importacao/acoes";
@@ -18,7 +18,8 @@ import ComprovantesDePagamento from "./ComprovantesDePagamento";
 import NotasFiscais from "./NotasFiscais";
 import RastreioDaJT from "./RastreioDaJT";
 import { BlocoFrete, BlocoObservacoes, BlocoPagamento, BlocoProposta, BlocoTotais } from "./BlocosDoPedido";
-import { entradaDoFormulario, formularioDoPedido, totaisDoFormulario } from "./formato";
+import { comLinhas, entradaDoFormulario, formularioDoPedido, pagamentoDoFormulario, porQueNaoSalva, previaDoPagamento, totaisDoFormulario } from "./formato";
+import ParcelasDoPedido from "./ParcelasDoPedido";
 import Pergunta from "./Pergunta";
 import SeloDoStatus from "./SeloDoStatus";
 import TrilhaDoStatus from "./TrilhaDoStatus";
@@ -47,6 +48,9 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   const [erroGeral, setErroGeral] = useState(null);
   const [buscando, setBuscando] = useState(false);
   const [pergunta, setPergunta] = useState(null);
+  // Para onde ir depois do "Sair sem salvar": o link da conta clicado, ou a lista (nulo).
+  const [destino, setDestino] = useState(null);
+  const [pagamentoSalvo, setPagamentoSalvo] = useState(false);
   const [menu, setMenu] = useState(false);
   const [iniciandoEstudo, setIniciandoEstudo] = useState(false);
   const [ocupado, iniciar] = useTransition();
@@ -57,6 +61,17 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   const aCaminho = ["ENVIADO", "PARCIAL"].includes(pedido.status) && !fechado;
   const alterado = useMemo(() => JSON.stringify(formulario) !== JSON.stringify(base), [formulario, base]);
   const totais = useMemo(() => totaisDoFormulario(formulario), [formulario]);
+  const cancelado = pedido.status === "CANCELADO";
+  // O pagamento do pedido a fornecedor muda ate no finalizado, com o Salvar do proprio bloco; o da compra de site, nao.
+  const doFornecedor = !formulario.doSite;
+  const soPagamento = pedido.status === "FINALIZADO" && podeEditar && doFornecedor;
+  const editarPagamento = !fechado || soPagamento;
+  // Sem ver o custo o total aqui e zero: a conta seria falsa, e quem diz se fecha e o servidor.
+  const previa = useMemo(() => (veCusto && doFornecedor ? previaDoPagamento(formulario, pedido.enviadoEm) : null), [formulario, veCusto, doFornecedor, pedido.enviadoEm]);
+  const motivoDoSalvar = veCusto && editarPagamento ? porQueNaoSalva(formulario, base, { rascunho }) : null;
+  // O envio confere sempre, mesmo a diferenca que o rascunho deixou gravar.
+  const motivoDoEnvio = rascunho ? (motivoDoSalvar ?? (previa ? previa.erro : pedido.erroDasParcelas) ?? null) : null;
+  const porQueNaoMudaParcela = editarPagamento && !veCusto ? "Só quem vê o preço de compra muda as parcelas" : null;
 
   // Fechar a aba com alteracao nao salva: o navegador pergunta.
   useEffect(() => {
@@ -73,7 +88,16 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
     setFormulario(formularioNovo);
   }
 
-  const mudar = (campo, valor) => setFormulario((antes) => ({ ...antes, [campo]: valor }));
+  const mudar = (campo, valor) => {
+    setPagamentoSalvo(false);
+    setFormulario((antes) => ({ ...antes, [campo]: valor }));
+  };
+  const mudarParcelas = (linhas) => {
+    setPagamentoSalvo(false);
+    setFormulario((antes) => comLinhas(antes, linhas));
+    // O erro do servidor e pela posicao da linha: com uma a mais ou a menos ele marcaria a linha errada.
+    setErros((antes) => Object.fromEntries(Object.entries(antes).filter(([campo]) => !campo.startsWith("parcelasDoPagamento"))));
+  };
   const mudarItem = (indice, campo, valor) =>
     setFormulario((antes) => ({ ...antes, itens: antes.itens.map((item, posicao) => (posicao === indice ? { ...item, [campo]: valor } : item)) }));
   const removerItem = (indice) => setFormulario((antes) => ({ ...antes, itens: antes.itens.filter((_, posicao) => posicao !== indice) }));
@@ -95,8 +119,9 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
 
   /** Grava; devolve o pedido salvo ou null (com os erros na tela). */
   async function salvar() {
-    setErroGeral(null);
-    const resposta = await salvarPedidoAcao(pedido.id, entradaDoFormulario(formulario));
+    setErroGeral(motivoDoSalvar);
+    if (motivoDoSalvar) return null;
+    const resposta = await salvarPedidoAcao(pedido.id, soPagamento ? pagamentoDoFormulario(formulario) : entradaDoFormulario(formulario));
     if (!resposta?.ok) {
       setErros(resposta?.erros ?? {});
       setErroGeral(resposta?.erros ? "Confira os campos marcados em vermelho." : resposta?.erro ?? "Não foi possível salvar.");
@@ -146,6 +171,10 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   // "Reabrir pedido" (pedido do dono em 02/12/2026): o Finalizado volta a Entrega parcial (com estoque lancado) ou a Enviado.
   const reabrir = () =>
     iniciar(async () => {
+      if (alterado && !(await salvar())) {
+        setPergunta(null);
+        return;
+      }
       const resposta = await reabrirPedidoAcao(pedido.id);
       setPergunta(null);
       if (!resposta?.ok) {
@@ -177,7 +206,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
 
   const perguntas = {
     sair: (
-      <Pergunta titulo="Sair sem salvar?" confirmar="Sair sem salvar" recuar="Continuar editando" destrutiva aoRecuar={() => setPergunta(null)} aoConfirmar={() => irParaALista()}>
+      <Pergunta titulo="Sair sem salvar?" confirmar="Sair sem salvar" recuar="Continuar editando" destrutiva aoRecuar={() => setPergunta(null)} aoConfirmar={() => (destino ? router.push(destino) : irParaALista())}>
         As alterações deste pedido ainda não foram salvas e serão perdidas.
       </Pergunta>
     ),
@@ -210,7 +239,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
       </Pergunta>
     ),
     reabrir: (
-      <Pergunta titulo={`Reabrir ${pedido.codigo}?`} confirmar="Reabrir pedido" ocupado={ocupado} aoRecuar={() => setPergunta(null)} aoConfirmar={reabrir}>
+      <Pergunta titulo={`Reabrir ${pedido.codigo}?`} confirmar={alterado ? "Salvar e reabrir" : "Reabrir pedido"} ocupado={ocupado} aoRecuar={() => setPergunta(null)} aoConfirmar={reabrir}>
         {pedido.itens.some((item) => (Number(item.quantidadeLancada) || 0) > 0)
           ? "O pedido volta a Entrega parcial. Depois use Desfazer na coluna Chegada para tirar do estoque o que foi lançado por engano."
           : "O pedido volta a Enviado e os itens voltam a contar como estoque a caminho."}
@@ -227,7 +256,20 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   // "Voltar para rascunho" (pedido do dono em 11/11/2026): enviado, sem estoque lancado e fora do AliExpress; o servidor confere igual.
   const lancou = pedido.itens.some((item) => (Number(item.quantidadeLancada) || 0) > 0);
   const podeVoltarARascunho = !fechado && pedido.status === "ENVIADO" && !pedido.aliexpress;
-  const voltarALista = () => (alterado ? setPergunta("sair") : irParaALista());
+  const perguntarSaida = (para) => {
+    setDestino(para);
+    setPergunta("sair");
+  };
+  const voltarALista = () => (alterado ? perguntarSaida(null) : irParaALista());
+  const abrirConta = (evento, href) => {
+    if (!alterado) return;
+    evento.preventDefault();
+    perguntarSaida(href);
+  };
+  const salvarOPagamento = () =>
+    iniciar(async () => {
+      if (await salvar()) setPagamentoSalvo(true);
+    });
   // O Salvar volta a lista de pedidos (pedido do dono em 08/11/2026: "ao clicar em salvar deve voltar a tela principal");
   // com erro, fica na tela com os campos marcados.
   const salvarAqui = () =>
@@ -240,8 +282,8 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
     <button
       type="button"
       onClick={() => setPergunta("enviar")}
-      disabled={ocupado || formulario.itens.length === 0}
-      title={formulario.itens.length === 0 ? "Pedido sem itens" : undefined}
+      disabled={ocupado || formulario.itens.length === 0 || Boolean(motivoDoEnvio)}
+      title={formulario.itens.length === 0 ? "Pedido sem itens" : (motivoDoEnvio ?? undefined)}
       className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-md border border-acento px-3.5 py-1.5 text-sm font-semibold text-acento transition-[background-color,transform] duration-150 hover:bg-acento/5 active:scale-[0.97] disabled:opacity-50"
     >
       <Send size={15} /> Marcar como enviado
@@ -305,7 +347,8 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
             <button
               type="button"
               onClick={salvarAqui}
-              disabled={ocupado}
+              disabled={ocupado || Boolean(motivoDoSalvar)}
+              title={motivoDoSalvar ?? undefined}
               className="inline-flex items-center gap-1.5 rounded bg-acento px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
             >
               {ocupado && <Loader2 size={14} className="animate-spin" />}
@@ -372,7 +415,11 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
             )}
           </div>
           )}
-          {alterado && <span className="text-sm font-medium text-amber-700">Alterações não salvas</span>}
+          {motivoDoSalvar ? (
+            <span className="min-w-0 flex-1 basis-48 text-sm font-medium leading-tight text-pretty text-rose-600">{motivoDoSalvar}</span>
+          ) : (
+            alterado && <span className="text-sm font-medium text-amber-700">Alterações não salvas</span>
+          )}
           {acaoDaSituacao && <div className="ml-auto">{acaoDaSituacao}</div>}
       </div>
 
@@ -412,9 +459,55 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
 
         {veCusto && <BlocoTotais formulario={formulario} totais={totais} editar={rascunho} erros={erros} aoMudar={mudar} />}
 
-        <div className="grid gap-6 lg:grid-cols-2">
-          {/* O pagamento inteiro (forma, parcelas e entrada) muda ate o pedido fechar: costuma se definir depois do envio. */}
-          <BlocoPagamento formulario={formulario} editar={!fechado} erros={erros} aoMudar={mudar} totais={veCusto ? totais : null} editarEntrada={!fechado}>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          {/* O pagamento inteiro (forma, parcelas e entrada) costuma se definir depois do envio. */}
+          <BlocoPagamento
+            formulario={formulario}
+            editar={editarPagamento}
+            erros={erros}
+            aoMudar={mudar}
+            totais={veCusto ? totais : null}
+            editarEntrada={editarPagamento}
+            // Sem as linhas, que nao saem daqui para esta pessoa, o servidor entenderia o Pix como "a vista" e as apagaria.
+            porQueNaoPix={porQueNaoMudaParcela && formulario.parcelasDoPagamento.length > 0 ? porQueNaoMudaParcela : null}
+            tabelaDeParcelas={
+              doFornecedor && (
+                <ParcelasDoPedido
+                  linhas={formulario.parcelasDoPagamento}
+                  gravadas={base.parcelasDoPagamento.length}
+                  previa={cancelado && !previa?.ok ? null : previa}
+                  totalDasParcelas={totais.faltaPagar}
+                  erroGravado={pedido.erroDasParcelas}
+                  enviadoEm={pedido.enviadoEm}
+                  contas={pedido.contas}
+                  editar={editarPagamento}
+                  porQueNaoMuda={porQueNaoMudaParcela}
+                  erros={erros}
+                  aoMudar={mudarParcelas}
+                  aoAbrirConta={abrirConta}
+                />
+              )
+            }
+          >
+            {soPagamento && (
+              <div className="mt-2 flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={salvarOPagamento}
+                  disabled={ocupado || !alterado || Boolean(motivoDoSalvar)}
+                  title={motivoDoSalvar ?? (alterado ? undefined : "Nada mudou no pagamento")}
+                  className="inline-flex items-center gap-1.5 rounded bg-acento px-4 py-2 text-sm font-medium text-white transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {ocupado && <Loader2 size={14} className="animate-spin" />}
+                  Salvar pagamento
+                </button>
+                {pagamentoSalvo && !alterado && (
+                  <span role="status" className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700">
+                    <Check size={15} /> Pagamento salvo
+                  </span>
+                )}
+              </div>
+            )}
             <ComprovantesDePagamento pedidoId={pedido.id} inicial={pedido.comprovantes ?? []} podeEditar={podeEditar} />
           </BlocoPagamento>
           {/* Nota fiscal num bloco proprio ao lado de Pagamento (11/11/2026, Opcao 1 do dono). */}

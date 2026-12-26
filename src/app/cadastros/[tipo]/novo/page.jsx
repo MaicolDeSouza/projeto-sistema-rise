@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { prisma } from "@/lib/db";
+import { listarCategorias } from "@/lib/financeiro/pagar/banco";
 import { recursoDaSecao } from "@/lib/secoesDeCadastros";
 import { PARCEIROS } from "@/lib/cadastros";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
@@ -25,6 +26,7 @@ export default async function NovoCadastroPage({ params }) {
   if (tipo === "clientes" && !pode("dado.pessoalDoCliente", "editar")) notFound();
 
   let fontes = [];
+  let categorias = [];
   let transportadoras = [];
   let condicoes = [];
   let erro = null;
@@ -43,6 +45,7 @@ export default async function NovoCadastroPage({ params }) {
         orderBy: { nome: "asc" },
         select: { id: true, nome: true, dominio: true },
       });
+      if (tipo === "fornecedores") categorias = await listarCategorias({ soAtivas: true });
     }
   } catch (excecao) {
     erro = excecao;
@@ -78,7 +81,7 @@ export default async function NovoCadastroPage({ params }) {
       ) : tipo === "transportadoras" ? (
         <FormularioTransportadora transportadora={null} usos={0} />
       ) : (
-        <FormularioParceiro slug={tipo} parceiro={null} fontes={fontes} usos={0} />
+        <FormularioParceiro slug={tipo} parceiro={null} fontes={fontes} categorias={categorias} usos={0} />
       )}
     </>
   );

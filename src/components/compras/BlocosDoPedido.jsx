@@ -85,14 +85,16 @@ const FORMAS = [
 ];
 
 /** Opcoes lado a lado com radio de verdade escondido (padrao `EscolhaDoTipo`): o teclado continua funcionando. */
-function Opcoes({ nome, opcoes, valor, disabled, aoMudar }) {
+function Opcoes({ nome, opcoes, valor, disabled: todas, aoMudar }) {
   return (
     <div className="inline-flex rounded-md border border-borda p-0.5" role="radiogroup">
       {opcoes.map((opcao) => {
         const marcada = valor === opcao.id;
+        const disabled = todas || Boolean(opcao.porQueNao);
         return (
           <label
             key={opcao.id}
+            title={opcao.porQueNao ?? undefined}
             className={`cursor-pointer whitespace-nowrap rounded px-3 py-1.5 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acento/40 ${
               marcada ? "bg-acento text-white" : "text-suave hover:text-texto"
             } ${disabled ? "cursor-not-allowed opacity-60" : ""}`}
@@ -106,21 +108,34 @@ function Opcoes({ nome, opcoes, valor, disabled, aoMudar }) {
   );
 }
 
-export function BlocoPagamento({ formulario, editar, erros, aoMudar, totais = null, editarEntrada = false, children = null }) {
+/**
+ * `tabelaDeParcelas`: o pedido a fornecedor diz as parcelas uma a uma, e a quantidade so as segue. A compra de site nao
+ * tem a tabela e continua com a quantidade digitada. `porQueNaoPix` trava so o Pix.
+ */
+export function BlocoPagamento({ formulario, editar, erros, aoMudar, totais = null, editarEntrada = false, tabelaDeParcelas = null, porQueNaoPix = null, children = null }) {
   const pix = formulario.formaPagamento === "PIX";
+  const formas = porQueNaoPix && !pix ? FORMAS.map((forma) => (forma.id === "PIX" ? { ...forma, porQueNao: porQueNaoPix } : forma)) : FORMAS;
+  const semLinhas = !formulario.parcelasDoPagamento?.length;
   return (
-    <SecaoDoAnuncio titulo="Pagamento" ajuda="Entrada: o valor que já foi pago ao fazer o pedido. Forma, parcelas e entrada podem ser lançadas depois de enviado, até o pedido ser finalizado.">
+    <SecaoDoAnuncio
+      titulo="Pagamento"
+      ajuda={
+        tabelaDeParcelas
+          ? "Entrada: o valor que já foi pago ao fazer o pedido. O pagamento pode mudar mesmo depois de finalizado, e as contas a pagar acompanham."
+          : "Entrada: o valor que já foi pago ao fazer o pedido. Forma, parcelas e entrada podem ser lançadas depois de enviado, até o pedido ser finalizado."
+      }
+    >
       <div className="flex flex-wrap items-start gap-4">
         <div>
           <span className="mb-1 block text-xs font-medium text-suave">Forma</span>
-          <Opcoes nome="formaPagamento" opcoes={FORMAS} valor={formulario.formaPagamento} disabled={!editar} aoMudar={(valor) => aoMudar("formaPagamento", valor)} />
+          <Opcoes nome="formaPagamento" opcoes={formas} valor={formulario.formaPagamento} disabled={!editar} aoMudar={(valor) => aoMudar("formaPagamento", valor)} />
         </div>
         <Campo rotulo="Parcelas" erro={erros?.parcelas} className="w-24">
           <input
             inputMode="numeric"
-            value={pix ? "1" : formulario.parcelas}
-            disabled={!editar || pix}
-            title={pix ? "Pix é à vista" : undefined}
+            value={pix && semLinhas ? "1" : formulario.parcelas}
+            disabled={!editar || pix || Boolean(tabelaDeParcelas)}
+            title={tabelaDeParcelas ? "Segue a tabela de parcelas" : pix ? "Pix é à vista" : undefined}
             aria-invalid={Boolean(erros?.parcelas)}
             onChange={(evento) => aoMudar("parcelas", soDigitos(evento.target.value, 2))}
             className={`${entrada} text-right`}
@@ -145,6 +160,7 @@ export function BlocoPagamento({ formulario, editar, erros, aoMudar, totais = nu
           </Campo>
         )}
       </div>
+      {tabelaDeParcelas}
       {/* Os comprovantes de pagamento (09/11/2026), que valem em qualquer situacao do pedido. */}
       {children}
     </SecaoDoAnuncio>
