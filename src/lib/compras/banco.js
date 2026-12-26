@@ -38,7 +38,8 @@ import { nomeDoCanal } from "@/lib/compras/aliexpress/casamento";
 import { rastreioParaTela } from "@/lib/compras/rastreioJT/banco";
 import { alertaDoRastreio, codigoDaJT, faseDoRastreio } from "@/lib/compras/rastreioJT/regras";
 import { colunaDate } from "@/lib/financeiro/banco";
-import { erroDasParcelasDoPedido, linhasPelosPrazos, sincronizarContasDoPedidoDeCompra } from "@/lib/financeiro/pagar/doPedidoDeCompra";
+import { sincronizarContasDoPedidoDeCompra } from "@/lib/financeiro/pagar/doPedidoDeCompra";
+import { erroDasParcelasDoPedido, linhasPelosPrazos } from "@/lib/financeiro/pagar/parcelasDoPedido";
 import { diaDe } from "@/lib/financeiro/regras";
 
 /**

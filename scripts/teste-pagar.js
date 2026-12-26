@@ -225,7 +225,7 @@ try {
   // -------------------------------------------------------------------------
   {
     const { parcelasDoPedido, linhasPelosPrazos, contasEsperadasDoPedidoDeCompra } = await import(
-      "../src/lib/financeiro/pagar/doPedidoDeCompra.js"
+      "../src/lib/financeiro/pagar/parcelasDoPedido.js"
     );
     const { Prisma } = await import("../src/generated/prisma/client.ts");
     const dia = (texto) => new Date(`${texto}T00:00:00Z`);
