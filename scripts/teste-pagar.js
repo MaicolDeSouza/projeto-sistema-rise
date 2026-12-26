@@ -80,6 +80,7 @@ try {
       ["pedirDevolucao", "parcelaSobrou", "pedidoMudou"].map((tipo) => faltaAPagar(conta({ valorPago: 40, aviso: { tipo } }))),
       [0, 0, 60],
     );
+    conferir("conta cancelada nao mostra falta", [faltaAPagar(conta({ status: "CANCELADA" })), faltaAPagar(conta({ status: "CANCELADA", valorPago: 40 }))], [0, 0]);
     conferir(
       "status pelo pago",
       [0, 40, 100].map((valorPago) => statusPeloPago({ valor: 100, valorPago, status: "ABERTA" })),
@@ -138,6 +139,11 @@ try {
       "juros e desconto negativos",
       [pagar({ juros: -1 }), pagar({ desconto: -0.01 })],
       ["Juros e desconto não podem ser negativos.", "Juros e desconto não podem ser negativos."],
+    );
+    conferir(
+      "juros alto demais para a coluna",
+      [pagar({ juros: 9_999_999.99 }), pagar({ juros: 10_000_000 }), pagar({ juros: 1e12 }), pagar({ juros: Infinity })],
+      [null, "O valor de juros é alto demais.", "O valor de juros é alto demais.", "O valor de juros é alto demais."],
     );
     conferir(
       "conta com Decimal do Prisma",

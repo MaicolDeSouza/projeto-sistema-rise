@@ -17,7 +17,9 @@ const AVISOS_QUE_ENCERRAM = new Set(["pedirDevolucao", "parcelaSobrou"]);
 
 export const contaEncerrada = (conta) => AVISOS_QUE_ENCERRAM.has(conta.aviso?.tipo);
 
-const faltaEmCentavos = (conta) => (contaEncerrada(conta) ? 0 : Math.max(0, centavos(conta.valor) - centavos(conta.valorPago)));
+// A cancelada tambem nao deve nada, como no receber.
+const faltaEmCentavos = (conta) =>
+  conta.status === "CANCELADA" || contaEncerrada(conta) ? 0 : Math.max(0, centavos(conta.valor) - centavos(conta.valorPago));
 
 export const faltaAPagar = (conta) => faltaEmCentavos(conta) / 100;
 
@@ -77,6 +79,8 @@ export function validarPagamento({ valor, juros = 0, desconto = 0, data }, conta
   // Negado de `>=` para o texto que nao vira numero ser recusado junto.
   if (!(centavos(juros) >= 0 && centavos(desconto) >= 0)) return recusa("Juros e desconto não podem ser negativos.");
   if (pedido > faltaEmCentavos(conta)) return recusa(`O valor passa do que falta (${emDinheiro(faltaAPagar(conta))}).`);
+  // Juros nao tem a falta como teto: sem limite, o total que sai do banco estouraria a coluna.
+  if (centavos(juros) > 0 && erroDoValor(juros)) return recusa("O valor de juros é alto demais.");
   if (centavos(desconto) > pedido) return recusa("O desconto não pode passar do valor.");
   const dia = diaDe(data);
   if (!dia) return recusa("Informe a data do pagamento.");
