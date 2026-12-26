@@ -4,11 +4,17 @@
  */
 
 const DIA_MS = 24 * 60 * 60 * 1000;
+/** Os pacotes de uma compra so nascem juntos: na compra medida em 26/12/2026, os 7 em 2 segundos. */
+const JANELA_DA_MESMA_COMPRA_MS = 60 * 1000;
 const centavos = (valor) => Math.round((Number(valor) || 0) * 100);
 
 /**
  * As compras agrupadas pelo pacote do ML: o carrinho com varios itens do mesmo vendedor vira varias compras com o mesmo
  * `pack_id` e um envio so, e no Rise e UM pedido (uma caixa chega). Sem pack, a compra sozinha. Mais nova primeiro.
+ *
+ * E a compra que o ML DIVIDE em varios pacotes (medido em 26/12/2026: 25 pecas do mesmo anuncio viraram 7 packs, cada um
+ * com o seu pagamento e envio) tambem e um grupo so. O numero da compra do site nao vem na API, entao o que liga os
+ * pacotes e o mesmo vendedor na mesma hora. `chave` = o menor pack; `chaves` = todos; `pacotes` = os grupos de antes.
  */
 export function agruparPorPacote(compras) {
   const grupos = new Map();
@@ -18,7 +24,35 @@ export function agruparPorPacote(compras) {
     if (!grupos.has(chave)) grupos.set(chave, { chave, compras: [] });
     grupos.get(chave).compras.push(compra);
   }
-  return [...grupos.values()].sort((a, b) => dataDoGrupo(b) - dataDoGrupo(a));
+  return juntarDivididas([...grupos.values()]).sort((a, b) => dataDoGrupo(b) - dataDoGrupo(a));
+}
+
+function juntarDivididas(grupos) {
+  const juntos = [];
+  for (const grupo of [...grupos].sort((a, b) => dataDoGrupo(a) - dataDoGrupo(b))) {
+    const vendedor = grupo.compras[0]?.seller?.id ?? null;
+    // So o que veio em pack: a compra dividida sempre traz um, e a avulsa e uma compra por si.
+    const dividida = vendedor !== null && dataDoGrupo(grupo) > 0 && grupo.compras.every((compra) => compra.pack_id);
+    const par = dividida ? juntos.find((outro) => outro.vendedor === vendedor && dataDoGrupo(grupo) - outro.inicio <= JANELA_DA_MESMA_COMPRA_MS) : null;
+    if (par) par.pacotes.push(grupo);
+    else juntos.push({ vendedor: dividida ? vendedor : null, inicio: dataDoGrupo(grupo), pacotes: [grupo] });
+  }
+  return juntos.map(({ pacotes }) => {
+    const chaves = pacotes.map((pacote) => pacote.chave).sort((a, b) => Number(a) - Number(b));
+    return { chave: chaves[0], chaves, compras: pacotes.flatMap((pacote) => pacote.compras), pacotes };
+  });
+}
+
+/** Os envios do grupo, sem repetir: `[{ id, compras: [ids] }]`. A compra cancelada nao tem o que chegar. */
+export function enviosDoGrupo(grupo) {
+  const vivas = grupo.compras.filter((compra) => !CANCELADA.has(String(compra?.status ?? "")));
+  const porEnvio = new Map();
+  for (const compra of vivas.length ? vivas : grupo.compras) {
+    const id = compra?.shipping?.id;
+    if (!id) continue;
+    porEnvio.set(id, [...(porEnvio.get(id) ?? []), String(compra.id)]);
+  }
+  return [...porEnvio].map(([id, compras]) => ({ id, compras }));
 }
 
 function dataDoGrupo(grupo) {
@@ -92,10 +126,15 @@ export function linhasDoGrupo(grupo) {
   return linhas;
 }
 
-/** Vendedor, data da compra e a data da entrega (do envio). */
+/**
+ * Vendedor, data da compra e a data da entrega. `envio` e um envio ou a lista dos do grupo: com varios, entregue so quando
+ * TODOS chegaram (o que nao deu para ler vem null e conta como nao entregue), na data do ultimo.
+ */
 export function entradaDaCompra(grupo, envio) {
+  const envios = [envio].flat();
   const primeira = [...grupo.compras].sort((a, b) => new Date(a.date_created) - new Date(b.date_created))[0];
-  const entregue = envio?.status === "delivered" ? (envio?.status_history?.date_delivered ?? envio?.last_updated ?? null) : null;
+  const datas = envios.map((um) => (um?.status === "delivered" ? new Date(um.status_history?.date_delivered ?? um.last_updated ?? NaN).getTime() : NaN));
+  const entregue = datas.length && datas.every(Number.isFinite) ? Math.max(...datas) : null;
   return {
     vendedor: primeira?.seller?.nickname ?? null,
     vendedorId: primeira?.seller?.id === undefined || primeira?.seller?.id === null ? null : String(primeira.seller.id),
@@ -113,7 +152,9 @@ export function grupoNasceu(grupo, envio, agora = new Date()) {
   const situacao = situacaoDoGrupo(grupo);
   if (situacao.cancelado) return false;
   if (agora.getTime() - dataDoGrupo(grupo) <= 30 * DIA_MS) return true;
-  return !situacao.aguardandoPagamento && !["delivered", "cancelled", "not_delivered"].includes(String(envio?.status ?? ""));
+  const envios = [envio].flat();
+  const parou = (um) => ["delivered", "cancelled", "not_delivered"].includes(String(um?.status ?? ""));
+  return !situacao.aguardandoPagamento && !(envios.length && envios.every(parou));
 }
 
 const TEXTO_DO_STATUS = {

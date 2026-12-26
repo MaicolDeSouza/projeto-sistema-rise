@@ -6988,6 +6988,17 @@ Livre", depois "encontrar pelo rastreio" e "upload da nota fiscal". Spec `docs/s
   fora poderia rodar script). Sem `dado.custo`, o valor da nota não chega à tela. **A API do ML não entrega a nota da compra**
   (medido em 3 compras: `/packs/{pack}/fiscal_documents` 404, `/users/{id}/invoices/orders/{id}` "Invoice not found"): a do ML
   entra por upload. Ideia não pedida: baixar da SEFAZ (Distribuição DF-e com o A1) toda nota contra o CNPJ.
+- **Compra que o ML divide em vários pacotes = UM pedido (26/12/2026, pedido do dono, SEM deploy, sem migration):** 25 geradores do
+  mesmo anúncio (compra 2000016726424697) vieram em 7 `pack_id`, cada um com pagamento e envio próprios, e viraram PC-0075 a
+  PC-0081. O número da compra do site **não vem na API** (`/packs/<ele>` dá 404 e o pack do vendedor, 403), então
+  `agruparPorPacote` junta os packs do **mesmo vendedor criados em até 60 s** (medido: 7 em 2 s; compra sem pack não junta).
+  O pedido tem um pacote por envio, só conta como entregue quando **todos** chegaram (data do último) e soma as linhas do mesmo
+  produto num item. Na tela, as linhas iguais aparecem uma vez; Casar, fator e Trocar produto valem para todas (`linhasIrmas`,
+  só no ML). **Os já gravados separados se juntam sozinhos na próxima leitura** (`comoJuntar`/`juntarPedidos`): fica o que o dono já
+  mexeu ou o de menor número, os outros são apagados; com algum fechado ou dois já mexidos (item, nota, comprovante, conta,
+  Virtual, anotação), nada é juntado. Rastreio que o ML troca no caminho renomeia o pacote em vez de criar outro.
+  **Limites:** duas compras do mesmo vendedor em menos de 1 minuto viram um pedido; pacote cancelado sozinho continua na
+  lista de itens.
 - **Não visto ainda:** a 1ª leitura real na VPS e os substatus do envio além de `delivered` e `pending/waiting_for_payment`.
 
 ## Rastreio da J&T nos pedidos de compra (23/11/2026, NO AR em 23.11.2026.145)

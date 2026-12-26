@@ -582,7 +582,7 @@ function motivosDoPedido(pedido, itens) {
     canceladoNoAliExpressEm: ali?.canceladoNoAliExpressEm ?? null,
     faltaLancar: falta,
     estoqueLancado: itens.some((item) => item.quantidadeLancada > 0),
-    linhasPendentes: ali ? ali.linhas.filter((linha) => !linha.itemId).length : 0,
+    linhasPendentes: ali ? pendentesPorAnuncio(ali.linhas, pedido.origem).length : 0,
     ultimosEventos: (ali?.pacotes ?? []).map((pacote) => ({ codigo: pacote.ultimoCodigo, descricao: pacote.ultimoEvento, em: pacote.ultimoEventoEm })),
     statusNoAliExpress: ali?.statusTexto ?? null,
     rastreioLidoEm: ali?.rastreioLidoEm ?? null,
@@ -624,6 +624,17 @@ function linksDoCanal(ali, origem) {
   return { linkDoPedido: compras, linkDoRastreio: correios ? `https://rastreamento.correios.com.br/app/index.php?objeto=${correios}` : compras };
 }
 
+/**
+ * O que junta linhas na tela: no ML, o mesmo anuncio e a mesma opcao (a compra dividida em pacotes traz uma linha por
+ * pacote, 26/12/2026); no AliExpress cada linha e uma.
+ */
+const anuncioDaLinha = (origem) => (linha) => (origem === "MERCADO_LIVRE" ? `${linha.productId}|${linha.skuId ?? ""}` : linha.id);
+
+/** As linhas sem produto, uma por anuncio e opcao (casar uma casa as iguais), com a quantidade somada. */
+function pendentesPorAnuncio(linhas, origem) {
+  return Object.values(Object.groupBy(linhas.filter((linha) => !linha.itemId), anuncioDaLinha(origem)));
+}
+
 /** O que a tela mostra do AliExpress (e da compra do ML): cabecalho, linhas sem produto, opcao e rastreio por item, Virtual pendente. */
 function blocoDoAliExpress(ali, origem = "ALIEXPRESS") {
   if (!ali) return null;
@@ -655,29 +666,32 @@ function blocoDoAliExpress(ali, origem = "ALIEXPRESS") {
     canceladoNoAliExpressEm: ali.canceladoNoAliExpressEm,
     canal: nomeDoCanal(origem),
     ...linksDoCanal(ali, origem),
-    linhasPendentes: ali.linhas
-      .filter((linha) => !linha.itemId)
-      .map((linha) => ({
+    linhasPendentes: pendentesPorAnuncio(ali.linhas, origem).map((iguais) => {
+      const [linha] = iguais;
+      const comprada = iguais.reduce((soma, uma) => soma + uma.quantidadeComprada, 0);
+      const pago = iguais.reduce((soma, uma) => soma + uma.quantidadeComprada * Number(uma.precoComprado), 0);
+      return {
         id: linha.id,
         titulo: linha.titulo,
         opcao: linha.opcao,
         urlDaFoto: linha.urlDaFoto,
         urlDoItem: linha.urlDoItem,
-        quantidadeComprada: linha.quantidadeComprada,
-        precoComprado: numero(linha.precoComprado),
+        quantidadeComprada: comprada,
+        precoComprado: iguais.length > 1 && comprada ? Math.round((pago / comprada) * 10000) / 10000 : numero(linha.precoComprado),
         productId: linha.productId,
         skuId: linha.skuId,
-      })),
+      };
+    }),
     linhaPorItem: Object.fromEntries(ali.linhas.filter((linha) => linha.itemId).map((linha) => [linha.itemId, linha.id])),
-    // Fator editavel na tela (pedido do dono em 29/10/2026): so no item que veio de UMA linha (duas opcoes que viraram o
+    // Fator editavel na tela (pedido do dono em 29/10/2026): so no item que veio de UM anuncio e opcao (duas opcoes que viraram o
     // mesmo produto teriam dois fatores; essas trocam pelo "Trocar produto").
     fatorPorItem: Object.fromEntries(
       Object.entries(Object.groupBy(ali.linhas.filter((linha) => linha.itemId), (linha) => linha.itemId))
-        .filter(([, linhas]) => linhas.length === 1)
+        .filter(([, linhas]) => linhas.every((linha) => anuncioDaLinha(origem)(linha) === anuncioDaLinha(origem)(linhas[0]) && linha.fator === linhas[0].fator))
         .map(([itemId, [linha]]) => [itemId, { linhaId: linha.id, fator: linha.fator }]),
     ),
     // "Site do produto" no cartao Fornecedor: a pagina do anuncio de cada linha (pedido do dono em 29/10/2026).
-    produtosNoSite: ali.linhas.filter((linha) => linha.urlDoItem).map((linha) => ({ titulo: linha.titulo, opcao: linha.opcao, url: linha.urlDoItem })),
+    produtosNoSite: Object.values(Object.groupBy(ali.linhas.filter((linha) => linha.urlDoItem), anuncioDaLinha(origem))).map(([linha]) => ({ titulo: linha.titulo, opcao: linha.opcao, url: linha.urlDoItem })),
     opcaoPorItem,
     rastreioPorItem,
     // Os pacotes do pedido, para o bloco Frete (pedido do dono em 29/10/2026): transportadora, codigo, ultimo evento e
@@ -759,7 +773,7 @@ const ALIEXPRESS_DA_LISTA = {
     entregueEm: true,
     canceladoNoAliExpressEm: true,
     rastreioLidoEm: true,
-    linhas: { select: { itemId: true, pacoteId: true } },
+    linhas: { select: { id: true, itemId: true, pacoteId: true, productId: true, skuId: true } },
     pacotes: { select: { id: true, codigo: true, previsaoInicio: true, previsaoFim: true, ultimoEvento: true, ultimoCodigo: true, ultimoEventoEm: true } },
   },
 };

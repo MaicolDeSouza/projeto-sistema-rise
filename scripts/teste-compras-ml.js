@@ -109,6 +109,23 @@ const { lerXmlDaNfe, pareceXml } = await import("../src/lib/compras/notaFiscalXm
     compra({ id: 983, itens: [{ mlb: "MLB3", quantidade: 1, preco: 7 }], data: new Date(AGORA.getTime() - DIA) }),
   ]);
   conferir("carrinho do mesmo vendedor vira um grupo", grupos.map((g) => [g.chave, g.compras.length]), [["7001", 2], ["983", 1]]);
+  // 26/12/2026: uma compra que o ML dividiu em pacotes, cada um com o seu pack_id, pagamento e envio.
+  const seg = (n) => new Date(AGORA.getTime() + n * 1000);
+  const umDe = (id, pack, data, vendedor) => compra({ id, pack, data, ...(vendedor ? { vendedor } : {}), itens: [{ mlb: "MLB1", quantidade: 1, preco: 10 }] });
+  const forma = (lista) => ml.agruparPorPacote(lista).map((g) => [g.chave, g.chaves, g.compras.length]);
+  conferir("compra dividida em pacotes vira um grupo (chave = o menor pack)", forma([umDe(1, 7007, seg(2)), umDe(2, 7001, seg(1)), umDe(3, 7013, seg(0))]), [["7001", ["7001", "7007", "7013"], 3]]);
+  conferir("outro vendedor na mesma hora fica separado", forma([umDe(1, 7001, seg(1)), umDe(2, 7003, seg(0), { id: 9, nickname: "OUTRO" })]).length, 2);
+  conferir("mesmo vendedor minutos depois e outra compra", forma([umDe(1, 7001, seg(0)), umDe(2, 7003, seg(180))]).length, 2);
+  conferir("sem pack nao junta", forma([umDe(1, null, seg(0)), umDe(2, null, seg(1))]).length, 2);
+  conferir(
+    "entregue so quando todos os pacotes chegaram",
+    [
+      ml.entradaDaCompra({ compras: [umDe(1, 7001, seg(0))] }, [{ status: "delivered", status_history: { date_delivered: "2026-12-21T10:00:00.000Z" } }, { status: "shipped" }]).entregueEm,
+      ml.entradaDaCompra({ compras: [umDe(1, 7001, seg(0))] }, [{ status: "delivered", status_history: { date_delivered: "2026-12-21T10:00:00.000Z" } }, null]).entregueEm,
+      ml.entradaDaCompra({ compras: [umDe(1, 7001, seg(0))] }, [{ status: "delivered", status_history: { date_delivered: "2026-12-24T10:00:00.000Z" } }, { status: "delivered", status_history: { date_delivered: "2026-12-21T10:00:00.000Z" } }]).entregueEm?.toISOString(),
+    ],
+    [null, null, "2026-12-24T10:00:00.000Z"],
+  );
   conferir(
     "situacao do grupo",
     [
@@ -307,6 +324,63 @@ try {
   const cancelado = await prisma.pedidoAliExpress.findUnique({ where: { externoId: "98006" }, include: { pedido: true } });
   conferir("cancelada no ML sem nada lancado = Cancelado", [cancelado.pedido.status, Boolean(cancelado.canceladoNoAliExpressEm)], ["CANCELADO", true]);
   conferir("pedido importado nao se apaga", (await excluirPedido(cancelado.pedidoId)).ok, false);
+
+  console.log("\nCompra que o ML dividiu em varios pacotes (26/12/2026)");
+  const TRES_A = { id: 1104415464, nickname: "3A COMERCIO" };
+  const partes = [[98101, 98807, 3, 4501], [98102, 98801, 1, 4502], [98103, 98813, 4, 4503]];
+  const dividida = partes.map(([id, pack, quantidade, idDoEnvio], i) => compra({ id, pack, vendedor: TRES_A, data: new Date(AGORA.getTime() + i * 1000), itens: [{ mlb: "MLB9855555555", quantidade, preco: 112.9 }], envio: idDoEnvio }));
+  const doGrupo = () =>
+    prisma.pedidoAliExpress.findMany({ where: { externoId: { in: ["98801", "98807", "98813"] } }, orderBy: { pedido: { numero: "asc" } }, include: { pedido: { include: { itens: true } }, linhas: { include: { pacote: true }, orderBy: { externoLinhaId: "asc" } }, pacotes: { orderBy: { codigo: "asc" } } } });
+  // Como o Rise gravava: um pedido por pacote (lidos um de cada vez).
+  for (const [i, parte] of dividida.entries()) {
+    falso.estado.compras.set(parte.id, parte);
+    falso.estado.envios.set(partes[i][3], envio({ id: partes[i][3], status: "shipped", rastreio: `ZZPAC${i}`, previsao: "2099-01-01T00:00:00.000-03:00" }));
+  }
+  const separados = [];
+  for (const [i, parte] of dividida.entries()) {
+    const numero = ((await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } }))._max.numero ?? 0) + 1;
+    const pedido = await prisma.pedidoDeCompra.create({ data: { fornecedorId: fornecedor.id, numero, status: "ENVIADO", origem: "MERCADO_LIVRE", enviadoEm: AGORA } });
+    separados.push(pedido);
+    await prisma.pedidoAliExpress.create({
+      data: {
+        pedidoId: pedido.id, externoId: String(parte.pack_id), loja: "3A COMERCIO", statusTexto: "Pago", dataDoPedido: AGORA, totalInformado: parte.total_amount, moeda: "BRL", detalheLidoEm: AGORA,
+        linhas: { create: { externoLinhaId: `${parte.id}:MLB9855555555:`, productId: "MLB9855555555", titulo: "Gerador", quantidadeComprada: partes[i][2], precoComprado: 112.9 } },
+        pacotes: { create: { codigo: `ZZPAC${i}` } },
+      },
+    });
+  }
+  // Com nota anexada num deles, nada e juntado (nao se apaga o que o dono pos).
+  const notaDoTeste = await prisma.notaFiscalCompra.create({ data: { pedidoId: separados[1].id, arquivo: "zz", nomeOriginal: "zz.pdf" } });
+  const notaDoOutro = await prisma.notaFiscalCompra.create({ data: { pedidoId: separados[2].id, arquivo: "zz2", nomeOriginal: "zz2.pdf" } });
+  await lerComprasDoML({ ml: falso, cliente: bling, agora: AGORA });
+  conferir("dois pedidos ja mexidos: ficam separados", (await doGrupo()).map((p) => p.linhas.length), [1, 1, 1]);
+  await prisma.notaFiscalCompra.delete({ where: { id: notaDoOutro.id } });
+  await lerComprasDoML({ ml: falso, cliente: bling, agora: AGORA });
+  let juntos = await doGrupo();
+  conferir("viram um pedido so, o que tinha a nota", juntos.map((p) => [p.pedidoId === separados[1].id, p.linhas.length, Number(p.totalInformado)]), [[true, 3, 903.2]]);
+  conferir("a nota ficou", await prisma.notaFiscalCompra.count({ where: { id: notaDoTeste.id } }), 1);
+  conferir("cada linha com o seu pacote", juntos[0].linhas.map((l) => [l.quantidadeComprada, l.pacote?.codigo]), [[3, "ZZPAC0"], [1, "ZZPAC1"], [4, "ZZPAC2"]]);
+  conferir("ainda nao entregue", juntos[0].entregueEm, null);
+  const telaJunta = await lerPedido(juntos[0].pedidoId);
+  conferir("na tela, um item sem produto so, com a soma", telaJunta.aliexpress.linhasPendentes.map((l) => [l.quantidadeComprada, l.precoComprado]), [[8, 112.9]]);
+  const a3 = await prisma.produto.create({ data: { sku: "ZZ-CML-A3", tituloBase: "PRODUTO A3", conferido: true, ativo: true } });
+  const casouTudo = await casarManual(telaJunta.aliexpress.linhasPendentes[0].id, a3.id, 1, { cliente: bling });
+  juntos = await doGrupo();
+  conferir("casar uma vez vale para todos os pacotes", [casouTudo.ok, juntos[0].pedido.itens.map((i) => i.quantidade), juntos[0].linhas.every((l) => l.itemId)], [true, [8], true]);
+  const doisPorUm = await casarManual(juntos[0].linhas[0].id, a3.id, 2, { cliente: bling });
+  juntos = await doGrupo();
+  conferir("trocar o fator vale para todos", [doisPorUm.ok, juntos[0].pedido.itens.map((i) => i.quantidade), (await lerPedido(juntos[0].pedidoId)).aliexpress.fatorPorItem[juntos[0].pedido.itens[0].id]?.fator], [true, [16], 2]);
+  for (const [i, parte] of partes.entries()) falso.estado.envios.set(parte[3], envio({ id: parte[3], status: "delivered", rastreio: `ZZNOVO${i}`, historico: { date_delivered: `2026-11-1${i + 2}T10:00:00.000Z` } }));
+  await lerComprasDoML({ ml: falso, cliente: bling, agora: AGORA });
+  juntos = await doGrupo();
+  conferir("todos entregues: a data do ultimo", [juntos.length, juntos[0].entregueEm?.toISOString()], [1, "2026-11-14T10:00:00.000Z"]);
+  conferir("rastreio trocado pelo ML renomeia o pacote", juntos[0].pacotes.map((p) => p.codigo), ["ZZNOVO0", "ZZNOVO1", "ZZNOVO2"]);
+  const { desfazerCasamento } = await import("../src/lib/compras/aliexpress/casamento.js");
+  conferir("trocar produto solta todos", [(await desfazerCasamento(juntos[0].linhas[0].id, { cliente: bling })).ok, (await doGrupo())[0].pedido.itens.length], [true, 0]);
+  // Compra nova dividida: nasce um pedido so.
+  for (const [i, id] of [98201, 98202].entries()) falso.estado.compras.set(id, compra({ id, pack: 98820 + i, vendedor: { id: 77, nickname: "NOVA" }, data: new Date(AGORA.getTime() - 5000 + i * 1000), itens: [{ mlb: "MLB9866666666", quantidade: 1, preco: 5 }] }));
+  const nova = await lerComprasDoML({ ml: falso, cliente: bling, agora: AGORA });
+  conferir("compra nova dividida nasce num pedido so", [nova.novas, await prisma.pedidoAliExpress.count({ where: { externoId: { in: ["98820", "98821"] } } })], [1, 1]);
 
   console.log("\nNota fiscal");
   const arquivo = (nome, conteudo) => new File([conteudo], nome);

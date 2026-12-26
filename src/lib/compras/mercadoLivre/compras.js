@@ -5,7 +5,7 @@ import { descontoImplicito, statusNoRise } from "@/lib/compras/aliexpress/regras
 import { proximoNumero } from "@/lib/compras/banco";
 import { prisma } from "@/lib/db";
 
-import { agruparPorPacote, codigoDoEnvio, dadosDoPacote, entradaDaCompra, grupoNasceu, linhasDoGrupo, situacaoDoGrupo, totaisDoGrupo } from "./regras";
+import { agruparPorPacote, codigoDoEnvio, dadosDoPacote, entradaDaCompra, enviosDoGrupo, grupoNasceu, linhasDoGrupo, situacaoDoGrupo, totaisDoGrupo } from "./regras";
 
 /**
  * As compras que a conta da loja faz no Mercado Livre viram pedidos de compra do fornecedor "ML" (spec
@@ -74,6 +74,51 @@ async function anunciosDasLinhas(ml, mlbs) {
   return mapa;
 }
 
+/** O que a decisao de juntar precisa saber de cada pedido ja gravado. */
+const PARA_JUNTAR = {
+  id: true,
+  externoId: true,
+  pedido: {
+    select: {
+      id: true,
+      numero: true,
+      status: true,
+      origem: true,
+      rastreio: true,
+      entrada: true,
+      observacoes: true,
+      observacoesFornecedor: true,
+      linkPublico: true,
+      _count: { select: { itens: true, comprovantes: true, notasFiscais: true, envios: true, estudosDeImportacao: true, parcelasDoPagamento: true, contasAPagar: true } },
+    },
+  },
+  linhas: { select: { externoLinhaId: true, virtualQuantidade: true, virtualErro: true } },
+};
+
+/** O operador (ou o estoque) ja mexeu neste pedido? Entao ele nao pode sumir dentro de outro. */
+function mexido({ pedido, linhas }) {
+  const { rastreio, entrada, observacoes, observacoesFornecedor, linkPublico } = pedido;
+  return (
+    Object.values(pedido._count).some((quantos) => quantos > 0) ||
+    linhas.some((linha) => linha.virtualQuantidade > 0 || linha.virtualErro) ||
+    Number(entrada) > 0 ||
+    Boolean(rastreio || observacoes || observacoesFornecedor || linkPublico)
+  );
+}
+
+/**
+ * Os pedidos que o Rise ja tinha de uma compra dividida (gravados um por pacote ate 26/12/2026): qual fica e quais entram
+ * nele, ou null quando nao da para juntar sem perder nada (um fechado, ou mais de um ja mexido). Fica o mexido; sem
+ * nenhum, o de menor numero.
+ */
+function comoJuntar(conhecidos) {
+  if (conhecidos.some(({ pedido }) => pedido.origem !== "MERCADO_LIVRE" || !["RASCUNHO", "ENVIADO"].includes(pedido.status))) return null;
+  const mexidos = conhecidos.filter(mexido);
+  if (mexidos.length > 1) return null;
+  const fica = mexidos[0] ?? [...conhecidos].sort((a, b) => a.pedido.numero - b.pedido.numero)[0];
+  return { fica, saem: conhecidos.filter((conhecido) => conhecido !== fica) };
+}
+
 async function registrar({ inicio, resposta, erro = null }) {
   await prisma.logIntegracao
     .create({
@@ -98,24 +143,31 @@ export async function lerComprasDoML({ ml = clienteML(), cliente = clienteBling(
     const conta = await ml.usuarioId();
     const compras = await listarCompras(ml, conta, new Date(agora.getTime() - JANELA_DIAS * DIA_MS));
     grupos = agruparPorPacote(compras);
-    const chaves = grupos.map((grupo) => grupo.chave);
+    const chaves = grupos.flatMap((grupo) => grupo.chaves);
     const conhecidos = await prisma.pedidoAliExpress.findMany({
       where: { externoId: { in: chaves }, pedido: { origem: "MERCADO_LIVRE" } },
-      select: { externoId: true, pedido: { select: { status: true } }, linhas: { select: { externoLinhaId: true } } },
+      select: PARA_JUNTAR,
     });
     const porChave = new Map(conhecidos.map((conhecido) => [conhecido.externoId, conhecido]));
+    const conhecidosDe = (grupo) => grupo.chaves.map((chave) => porChave.get(chave)).filter(Boolean);
+    // Gravada antes em pedidos que nao da para juntar: segue um pedido por pacote, como estava.
+    grupos = grupos.flatMap((grupo) => {
+      const gravados = conhecidosDe(grupo);
+      return gravados.length > 1 && !comoJuntar(gravados) ? grupo.pacotes.map((pacote) => ({ ...pacote, chaves: [pacote.chave] })) : [grupo];
+    });
     // So os grupos que ainda mudam: os conhecidos abertos e os novos (o fechado no Rise nao volta).
-    grupos = grupos.map((grupo) => ({ ...grupo, conhecido: porChave.get(grupo.chave) ?? null })).filter((grupo) => !FECHADOS.includes(grupo.conhecido?.pedido.status));
+    grupos = grupos.map((grupo) => ({ ...grupo, conhecidos: conhecidosDe(grupo) })).filter((grupo) => !grupo.conhecidos.some((conhecido) => FECHADOS.includes(conhecido.pedido.status)));
     for (const grupo of grupos) {
-      const envioId = grupo.compras.find((compra) => compra?.shipping?.id)?.shipping?.id;
-      if (!envioId) continue;
-      const resposta = await ml.get(`/shipments/${envioId}`).catch(() => null);
-      if (resposta?.ok) envios[grupo.chave] = resposta.dados;
-      await espera(PAUSA_MS);
+      envios[grupo.chave] = [];
+      for (const { id, compras: doEnvio } of enviosDoGrupo(grupo)) {
+        const resposta = await ml.get(`/shipments/${id}`).catch(() => null);
+        envios[grupo.chave].push({ dados: resposta?.ok ? resposta.dados : null, compras: doEnvio });
+        await espera(PAUSA_MS);
+      }
     }
     // A 1a leitura e "em andamento + 30 dias" (decisao do dono): o novo que ja chegou ha mais de 30 dias fica de fora.
-    grupos = grupos.filter((grupo) => grupo.conhecido || grupoNasceu(grupo, envios[grupo.chave], agora));
-    const novas = grupos.flatMap((grupo) => linhasDoGrupo(grupo).filter((linha) => !grupo.conhecido?.linhas.some((velha) => velha.externoLinhaId === linha.externoLinhaId)));
+    grupos = grupos.filter((grupo) => grupo.conhecidos.length || grupoNasceu(grupo, envios[grupo.chave].map((envio) => envio.dados), agora));
+    const novas = grupos.flatMap((grupo) => linhasDoGrupo(grupo).filter((linha) => !grupo.conhecidos.some((conhecido) => conhecido.linhas.some((velha) => velha.externoLinhaId === linha.externoLinhaId))));
     anuncios = novas.length ? await anunciosDasLinhas(ml, novas.map((linha) => linha.productId)) : {};
   } catch (erro) {
     const mensagem = `Não foi possível ler as compras do ML: ${erro?.message ?? erro}`;
@@ -132,7 +184,7 @@ export async function lerComprasDoML({ ml = clienteML(), cliente = clienteBling(
         // O worker e o botao ao mesmo tempo: o segundo espera (sem isso, a mesma compra seria criada duas vezes).
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('compras.mercadolivre'))`;
         for (const grupo of grupos) {
-          const tocado = await gravarGrupo(tx, { grupo, envio: envios[grupo.chave] ?? null, anuncios, fornecedor, agora, resumo, paraSair });
+          const tocado = await gravarGrupo(tx, { grupo, envios: envios[grupo.chave] ?? [], anuncios, fornecedor, agora, resumo, paraSair });
           if (tocado) tocados.push(tocado);
         }
       },
@@ -161,13 +213,35 @@ export async function lerComprasDoML({ ml = clienteML(), cliente = clienteBling(
   return { ok: true, ...resumo };
 }
 
+/**
+ * Poe num pedido so os que o Rise tinha gravado um por pacote: as linhas passam para o que fica e os outros saem (eram so
+ * a copia do ML, sem nada do operador). Os pacotes do rastreio nao passam: a mesma leitura os grava de novo no que fica.
+ * Devolve falso, sem mexer em nada, se algum mudou desde a decisao (a proxima leitura decide de novo).
+ */
+async function juntarPedidos(tx, conhecidos) {
+  const ids = conhecidos.map((conhecido) => conhecido.pedido.id);
+  // A trava do operador: quem esta casando ou anexando nesse instante espera, e a decisao vale para o que esta gravado.
+  await tx.$queryRaw`SELECT "id" FROM "PedidoDeCompra" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE`;
+  const agora = await tx.pedidoAliExpress.findMany({ where: { pedidoId: { in: ids } }, select: PARA_JUNTAR });
+  const plano = agora.length === ids.length ? comoJuntar(agora) : null;
+  if (!plano) return false;
+  for (const sai of plano.saem) {
+    await tx.linhaAliExpress.updateMany({ where: { pedidoAliExpressId: sai.id }, data: { pedidoAliExpressId: plano.fica.id, pacoteId: null } });
+    await tx.pedidoDeCompra.delete({ where: { id: sai.pedido.id } });
+  }
+  // O frete, o desconto e a entrega eram de um pacote so: a leitura refaz com a compra inteira.
+  await tx.pedidoAliExpress.update({ where: { id: plano.fica.id }, data: { detalheLidoEm: null, entregueEm: null } });
+  return true;
+}
+
 /** Grava (cria ou atualiza) o pedido de um grupo. Devolve `{ id, status }` do PedidoAliExpress, ou null se ignorado. */
-async function gravarGrupo(tx, { grupo, envio, anuncios, fornecedor, agora, resumo, paraSair }) {
+async function gravarGrupo(tx, { grupo, envios, anuncios, fornecedor, agora, resumo, paraSair }) {
   const situacao = situacaoDoGrupo(grupo);
   const totais = totaisDoGrupo(grupo);
-  const entrada = entradaDaCompra(grupo, envio);
-  const existente = await tx.pedidoAliExpress.findUnique({
-    where: { externoId: grupo.chave },
+  const entrada = entradaDaCompra(grupo, envios.map((envio) => envio.dados));
+  if (grupo.conhecidos.length > 1 && !(await juntarPedidos(tx, grupo.conhecidos))) return null;
+  const existente = await tx.pedidoAliExpress.findFirst({
+    where: { externoId: { in: grupo.chaves } },
     include: { pedido: { select: { id: true, status: true, origem: true, itens: { select: { quantidadeLancada: true } } } } },
   });
   if (existente && existente.pedido.origem !== "MERCADO_LIVRE") {
@@ -268,15 +342,20 @@ async function gravarGrupo(tx, { grupo, envio, anuncios, fornecedor, agora, resu
     await tx.pedidoAliExpress.update({ where: { id: ali.id }, data: { detalheLidoEm: agora } });
   }
 
-  // O envio vira o pacote do pedido (um envio por compra no ML), ligado a todas as linhas.
-  if (envio?.id) {
+  // Cada envio vira um pacote do pedido, ligado as linhas das compras dele (a compra dividida tem varios).
+  for (const { dados: envio, compras } of envios) {
+    if (!envio?.id) continue;
     const dados = dadosDoPacote(envio);
     const codigo = codigoDoEnvio(envio);
-    const antigo = await tx.pacoteAliExpress.findFirst({ where: { pedidoAliExpressId: ali.id, codigo: { in: [codigo, `envio ${envio.id}`] } }, select: { id: true } });
+    const doEnvio = { pedidoAliExpressId: ali.id, ...(envios.length > 1 ? { OR: compras.map((id) => ({ externoLinhaId: { startsWith: `${id}:` } })) } : {}) };
+    // O ML troca o codigo do rastreio no meio do caminho: sem achar pelo codigo, vale o pacote que ja era destas linhas.
+    const antigo =
+      (await tx.pacoteAliExpress.findFirst({ where: { pedidoAliExpressId: ali.id, codigo }, select: { id: true } })) ??
+      (await tx.pacoteAliExpress.findFirst({ where: { pedidoAliExpressId: ali.id, OR: [{ codigo: `envio ${envio.id}` }, { linhas: { some: doEnvio } }] }, select: { id: true } }));
     const pacote = antigo
       ? await tx.pacoteAliExpress.update({ where: { id: antigo.id }, data: { codigo, ...dados }, select: { id: true } })
       : await tx.pacoteAliExpress.create({ data: { pedidoAliExpressId: ali.id, codigo, ...dados }, select: { id: true } });
-    await tx.linhaAliExpress.updateMany({ where: { pedidoAliExpressId: ali.id }, data: { pacoteId: pacote.id } });
+    await tx.linhaAliExpress.updateMany({ where: doEnvio, data: { pacoteId: pacote.id } });
     await tx.pedidoAliExpress.update({ where: { id: ali.id }, data: { rastreioLidoEm: agora } });
   }
 
