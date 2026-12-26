@@ -114,7 +114,7 @@ function Opcoes({ nome, opcoes, valor, disabled: todas, aoMudar }) {
  */
 export function BlocoPagamento({ formulario, editar, erros, aoMudar, totais = null, editarEntrada = false, tabelaDeParcelas = null, porQueNaoPix = null, children = null }) {
   const pix = formulario.formaPagamento === "PIX";
-  const formas = porQueNaoPix && !pix ? FORMAS.map((forma) => (forma.id === "PIX" ? { ...forma, porQueNao: porQueNaoPix } : forma)) : FORMAS;
+  const formas = porQueNaoPix ? FORMAS.map((forma) => (forma.id === "PIX" ? { ...forma, porQueNao: porQueNaoPix } : forma)) : FORMAS;
   const semLinhas = !formulario.parcelasDoPagamento?.length;
   return (
     <SecaoDoAnuncio

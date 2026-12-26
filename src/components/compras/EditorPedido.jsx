@@ -94,7 +94,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
   };
   const mudarParcelas = (linhas) => {
     setPagamentoSalvo(false);
-    setFormulario((antes) => comLinhas(antes, linhas));
+    setFormulario((antes) => comLinhas(antes, linhas, base));
     // O erro do servidor e pela posicao da linha: com uma a mais ou a menos ele marcaria a linha errada.
     setErros((antes) => Object.fromEntries(Object.entries(antes).filter(([campo]) => !campo.startsWith("parcelasDoPagamento"))));
   };
@@ -468,8 +468,9 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
             aoMudar={mudar}
             totais={veCusto ? totais : null}
             editarEntrada={editarPagamento}
-            // Sem as linhas, que nao saem daqui para esta pessoa, o servidor entenderia o Pix como "a vista" e as apagaria.
-            porQueNaoPix={porQueNaoMudaParcela && formulario.parcelasDoPagamento.length > 0 ? porQueNaoMudaParcela : null}
+            // O servidor recusa o Pix desta pessoa quando ha parcelas. Vale a forma SALVA: no pedido que ja e Pix ela
+            // pode clicar em Boleto e voltar atras.
+            porQueNaoPix={porQueNaoMudaParcela && formulario.parcelasDoPagamento.length > 0 && base.formaPagamento !== "PIX" ? porQueNaoMudaParcela : null}
             tabelaDeParcelas={
               doFornecedor && (
                 <ParcelasDoPedido

@@ -372,7 +372,7 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
 
   const avisos = [];
   if (Object.keys(cabecalho).length) {
-    const salvo = await salvarPedido(gravado.pedidoId, cabecalho);
+    const salvo = await salvarPedido(gravado.pedidoId, cabecalho, { veCusto });
     if (!salvo.ok) {
       const motivo = salvo.erro ?? Object.values(salvo.erros ?? {}).join("; ");
       avisos.push(`Os itens entraram, mas o cabeçalho não: ${veCusto ? motivo : erroSemValores(motivo)}`);

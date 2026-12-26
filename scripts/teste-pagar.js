@@ -772,6 +772,43 @@ try {
       lidoT = await compras.lerPedido(u.id);
       conferir("só a quantidade: trocar para Pix fica à vista", [lidoT.parcelas, lidoT.parcelasDoPagamento, lidoT.contas.map((conta) => [conta.valor, conta.vencimento, conta.aviso])], [1, [], [[1000, hoje, null]]]);
 
+      // R30: quem nao ve custo salva pelo caminho da acao, com a tela que ficou aberta desde antes
+      {
+        const comoAAcao = (id, entrada, veCusto) => compras.salvarPedido(id, veCusto ? entrada : semPrecosNaEntrada(entrada), { veCusto });
+        const telaDe = async (id, mais, veCusto = false) => {
+          const lido = await compras.lerPedido(id);
+          return { ...entradaDoFormulario(formularioDoPedido(veCusto ? lido : semPrecos(lido))), ...mais };
+        };
+        const estado = async (id) => {
+          const lido = await compras.lerPedido(id);
+          return [lido.rastreio, lido.formaPagamento, lido.parcelas, lido.parcelasDoPagamento.map((l) => l.dias), (await contasDe(id)).map((c) => [c.parcela, Number(c.valor), c.status, c.atualizadoEm.getTime()])];
+        };
+        const velha = await enviado();
+        const abertaAntes = await telaDe(velha.id, { rastreio: "ZZ30" });
+        await compras.salvarPedido(velha.id, { parcelasDoPagamento: linhas(null, null) });
+        const [, ...daDona] = await estado(velha.id);
+        conferir("R30: a tela velha manda outra quantidade", [abertaAntes.parcelas, daDona[1]], ["3", 2]);
+        conferir("R30: sem custo, o rastreio salva e as parcelas e contas ficam", [await comoAAcao(velha.id, abertaAntes, false), await estado(velha.id)], [{ ok: true }, ["ZZ30", ...daDona]]);
+        const boletoEmCartao = await telaDe(velha.id, { formaPagamento: "CARTAO", parcelas: "5" });
+        conferir("R30: sem custo, outra forma passa e as parcelas ficam", [await comoAAcao(velha.id, boletoEmCartao, false), (await estado(velha.id)).slice(1, 4)], [{ ok: true }, ["CARTAO", 2, [30, 60]]]);
+
+        const antesDoPix = await estado(velha.id);
+        const semPix = "Só quem vê o preço de compra pode mudar para Pix um pedido com parcelas. Recarregue o pedido para ver a forma atual.";
+        conferir("R30: sem custo, trocar para Pix recusa e nada se grava", [await comoAAcao(velha.id, await telaDe(velha.id, { formaPagamento: "PIX", rastreio: "ZZ31" }), false), await estado(velha.id)], [{ ok: false, erro: semPix }, antesDoPix]);
+
+        const jaPix = await enviado();
+        await compras.salvarPedido(jaPix.id, { formaPagamento: "PIX", parcelasDoPagamento: linhas(null, null) });
+        conferir("R30: o pedido que já é Pix com parcelas salva", [await comoAAcao(jaPix.id, await telaDe(jaPix.id, { rastreio: "ZZ32" }), false), (await estado(jaPix.id)).slice(0, 4)], [{ ok: true }, ["ZZ32", "PIX", 2, [30, 60]]]);
+
+        const semLinhas = await enviado({ prazos: [] });
+        conferir("R30: sem linhas, a quantidade digitada vale", [await comoAAcao(semLinhas.id, await telaDe(semLinhas.id, { parcelas: "4" }), false), (await estado(semLinhas.id)).slice(1, 4)], [{ ok: true }, ["BOLETO", 4, []]]);
+        conferir("R30: sem linhas, o Pix passa", [await comoAAcao(semLinhas.id, await telaDe(semLinhas.id, { formaPagamento: "PIX" }), false), (await estado(semLinhas.id)).slice(1, 4)], [{ ok: true }, ["PIX", 1, []]]);
+
+        const doDono = await enviado();
+        conferir("R30: com custo, as linhas mudam como antes", [await comoAAcao(doDono.id, await telaDe(doDono.id, { parcelasDoPagamento: linhas(600, 400) }, true), true), (await estado(doDono.id)).slice(1, 4)], [{ ok: true }, ["BOLETO", 2, [30, 60]]]);
+        conferir("R30: com custo, o Pix sem as linhas ainda as solta", [await comoAAcao(doDono.id, { formaPagamento: "PIX" }, true), (await estado(doDono.id)).slice(1, 4)], [{ ok: true }, ["PIX", 1, []]]);
+      }
+
       // A tela, com as linhas
       {
         const v = await enviado();
@@ -802,6 +839,17 @@ try {
         const semPreco = { ...formulario, itens: [{ ...formulario.itens[0], precoUnitario: "" }] };
         conferir("Salvar: a entrada antes dos preços passa no rascunho e não no enviado", [motivo({ ...semPreco, entrada: "100" }, semPreco, true), motivo({ ...semPreco, entrada: "100" }, semPreco)], [null, "A entrada passa do total do pedido."]);
         conferir("Salvar: data em branco", motivo(comLinhas(formulario, [linhasV[0], { ...linhasV[1], porData: true, dias: "" }])), "Informe a data da parcela 2.");
+        const valorRuim = (n) => `Confira o valor da parcela ${n}: no mínimo R$0,01, com até 2 casas.`;
+        for (const ruim of ["0", "0,00", "1,2,3", ",", "0,005", "10,123"]) {
+          const recusado = valores("", ruim);
+          conferir(`Salvar: valor "${ruim}" barra, e o servidor também recusa`, [motivo(recusado), Object.keys((await compras.salvarPedido(v.id, pagamentoDoFormulario(recusado))).erros ?? {})], [valorRuim(2), ["parcelasDoPagamento.1.valor"]]);
+        }
+        conferir("Salvar: valor vazio divide igual e R$0,01 passa", [motivo(valores("", " ")), motivo(valores("0,01", ""))], [null, null]);
+
+        const antigo = { ...formulario, parcelas: "3", parcelasDoPagamento: [] };
+        const comUma = comLinhas(antigo, [linhasV[0]], antigo);
+        conferir("formulário: pôr e tirar uma linha devolve a quantidade que havia", [comUma.parcelas, comLinhas(comUma, [], antigo)], ["1", antigo]);
+        conferir("formulário: tirar as linhas gravadas deixa 1 parcela", comLinhas(formulario, [], formulario).parcelas, "1");
 
         await compras.mudarStatus(v.id, "FINALIZADO");
         const soPagamento = pagamentoDoFormulario(comLinhas(await formularioDe(v.id), [comData, linhasV[1]]));

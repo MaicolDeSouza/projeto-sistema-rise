@@ -1174,6 +1174,9 @@ try {
       [["ZZ-MCP Distribuidora", "11.222.333/0001-81", "Joana", 5, "28 dias", 300, "zz-mcp-distribuidora.invalid", 1, 1]],
     );
     conferir("fornecedores: forma, prazos e categoria do Contas a pagar", fornecedores.fornecedores.map((linha) => [linha.formaDePagamentoPadrao, linha.prazosDePagamento, linha.categoriaDeDespesa]), [["BOLETO", [28, 35], "Insumos e embalagens"]]);
+    const { FERRAMENTAS_DE_CADASTRO } = await import("../src/lib/mcp/cadastros.js");
+    const descricaoDeFornecedores = FERRAMENTAS_DE_CADASTRO.find((ferramenta) => ferramenta.nome === "listarFornecedores").descricao;
+    conferir("fornecedores: a descrição conta os três", ["forma de pagamento padrão", "prazos de pagamento", "categoria de despesa"].filter((termo) => !descricaoDeFornecedores.includes(termo)), []);
     conferir("com os inativos aparece o estrangeiro", (await chamar("listarFornecedores", { termos: "zz-mcp", incluirInativos: true })).fornecedores.map((linha) => [linha.nome, linha.estrangeiro, linha.ativo]), [["ZZ-MCP Antiga", true, false], ["ZZ-MCP Distribuidora", false, true]]);
     conferir("fornecedores sem dado.custo: recusado", (await chamar("listarFornecedores", {}, sem("dado.custo"))).erro, "Este login não pode ver os fornecedores (precisa do acesso a custo e fornecedores).");
 

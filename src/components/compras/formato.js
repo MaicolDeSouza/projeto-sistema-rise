@@ -81,8 +81,14 @@ export const pagamentoDoFormulario = ({ formaPagamento, entrada, parcelas, parce
   parcelasDoPagamento: linhasParaSalvar(parcelasDoPagamento),
 });
 
-/** O formulario com outras linhas: a quantidade de parcelas e a das linhas. */
-export const comLinhas = (formulario, linhas) => ({ ...formulario, parcelasDoPagamento: linhas, parcelas: String(Math.max(1, linhas.length)) });
+/**
+ * O formulario com outras linhas: a quantidade de parcelas e a das linhas. O pedido de antes da tabela diz "3" sem ter
+ * linha nenhuma: por e tirar uma devolve o "3" do `base` (o salvo), senao o formulario ficaria alterado.
+ */
+export function comLinhas(formulario, linhas, base = null) {
+  const semNenhuma = base?.parcelasDoPagamento.length === 0 ? base.parcelas : "1";
+  return { ...formulario, parcelasDoPagamento: linhas, parcelas: linhas.length ? String(linhas.length) : semNenhuma };
+}
 
 /** Troca a linha entre dias e data sem perder o que ela diz. `base` = o dia do envio (ou hoje, antes dele). */
 export function trocarPrazoOuData(linha, base) {
@@ -98,6 +104,13 @@ export function previaDoPagamento(formulario, enviadoEm = null) {
   return parcelasDoPedido({ total, entrada, linhas, enviadoEm });
 }
 
+/** O valor digitado que o servidor recusaria; vazio passa, porque a parcela divide igual. */
+function valorDeParcelaInvalido(texto) {
+  if (!String(texto ?? "").trim()) return false;
+  const valor = doTexto(texto);
+  return valor === null || valor < 0.01 || Math.abs(Math.round(valor * 100) - valor * 100) >= 1e-6;
+}
+
 /**
  * Por que o Salvar nao pode ir; null = pode. Barra o que o servidor recusaria e, no rascunho, tambem o total que deixou
  * de bater com os valores digitados. A diferenca que ja estava gravada nao barra: o rastreio nao espera a conta fechar.
@@ -107,6 +120,8 @@ export function porQueNaoSalva(formulario, base, { rascunho = false } = {}) {
   const linhas = formulario.parcelasDoPagamento;
   const semData = linhas.findIndex((linha) => linha.porData && !linha.vencimento);
   if (semData >= 0) return `Informe a data da parcela ${semData + 1}.`;
+  const valorRuim = linhas.findIndex((linha) => valorDeParcelaInvalido(linha.valor));
+  if (valorRuim >= 0) return `Confira o valor da parcela ${valorRuim + 1}: no mínimo R$0,01, com até 2 casas.`;
 
   const { erro = null } = previaDoPagamento(formulario);
   if (!erro) return null;

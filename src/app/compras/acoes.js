@@ -56,8 +56,8 @@ export async function criarPedidoAcao(fornecedorId) {
 export async function salvarPedidoAcao(id, entrada) {
   const negado = await negarSemAcesso("tela.compras.pedidos", "editar");
   if (negado) return negado;
-  const dados = (await podeAgora("dado.custo", "ver")) ? entrada : semPrecosNaEntrada(entrada);
-  const resultado = await salvarPedido(String(id ?? ""), dados);
+  const veCusto = await podeAgora("dado.custo", "ver");
+  const resultado = await salvarPedido(String(id ?? ""), veCusto ? entrada : semPrecosNaEntrada(entrada), { veCusto });
   if (!resultado.ok) return recusaParaQuemVe(resultado);
   revalidar();
   return { ok: true, pedido: await pedidoParaQuemVe(id) };

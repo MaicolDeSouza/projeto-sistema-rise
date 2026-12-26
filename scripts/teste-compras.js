@@ -824,6 +824,16 @@ try {
     conferir("item que ja estava troca a quantidade e mantem o preco", [m1.quantidade, m1.precoUnitario, segundo.itensDestaVez.find((item) => item.sku === "ZZ-COMPRA-M1").acao], [8, 12, "atualizado"]);
 
     conferir("sem custo nao grava preco", (await recusa(mcp.montarPedidoDeCompra({ fornecedor: "ZZ Compra MCP Alfa", itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1, precoUnitario: 1 }] }, semCusto)))?.includes("preço de compra"), true);
+    {
+      // R30: o rascunho do fornecedor com prazos ja tem as linhas, e quem nao ve custo nao as apaga pelo cabecalho.
+      const comPrazos = await prisma.fornecedor.create({ data: { nome: "ZZ Compra MCP Prazos", prazosDePagamento: [28, 35], formaDePagamentoPadrao: "BOLETO" } });
+      const montar = (mais, quem) => mcp.montarPedidoDeCompra({ fornecedor: comPrazos.nome, itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1 }], ...mais }, quem);
+      const diasGravados = async () => (await prisma.parcelaDoPedidoDeCompra.findMany({ where: { pedido: { fornecedorId: comPrazos.id } }, orderBy: { parcela: "asc" } })).map((linha) => linha.dias);
+      await montar({ parcelas: 5, observacoes: "ZZ" }, semCusto);
+      conferir("mcp sem custo: outra quantidade nao apaga as parcelas", await diasGravados(), [28, 35]);
+      const comPix = await montar({ formaPagamento: "PIX" }, semCusto);
+      conferir("mcp sem custo: Pix num pedido com parcelas vira aviso", [comPix.avisos.some((aviso) => aviso.includes("Só quem vê o preço de compra pode mudar para Pix")), await diasGravados()], [true, [28, 35]]);
+    }
     conferir("so ver nao monta pedido", (await recusa(mcp.montarPedidoDeCompra({ fornecedor: "ZZ Compra MCP Alfa", itens: [{ sku: "ZZ-COMPRA-M1", quantidade: 1 }] }, soVer)))?.includes("não pode"), true);
 
     const lidoSemCusto = await mcp.lerPedidoDeCompra({ pedido: segundo.pedido.codigo.replace("PC-", "pc") }, semCusto);

@@ -200,7 +200,7 @@ export async function listarClientes({ termos, incluirInativos = false, limite =
 export const FERRAMENTAS_DE_CADASTRO = [
   {
     nome: "listarFornecedores",
-    descricao: "Os fornecedores cadastrados: CNPJ, site, contato, prazo de entrega, condições de pagamento, pedido mínimo, a fonte coletada (quantos produtos e a última varredura) e quantos produtos do Rise têm o fornecedor vinculado. Só os ativos, salvo incluirInativos.",
+    descricao: "Os fornecedores cadastrados: CNPJ, site, contato, prazo de entrega, condições de pagamento, forma de pagamento padrão, prazos de pagamento (em dias depois do envio do pedido de compra), categoria de despesa das contas a pagar, pedido mínimo, a fonte coletada (quantos produtos e a última varredura) e quantos produtos do Rise têm o fornecedor vinculado. Só os ativos, salvo incluirInativos.",
     esquema: ESQUEMA_LISTA,
     executar: listarFornecedores,
   },

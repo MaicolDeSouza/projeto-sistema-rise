@@ -1030,6 +1030,8 @@ export async function buscarItensParaPedido(pedidoId, texto) {
 /** O que ainda muda no pedido finalizado. */
 const CAMPOS_DO_PAGAMENTO = new Set(["formaPagamento", "entrada", "parcelas", "parcelasDoPagamento"]);
 
+const SO_QUEM_VE_CUSTO_POE_PIX = "Só quem vê o preço de compra pode mudar para Pix um pedido com parcelas. Recarregue o pedido para ver a forma atual.";
+
 /** Recusa depois de ja ter escrito: so um erro lancado desfaz a transacao. */
 class PedidoRecusado extends Error {}
 
@@ -1044,9 +1046,16 @@ const PARA_CONFERIR_O_PAGAMENTO = {
  * As linhas e a quantidade de parcelas que ficam no pedido. Quem so manda a quantidade ou a forma (a tela, o MCP) nao
  * conhece as linhas: mudou uma das duas, os prazos gravados ja nao descrevem o pagamento e saem, sem inventar outros.
  * `linhas` nulo = nao mexer nelas.
+ *
+ * Quem nao ve custo nunca as solta: a tela dessa pessoa recebe as linhas sem valor e pode estar aberta desde antes de o
+ * dono mudar o pagamento. A quantidade dela e ignorada, e o Pix (que as soltaria) recusa.
  */
-function pagamentoNovo(dados, atual) {
+function pagamentoNovo(dados, atual, veCusto) {
   const gravadas = linhasDoPagamento(atual.parcelasDoPagamento);
+  if (!veCusto && gravadas.length > 0) {
+    if (dados.formaPagamento === "PIX" && atual.formaPagamento !== "PIX") return { erro: SO_QUEM_VE_CUSTO_POE_PIX };
+    return { linhas: null, parcelas: gravadas.length };
+  }
   let linhas = null;
   if (dados.parcelasDoPagamento) linhas = dados.parcelasDoPagamento.map((linha, i) => ({ parcela: i + 1, ...linha }));
   else if (gravadas.length > 0) {
@@ -1070,8 +1079,10 @@ function pagamentoNovo(dados, atual) {
  * PDF ja foi ao fornecedor: so prazo dos itens, frete, rastreio, proposta, observacoes e o pagamento (entrada, forma e
  * parcelas, que costumam se definir depois do envio) mudam, e o resto recebido e ignorado. FINALIZADO aceita so o
  * pagamento (PC-0026 foi finalizado sem a forma) e CANCELADO recusa. As contas a pagar acompanham na mesma transacao.
+ *
+ * `veCusto` vem de quem conferiu o acesso (a acao, o MCP), nunca de dentro da `entrada`, que o navegador escreve.
  */
-export async function salvarPedido(id, entrada) {
+export async function salvarPedido(id, entrada, { veCusto = true } = {}) {
   const conferido = conferirPedido(entrada);
   if (!conferido.ok) return conferido;
   const { dados, desconto } = conferido;
@@ -1104,6 +1115,9 @@ export async function salvarPedido(id, entrada) {
         select: { entrada: true, formaPagamento: true, parcelas: true, parcelasDoPagamento: { orderBy: { parcela: "asc" } } },
       });
 
+      const { linhas, parcelas, erro: recusa } = pagamentoNovo(dados, atual, veCusto);
+      if (recusa) return { ok: false, erro: recusa };
+
       const pedido = {};
       if (propostaNova || removerProposta) {
         propostaAntiga = linha.propostaArquivo;
@@ -1125,7 +1139,6 @@ export async function salvarPedido(id, entrada) {
       // A forma e as parcelas tambem (pedido do dono em 10/11/2026: o pedido saiu do rascunho sem a forma marcada e o
       // pagamento so se definiu depois do envio). O PDF e montado na hora, entao passa a trazer a condicao nova.
       definir("formaPagamento", dados.formaPagamento);
-      const { linhas, parcelas } = pagamentoNovo(dados, atual);
       definir("parcelas", parcelas);
       if (rascunho) {
         if (dados.icmsSt !== undefined) pedido.icmsSt = dados.icmsSt ?? 0;
