@@ -1,0 +1,43 @@
+import Link from "next/link";
+
+import { emDinheiro } from "@/lib/dinheiro";
+
+// A cor so aparece quando ha o que olhar: um zero vermelho ensinaria a ignorar o vermelho.
+const NUMEROS = [
+  { chave: "atrasadas", situacao: "atrasadas", rotulo: "Atrasadas", cor: "text-red-700" },
+  { chave: "hoje", situacao: "hoje", rotulo: "Vence hoje", cor: "text-amber-700" },
+  { chave: "seteDias", situacao: "seteDias", rotulo: "Próximos 7 dias" },
+  { chave: "aPagar", situacao: "abertas", rotulo: "A pagar (total)" },
+  // Sem a contagem: o valor e o que saiu do banco no mes, e a lista que abre e de contas (uma pode ter parte paga antes).
+  { chave: "pagoNoMes", situacao: "pagasNoMes", rotulo: "Pago no mês", semContagem: true },
+];
+
+/**
+ * Os cinco numeros da origem escolhida; cada um abre a lista das contas que o formam. `enderecoDe(situacao)` monta o link:
+ * ele tira a busca e o periodo, que os numeros nao olham, para a lista fechar com o numero clicado.
+ */
+export default function TopoDasContasAPagar({ resumo, situacao, enderecoDe }) {
+  return (
+    <nav data-tour="topo" aria-label="Resumo das contas" className="mb-4 grid grid-cols-2 gap-px overflow-clip rounded-lg border border-borda bg-borda sm:grid-cols-3 lg:grid-cols-5">
+      {NUMEROS.map(({ chave, situacao: destino, rotulo, cor = "", semContagem }) => {
+        const { valor, n } = resumo[chave];
+        const ativo = situacao === destino;
+        return (
+          <Link
+            key={chave}
+            href={enderecoDe(destino)}
+            scroll={false}
+            aria-current={ativo ? "true" : undefined}
+            className={`px-4 py-3 transition-colors last:max-lg:col-span-full focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-acento ${ativo ? "bg-sky-50 shadow-[inset_0_-2px_0_var(--color-acento)]" : "bg-superficie hover:bg-fundo"}`}
+          >
+            <span className={`block text-xs ${ativo ? "font-medium text-texto" : "text-suave"}`}>{rotulo}</span>
+            <span className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap tabular-nums">
+              <span className={`text-lg font-semibold ${n > 0 ? cor : ""}`}>{emDinheiro(valor)}</span>
+              {!semContagem && <span className="text-sm text-suave">({n})</span>}
+            </span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

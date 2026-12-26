@@ -4,7 +4,7 @@ import "dotenv/config";
  * Testes das contas a pagar (spec 2026-12-25-contas-a-pagar-design.md). SEM rede.
  *
  *   npm run teste:pagar
- *   npm run teste:pagar -- --manter   (nao apaga no fim o que criou, para conferir; a proxima rodada apaga)
+ *   npm run teste:pagar -- --manter   (no fim deixa 14 contas ZZ PAG, uma de cada caso, para conferir a tela; a proxima rodada apaga)
  *
  * Os blocos com banco so escrevem ZZ-PAG-* (credor "ZZ PAG *", fornecedor "ZZ Pag *" e os pedidos de compra dele),
  * apagados no comeco e no fim.
@@ -1279,8 +1279,52 @@ try {
     conferir("sem pedido não traz os de todos", [await anexosDoPedidoDeCompra(null), await anexosDoPedidoDeCompra(undefined)], [[], []]);
   }
 } finally {
-  if (!MANTER) await limpar();
+  await limpar();
+  if (MANTER) await deixarContasParaATela();
   await prisma.$disconnect();
+}
+
+/** Uma de cada caso que a lista desenha, com os vencimentos contados de hoje. */
+async function deixarContasParaATela() {
+  const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
+  const { numeroDoPedido } = await import("../src/lib/compras/regras.js");
+  const { pagarConta } = await import("../src/lib/financeiro/pagar/pagamento.js");
+  const { anexarNaContaAPagar } = await import("../src/lib/financeiro/pagar/arquivos.js");
+  const hoje = hojeEmSaoPaulo();
+  const aviso = (tipo, texto) => ({ tipo, texto, em: new Date().toISOString() });
+  const { _max } = await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } });
+  let numero = _max.numero ?? 0;
+  let n = 0;
+  const criar = async ({ nome, dias, doPedido = false, pago = 0, anexo = false, ...mais }) => {
+    n += 1;
+    const fornecedor = doPedido ? await prisma.fornecedor.create({ data: { nome: `ZZ Pag ${nome}` } }) : null;
+    // Rascunho: o pedido enviado seria sincronizado com as parcelas dele.
+    const pedido = fornecedor ? await prisma.pedidoDeCompra.create({ data: { numero: (numero += 1), fornecedorId: fornecedor.id } }) : null;
+    const vencimento = new Date(`${somarDias(hoje, dias)}T00:00:00Z`);
+    const conta = await prisma.contaAPagar.create({
+      data: {
+        origem: pedido ? "COMPRA" : "MANUAL", categoriaId: pedido ? "mercadoria" : "outras", nomeDoCredor: `ZZ PAG ${nome}`, vencimento, vencimentoOriginal: vencimento, forma: "Boleto",
+        ...(pedido && { fornecedorId: fornecedor.id, pedidoDeCompraId: pedido.id, descricao: numeroDoPedido(pedido.numero) }), ...mais,
+      },
+    });
+    if (pago) await pagarConta(conta.id, { valor: pago, data: hoje, contaBancariaId: "nubank" }, "zz-pag");
+    if (anexo) await anexarNaContaAPagar(conta.id, { bytes: Buffer.from("%PDF-1.4 ZZ"), nomeOriginal: "boleto zz.pdf", tipo: "BOLETO" }, "zz-pag");
+  };
+  await criar({ nome: "Fortek Componentes Eletrônicos do Brasil Importação Ltda", dias: -3, doPedido: true, parcela: 1, parcelas: 3, valor: 1240, anexo: true, aviso: aviso("pedidoMudou", "O pedido mudou: parcela de R$1.240,00 para R$1.310,00.") });
+  await criar({ nome: "Energia elétrica", dias: -12, origem: "MODELO", categoriaId: "fixas", descricao: "Luz de dezembro", valor: 318.44, valorAConfirmar: true });
+  await criar({ nome: "Contador", dias: 0, origem: "MODELO", categoriaId: "servicos", descricao: "Honorários", valor: 450 });
+  await criar({ nome: "Nightech", dias: 0, doPedido: true, parcela: 2, parcelas: 2, valor: 987.65 });
+  await criar({ nome: "Smartkits", dias: 4, doPedido: true, parcela: 0, parcelas: 3, valor: 600, pago: 250 });
+  await criar({ nome: "Aluguel da sala", dias: 6, origem: "MODELO", categoriaId: "fixas", descricao: "Aluguel", valor: 1800, valorAConfirmar: true });
+  await criar({ nome: "AliExpress", dias: 9, origem: "SITE", categoriaId: "mercadoria", descricao: "Compra no site", valor: 212.9 });
+  await criar({ nome: "Fatura do cartão", dias: 15, origem: "FATURA", descricao: "Fatura de janeiro", valor: 12345.67 });
+  await criar({ nome: "Reforma da bancada", dias: 21, descricao: "Conserto e pintura das bancadas de montagem e troca da iluminação da sala de separação", valor: 730 });
+  await criar({ nome: "Seguro da loja", dias: 340, categoriaId: "servicos", parcela: 12, parcelas: 12, valor: 95.5 });
+  await criar({ nome: "Usinainfo", dias: -5, doPedido: true, valor: 415.2, pago: 415.2, anexo: true });
+  await criar({ nome: "Melhor Envio", dias: -1, origem: "FRETE", categoriaId: "frete", descricao: "Recarga", valor: 100, pago: 100 });
+  await criar({ nome: "Pedido cancelado com sinal", dias: -8, doPedido: true, valor: 500, valorPago: 200, status: "QUITADA", quitadaEm: new Date(), aviso: aviso("pedirDevolucao", "Pedido cancelado com valor pago: pedir a devolução ao fornecedor.") });
+  await criar({ nome: "Desistência", dias: 8, descricao: "Curso", valor: 75, status: "CANCELADA", canceladaAMao: true, motivoDoCancelamento: "não vamos fazer" });
+  console.log(`\n${n} contas ZZ PAG deixadas para conferir a tela.`);
 }
 
 console.log(falhas === 0 ? "\nTodas as asserções passaram." : `\n${falhas} asserção(ões) falharam.`);
