@@ -17,6 +17,11 @@ register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
 const { prisma } = await import("../src/lib/db.js");
 
 const MANTER = process.argv.includes("--manter");
+const { existsSync } = await import("node:fs");
+const { readFile, readdir, rm, rmdir } = await import("node:fs/promises");
+const path = await import("node:path");
+/** Os anexos das contas ZZ moram aqui, numa pasta por conta. */
+const PASTA_DOS_ANEXOS = path.join(process.cwd(), "dados", "financeiro", "pagar");
 
 let falhas = 0;
 function conferir(nome, obtido, esperado) {
@@ -32,16 +37,21 @@ const codigoDoErro = (promessa) => promessa.then(() => null, (erro) => erro.code
 /** Contas antes dos pedidos: o pedido apagado so solta a conta (SetNull), e ela ficaria orfa no banco. */
 async function limpar() {
   const fornecedores = { nome: { startsWith: "ZZ Pag" } };
-  await prisma.contaAPagar.deleteMany({
-    where: {
-      OR: [
-        { id: { startsWith: "ZZ-PAG-" } },
-        { nomeDoCredor: { startsWith: "ZZ PAG" } },
-        { fornecedor: fornecedores },
-        { pedidoDeCompra: { fornecedor: fornecedores } },
-      ],
-    },
-  });
+  const contas = {
+    OR: [
+      { id: { startsWith: "ZZ-PAG-" } },
+      { nomeDoCredor: { startsWith: "ZZ PAG" } },
+      { fornecedor: fornecedores },
+      { pedidoDeCompra: { fornecedor: fornecedores } },
+    ],
+  };
+  // A pasta antes da conta: sem a linha ninguem saberia mais de quem ela era.
+  for (const { id } of await prisma.contaAPagar.findMany({ where: contas, select: { id: true } })) {
+    await rm(path.join(PASTA_DOS_ANEXOS, id), { recursive: true, force: true });
+  }
+  await prisma.contaAPagar.deleteMany({ where: contas });
+  // So sai vazia: anexo que nao e do teste segura a pasta.
+  await rmdir(PASTA_DOS_ANEXOS).catch(() => {});
   // O pedido segura o fornecedor (Restrict).
   await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: fornecedores } });
   // O produto segura o item do pedido (Restrict) e leva junto os vinculos com o fornecedor.
@@ -1184,6 +1194,89 @@ try {
       await salvarConfigDoAPagar({ desde: corteDeAntes });
     }
     conferir("caminho da lista", CAMINHO_DA_LISTA_A_PAGAR, "/financeiro/pagar");
+  }
+  // -------------------------------------------------------------------------
+  // Anexos
+  // -------------------------------------------------------------------------
+  {
+    const {
+      RAIZ_A_PAGAR, anexarNaContaAPagar, excluirAnexoDaContaAPagar, caminhoDoAnexoAPagar, anexosDoPedidoDeCompra,
+    } = await import("../src/lib/financeiro/pagar/arquivos.js");
+    const { criarContasAPagarManuais, cancelarContaAPagar, lerContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { pagarConta } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+
+    conferir("pasta dos anexos", RAIZ_A_PAGAR, PASTA_DOS_ANEXOS);
+    const PDF = Buffer.from("%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
+    const pdf = (mais) => ({ bytes: PDF, nomeOriginal: "boleto ZZ.pdf", tipo: "BOLETO", ...mais });
+    const nova = async () => (await criarContasAPagarManuais({ nome: "ZZ PAG Anexos", categoriaId: "outras", valor: 10, primeiroVencimento: "2027-01-10" }, "zz")).contas[0];
+    const arquivosDaConta = (id) => readdir(path.join(PASTA_DOS_ANEXOS, id)).catch(() => []);
+    const linhas = (contaId) => prisma.anexoDeContaAPagar.findMany({ where: { contaId }, orderBy: { enviadoEm: "asc" } });
+
+    const aberta = await nova();
+    const quitada = await nova();
+    await pagarConta(quitada.id, { valor: 10, data: hojeEmSaoPaulo() }, "zz");
+    const cancelada = await nova();
+    await cancelarContaAPagar(cancelada.id, "teste ZZ", "zz");
+    conferir("as três situações", (await Promise.all([aberta, quitada, cancelada].map((c) => lerContaAPagar(c.id)))).map((c) => c.status), ["ABERTA", "QUITADA", "CANCELADA"]);
+    for (const [rotulo, conta] of [["aberta", aberta], ["quitada", quitada], ["cancelada", cancelada]]) {
+      const feito = await anexarNaContaAPagar(conta.id, pdf(), "zz");
+      conferir(`anexa em conta ${rotulo}`, [feito.ok, feito.anexo?.tipo, feito.anexo?.nomeOriginal, feito.anexo?.enviadoPor, (await arquivosDaConta(conta.id)).length], [true, "BOLETO", "boleto ZZ.pdf", "zz", 1]);
+    }
+
+    const [linha] = await linhas(aberta.id);
+    conferir("nome gerado no disco, dentro da pasta da conta", [/^[0-9a-f]{32}\.pdf$/.test(linha.arquivo), caminhoDoAnexoAPagar(linha)], [true, path.join(PASTA_DOS_ANEXOS, aberta.id, linha.arquivo)]);
+    conferir("os bytes gravados são os enviados", (await readFile(caminhoDoAnexoAPagar(linha))).equals(PDF), true);
+
+    for (const tipo of ["NOTA_FISCAL", "COMPROVANTE", "OUTRO"]) {
+      conferir(`tipo ${tipo} aceito`, (await anexarNaContaAPagar(aberta.id, pdf({ tipo }), "zz")).anexo?.tipo, tipo);
+    }
+    conferir("lerContaAPagar traz os anexos", (await lerContaAPagar(aberta.id)).anexos.map((a) => a.tipo), ["BOLETO", "NOTA_FISCAL", "COMPROVANTE", "OUTRO"]);
+    conferir("quinto tipo recusado", await anexarNaContaAPagar(aberta.id, pdf({ tipo: "CONTRATO" }), "zz"), { ok: false, erro: "Escolha o tipo do anexo." });
+    conferir("sem arquivo", await anexarNaContaAPagar(aberta.id, pdf({ bytes: Buffer.alloc(0) }), "zz"), { ok: false, erro: "Nenhum arquivo enviado." });
+    const recusaDeFormato = { ok: false, erro: "Envie o anexo em PDF, JPG ou PNG." };
+    conferir(".pdf com bytes de texto", await anexarNaContaAPagar(aberta.id, pdf({ bytes: Buffer.from("isto é texto") }), "zz"), recusaDeFormato);
+    conferir("planilha (zip) não entra", await anexarNaContaAPagar(aberta.id, pdf({ bytes: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0]), nomeOriginal: "x.xlsx" }), "zz"), recusaDeFormato);
+    const grande = Buffer.concat([PDF, Buffer.alloc(20 * 1024 * 1024)]);
+    conferir("acima de 20 MB", (await anexarNaContaAPagar(aberta.id, pdf({ bytes: grande }), "zz")).erro?.includes("o limite é 20 MB"), true);
+    conferir("conta que não existe não ganha pasta", [await anexarNaContaAPagar("zznaoexiste0000", pdf(), "zz"), existsSync(path.join(PASTA_DOS_ANEXOS, "zznaoexiste0000"))], [{ ok: false, erro: "Conta não encontrada." }, false]);
+    conferir("recusados não gravam nada", [(await linhas(aberta.id)).length, (await arquivosDaConta(aberta.id)).length], [4, 4]);
+
+    const esperta = await anexarNaContaAPagar(aberta.id, pdf({ nomeOriginal: "../../.env" }), "zz");
+    const gravada = (await linhas(aberta.id)).find((a) => a.id === esperta.anexo?.id);
+    conferir("nome ../../.env não escapa da pasta", [esperta.ok, gravada && path.dirname(caminhoDoAnexoAPagar(gravada))], [true, path.join(PASTA_DOS_ANEXOS, aberta.id)]);
+    const invalido = (anexo) => { try { caminhoDoAnexoAPagar(anexo); return false; } catch { return true; } };
+    conferir("caminho de fora recusado", [
+      invalido({ contaId: aberta.id, arquivo: "../../.env" }),
+      invalido({ contaId: "../..", arquivo: linha.arquivo }),
+      invalido({}),
+    ], [true, true, true]);
+
+    // Um login que o banco recusa faz a linha falhar depois de o arquivo ja estar no disco.
+    const antes = (await arquivosDaConta(aberta.id)).length;
+    const falhou = await anexarNaContaAPagar(aberta.id, pdf(), 123).then(() => false, () => true);
+    conferir("linha que não grava não deixa arquivo", [falhou, (await arquivosDaConta(aberta.id)).length], [true, antes]);
+
+    conferir("excluir apaga a linha e o arquivo", [await excluirAnexoDaContaAPagar(linha.id, "zz"), (await linhas(aberta.id)).some((a) => a.id === linha.id), existsSync(caminhoDoAnexoAPagar(linha))], [{ ok: true }, false, false]);
+    conferir("excluir de novo", await excluirAnexoDaContaAPagar(linha.id, "zz"), { ok: false, erro: "Anexo não encontrado." });
+    conferir("sem id", await excluirAnexoDaContaAPagar(undefined, "zz"), { ok: false, erro: "Anexo não encontrado." });
+    const [sumida] = await linhas(aberta.id);
+    await rm(caminhoDoAnexoAPagar(sumida));
+    conferir("arquivo já sumido: a linha sai assim mesmo", [await excluirAnexoDaContaAPagar(sumida.id, "zz"), (await linhas(aberta.id)).some((a) => a.id === sumida.id)], [{ ok: true }, false]);
+
+    await prisma.anexoDeContaAPagar.createMany({ data: Array.from({ length: 19 }, () => ({ contaId: quitada.id, tipo: "OUTRO", arquivo: `${"0".repeat(32)}.pdf`, nomeOriginal: "zz.pdf" })) });
+    conferir("no máximo 20 por conta", [await anexarNaContaAPagar(quitada.id, pdf(), "zz"), (await arquivosDaConta(quitada.id)).length], [{ ok: false, erro: "Esta conta já tem 20 anexos." }, 1]);
+
+    // Os anexos que ja moram no pedido de compra
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ Pag Anexos" } });
+    const { _max } = await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } });
+    const pedido = await prisma.pedidoDeCompra.create({ data: { numero: (_max.numero ?? 0) + 1, fornecedorId: fornecedor.id } });
+    conferir("pedido sem anexo", await anexosDoPedidoDeCompra(pedido.id), []);
+    const comprovante = await prisma.comprovanteDePagamentoCompra.create({ data: { pedidoId: pedido.id, arquivo: `${"a".repeat(32)}.pdf`, nomeOriginal: "pix ZZ.pdf" } });
+    conferir("o comprovante do pedido", await anexosDoPedidoDeCompra(pedido.id), [{ tipo: "COMPROVANTE", nomeOriginal: "pix ZZ.pdf", url: `/api/compras/${pedido.id}/comprovantes/${comprovante.id}` }]);
+    const nota = await prisma.notaFiscalCompra.create({ data: { pedidoId: pedido.id, arquivo: `${"b".repeat(32)}.xml` } });
+    conferir("a nota do pedido, sem nome real usa o do disco", (await anexosDoPedidoDeCompra(pedido.id))[1], { tipo: "NOTA_FISCAL", nomeOriginal: nota.arquivo, url: `/api/compras/${pedido.id}/notas/${nota.id}` });
+    conferir("sem pedido não traz os de todos", [await anexosDoPedidoDeCompra(null), await anexosDoPedidoDeCompra(undefined)], [[], []]);
   }
 } finally {
   if (!MANTER) await limpar();
