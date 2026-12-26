@@ -7378,8 +7378,8 @@ Decisões do dono: **tabelas e telas separadas do receber** (nada do receber mud
 consequência disso); parcelas detalhadas no pedido, com os prazos cadastrados no fornecedor; juros e desconto no pagamento;
 categorias num nível só; acessos separados; um aviso por dia no Telegram com hoje, atrasadas e os próximos 3 dias.
 
-- **Migration** `20261226_contas_a_pagar` (aditiva): `ContaAPagar`, `PagamentoDaConta`, `AnexoDaContaAPagar`,
-  `CategoriaDeDespesa`, `ConfigDeContasAPagar` e `ParcelaDoPedidoDeCompra`. Fatura, conta fixa, dólar, recarga e Bling já têm lugar
+- **Migration** `20261226_contas_a_pagar` (aditiva): `ContaAPagar`, `PagamentoDeContaAPagar`, `AnexoDeContaAPagar`,
+  `CategoriaDeDespesa`, `CartaoDeCredito`, `ModeloDeContaMensal`, `ConfigDeContasAPagar` e `ParcelaDoPedidoDeCompra`. Fatura, conta fixa, dólar, recarga e Bling já têm lugar
   nas tabelas, mas nada os cria nesta entrega.
 - **Código:** `src/lib/financeiro/pagar/` (`regras.js` e `parcelasDoPedido.js` puros, sem Prisma, usados também pela tela;
   `doPedidoDeCompra.js` a sincronização; `pagamento.js`, `banco.js`, `arquivos.js`, `avisos.js`), tela `/financeiro/pagar`,
