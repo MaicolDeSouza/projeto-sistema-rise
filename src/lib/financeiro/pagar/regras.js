@@ -151,3 +151,28 @@ export function contaAPagarParaTela(conta, hoje) {
     aviso: conta.aviso ?? null,
   };
 }
+
+/** O pagamento como sai do servidor. `valor` e o que abateu da conta; `valorEmReais`, o que saiu do banco. */
+export const pagamentoAPagarParaTela = (pagamento) => ({
+  id: pagamento.id,
+  valor: Number(pagamento.valor),
+  juros: Number(pagamento.juros),
+  desconto: Number(pagamento.desconto),
+  valorEmReais: Number(pagamento.valorEmReais),
+  data: dataISO(pagamento.data),
+  forma: pagamento.forma,
+  contaBancariaId: pagamento.contaBancariaId,
+  contaBancaria: pagamento.contaBancaria?.nome ?? null,
+  automatico: pagamento.automatico,
+  observacao: pagamento.observacao,
+  criadoPor: pagamento.criadoPor,
+  criadoEm: new Date(pagamento.criadoEm).toISOString(),
+  desfeitoEm: pagamento.desfeitoEm ? new Date(pagamento.desfeitoEm).toISOString() : null,
+  desfeitoPor: pagamento.desfeitoPor,
+});
+
+// Semeadas com id fixo: as contas que o Rise cria sozinho entram nelas.
+const CATEGORIAS_DO_AUTOMATICO = new Set(["mercadoria", "frete", "taxas", "outras"]);
+
+/** Por que a categoria nao pode ser desativada; null = pode. */
+export const porQueACategoriaNaoDesativa = (id) => (CATEGORIAS_DO_AUTOMATICO.has(id) ? "Esta categoria é usada pelas contas automáticas." : null);

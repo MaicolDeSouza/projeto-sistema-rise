@@ -85,11 +85,14 @@ export const linhasPelosPrazos = (prazos) => (prazos ?? []).map((dias, i) => ({ 
 /**
  * O que o pedido deveria ter em Contas a pagar. `gera: false` nao manda cancelar nada: quem manda e `cancelar`. Com
  * `erro` (as linhas nao fecham) nao ha contas, e quem sincroniza nao deve mexer em nenhuma.
+ *
+ * `acompanhado` = o pedido ja tem conta viva. O corte so decide se contas NASCEM: tirado ou adiado depois, ele nao pode
+ * deixar as que existem com o valor velho.
  */
-export function contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config } = {}) {
+export function contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config, acompanhado = false } = {}) {
   const envio = diaDoEnvio(pedido.enviadoEm);
   const desde = diaDe(config?.desde);
-  const gera = pedido.origem === "RISE" && GERAM_CONTA.has(pedido.status) && !!desde && !!envio && envio >= desde;
+  const gera = pedido.origem === "RISE" && GERAM_CONTA.has(pedido.status) && !!envio && (acompanhado || (!!desde && envio >= desde));
   const resposta = (contas, erro = null) => ({
     gera,
     cancelar: DESFAZEM_CONTA.has(pedido.status),

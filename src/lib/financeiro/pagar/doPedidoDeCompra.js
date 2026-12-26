@@ -98,8 +98,9 @@ function planejar(contas, esperado, agora) {
       if (esperada.quitar) plano.pagar.set(esperada, { data: esperada.quitar.data, contaBancariaId: null });
       continue;
     }
-    const { parcelas, valor, vencimento, forma, categoriaId, aviso, credor } = esperada;
-    const doPedido = { parcelas, valor, valorDaOrigem: valor, vencimento, vencimentoOriginal: vencimento, forma, categoriaId, aviso, ...credor };
+    // Sem a categoria: ela so vem do fornecedor ao nascer, e depois o dono pode trocar.
+    const { parcelas, valor, vencimento, forma, aviso, credor } = esperada;
+    const doPedido = { parcelas, valor, valorDaOrigem: valor, vencimento, vencimentoOriginal: vencimento, forma, aviso, ...credor };
     if (esperada.quitar && soDoSistema(conta) && centavos(conta.valor) !== centavos(valor)) {
       // A entrada foi corrigida no pedido: o pagamento dela tambem, com o dia e a conta bancaria que ja tinha.
       const [antigo] = conta.pagamentos;
@@ -152,7 +153,7 @@ async function sincronizar(tx, pedidoId, agora) {
 
   const { fornecedor, contasAPagar } = pedido;
   const config = await tx.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
-  const esperado = contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config });
+  const esperado = contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config, acompanhado: contasAPagar.some((conta) => conta.status !== "CANCELADA") });
   if (esperado.erro) return { ...resultado, erro: esperado.erro };
   if (!esperado.gera && !esperado.cancelar) return resultado;
 

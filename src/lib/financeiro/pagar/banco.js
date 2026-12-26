@@ -1,0 +1,440 @@
+import { Prisma } from "@/generated/prisma/client";
+import { prisma } from "@/lib/db";
+import { emDinheiro } from "@/lib/dinheiro";
+import { colunaDate, recusa } from "@/lib/financeiro/banco";
+import { anexoParaTela, centavos, diaDe, erroDoValor, errosDeTamanho, parcelasManuais } from "@/lib/financeiro/regras";
+import { texto } from "@/lib/pedidos/normalizado";
+import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
+import { escaparLike } from "@/lib/texto";
+
+import { sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { ORIGENS_DA_LISTA } from "./lista.js";
+import {
+  contaAPagarParaTela,
+  contaEncerrada,
+  faltaAPagar,
+  pagamentoAPagarParaTela,
+  porQueACategoriaNaoDesativa,
+  situacaoDaContaAPagar,
+  statusPeloPago,
+  totaisDoTopoAPagar,
+  validarContaManual,
+} from "./regras.js";
+
+/**
+ * As contas a pagar no banco (spec 2026-12-25-contas-a-pagar-design.md, secoes 5, 8 e 9): ler, criar a mao, editar,
+ * cancelar, categorias e a configuracao. O pagamento mora em `pagamento.js`; a conta que nasce do pedido, em
+ * `doPedidoDeCompra.js`.
+ *
+ * Quem grava devolve `{ ok: true, ... }` ou `{ ok: false, erro }`, e a tela, as acoes e o MCP chamam estas mesmas funcoes.
+ */
+
+/** O que toda linha de conta mostra alem dela mesma. */
+const INCLUDE_DA_CONTA = Object.freeze({
+  categoria: { select: { nome: true } },
+  pedidoDeCompra: { select: { id: true, numero: true } },
+  _count: { select: { anexos: true } },
+});
+
+/**
+ * A conta como a tela a le, DEPOIS de gravada: dentro da transacao as relacoes seriam lidas ao mesmo tempo na mesma
+ * conexao, o que o driver do Postgres nao aceita bem.
+ */
+export async function contaGravada(id, hoje) {
+  return contaAPagarParaTela(await prisma.contaAPagar.findUniqueOrThrow({ where: { id }, include: INCLUDE_DA_CONTA }), hoje);
+}
+
+async function travar(tx, contaId, corpo) {
+  await tx.$queryRaw`SELECT id FROM "ContaAPagar" WHERE id = ${contaId} FOR UPDATE`;
+  const conta = await tx.contaAPagar.findUnique({ where: { id: contaId } });
+  return conta ? corpo(tx, conta) : recusa("Conta não encontrada.");
+}
+
+/**
+ * Roda `corpo(tx, conta)` com a conta travada. A leitura vem DEPOIS da trava: no clique duplo, o segundo espera o
+ * primeiro e decide pelo que ele deixou.
+ */
+export const comContaAPagarTravada = (contaId, corpo) => prisma.$transaction((tx) => travar(tx, contaId, corpo));
+
+/**
+ * O mesmo, para quem pode chamar a sincronizacao do pedido: trava o pedido ANTES da conta, como ela faz. Na ordem
+ * contraria, um Salvar do pedido no mesmo instante travaria os dois para sempre.
+ */
+export async function comPedidoEContaTravados(contaId, corpo) {
+  const antes = await prisma.contaAPagar.findUnique({ where: { id: contaId }, select: { origem: true, pedidoDeCompraId: true } });
+  return prisma.$transaction(async (tx) => {
+    if (antes?.origem === "COMPRA" && antes.pedidoDeCompraId) {
+      await tx.$queryRaw`SELECT id FROM "PedidoDeCompra" WHERE id = ${antes.pedidoDeCompraId} FOR UPDATE`;
+    }
+    return travar(tx, contaId, corpo);
+  });
+}
+
+/** So a conta que nasceu do pedido o acompanha: a digitada e do dono, mesmo ligada a ele. */
+export async function acompanharOPedido(tx, conta) {
+  if (conta.origem === "COMPRA" && conta.pedidoDeCompraId) await sincronizarContasDoPedidoDeCompra(conta.pedidoDeCompraId, tx);
+}
+
+/** Regrava a conta travada com o status do que ja foi pago nela. */
+export async function gravarComStatus(tx, conta, dados) {
+  // Dentro da fatura quem decide o status e ela.
+  const status = conta.status === "NA_FATURA" ? conta.status : statusPeloPago({ ...conta, ...dados });
+  const quitadaEm = status === "QUITADA" ? conta.quitadaEm ?? new Date() : null;
+  // Desfeito o ultimo pagamento de uma encerrada: nao ha mais o que pedir de volta.
+  const semAviso = status === "CANCELADA" ? { aviso: Prisma.DbNull } : {};
+  await tx.contaAPagar.update({ where: { id: conta.id }, data: { ...dados, ...semAviso, status, quitadaEm } });
+}
+
+// ---- Listar ----
+
+const ABERTAS = { status: { in: ["ABERTA", "PARCIAL"] } };
+
+/** Os pagamentos vivos do mes de `hoje`, pelo dia em que o dinheiro saiu: o "Pago no mes" do topo e a lista que ele abre. */
+function pagoNoMesDe(hoje) {
+  const [ano, mes] = hoje.split("-").map(Number);
+  return { desfeitoEm: null, data: { gte: new Date(Date.UTC(ano, mes - 1, 1)), lt: new Date(Date.UTC(ano, mes, 1)) } };
+}
+
+/** Cada situacao do filtro em SQL. A coluna Situacao sai de `situacaoDaContaAPagar`: mudar uma pede mudar a outra (ha teste). */
+const FILTRO_DA_SITUACAO = {
+  abertas: () => ABERTAS,
+  atrasadas: (hoje) => ({ ...ABERTAS, vencimento: { lt: colunaDate(hoje) } }),
+  hoje: (hoje) => ({ ...ABERTAS, vencimento: colunaDate(hoje) }),
+  // Comeca amanha, como no topo: o de hoje ja tem o numero dele.
+  seteDias: (hoje) => ({ ...ABERTAS, vencimento: { gt: colunaDate(hoje), lte: colunaDate(somarDias(hoje, 7)) } }),
+  // Vencida ou de hoje, a coluna diz "Atrasada" ou "Vence hoje", e e la que ela aparece.
+  aConfirmar: (hoje) => ({ ...ABERTAS, valorAConfirmar: true, vencimento: { gt: colunaDate(hoje) } }),
+  // A parcial tambem: o dinheiro dela saiu no mes.
+  pagasNoMes: (hoje) => ({ pagamentos: { some: pagoNoMesDe(hoje) } }),
+  pagas: () => ({ status: "QUITADA" }),
+  naFatura: () => ({ status: "NA_FATURA" }),
+  canceladas: () => ({ status: "CANCELADA" }),
+  todas: () => ({}),
+};
+
+// As chaves chegam da URL: sem o `hasOwn`, "constructor" acharia o que todo objeto herda.
+const daTabela = (tabela, chave, padrao) => (Object.hasOwn(tabela, chave ?? "") ? tabela[chave] : padrao);
+
+const daOrigem = (origem) => {
+  const { origens } = daTabela(ORIGENS_DA_LISTA, origem, ORIGENS_DA_LISTA.todas);
+  return origens ? { origem: { in: origens } } : {};
+};
+
+/** O codigo escrito na busca ("CP-0012", "cp 12", "PC-73") aponta UMA conta ou UM pedido; null = busca por texto. */
+function codigoDaBusca(busca) {
+  const [, letras, numero] = /^(cp|pc)[\s-]*(\d{1,9})$/i.exec(busca) ?? [];
+  if (!letras) return null;
+  return letras.toLowerCase() === "pc" ? { pedidoDeCompra: { numero: Number(numero) } } : { numero: Number(numero) };
+}
+
+function buscaPorTexto(busca) {
+  const contem = { contains: escaparLike(busca), mode: "insensitive" };
+  const ou = [{ nomeDoCredor: contem }, { descricao: contem }, { documento: contem }];
+  // Ate 9 digitos: o numero de uma compra do ML (16) nao cabe na coluna inteira.
+  if (/^\d{1,9}$/.test(busca)) ou.push({ numero: Number(busca) });
+  return { OR: ou };
+}
+
+function filtroDasContas({ origem, situacao, busca, de, ate, categoriaId, fornecedorId, pedidoDeCompraId }, hoje) {
+  const digitado = String(busca ?? "").trim();
+  const base = { ...(fornecedorId && { fornecedorId }), ...(pedidoDeCompraId && { pedidoDeCompraId }) };
+  // Quem digita o codigo quer aquela conta, mesmo paga ou de outra origem: a tela abre em "Em aberto", e ela pareceria
+  // nao existir. O mesmo do receber.
+  const codigo = codigoDaBusca(digitado);
+  if (codigo) return { ...base, ...codigo };
+
+  const [desde, fim] = [diaDe(de), diaDe(ate)];
+  return {
+    ...base,
+    ...(categoriaId && { categoriaId }),
+    AND: [
+      daTabela(FILTRO_DA_SITUACAO, situacao, FILTRO_DA_SITUACAO.abertas)(hoje),
+      daOrigem(origem),
+      desde || fim ? { vencimento: { ...(desde && { gte: colunaDate(desde) }), ...(fim && { lte: colunaDate(fim) }) } } : {},
+      digitado ? buscaPorTexto(digitado) : {},
+    ],
+  };
+}
+
+const ORDEM_NO_BANCO = {
+  vencimento: (sentido) => ({ vencimento: sentido }),
+  credor: (sentido) => ({ nomeDoCredor: sentido }),
+  descricao: (sentido) => ({ descricao: { sort: sentido, nulls: "last" } }),
+  categoria: (sentido) => ({ categoria: { nome: sentido } }),
+  parcela: (sentido) => ({ parcela: sentido }),
+  valor: (sentido) => ({ valor: sentido }),
+};
+
+// O que pede acao primeiro.
+const URGENCIA = ["ATRASADA", "VENCE_HOJE", "A_CONFIRMAR", "PARCIAL", "A_VENCER", "NA_FATURA", "PAGA", "CANCELADA"];
+
+/** As ordens que nao sao uma coluna, em memoria sobre os ids: o SQL cru repetiria o filtro e a regra numa segunda versao. */
+const ORDEM_EM_MEMORIA = {
+  falta: (conta) => centavos(faltaAPagar(conta)),
+  situacao: (conta, hoje) => URGENCIA.indexOf(situacaoDaContaAPagar(conta, hoje).chave),
+};
+const CAMPOS_DA_ORDEM = { id: true, numero: true, status: true, valor: true, valorPago: true, vencimento: true, valorAConfirmar: true, aviso: true };
+
+/**
+ * Uma pagina da lista. O numero desempata sempre: sem ele, duas contas iguais trocariam de pagina entre um clique e outro.
+ *
+ * @returns {Promise<{ contas: object[], total: number }>}
+ */
+export async function listarContasAPagar({ ordenar, direcao, pagina = 1, porPagina = 25, ...filtro } = {}, { hoje = hojeEmSaoPaulo() } = {}) {
+  const where = filtroDasContas(filtro, hoje);
+  const sentido = direcao === "desc" ? "desc" : "asc";
+  const take = Math.max(1, Number(porPagina) || 25);
+  const skip = (Math.max(1, Number(pagina) || 1) - 1) * take;
+
+  const chaveDe = daTabela(ORDEM_EM_MEMORIA, ordenar, null);
+  if (chaveDe) {
+    const todas = await prisma.contaAPagar.findMany({ where, select: CAMPOS_DA_ORDEM });
+    const sinal = sentido === "desc" ? -1 : 1;
+    const ids = todas
+      .map((conta) => ({ id: conta.id, numero: conta.numero, chave: chaveDe(conta, hoje) }))
+      .sort((a, b) => sinal * (a.chave - b.chave) || a.numero - b.numero)
+      .slice(skip, skip + take)
+      .map((conta) => conta.id);
+    const daPagina = new Map((await prisma.contaAPagar.findMany({ where: { id: { in: ids } }, include: INCLUDE_DA_CONTA })).map((conta) => [conta.id, conta]));
+    return { contas: ids.filter((id) => daPagina.has(id)).map((id) => contaAPagarParaTela(daPagina.get(id), hoje)), total: todas.length };
+  }
+
+  const ordem = daTabela(ORDEM_NO_BANCO, ordenar, null)?.(sentido) ?? ORDEM_NO_BANCO.vencimento("asc");
+  const [contas, total] = await Promise.all([
+    prisma.contaAPagar.findMany({ where, orderBy: [ordem, { numero: "asc" }], skip, take, include: INCLUDE_DA_CONTA }),
+    prisma.contaAPagar.count({ where }),
+  ]);
+  return { contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)), total };
+}
+
+/**
+ * Os cinco numeros do topo, cada um `{ valor, n }`. "Pago no mes" soma o que saiu do banco, pelo dia do pagamento; o `n`
+ * dele conta CONTAS, e nao pagamentos, para bater com a lista que o clique abre.
+ */
+export async function resumoDasContasAPagar({ origem } = {}, { hoje = hojeEmSaoPaulo() } = {}) {
+  const conta = daOrigem(origem);
+  const doMes = pagoNoMesDe(hoje);
+  const [abertas, pago, n] = await Promise.all([
+    prisma.contaAPagar.findMany({ where: { ...conta, ...ABERTAS }, select: { status: true, valor: true, valorPago: true, vencimento: true, valorAConfirmar: true, aviso: true } }),
+    prisma.pagamentoDeContaAPagar.aggregate({ where: { ...doMes, conta }, _sum: { valorEmReais: true } }),
+    prisma.contaAPagar.count({ where: { ...conta, pagamentos: { some: doMes } } }),
+  ]);
+  return { ...totaisDoTopoAPagar(abertas, hoje), pagoNoMes: { valor: Number(pago._sum.valorEmReais ?? 0), n } };
+}
+
+/** A conta inteira (janela da conta, MCP), com os pagamentos desfeitos tambem; null quando nao existe. */
+export async function lerContaAPagar(id, { hoje = hojeEmSaoPaulo() } = {}) {
+  const conta = await prisma.contaAPagar.findUnique({
+    where: { id },
+    include: {
+      ...INCLUDE_DA_CONTA,
+      fornecedor: { select: { id: true, nome: true } },
+      pagamentos: { orderBy: [{ data: "asc" }, { criadoEm: "asc" }], include: { contaBancaria: { select: { nome: true } } } },
+      anexos: { orderBy: { enviadoEm: "asc" } },
+    },
+  });
+  if (!conta) return null;
+  return {
+    ...contaAPagarParaTela(conta, hoje),
+    fornecedor: conta.fornecedor,
+    pagamentos: conta.pagamentos.map(pagamentoAPagarParaTela),
+    anexos: conta.anexos.map(anexoParaTela),
+    criadoPor: conta.criadoPor,
+    criadoEm: conta.criadoEm.toISOString(),
+  };
+}
+
+// ---- Criar, editar, cancelar ----
+
+/** Por que uma conta nao pode ENTRAR nesta categoria; null = pode. */
+export async function erroDaCategoria(categoriaId) {
+  const categoria = await prisma.categoriaDeDespesa.findUnique({ where: { id: String(categoriaId ?? "") }, select: { nome: true, ativa: true } });
+  if (!categoria) return "Categoria não encontrada.";
+  return categoria.ativa ? null : `A categoria ${categoria.nome} está desativada.`;
+}
+
+/** Conta digitada (aluguel, contador): uma por parcela, mensais. `erros` diz o campo; `erro` e o primeiro deles. */
+export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPaulo() } = {}) {
+  const comErros = (erros) => ({ ok: false, erro: Object.values(erros)[0], erros });
+  const { ok, erros } = validarContaManual(dados);
+  if (!ok) return comErros(erros);
+  const { fornecedorId, pedidoDeCompraId, categoriaId } = dados;
+  const naCategoria = await erroDaCategoria(categoriaId);
+  if (naCategoria) return comErros({ categoria: naCategoria });
+  const fornecedor = fornecedorId ? await prisma.fornecedor.findUnique({ where: { id: fornecedorId }, select: { id: true, nome: true } }) : null;
+  if (fornecedorId && !fornecedor) return comErros({ nome: "Fornecedor não encontrado." });
+  const pedido = pedidoDeCompraId ? await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoDeCompraId }, select: { id: true } }) : null;
+  if (pedidoDeCompraId && !pedido) return comErros({ pedido: "Pedido de compra não encontrado." });
+
+  const parcelas = parcelasManuais(dados);
+  // Um INSERT so: parcelamento pela metade seria pior que nenhum, e os numeros saem em sequencia.
+  const criadas = await prisma.contaAPagar.createManyAndReturn({
+    data: parcelas.map(({ parcela, valor, vencimento }) => ({
+      origem: "MANUAL",
+      fornecedorId: fornecedor?.id ?? null,
+      nomeDoCredor: fornecedor?.nome ?? texto(dados.nome),
+      pedidoDeCompraId: pedido?.id ?? null,
+      categoriaId,
+      descricao: texto(dados.descricao),
+      parcela,
+      parcelas: parcelas.length,
+      valor,
+      vencimento: colunaDate(vencimento),
+      vencimentoOriginal: colunaDate(vencimento),
+      forma: texto(dados.forma),
+      documento: texto(dados.documento),
+      observacoes: texto(dados.observacoes),
+      criadoPor: quem,
+    })),
+    select: { id: true },
+  });
+  const contas = await prisma.contaAPagar.findMany({ where: { id: { in: criadas.map(({ id }) => id) } }, orderBy: { numero: "asc" }, include: INCLUDE_DA_CONTA });
+  return { ok: true, contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)) };
+}
+
+/**
+ * O que a edicao mudaria numa conta (a linha do banco ou a da tela), ou a recusa; nao grava nada. Separado para a previa
+ * do MCP recusar com as mesmas regras da gravacao. Muda so os campos presentes em `dados`; vazio limpa o texto. A
+ * categoria nova e conferida a parte (`erroDaCategoria`), porque esta no banco.
+ */
+export function mudancasDaEdicaoAPagar(conta, dados) {
+  if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
+  const mudar = {};
+  for (const campo of ["documento", "observacoes", "forma", "descricao"]) {
+    // So o que muda: a tela manda o formulario inteiro.
+    if (dados[campo] !== undefined && texto(dados[campo]) !== conta[campo]) mudar[campo] = texto(dados[campo]);
+  }
+  // A sincronizacao reescreveria: a edicao pareceria salva e voltaria atras.
+  if (conta.origem === "COMPRA" && "forma" in mudar) return recusa("A forma de pagamento desta conta vem do pedido de compra.");
+  const [longo] = Object.values(errosDeTamanho(mudar));
+  if (longo) return recusa(longo);
+
+  if (dados.categoriaId !== undefined && dados.categoriaId !== conta.categoriaId) {
+    if (!dados.categoriaId) return recusa("Escolha a categoria.");
+    mudar.categoriaId = dados.categoriaId;
+  }
+  if (dados.valor !== undefined) {
+    const erroNoValor = erroDoValor(dados.valor);
+    if (erroNoValor) return recusa(erroNoValor);
+    if (centavos(dados.valor) !== centavos(conta.valor)) Object.assign(mudar, { valor: centavos(dados.valor) / 100, valorAConfirmar: false });
+  }
+  if (dados.vencimento !== undefined) {
+    const dia = diaDe(dados.vencimento);
+    if (!dia) return recusa("Informe um vencimento válido.");
+    if (dia !== diaDe(conta.vencimento)) mudar.vencimento = colunaDate(dia);
+  }
+
+  if ("valor" in mudar || "vencimento" in mudar) {
+    if (contaEncerrada(conta)) return recusa("A conta está encerrada: não há mais nada a pagar dela.");
+    if ("valor" in mudar && centavos(mudar.valor) < centavos(conta.valorPago)) {
+      return recusa(`O valor não pode ser menor que o já pago (${emDinheiro(Number(conta.valorPago))}).`);
+    }
+    if (conta.origem === "COMPRA") Object.assign(mudar, { editadaAMao: true, valorDaOrigem: null });
+  }
+  return { ok: true, mudar };
+}
+
+/**
+ * Grava o que `mudancasDaEdicaoAPagar` decidiu. Valor ou vencimento que muda numa conta de pedido a solta dele: a base do
+ * "o pedido mudou" e refeita aqui mesmo, senao o "!" acusaria a edicao do proprio dono, ou deixaria passar a proxima
+ * mudanca do pedido. Quem editou fica no registro de atividades (a acao e o MCP passam por ele).
+ */
+export async function editarContaAPagar(id, dados, quem, { hoje = hojeEmSaoPaulo() } = {}) {
+  if (dados.categoriaId) {
+    // A que a conta ja tem continua valendo, mesmo desativada depois.
+    const atual = await prisma.contaAPagar.findUnique({ where: { id }, select: { categoriaId: true } });
+    const erro = atual && atual.categoriaId !== dados.categoriaId ? await erroDaCategoria(dados.categoriaId) : null;
+    if (erro) return recusa(erro);
+  }
+  const resultado = await comPedidoEContaTravados(id, async (tx, conta) => {
+    const edicao = mudancasDaEdicaoAPagar(conta, dados);
+    if (!edicao.ok) return edicao;
+    await gravarComStatus(tx, conta, edicao.mudar);
+    if (edicao.mudar.editadaAMao) await acompanharOPedido(tx, conta);
+    return { ok: true };
+  });
+  return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
+}
+
+const MOTIVO_MINIMO = 3;
+const MOTIVO_MAXIMO = 300;
+
+/** Por que a conta nao pode ser cancelada (`vivos` = pagamentos nao desfeitos); null = pode. */
+export function erroDoCancelamentoAPagar(conta, vivos, motivo) {
+  if (conta.status === "CANCELADA") return "A conta já está cancelada.";
+  if (vivos > 0) return "Desfaça os pagamentos antes de cancelar.";
+  const porque = texto(motivo) ?? "";
+  if (porque.length < MOTIVO_MINIMO) return "Diga o motivo do cancelamento.";
+  return porque.length > MOTIVO_MAXIMO ? `O motivo tem no máximo ${MOTIVO_MAXIMO} caracteres.` : null;
+}
+
+/** `canceladaAMao` impede a conta de pedido de renascer na sincronizacao. Quem cancelou fica no registro de atividades. */
+export async function cancelarContaAPagar(id, motivo, quem, { hoje = hojeEmSaoPaulo() } = {}) {
+  const resultado = await comContaAPagarTravada(id, async (tx, conta) => {
+    const vivos = await tx.pagamentoDeContaAPagar.count({ where: { contaId: id, desfeitoEm: null } });
+    const erro = erroDoCancelamentoAPagar(conta, vivos, motivo);
+    if (erro) return recusa(erro);
+    await tx.contaAPagar.update({ where: { id }, data: { status: "CANCELADA", canceladaAMao: true, motivoDoCancelamento: texto(motivo), aviso: Prisma.DbNull } });
+    return { ok: true };
+  });
+  return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
+}
+
+// ---- Categorias e configuracao ----
+
+const SELECT_DA_CATEGORIA = { id: true, nome: true, ativa: true };
+
+export function listarCategorias({ soAtivas = false } = {}) {
+  return prisma.categoriaDeDespesa.findMany({ where: soAtivas ? { ativa: true } : {}, orderBy: { ordem: "asc" }, select: SELECT_DA_CATEGORIA });
+}
+
+const CATEGORIA_REPETIDA = "Já existe uma categoria com este nome.";
+
+/** O que a criacao (sem `id`) ou a mudanca gravaria, ou a recusa; nao grava nada. */
+export async function conferirCategoria({ id, nome, ativa } = {}) {
+  const dados = {};
+  if (!id || nome !== undefined) {
+    dados.nome = texto(nome);
+    if (!dados.nome) return recusa("Informe o nome da categoria.");
+    const [longo] = Object.values(errosDeTamanho({ nome: dados.nome }));
+    if (longo) return recusa(longo);
+    const outra = await prisma.categoriaDeDespesa.findFirst({ where: { nome: { equals: escaparLike(dados.nome), mode: "insensitive" }, ...(id && { id: { not: id } }) }, select: { id: true } });
+    if (outra) return recusa(CATEGORIA_REPETIDA);
+  }
+  if (ativa !== undefined) dados.ativa = Boolean(ativa);
+  const travada = dados.ativa === false ? porQueACategoriaNaoDesativa(id) : null;
+  return travada ? recusa(travada) : { ok: true, dados };
+}
+
+/** Cria (sem `id`) ou muda so o que veio. Nao ha excluir: as contas apontam para ela; quem sai de uso e desativada. */
+export async function salvarCategoria({ id, nome, ativa } = {}) {
+  const conferida = await conferirCategoria({ id, nome, ativa });
+  if (!conferida.ok) return conferida;
+  const { dados } = conferida;
+  try {
+    if (id) return { ok: true, categoria: await prisma.categoriaDeDespesa.update({ where: { id }, data: dados, select: SELECT_DA_CATEGORIA }) };
+    const { _max } = await prisma.categoriaDeDespesa.aggregate({ _max: { ordem: true } });
+    return { ok: true, categoria: await prisma.categoriaDeDespesa.create({ data: { ...dados, ordem: (_max.ordem ?? 0) + 1 }, select: SELECT_DA_CATEGORIA }) };
+  } catch (erro) {
+    if (erro?.code === "P2025") return recusa("Categoria não encontrada.");
+    // Dois cliques em Salvar: o segundo passa pela conferencia e bate no nome unico.
+    if (erro?.code === "P2002") return recusa(CATEGORIA_REPETIDA);
+    throw erro;
+  }
+}
+
+const ID_DA_CONFIG = "pagar";
+const configParaTela = (config) => ({ desde: diaDe(config?.desde) });
+
+export async function lerConfigDoAPagar() {
+  return configParaTela(await prisma.configDeContasAPagar.findUnique({ where: { id: ID_DA_CONFIG } }));
+}
+
+/** O corte: vazio desliga as contas automaticas novas. Campo ausente fica como esta. */
+export async function salvarConfigDoAPagar({ desde } = {}) {
+  const dia = diaDe(desde);
+  if (desde && !dia) return recusa("Informe uma data válida.");
+  const dados = desde === undefined ? {} : { desde: colunaDate(dia) };
+  const config = await prisma.configDeContasAPagar.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, ...dados }, update: dados });
+  return { ok: true, config: configParaTela(config) };
+}

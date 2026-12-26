@@ -47,6 +47,7 @@ async function limpar() {
   // O produto segura o item do pedido (Restrict) e leva junto os vinculos com o fornecedor.
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-PAG-" } } });
   await prisma.fornecedor.deleteMany({ where: fornecedores });
+  await prisma.categoriaDeDespesa.deleteMany({ where: { nome: { startsWith: "ZZ PAG" } } });
 }
 
 try {
@@ -774,9 +775,368 @@ try {
       conferir("dois Salvar ao mesmo tempo passam", salvos.slice(0, 2), [{ ok: true }, { ok: true }]);
       const doJunto = await contasDe(junto.id);
       conferir("e não duplicam conta nem pagamento", [doJunto.map((conta) => [conta.parcela, Number(conta.valor)]), doJunto[0].pagamentos.length], [[[0, 100], [1, 225], [2, 225], [3, 225], [4, 225]], 1]);
+
+      // R18: o corte so decide se as contas NASCEM
+      {
+        const { editarContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+        const { pagarConta, desfazerPagamento } = await import("../src/lib/financeiro/pagar/pagamento.js");
+        const quatro = [[1, 250], [2, 250], [3, 250], [4, 250]];
+        for (const [quando, desde] of [["vazio", null], ["adiante do envio", data(somarDias(hoje, 5))]]) {
+          const r18 = await enviado();
+          await corte(desde);
+          await compras.salvarPedido(r18.id, { parcelasDoPagamento: linhas(null, null, null, null) });
+          conferir(`R18: com o corte ${quando}, o pedido que já tem conta segue acompanhado`, (await vivasDe(r18.id)).map((c) => [c.parcela, Number(c.valor)]), quatro);
+          await compras.mudarStatus(r18.id, "RASCUNHO");
+          await compras.mudarStatus(r18.id, "ENVIADO");
+          conferir(`R18: com o corte ${quando}, sem conta viva nenhuma nasce`, await vivasDe(r18.id), []);
+          await corte(data("2026-12-01"));
+        }
+
+        // R19: editar refaz a base na hora
+        const r19 = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+        const [r19a] = await vivasDe(r19.id);
+        const novoDia = somarDias(hoje, 90);
+        const editou = await editarContaAPagar(r19a.id, { vencimento: novoDia }, "zz");
+        conferir("editar vencimento de conta de pedido", [editou.ok, editou.conta?.vencimento, editou.conta?.editadaAMao, editou.conta?.aviso], [true, novoDia, true, null]);
+        conferir("R19: a base é refeita na mesma transação", Number((await vivasDe(r19.id))[0].valorDaOrigem), 500);
+        await compras.salvarPedido(r19.id, { parcelasDoPagamento: linhas(600, 400) });
+        const [r19b] = await vivasDe(r19.id);
+        conferir("R19: a mudança seguinte do pedido avisa", [Number(r19b.valor), r19b.aviso?.tipo, r19b.aviso?.texto], [500, "pedidoMudou", "O pedido mudou: parcela de R$500,00 para R$600,00."]);
+        const aceitou = await editarContaAPagar(r19a.id, { valor: 600 }, "zz");
+        conferir("R19: editar resolve o aviso", [aceitou.conta?.valor, aceitou.conta?.aviso], [600, null]);
+
+        // O que a sincronizacao faz com a categoria e a forma
+        const r19c = (await vivasDe(r19.id))[1];
+        conferir("conta de pedido: a forma vem dele", await editarContaAPagar(r19c.id, { forma: "Pix" }, "zz"), { ok: false, erro: "A forma de pagamento desta conta vem do pedido de compra." });
+        const outraCategoria = await editarContaAPagar(r19c.id, { categoriaId: "insumos", forma: "Boleto", documento: "ZZ 1" }, "zz");
+        conferir("conta de pedido: mudar só a categoria não a solta do pedido", [outraCategoria.conta?.categoriaId, outraCategoria.conta?.editadaAMao], ["insumos", false]);
+        await compras.salvarPedido(r19.id, { parcelasDoPagamento: linhas(700, 300) });
+        const r19d = (await vivasDe(r19.id))[1];
+        conferir("e a categoria escolhida fica quando o pedido muda", [r19d.categoriaId, Number(r19d.valor)], ["insumos", 300]);
+
+        // R20: desfazer devolve a conta ao pedido
+        const r20 = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+        const [r20a] = await vivasDe(r20.id);
+        const pago = await pagarConta(r20a.id, { valor: 200, data: hoje }, "zz");
+        await compras.salvarPedido(r20.id, { parcelasDoPagamento: linhas(600, 400) });
+        conferir("R20: paga em parte, só o aviso", [Number((await vivasDe(r20.id))[0].valor), (await vivasDe(r20.id))[0].aviso?.tipo], [500, "pedidoMudou"]);
+        const desfeito = await desfazerPagamento(pago.pagamento.id, "zz");
+        conferir("R20: desfeito, o valor novo entra e o aviso sai", [desfeito.ok, desfeito.conta?.valor, desfeito.conta?.valorPago, desfeito.conta?.status, desfeito.conta?.aviso], [true, 600, 0, "ABERTA", null]);
+
+        // R4 pelo caminho de verdade
+        const r4 = await enviado();
+        const [r4a] = await vivasDe(r4.id);
+        const parte = await pagarConta(r4a.id, { valor: 50, data: hoje }, "zz");
+        const outraParte = await pagarConta(r4a.id, { valor: 30, data: hoje }, "zz");
+        await compras.mudarStatus(r4.id, "CANCELADO");
+        conferir("encerrada não recebe pagamento", (await pagarConta(r4a.id, { valor: 10, data: hoje }, "zz")).erro, "O valor passa do que falta (R$0,00).");
+        conferir("encerrada não muda de valor", (await editarContaAPagar(r4a.id, { valor: 900 }, "zz")).erro, "A conta está encerrada: não há mais nada a pagar dela.");
+        const primeiroFora = await desfazerPagamento(parte.pagamento.id, "zz");
+        conferir("R4: com outro pagamento vivo continua paga", [primeiroFora.conta?.status, primeiroFora.conta?.aviso?.tipo, primeiroFora.conta?.falta], ["QUITADA", "pedirDevolucao", 0]);
+        const ultimoFora = await desfazerPagamento(outraParte.pagamento.id, "zz");
+        conferir("R4: o último desfeito deixa cancelada, sem aviso", [ultimoFora.conta?.status, ultimoFora.conta?.aviso, ultimoFora.conta?.quitadaEm], ["CANCELADA", null, null]);
+
+        // A entrada
+        const comEntrada = await enviado({}, { entrada: "100" });
+        const automatico = (await contasDe(comEntrada.id))[0].pagamentos[0];
+        conferir("pagamento automático não se desfaz", await desfazerPagamento(automatico.id, "zz"), { ok: false, erro: "Pagamento automático não se desfaz à mão: mude a origem." });
+
+        // Mesma ordem de travas: nenhum espera o outro para sempre
+        const trava = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+        const [trava1, trava2] = await vivasDe(trava.id);
+        const pagoTrava = await pagarConta(trava1.id, { valor: 10, data: hoje }, "zz");
+        const juntos = await Promise.allSettled([
+          desfazerPagamento(pagoTrava.pagamento.id, "zz"),
+          editarContaAPagar(trava2.id, { valor: 450 }, "zz"),
+          compras.salvarPedido(trava.id, { parcelasDoPagamento: linhas(550, 450) }),
+          pagarConta(trava2.id, { valor: 5, data: hoje }, "zz"),
+        ]);
+        conferir("R20: desfazer, editar, salvar o pedido e pagar ao mesmo tempo", juntos.map((r) => r.value?.ok ?? String(r.reason)), [true, true, true, true]);
+      }
     } finally {
       await corte(antes?.desde ?? null);
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // Pagamento
+  // -------------------------------------------------------------------------
+  {
+    const { pagarConta, pagarContas, desfazerPagamento, MAXIMO_DO_LOTE } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const { lerContaAPagar, resumoDasContasAPagar, editarContaAPagar, cancelarContaAPagar, comContaAPagarTravada } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
+    const hoje = hojeEmSaoPaulo();
+    const data = (dia) => new Date(`${dia}T00:00:00Z`);
+    const nova = (valor, mais) =>
+      prisma.contaAPagar.create({
+        data: { origem: "MANUAL", nomeDoCredor: "ZZ PAG Pagamento", categoriaId: "outras", valor, vencimento: data(somarDias(hoje, 3)), vencimentoOriginal: data(somarDias(hoje, 3)), ...mais },
+      });
+    const pagar = (conta, dados) => pagarConta(conta.id, { data: hoje, ...dados }, "zz");
+    const pagamentosDe = (conta) => prisma.pagamentoDeContaAPagar.count({ where: { contaId: conta.id } });
+    const antes = await resumoDasContasAPagar();
+
+    const cem = await nova(100, { forma: "Boleto" });
+    const parcial = await pagar(cem, { valor: 40 });
+    conferir("parcial", [parcial.ok, parcial.conta?.status, parcial.conta?.valorPago, parcial.conta?.falta, parcial.conta?.quitadaEm], [true, "PARCIAL", 40, 60, null]);
+    conferir(
+      "o pagamento como a tela o lê",
+      { ...parcial.pagamento, id: typeof parcial.pagamento?.id, criadoEm: typeof parcial.pagamento?.criadoEm },
+      { id: "string", valor: 40, juros: 0, desconto: 0, valorEmReais: 40, data: hoje, forma: "Boleto", contaBancariaId: null, contaBancaria: null, automatico: false, observacao: null, criadoPor: "zz", criadoEm: "string", desfeitoEm: null, desfeitoPor: null },
+    );
+    const inteira = await pagar(cem, { valor: 60, forma: "Pix", contaBancariaId: "banrisul", observacao: " ok " });
+    conferir("o resto quita", [inteira.conta?.status, inteira.conta?.valorPago, Boolean(inteira.conta?.quitadaEm), inteira.pagamento?.forma, inteira.pagamento?.contaBancaria, inteira.pagamento?.observacao], ["QUITADA", 100, true, "Pix", "Banrisul", "ok"]);
+    const centavo = await nova("0.01");
+    conferir("R$0,01", (await pagar(centavo, { valor: 0.01 })).conta?.status, "QUITADA");
+
+    const comDesconto = await nova(1000);
+    const descontada = await pagar(comDesconto, { valor: 1000, desconto: 30 });
+    conferir("com desconto quita pelo valor cheio", [descontada.conta?.status, descontada.conta?.valorPago, descontada.pagamento?.valorEmReais], ["QUITADA", 1000, 970]);
+    const comJuros = await nova(1000);
+    const atrasada = await pagar(comJuros, { valor: 500, juros: 12.5 });
+    conferir("juros não abatem", [atrasada.conta?.status, atrasada.conta?.valorPago, atrasada.pagamento?.valorEmReais], ["PARCIAL", 500, 512.5]);
+
+    conferir("acima do que falta", await pagar(comJuros, { valor: 500.01 }), { ok: false, erro: "O valor passa do que falta (R$500,00)." });
+    conferir("sem valor não paga tudo", (await pagar(comJuros, {})).erro, "Informe um valor maior que zero.");
+    conferir("data futura", (await pagar(comJuros, { valor: 1, data: somarDias(hoje, 1) })).erro, "A data não pode ser no futuro.");
+    conferir("conta bancária que não existe", await pagar(comJuros, { valor: 1, contaBancariaId: "zz-nao-existe" }), { ok: false, erro: "Conta bancária não encontrada." });
+    conferir("conta que não existe", [await pagar({ id: "zz-nao-existe" }, { valor: 1 }), await desfazerPagamento("zz-nao-existe", "zz")], [{ ok: false, erro: "Conta não encontrada." }, { ok: false, erro: "Pagamento não encontrado." }]);
+    conferir("recusado não grava", await pagamentosDe(comJuros), 1);
+
+    const depois = await resumoDasContasAPagar();
+    conferir("pago no mês soma o que saiu do banco", Math.round((depois.pagoNoMes.valor - antes.pagoNoMes.valor) * 100) / 100, Math.round((100 + 0.01 + 970 + 512.5) * 100) / 100);
+
+    // Ao mesmo tempo
+    const dupla = await nova(80);
+    const cliques = await Promise.all([pagar(dupla, { valor: 80, faltaVista: 80 }), pagar(dupla, { valor: 80, faltaVista: 80 })]);
+    conferir("dois cliques em Registrar pagamento: um só", [cliques.filter((r) => r.ok).length, await pagamentosDe(dupla)], [1, 1]);
+    conferir("e o segundo sabe que mudou", cliques.find((r) => !r.ok), { ok: false, erro: "A conta mudou: falta R$0,00.", mudou: true });
+    const semVista = await nova(80);
+    conferir("sem faltaVista também paga uma vez só", (await Promise.all([pagar(semVista, { valor: 80 }), pagar(semVista, { valor: 80 })])).filter((r) => r.ok).length, 1);
+
+    const vista = await nova(100);
+    conferir("faltaVista errada", [await pagar(vista, { valor: 50, faltaVista: 90 }), await pagamentosDe(vista)], [{ ok: false, erro: "A conta mudou: falta R$100,00.", mudou: true }, 0]);
+
+    // Desfazer
+    const { pagamento } = await pagar(vista, { valor: 100, faltaVista: 100 });
+    const pagoComEla = (await resumoDasContasAPagar()).pagoNoMes.valor;
+    const desfazer = await Promise.all([desfazerPagamento(pagamento.id, "zz-a"), desfazerPagamento(pagamento.id, "zz-b")]);
+    conferir("desfazer duas vezes ao mesmo tempo: uma só vale", [desfazer.filter((r) => r.ok).length, desfazer.find((r) => !r.ok)], [1, { ok: false, erro: "Este pagamento já foi desfeito." }]);
+    const reaberta = desfazer.find((r) => r.ok).conta;
+    conferir("desfeita, a conta volta a dever", [reaberta.status, reaberta.valorPago, reaberta.falta, reaberta.quitadaEm], ["ABERTA", 0, 100, null]);
+    const lida = await lerContaAPagar(vista.id);
+    conferir("o pagamento desfeito fica, com quem e quando", lida.pagamentos.map((p) => [p.valor, typeof p.desfeitoEm, p.desfeitoPor.startsWith("zz-")]), [[100, "string", true]]);
+    conferir("e sai do pago no mês", Math.round((pagoComEla - (await resumoDasContasAPagar()).pagoNoMes.valor) * 100), 10000);
+
+    // A confirmar (R5)
+    const luz = await nova(900, { valorAConfirmar: true });
+    conferir("a confirmar sem o valor", [await pagar(luz, { valor: 900 }), await pagamentosDe(luz)], [{ ok: false, erro: "Confirme o valor da conta." }, 0]);
+    conferir("a confirmar com valor inválido", (await pagar(luz, { valor: 900, valorConfirmado: 0 })).erro, "Informe um valor maior que zero.");
+    conferir("R5: faltaVista é a de antes do valor novo", (await pagar(luz, { valor: 950, valorConfirmado: 950, faltaVista: 950 })).mudou, true);
+    conferir("R5: o pagamento é conferido contra o valor novo", (await pagar(luz, { valor: 960, valorConfirmado: 950, faltaVista: 900 })).erro, "O valor passa do que falta (R$950,00).");
+    conferir("recusado, o valor não muda", [(await lerContaAPagar(luz.id)).valor, (await lerContaAPagar(luz.id)).valorAConfirmar], [900, true]);
+    const confirmada = await pagar(luz, { valor: 950, valorConfirmado: 950, faltaVista: 900 });
+    conferir("R5: confirmada e paga", [confirmada.ok, confirmada.conta?.valor, confirmada.conta?.valorAConfirmar, confirmada.conta?.status], [true, 950, false, "QUITADA"]);
+
+    // Lote
+    const [l1, l2, l3, aConfirmar, dolar] = [await nova(10), await nova("20.5"), await nova(30), await nova(40, { valorAConfirmar: true }), await nova(50, { moeda: "USD" })];
+    await pagar(l3, { valor: 30 });
+    await pagar(l2, { valor: 5 });
+    const lote = await pagarContas([l1.id, l2.id, l2.id, l3.id], { data: hoje, forma: "Pix", contaBancariaId: "nubank" }, "zz");
+    conferir("lote com uma já paga", lote, { ok: true, pagas: [{ id: l1.id, valor: 10 }, { id: l2.id, valor: 15.5 }], recusadas: [{ id: l3.id, erro: "A conta já está paga." }], total: 25.5 });
+    const semEntrar = await pagarContas([aConfirmar.id, dolar.id], { data: hoje }, "zz");
+    conferir("a confirmar e dólar não entram no lote", [semEntrar.ok, semEntrar.pagas, semEntrar.total, semEntrar.recusadas.map((r) => r.erro)], [false, [], 0, ["Confirme o valor antes de pagar em lote.", "Conta em dólar não entra no lote."]]);
+    const mudou = await nova(70);
+    conferir("lote com a falta que mudou", (await pagarContas([mudou.id], { data: hoje, faltasVistas: { [mudou.id]: 60 } }, "zz")).recusadas, [{ id: mudou.id, erro: "A conta mudou: falta R$70,00.", mudou: true }]);
+    conferir("lote vazio, grande demais e com conta bancária errada", [
+      (await pagarContas([], { data: hoje }, "zz")).erro,
+      (await pagarContas(Array.from({ length: MAXIMO_DO_LOTE + 1 }, (_, i) => `zz${i}`), { data: hoje }, "zz")).erro,
+      (await pagarContas([mudou.id], { data: hoje, contaBancariaId: "zz" }, "zz")).erro,
+    ], ["Escolha ao menos uma conta.", "Pague no máximo 200 contas por vez.", "Conta bancária não encontrada."]);
+
+    // Editar e cancelar
+    const editavel = await nova(100);
+    await pagar(editavel, { valor: 40 });
+    conferir("valor abaixo do já pago", await editarContaAPagar(editavel.id, { valor: 39.99 }, "zz"), { ok: false, erro: "O valor não pode ser menor que o já pago (R$40,00)." });
+    conferir("valor igual ao já pago quita", (await editarContaAPagar(editavel.id, { valor: 40 }, "zz")).conta?.status, "QUITADA");
+    const maisCara = await editarContaAPagar(editavel.id, { valor: 90, descricao: " Conserto ", documento: "NF 1", observacoes: "", forma: "Pix", categoriaId: "servicos", vencimento: "2027-02-01" }, "zz");
+    conferir(
+      "editar os campos da conta digitada",
+      [maisCara.conta?.status, maisCara.conta?.valor, maisCara.conta?.quitadaEm, maisCara.conta?.descricao, maisCara.conta?.documento, maisCara.conta?.forma, maisCara.conta?.categoriaId, maisCara.conta?.vencimento, maisCara.conta?.editadaAMao],
+      ["PARCIAL", 90, null, "Conserto", "NF 1", "Pix", "servicos", "2027-02-01", false],
+    );
+    conferir("edições recusadas", [
+      (await editarContaAPagar(editavel.id, { vencimento: "2027-02-30" }, "zz")).erro,
+      (await editarContaAPagar(editavel.id, { categoriaId: "zz-nao-existe" }, "zz")).erro,
+      (await editarContaAPagar(editavel.id, { documento: "x".repeat(121) }, "zz")).erro,
+    ], ["Informe um vencimento válido.", "Categoria não encontrada.", "O documento tem no máximo 120 caracteres."]);
+    const estimada = await editarContaAPagar(aConfirmar.id, { descricao: "x" }, "zz");
+    conferir("editar outro campo não confirma o valor", estimada.conta?.valorAConfirmar, true);
+    conferir("editar o valor confirma", (await editarContaAPagar(aConfirmar.id, { valor: 45 }, "zz")).conta?.valorAConfirmar, false);
+
+    conferir("cancelar com pagamento", await cancelarContaAPagar(editavel.id, "engano", "zz"), { ok: false, erro: "Desfaça os pagamentos antes de cancelar." });
+    conferir("cancelar sem motivo", await cancelarContaAPagar(l1.id, " ", "zz"), { ok: false, erro: "Desfaça os pagamentos antes de cancelar." });
+    conferir("cancelar sem motivo, sem pagamento", await cancelarContaAPagar(mudou.id, " ", "zz"), { ok: false, erro: "Diga o motivo do cancelamento." });
+    const cancelada = await cancelarContaAPagar(mudou.id, "lançada em dobro", "zz");
+    conferir("cancelar", [cancelada.conta?.status, cancelada.conta?.canceladaAMao, cancelada.conta?.motivoDoCancelamento, cancelada.conta?.falta], ["CANCELADA", true, "lançada em dobro", 0]);
+    conferir("cancelada não edita, não paga e não cancela de novo", [
+      (await editarContaAPagar(mudou.id, { documento: "x" }, "zz")).erro,
+      (await pagar(mudou, { valor: 70, faltaVista: 70 })).erro,
+      (await cancelarContaAPagar(mudou.id, "de novo", "zz")).erro,
+    ], ["A conta está cancelada.", "A conta está cancelada.", "A conta já está cancelada."]);
+    conferir("a trava entrega a conta", await comContaAPagarTravada(l1.id, async (_, conta) => conta.status), "QUITADA");
+  }
+
+  // -------------------------------------------------------------------------
+  // Lista, conta digitada, categorias e configuração
+  // -------------------------------------------------------------------------
+  {
+    const {
+      listarContasAPagar, resumoDasContasAPagar, lerContaAPagar, criarContasAPagarManuais, listarCategorias, salvarCategoria,
+      lerConfigDoAPagar, salvarConfigDoAPagar,
+    } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { ORIGENS_DA_LISTA, SITUACOES_DA_LISTA, CAMINHO_DA_LISTA_A_PAGAR } = await import("../src/lib/financeiro/pagar/lista.js");
+    const { pagarConta } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const { hojeEmSaoPaulo, somarDias } = await import("../src/lib/propostas/regras.js");
+    const hoje = hojeEmSaoPaulo();
+    const data = (dia) => new Date(`${dia}T00:00:00Z`);
+
+    // Conta digitada
+    const digitada = { nome: "ZZ PAG Digitada", categoriaId: "servicos", valor: 100, parcelas: 3, primeiroVencimento: "2027-01-31", descricao: "Honorários" };
+    const criadas = await criarContasAPagarManuais(digitada, "zz");
+    conferir("100 em 3 mensais", criadas.contas?.map((c) => [c.valor, c.vencimento, c.parcela, c.origem, c.categoria]), [
+      [33.33, "2027-01-31", "1/3", "MANUAL", "Serviços (contador, terceiros)"],
+      [33.33, "2027-02-28", "2/3", "MANUAL", "Serviços (contador, terceiros)"],
+      [33.34, "2027-03-31", "3/3", "MANUAL", "Serviços (contador, terceiros)"],
+    ]);
+    conferir("números em sequência", criadas.contas?.map((c) => c.numero - criadas.contas[0].numero), [0, 1, 2]);
+    conferir("sem categoria", await criarContasAPagarManuais({ ...digitada, categoriaId: "" }, "zz"), { ok: false, erro: "Escolha a categoria.", erros: { categoria: "Escolha a categoria." } });
+    conferir("vínculos que não existem", [
+      (await criarContasAPagarManuais({ ...digitada, categoriaId: "zz" }, "zz")).erros,
+      (await criarContasAPagarManuais({ ...digitada, fornecedorId: "zz" }, "zz")).erros,
+      (await criarContasAPagarManuais({ ...digitada, pedidoDeCompraId: "zz" }, "zz")).erros,
+    ], [{ categoria: "Categoria não encontrada." }, { nome: "Fornecedor não encontrado." }, { pedido: "Pedido de compra não encontrado." }]);
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ Pag Lista" } });
+    const { _max } = await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } });
+    const pedido = await prisma.pedidoDeCompra.create({ data: { numero: (_max.numero ?? 0) + 1, fornecedorId: fornecedor.id } });
+    const [doPedido] = (await criarContasAPagarManuais({ ...digitada, nome: "outro nome", parcelas: "", fornecedorId: fornecedor.id, pedidoDeCompraId: pedido.id }, "zz")).contas;
+    conferir("com fornecedor vale o nome do cadastro, e o pedido fica ligado", [doPedido.credor, doPedido.fornecedorId, doPedido.pedido], ["ZZ Pag Lista", fornecedor.id, { id: pedido.id, numero: pedido.numero }]);
+
+    const inteira = await lerContaAPagar(doPedido.id);
+    conferir("ler a conta inteira", [inteira.fornecedor, inteira.pagamentos, inteira.anexos, inteira.criadoPor, inteira.pedido], [{ id: fornecedor.id, nome: "ZZ Pag Lista" }, [], [], "zz", { id: pedido.id, numero: pedido.numero }]);
+    conferir("ler conta que não existe", await lerContaAPagar("zz-nao-existe"), null);
+
+    // Uma de cada, para a lista e a situacao dizerem o mesmo
+    let n = 0;
+    const nova = (dias, mais) => {
+      n += 1;
+      return prisma.contaAPagar.create({
+        data: { origem: "MANUAL", nomeDoCredor: `ZZ PAG Lista ${n}`, categoriaId: "outras", valor: n * 10, vencimento: data(somarDias(hoje, dias)), vencimentoOriginal: data(somarDias(hoje, dias)), ...mais },
+      });
+    };
+    for (const dias of [-3, 0, 1, 7, 8]) {
+      await nova(dias);
+      await nova(dias, { valorAConfirmar: true, origem: "FRETE" });
+      await nova(dias, { status: "PARCIAL", valorPago: 5, origem: "FATURA" });
+    }
+    await nova(-3, { status: "NA_FATURA", origem: "SITE" });
+    await nova(-3, { status: "CANCELADA" });
+    await nova(-3, { status: "QUITADA", valorPago: 5, aviso: { tipo: "pedirDevolucao", texto: "x" }, origem: "COMPRA" });
+    const deCompra = await nova(2, { origem: "COMPRA", documento: "NF 50% ZZ", descricao: "Peças" });
+    await nova(2, { origem: "BLING", documento: "NF 501 ZZ" });
+    await nova(2, { origem: "MODELO" });
+    await pagarConta((await nova(4)).id, { valor: 10, data: hoje }, "zz");
+
+    const minhas = (filtro) => listarContasAPagar({ busca: "ZZ PAG Lista", porPagina: 200, ...filtro }, { hoje });
+    const todas = (await minhas({ situacao: "todas" })).contas;
+    conferir("todas", todas.length, n + 1);
+    const aberta = (c) => ["ABERTA", "PARCIAL"].includes(c.status);
+    const PELA_SITUACAO = {
+      abertas: aberta,
+      atrasadas: (c) => c.situacao.chave === "ATRASADA",
+      hoje: (c) => c.situacao.chave === "VENCE_HOJE",
+      seteDias: (c) => aberta(c) && c.situacao.dias < 0 && c.situacao.dias >= -7,
+      aConfirmar: (c) => c.situacao.chave === "A_CONFIRMAR",
+      pagasNoMes: (c) => c.valorPago === 10,
+      pagas: (c) => c.situacao.chave === "PAGA",
+      naFatura: (c) => c.situacao.chave === "NA_FATURA",
+      canceladas: (c) => c.situacao.chave === "CANCELADA",
+      todas: () => true,
+    };
+    conferir("as situações do filtro", Object.keys(SITUACOES_DA_LISTA), Object.keys(PELA_SITUACAO));
+    const numeros = (contas) => contas.map((c) => c.numero).sort((a, b) => a - b);
+    for (const [situacao, serve] of Object.entries(PELA_SITUACAO)) {
+      const { contas, total } = await minhas({ situacao });
+      const esperadas = numeros(todas.filter(serve));
+      conferir(`filtro ${situacao} diz o mesmo que a coluna Situação`, [numeros(contas), total, esperadas.length > 0], [esperadas, esperadas.length, true]);
+    }
+    conferir("sem situação, em aberto", (await minhas()).total, (await minhas({ situacao: "abertas" })).total);
+    conferir("situação e origem desconhecidas não abrem um filtro qualquer", (await minhas({ situacao: "constructor", origem: "constructor" })).total, (await minhas()).total);
+    for (const [origem, { origens }] of Object.entries(ORIGENS_DA_LISTA)) {
+      const { contas } = await minhas({ situacao: "todas", origem });
+      conferir(`botão de filtro ${origem}`, numeros(contas), numeros(todas.filter((c) => !origens || origens.includes(c.origem))));
+      const resumo = await resumoDasContasAPagar({ origem }, { hoje });
+      const quantas = {};
+      for (const [chave, situacao] of [["atrasadas", "atrasadas"], ["hoje", "hoje"], ["seteDias", "seteDias"], ["aPagar", "abertas"], ["pagoNoMes", "pagasNoMes"]]) {
+        quantas[chave] = (await listarContasAPagar({ origem, situacao }, { hoje })).total;
+      }
+      conferir(`os cinco números de ${origem} batem com a lista`, Object.fromEntries(Object.entries(resumo).map(([chave, { n: quantos }]) => [chave, quantos])), quantas);
+    }
+    conferir("os botões de filtro", Object.fromEntries(Object.entries(ORIGENS_DA_LISTA).map(([chave, { origens }]) => [chave, origens])), {
+      todas: null, fornecedores: ["COMPRA"], sites: ["SITE"], cartoes: ["FATURA"], fixas: ["MODELO"], outras: ["MANUAL", "FRETE", "BLING"],
+    });
+
+    // Busca
+    const achadas = async (busca, mais) => (await listarContasAPagar({ busca, porPagina: 200, ...mais }, { hoje })).contas.map((c) => c.id);
+    conferir("busca por CP- e pelo número", [await achadas(`CP-${String(deCompra.numero).padStart(4, "0")}`), (await achadas(String(deCompra.numero))).includes(deCompra.id)], [[deCompra.id], true]);
+    conferir("o código acha a conta fora do filtro aberto", await achadas(`cp ${doPedido.numero}`, { origem: "cartoes", situacao: "pagas" }), [doPedido.id]);
+    conferir("busca por PC- acha as contas do pedido", await achadas(`PC-${pedido.numero}`), [doPedido.id]);
+    conferir("busca por documento, com % como letra", await achadas("50% zz"), [deCompra.id]);
+    conferir("busca por descrição, dentro do fornecedor", [(await achadas("peças")).includes(deCompra.id), await achadas("peças", { fornecedorId: fornecedor.id })], [true, []]);
+    conferir("número de 16 dígitos não derruba a busca", await achadas("9999999999999999"), []);
+    conferir("período de vencimento", (await minhas({ situacao: "todas", de: somarDias(hoje, 7), ate: somarDias(hoje, 8) })).total, 6);
+    conferir("por pedido, por fornecedor e por categoria", [
+      (await listarContasAPagar({ pedidoDeCompraId: pedido.id }, { hoje })).total,
+      (await listarContasAPagar({ fornecedorId: fornecedor.id }, { hoje })).total,
+      (await minhas({ categoriaId: "servicos" })).total,
+    ], [1, 1, 1]);
+
+    // Ordem e paginas
+    const emOrdem = (lista, valor) => lista.every((c, i) => i === 0 || valor(lista[i - 1]) >= valor(c));
+    conferir("ordenar por valor desc", emOrdem((await minhas({ situacao: "todas", ordenar: "valor", direcao: "desc" })).contas, (c) => c.valor), true);
+    conferir("ordenar por falta desc", emOrdem((await minhas({ situacao: "todas", ordenar: "falta", direcao: "desc" })).contas, (c) => c.falta), true);
+    conferir("ordenar por situação começa pelas atrasadas", (await minhas({ situacao: "todas", ordenar: "situacao" })).contas.slice(0, 4).map((c) => c.situacao.chave), ["ATRASADA", "ATRASADA", "ATRASADA", "VENCE_HOJE"]);
+    for (const ordenar of ["credor", "categoria", "falta"]) {
+      const paginas = [];
+      for (let pagina = 1; pagina <= Math.ceil(todas.length / 7); pagina += 1) paginas.push(...(await minhas({ situacao: "todas", ordenar, pagina, porPagina: 7 })).contas);
+      conferir(`páginas por ${ordenar} sem repetir nem pular`, numeros(paginas), numeros(todas));
+    }
+
+    // Categorias
+    const categoria = await salvarCategoria({ nome: " ZZ PAG Categoria " });
+    conferir("criar categoria", [categoria.ok, categoria.categoria?.nome, categoria.categoria?.ativa], [true, "ZZ PAG Categoria", true]);
+    conferir("nome repetido, em qualquer caixa", [await salvarCategoria({ nome: "zz pag categoria" }), await salvarCategoria({ id: "outras", nome: "ZZ PAG Categoria" })], Array(2).fill({ ok: false, erro: "Já existe uma categoria com este nome." }));
+    conferir("nome vazio", (await salvarCategoria({ nome: " " })).erro, "Informe o nome da categoria.");
+    conferir("categoria que não existe", (await salvarCategoria({ id: "zz-nao-existe", nome: "ZZ PAG X" })).erro, "Categoria não encontrada.");
+    for (const id of ["mercadoria", "frete", "taxas", "outras"]) {
+      conferir(`${id} não desativa`, await salvarCategoria({ id, ativa: false }), { ok: false, erro: "Esta categoria é usada pelas contas automáticas." });
+    }
+    const id = categoria.categoria.id;
+    conferir("desativar", (await salvarCategoria({ id, ativa: false })).categoria?.ativa, false);
+    conferir("só as ativas", [(await listarCategorias({ soAtivas: true })).some((c) => c.id === id), (await listarCategorias()).some((c) => c.id === id)], [false, true]);
+    conferir("conta nova não entra em categoria desativada", (await criarContasAPagarManuais({ ...digitada, categoriaId: id }, "zz")).erro, "A categoria ZZ PAG Categoria está desativada.");
+
+    // Configuração
+    const corteDeAntes = (await lerConfigDoAPagar()).desde;
+    try {
+      conferir("gravar o corte", [await salvarConfigDoAPagar({ desde: "2026-12-01" }), await lerConfigDoAPagar()], [{ ok: true, config: { desde: "2026-12-01" } }, { desde: "2026-12-01" }]);
+      conferir("corte inválido", [await salvarConfigDoAPagar({ desde: "2026-02-30" }), (await lerConfigDoAPagar()).desde], [{ ok: false, erro: "Informe uma data válida." }, "2026-12-01"]);
+      await salvarConfigDoAPagar({});
+      conferir("campo ausente não limpa", (await lerConfigDoAPagar()).desde, "2026-12-01");
+      conferir("limpar o corte", [await salvarConfigDoAPagar({ desde: null }), await lerConfigDoAPagar()], [{ ok: true, config: { desde: null } }, { desde: null }]);
+    } finally {
+      await salvarConfigDoAPagar({ desde: corteDeAntes });
+    }
+    conferir("caminho da lista", CAMINHO_DA_LISTA_A_PAGAR, "/financeiro/pagar");
   }
 } finally {
   if (!MANTER) await limpar();
