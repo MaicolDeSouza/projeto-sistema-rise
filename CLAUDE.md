@@ -779,6 +779,14 @@ de 25/12 (topo fixo, conta lançada libera, Pago por parcela, Sem NF, um só Sal
 na VPS: as 6 respostas de fora, o chat da loja, os 6 contêineres e a conta Pagali criada. As seções que dizem "SEM deploy" para
 esses itens estão obsoletas. A tela não foi vista na VPS (pede login).
 
+**Deploy 26.12.2026.211 (commit `d6a9c5ce`, a `main`, 26/12/2026):** "Pode subir" do dono; 358 s. Levou os 31 commits desde o 210: a
+**nota de retorno com o Imposto do mês**, as 4 tarefas de Vendas de 26/12 (Enviar hoje até a postagem, etiquetas do ML em lote, Conferir
+vendas em 5 etapas, sem "Conferidas paradas"), a cor e a ordem dos botões e o **Contas a pagar, entrega 1**. Migrations
+`20261226_contas_a_pagar` e `20261226b_nota_de_retorno`, conferidas em `_prisma_migrations`, com o backup de 791,5 MB antes. Conferido: as 6
+respostas de fora, o chat da loja, os contêineres de pé e o worker lendo pedidos e estoque sem erro. As seções que dizem "SEM deploy" para esses
+itens estão obsoletas. A tela não foi vista na VPS (pede login). As travas `NFE_EMISSAO*` e `ENVIALI_ETIQUETA` não mudaram. Falta o dono: a
+data de corte no ⚙ de Contas a pagar (sem ela nenhuma conta nasce de pedido de compra) e o contador confirmar o mês do desconto.
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
