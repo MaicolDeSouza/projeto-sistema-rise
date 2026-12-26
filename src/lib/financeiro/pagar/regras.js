@@ -1,0 +1,145 @@
+import { emDinheiro } from "../../dinheiro.js";
+import { dataISO, diasEntre } from "../../propostas/regras.js";
+import { centavos, diaDe, erroDoValor, errosDeTamanho, numeroDaConta } from "../regras.js";
+
+/**
+ * Regras das contas a pagar (spec 2026-12-25-contas-a-pagar-design.md, secoes 5, 8 e 9). Sem banco: a tela importa daqui
+ * no navegador, e o servidor, o MCP e o Telegram leem as MESMAS contas.
+ *
+ * As entradas do Prisma entram como vem (Decimal e coluna DATE a 00:00 UTC); `hoje` e sempre "AAAA-MM-DD" de Sao Paulo,
+ * de quem chama (`hojeEmSaoPaulo`).
+ */
+
+export const numeroDaContaAPagar = (numero) => numeroDaConta(numero, "PAGAR");
+
+// A compra acabou (ou a parcela deixou de existir) com dinheiro ja pago: o que se cobra e do fornecedor, nao da loja.
+const AVISOS_QUE_ENCERRAM = new Set(["pedirDevolucao", "parcelaSobrou"]);
+
+export const contaEncerrada = (conta) => AVISOS_QUE_ENCERRAM.has(conta.aviso?.tipo);
+
+const faltaEmCentavos = (conta) => (contaEncerrada(conta) ? 0 : Math.max(0, centavos(conta.valor) - centavos(conta.valorPago)));
+
+export const faltaAPagar = (conta) => faltaEmCentavos(conta) / 100;
+
+/** O status pelo que ja foi pago. Cancelada, na fatura e encerrada sao decididas por quem chama, nao passam por aqui. */
+export function statusPeloPago({ valor, valorPago }) {
+  const pago = centavos(valorPago);
+  if (pago >= centavos(valor)) return "QUITADA";
+  return pago > 0 ? "PARCIAL" : "ABERTA";
+}
+
+/**
+ * `dias` = hoje menos o vencimento: positivo e atraso. Atrasada e vence hoje ganham de parcial e de a confirmar, porque
+ * sao o que pede acao primeiro. `tom` e a cor do ponto.
+ */
+export function situacaoDaContaAPagar(conta, hoje) {
+  const dias = diasEntre(diaDe(conta.vencimento), hoje);
+  const como = (chave, texto, tom) => ({ chave, texto, tom, dias });
+
+  if (conta.status === "CANCELADA") return como("CANCELADA", "Cancelada", "cinza");
+  if (conta.status === "QUITADA") return como("PAGA", "Paga", "verde");
+  // Quem vence e a fatura: a de dentro nunca atrasa.
+  if (conta.status === "NA_FATURA") return como("NA_FATURA", "Na fatura", "cinza");
+  if (dias > 0) return como("ATRASADA", "Atrasada", "vermelho");
+  if (dias === 0) return como("VENCE_HOJE", "Vence hoje", "ambar");
+  if (conta.valorAConfirmar) return como("A_CONFIRMAR", "A confirmar", "ambar");
+  if (conta.status === "PARCIAL") return como("PARCIAL", "Parcial", "azul");
+  return como("A_VENCER", "A vencer", "cinza");
+}
+
+const MAXIMO_DE_PARCELAS = 60;
+
+/** A conta digitada. Os nomes dos campos sao os de `parcelasManuais`, que divide as parcelas depois. */
+export function validarContaManual(dados) {
+  const erros = {};
+  // Campo vazio e uma parcela; zero digitado e recusado.
+  const quantas = Number(dados.parcelas === "" || dados.parcelas == null ? 1 : dados.parcelas);
+  const parcelasValidas = Number.isInteger(quantas) && quantas >= 1 && quantas <= MAXIMO_DE_PARCELAS;
+
+  if (!dados.fornecedorId && !String(dados.nome ?? "").trim()) erros.nome = "Informe o fornecedor ou o nome.";
+  if (!dados.categoriaId) erros.categoria = "Escolha a categoria.";
+  const erroNoValor = erroDoValor(dados.valor);
+  if (erroNoValor) erros.valor = erroNoValor;
+  else if (parcelasValidas && centavos(dados.valor) < quantas) erros.valor = "O valor é pequeno demais para tantas parcelas.";
+  if (!diaDe(dados.primeiroVencimento)) erros.vencimento = "Informe um vencimento válido.";
+  if (!parcelasValidas) erros.parcelas = `Informe de 1 a ${MAXIMO_DE_PARCELAS} parcelas.`;
+  Object.assign(erros, errosDeTamanho(dados));
+  return { ok: Object.keys(erros).length === 0, erros };
+}
+
+/** `valor` e o que ABATE da conta; juros e desconto so mudam o que sai do banco. */
+export function validarPagamento({ valor, juros = 0, desconto = 0, data }, conta, hoje) {
+  const recusa = (erro) => ({ ok: false, erro });
+  if (conta.status === "CANCELADA") return recusa("A conta está cancelada.");
+  if (conta.status === "NA_FATURA") return recusa("Esta conta é paga pela fatura do cartão.");
+  const pedido = centavos(valor);
+  if (!(pedido > 0)) return recusa("Informe um valor maior que zero.");
+  // Negado de `>=` para o texto que nao vira numero ser recusado junto.
+  if (!(centavos(juros) >= 0 && centavos(desconto) >= 0)) return recusa("Juros e desconto não podem ser negativos.");
+  if (pedido > faltaEmCentavos(conta)) return recusa(`O valor passa do que falta (${emDinheiro(faltaAPagar(conta))}).`);
+  if (centavos(desconto) > pedido) return recusa("O desconto não pode passar do valor.");
+  const dia = diaDe(data);
+  if (!dia) return recusa("Informe a data do pagamento.");
+  if (dia > hoje) return recusa("A data não pode ser no futuro.");
+  return { ok: true, erro: null };
+}
+
+/** O que sai do banco em reais. */
+export const saiDoBanco = ({ valor, juros = 0, desconto = 0 }) => (centavos(valor) + centavos(juros) - centavos(desconto)) / 100;
+
+/** Os numeros do topo, pelo que FALTA de cada conta aberta ou parcial. "Sete dias" comeca amanha: hoje tem o seu. */
+export function totaisDoTopoAPagar(contas, hoje) {
+  const somas = { atrasadas: [0, 0], hoje: [0, 0], seteDias: [0, 0], aPagar: [0, 0] };
+  const somar = (chave, valor) => {
+    somas[chave][0] += valor;
+    somas[chave][1] += 1;
+  };
+
+  for (const conta of contas) {
+    if (conta.status !== "ABERTA" && conta.status !== "PARCIAL") continue;
+    const valor = faltaEmCentavos(conta);
+    const { dias } = situacaoDaContaAPagar(conta, hoje);
+    somar("aPagar", valor);
+    if (dias > 0) somar("atrasadas", valor);
+    if (dias === 0) somar("hoje", valor);
+    if (dias < 0 && dias >= -7) somar("seteDias", valor);
+  }
+
+  return Object.fromEntries(Object.entries(somas).map(([chave, [valor, n]]) => [chave, { valor: valor / 100, n }]));
+}
+
+/** A conta como sai do servidor, para a tela e o MCP: Decimal e Date nao passam do servidor para o navegador. */
+export function contaAPagarParaTela(conta, hoje) {
+  return {
+    id: conta.id,
+    numero: conta.numero,
+    codigo: numeroDaContaAPagar(conta.numero),
+    origem: conta.origem,
+    status: conta.status,
+    credor: conta.nomeDoCredor,
+    fornecedorId: conta.fornecedorId,
+    pedido: conta.pedidoDeCompra ? { id: conta.pedidoDeCompra.id, numero: conta.pedidoDeCompra.numero } : null,
+    descricao: conta.descricao,
+    categoriaId: conta.categoriaId,
+    categoria: conta.categoria?.nome ?? null,
+    // A entrada do pedido e a parcela 0, fora da contagem das parcelas.
+    parcela: conta.parcela === 0 ? "Entrada" : `${conta.parcela}/${conta.parcelas}`,
+    moeda: conta.moeda,
+    valor: Number(conta.valor),
+    valorPago: Number(conta.valorPago),
+    falta: faltaAPagar(conta),
+    valorAConfirmar: conta.valorAConfirmar,
+    vencimento: dataISO(conta.vencimento),
+    vencimentoOriginal: dataISO(conta.vencimentoOriginal),
+    forma: conta.forma,
+    documento: conta.documento,
+    observacoes: conta.observacoes,
+    editadaAMao: conta.editadaAMao,
+    canceladaAMao: conta.canceladaAMao,
+    motivoDoCancelamento: conta.motivoDoCancelamento,
+    quitadaEm: conta.quitadaEm ? new Date(conta.quitadaEm).toISOString() : null,
+    situacao: situacaoDaContaAPagar(conta, hoje),
+    temAnexo: (conta.anexos?.length ?? conta._count?.anexos ?? 0) > 0,
+    aviso: conta.aviso ?? null,
+  };
+}
