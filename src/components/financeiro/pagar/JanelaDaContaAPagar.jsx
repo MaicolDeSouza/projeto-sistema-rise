@@ -112,6 +112,12 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
     setMexidos((atuais) => ({ ...atuais, [campo]: valor }));
   }
 
+  function abrirPagamento() {
+    // "Conta reaberta." ao lado de uma conta ja paga contaria a historia errada.
+    setRecado(null);
+    setPagando(true);
+  }
+
   /**
    * Roda uma acao desta janela e rele a conta, tambem na recusa: ela costuma dizer que a tela esta velha. Enquanto roda, os
    * campos param e a janela nao fecha: o digitado nesse meio-tempo sumiria, e a recusa ficaria sem ninguem ler.
@@ -170,7 +176,8 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
       aoFechar={ocupado ? () => {} : aoFechar}
       largura="max-w-2xl"
       rodape={(pedirFechar) => (
-        <>
+        // No celular o motivo ganha a linha de cima: ao lado dos botoes ele virava uma coluna de uma palavra.
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
           {cancelada ? (
             <button type="button" onClick={() => fazer("reabrir", () => reabrirContaAPagarAcao(conta.id), () => setRecado("Conta reaberta."))} disabled={Boolean(naoReabre || ocupado)} title={naoReabre ?? undefined} className={CLASSE_BOTAO}>
               <RotateCcw size={14} aria-hidden="true" />
@@ -190,7 +197,7 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
               Cancelar conta
             </button>
           )}
-          {motivoDoPe && <span className="min-w-0 text-xs text-pretty text-suave">{motivoDoPe}</span>}
+          {motivoDoPe && <span className="text-xs text-pretty text-suave max-sm:order-first max-sm:basis-full">{motivoDoPe}</span>}
           <span role="status" className="ml-auto shrink-0 text-xs text-emerald-700">
             {recado}
           </span>
@@ -200,7 +207,7 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
           <button type="button" onClick={() => salvar()} disabled={Boolean(naoSalva || ocupado)} title={naoSalva ?? undefined} className={CLASSE_PRINCIPAL}>
             {ocupado === "salvar" ? "Salvando…" : "Salvar"}
           </button>
-        </>
+        </div>
       )}
     >
       <div className="flex min-h-9 flex-wrap items-center gap-x-6 gap-y-2">
@@ -213,7 +220,7 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
           <SituacaoDaContaAPagar situacao={conta.situacao} />
         </span>
         {devendo && (
-          <button type="button" onClick={() => setPagando(true)} disabled={Boolean(naoPaga || ocupado)} title={naoPaga ?? undefined} className={`${CLASSE_BOTAO} ml-auto border-acento! text-acento`}>
+          <button type="button" onClick={abrirPagamento} disabled={Boolean(naoPaga || ocupado)} title={naoPaga ?? undefined} className={`${CLASSE_BOTAO} ml-auto border-acento! text-acento`}>
             Pagar
           </button>
         )}
@@ -249,7 +256,7 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
       )}
 
       {/* Altura minima: a janela nao muda de tamanho a cada aba. */}
-      <div className="min-h-80 pt-4">
+      <div className="min-h-[21.5rem] pt-4">
         <div role="tabpanel" id="painel-dados" aria-labelledby="aba-dados" hidden={aba !== "dados"}>
           <AbaDados conta={conta} campos={campos} categorias={categorias} editar={editar} ocupado={Boolean(ocupado)} acesso={acesso} aoMudar={mudar} />
         </div>

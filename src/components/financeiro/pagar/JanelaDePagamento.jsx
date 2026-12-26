@@ -237,14 +237,16 @@ export default function JanelaDePagamento({ contas: iniciais, contasBancarias, p
 
   return (
     <Janela
-      titulo={emLote ? `Pagar ${quantasContas(pagaveis.length)}` : ["Pagar " + conta.codigo, conta.credor, deQueConta(conta)].filter(Boolean).join(" · ")}
-      subtitulo={emLote ? null : `Vencimento ${dataBR(conta.vencimento)}, falta ${dinheiroDa(conta, conta.falta)}`}
+      titulo={emLote ? `Pagar ${quantasContas(pagaveis.length)}` : [`Pagar ${conta.codigo}`, conta.credor, conta.pedido && deQueConta(conta)].filter(Boolean).join(" · ")}
+      // A descricao digitada pode ser longa: no subtitulo ela corta, no titulo tomaria tres linhas.
+      subtitulo={emLote ? null : [`Vencimento ${dataBR(conta.vencimento)}, falta ${dinheiroDa(conta, conta.falta)}`, !conta.pedido && deQueConta(conta)].filter(Boolean).join(" · ")}
       alterado={mexeu && !ocupado}
       aoFechar={ocupado ? () => {} : aoFechar}
       largura="max-w-xl"
       rodape={(pedirFechar) => (
-        <>
-          <p role="status" className="min-w-0 flex-1 text-xs text-pretty text-suave">
+        // No celular o motivo ganha a linha de cima: ao lado dos botoes ele virava uma coluna de uma palavra.
+        <div className="flex w-full flex-wrap items-center justify-end gap-2">
+          <p role="status" className="min-w-0 flex-1 text-xs text-pretty text-suave empty:hidden max-sm:basis-full">
             {motivo}
           </p>
           <button type="button" onClick={pedirFechar} disabled={Boolean(ocupado)} className={CLASSE_BOTAO}>
@@ -253,7 +255,7 @@ export default function JanelaDePagamento({ contas: iniciais, contasBancarias, p
           <button type="submit" form="form-do-pagamento" disabled={Boolean(ocupado || motivo)} title={motivo ?? undefined} className={CLASSE_PRINCIPAL}>
             {ANDAMENTO[ocupado] ?? "Registrar pagamento"}
           </button>
-        </>
+        </div>
       )}
     >
       {emLote && <ContasDoLote contas={contas} recusas={recusas} total={somaDoQueFalta(pagaveis)} />}

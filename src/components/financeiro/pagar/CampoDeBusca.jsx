@@ -82,7 +82,8 @@ export default function CampoDeBusca({ texto, escolhido, buscar, chave, minimo =
         {...props}
       />
       {achados && !escolhido && (
-        <ul id={idDaLista} role="listbox" className="absolute z-20 mt-1 max-h-60 w-full overflow-y-auto rounded-md border border-borda bg-superficie py-1 text-sm shadow-lg">
+        // Num campo estreito (o pedido) a lista cresce para a esquerda: o numero do pedido saia cortado.
+        <ul id={idDaLista} role="listbox" className="absolute right-0 z-20 mt-1 max-h-60 w-full min-w-72 overflow-y-auto rounded-md border border-borda bg-superficie py-1 text-sm shadow-lg">
           {achados.map((achado, indice) => {
             const { nome, detalhe } = desenhar(achado);
             return (
@@ -97,8 +98,8 @@ export default function CampoDeBusca({ texto, escolhido, buscar, chave, minimo =
                 }}
                 className={`flex cursor-pointer items-baseline justify-between gap-3 px-3 py-2 hover:bg-fundo ${indice === marcado ? "bg-fundo" : ""}`}
               >
-                <span className="truncate">{nome}</span>
-                {detalhe && <span className="shrink-0 text-xs text-suave tabular-nums">{detalhe}</span>}
+                <span className="min-w-16 truncate">{nome}</span>
+                {detalhe && <span className="max-w-[70%] shrink-0 truncate text-xs text-suave tabular-nums">{detalhe}</span>}
               </li>
             );
           })}
