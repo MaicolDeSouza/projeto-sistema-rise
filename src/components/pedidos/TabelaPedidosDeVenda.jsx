@@ -159,7 +159,7 @@ function CelulaDeAcoes({ linha, acoesDaLinha, menuDaLinha }) {
  * lista de Vendas cada um abre o popup dele, com as mesmas acoes dos tres pontinhos (`acoesDaLinha`).
  *
  * Folha de separacao (05/12/2026): a coluna Venda (o numero da venda no Rise, o das barras da folha) antes de Pedido;
- * com `selecao` ({ marcadas, aoAlternar, aoAlternarTodas }), a 1a coluna traz o quadradinho nas vendas que podem ir na
+ * com `selecao` ({ marcadas, aoAlternar, aoAlternarTodas, topo }), a 1a coluna traz o quadradinho nas vendas que podem ir na
  * folha; e a linha que traz `itens` (o filtro "Enviar hoje") mostra todos os produtos da venda, um por linha.
  */
 export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro, ordenavel = true, opcoes = null, filtros = null, agora = null, selecao = null, acoesDaLinha = null, menuDaLinha = null }) {
@@ -198,9 +198,6 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
   const comoOpcoes = (valores, textos = null, cores = null) => valores.map((valor) => ({ valor, texto: textos?.[valor] ?? valor, cor: cores?.[valor] }));
   // A opcao marcada que saiu da lista (outro filtro a escondeu) continua no menu, para poder desmarcar.
   const comAtuais = (valores, atuais) => [...valores, ...atuais.filter((valor) => !valores.includes(valor))];
-  // O quadradinho do cabecalho: todas as marcaveis DESTA pagina.
-  const marcaveis = selecao ? linhas.filter(vaiNaFolha).length : 0;
-  const todasMarcadas = marcaveis > 0 && selecao.marcadas.size === marcaveis;
   const quadradinho = "h-4 w-4 cursor-pointer rounded border-borda accent-acento disabled:cursor-not-allowed disabled:opacity-40";
 
   return (
@@ -241,11 +238,11 @@ export default function TabelaPedidosDeVenda({ linhas, ordenar, direcao, veLucro
                 <input
                   type="checkbox"
                   aria-label="Marcar todas"
-                  title={marcaveis === 0 ? "Nenhuma venda nesta página" : todasMarcadas ? "Desmarcar todas" : "Marcar todas as vendas desta página"}
-                  checked={todasMarcadas}
-                  disabled={marcaveis === 0}
+                  title={selecao.topo.dica}
+                  checked={selecao.topo.todasMarcadas}
+                  disabled={selecao.topo.desabilitado}
                   ref={(caixa) => {
-                    if (caixa) caixa.indeterminate = selecao.marcadas.size > 0 && !todasMarcadas;
+                    if (caixa) caixa.indeterminate = selecao.marcadas.size > 0 && !selecao.topo.todasMarcadas;
                   }}
                   onChange={selecao.aoAlternarTodas}
                   className={`${quadradinho} align-middle`}

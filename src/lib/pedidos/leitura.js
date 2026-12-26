@@ -19,6 +19,9 @@ import { aplicarNotificacaoDeReclamacao } from "@/lib/atendimentoML/reclamacoes"
 import { atualizarAvisoFechado } from "@/lib/atendimentoML/telegram";
 import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
 import { buscarNotaDaConferencia } from "@/lib/conferencia/banco";
+import { passosDaConferencia } from "@/lib/conferencia/dosPassos";
+import { etiquetaNaLista } from "@/lib/conferencia/etiquetaNaLista";
+import { STATUS_QUE_JA_SAIU } from "@/lib/pedidos/status";
 
 /**
  * A leitura dos pedidos por origem (spec 5.2): a rotina `pedidos` do worker, a cada 5 min, pede a cada origem so o que
@@ -453,6 +456,70 @@ export async function relerConferidasSemNota({ ml = null, li = null, bling = nul
   return resultado;
 }
 
+const ESPERA_COM_DATA_MS = 60 * 60 * 1000;
+
+/**
+ * Vale reler agora a venda que espera a etiqueta? Sem data de liberacao, sempre (a etiqueta sai uns 15 min depois da nota);
+ * com a liberacao marcada para depois, so de hora em hora (a data pode mudar). Pura.
+ */
+export function precisaRelerEtiqueta({ liberaEtiquetaEm = null, lidaEm = null }, agora = new Date()) {
+  const libera = liberaEtiquetaEm ? new Date(liberaEtiquetaEm).getTime() : NaN;
+  if (Number.isNaN(libera) || libera <= new Date(agora).getTime()) return true;
+  return !lidaEm || new Date(agora).getTime() - new Date(lidaEm).getTime() >= ESPERA_COM_DATA_MS;
+}
+
+/**
+ * As vendas conferidas do ML que so esperam o Mercado Livre (a Sefaz responder ou a etiqueta ser liberada), relidas a cada
+ * volta da rotina (5 min): a mudanca do ENVIO nao aparece na busca de pedidos alterados, e sem isto alguem teria de abrir cada
+ * venda e clicar em Atualizar (26/12/2026). So le o ML, pelo mesmo caminho do "Buscar nota". As lidas ha mais tempo primeiro.
+ * Nunca lanca. `conferenciaIds` so o teste usa.
+ */
+export async function relerEtiquetasDoML({ ml = null, li = null, bling = null, agora = new Date(), limite = 20, conferenciaIds = null } = {}) {
+  const resultado = { conferidos: 0, liberadas: 0, falhas: 0, erros: [] };
+  const incluir = { pedido: { select: { id: true, origem: true, nf: true, envio: true, extrasDoRise: true } } };
+  const situacaoDe = async (c) => {
+    const { passos } = await passosDaConferencia(c, c.pedido, { envio: null });
+    return { etiqueta: etiquetaNaLista(passos, { origem: c.pedido.origem, embalagem: c.embalagemId != null })?.estado ?? null, nota: passos.find((p) => p.id === "gerarNF")?.estado };
+  };
+  const lista = [];
+  try {
+    const candidatas = await prisma.conferenciaDeVenda.findMany({
+      where: {
+        situacao: "CONCLUIDA",
+        etiquetaImpressaEm: null,
+        notaIncerta: false,
+        pedido: { origem: "MERCADO_LIVRE", status: { notIn: STATUS_QUE_JA_SAIU } },
+        ...(Array.isArray(conferenciaIds) ? { id: { in: conferenciaIds } } : {}),
+      },
+      include: incluir,
+      orderBy: [{ notaBuscadaEm: { sort: "asc", nulls: "first" } }, { concluidaEm: "desc" }],
+    });
+    for (const c of candidatas) {
+      if (lista.length >= limite) break;
+      const { etiqueta, nota } = await situacaoDe(c);
+      if (nota !== "esperando" && etiqueta !== "ESPERANDO") continue;
+      if (precisaRelerEtiqueta({ liberaEtiquetaEm: c.pedido.envio?.liberaEtiquetaEm, lidaEm: c.notaBuscadaEm }, agora)) lista.push(c);
+    }
+  } catch (erro) {
+    resultado.erros.push(`lista: ${erro?.message ?? erro}`);
+    return resultado;
+  }
+  for (const { id } of lista) {
+    try {
+      await prisma.conferenciaDeVenda.update({ where: { id }, data: { notaBuscadaEm: new Date(agora) } });
+      const busca = await buscarNotaDaConferencia(id, { ml, li, bling });
+      if (!busca.ok) throw new Error(busca.erro);
+      resultado.conferidos += 1;
+      const depois = await prisma.conferenciaDeVenda.findUnique({ where: { id }, include: incluir });
+      if (depois && (await situacaoDe(depois)).etiqueta === "PRONTA") resultado.liberadas += 1;
+    } catch (erro) {
+      resultado.falhas += 1;
+      if (resultado.erros.length < 5) resultado.erros.push(`${id}: ${erro?.message ?? erro}`);
+    }
+  }
+  return resultado;
+}
+
 async function marcarLeituraFalhou(origem, idExterno) {
   const pedido = await prisma.pedidoDeVenda.findUnique({ where: { origem_idExterno: { origem, idExterno: String(idExterno) } }, select: { id: true, avisos: true } });
   if (!pedido || pedido.avisos.includes("leituraFalhou")) return;
@@ -568,6 +635,8 @@ export async function rodarLeituraDePedidos({ ml = null, li = null, bling = null
     relerNotasEm = new Date(agora).toISOString();
     notasRelidas = await relerConferidasSemNota({ ...clientes, agora }).catch((erro) => ({ conferidos: 0, achadas: 0, falhas: 1, erros: [erro?.message ?? String(erro)] }));
   }
+  const etiquetasRelidas = origens.includes("MERCADO_LIVRE") ? await relerEtiquetasDoML({ ...clientes, agora }) : { conferidos: 0, liberadas: 0, falhas: 0, erros: [] };
+  for (const erro of etiquetasRelidas.erros) console.error("[pedidos] etiqueta do ML:", erro);
   const erros = detalhes.length;
   await gravarMemoria({ cursores, espelhosPendentes: espelhos, relerNotasEm, ignoradosPorLoja: ignorados, lidos, criados, erros, ultimaVoltaEm: new Date(agora).toISOString() });
 

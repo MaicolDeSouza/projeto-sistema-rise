@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, FileText, FileX2, Printer, ScanBarcode, Tag, Trash2, X } from "lucide-react";
 
@@ -8,7 +8,7 @@ import { desfazerFolhaAcao, imprimirFolhaAcao } from "@/app/pedidos/acoes";
 import { clonarVendaAcao } from "@/app/pedidos/rascunhos/acoes";
 import { motivoParaNaoExcluir } from "@/lib/pedidos/excluirRegras";
 import { BOTAO_DE_ACAO } from "@/components/ui/estilosDeBotao";
-import { vaiNaFolha } from "@/lib/pedidos/folha/dados";
+import { faltaImprimirAFolha, vaiNaFolha } from "@/lib/pedidos/folha/dados";
 
 import AvisoDeVendaSalva from "./AvisoDeVendaSalva";
 import FiltrosDePedidos from "./FiltrosDePedidos";
@@ -21,6 +21,8 @@ import MenuDaVenda from "./MenuDaVenda";
 import TabelaPedidosDeVenda from "./TabelaPedidosDeVenda";
 
 const SEM_LINHAS = [];
+// Com etiqueta esperando o Mercado Livre a lista se atualiza sozinha: o servidor relê o ML a cada 5 min.
+const ATUALIZAR_A_CADA_MS = 60_000;
 
 /**
  * Os filtros e a tabela de Vendas com a marcacao da folha de separacao (05/12/2026). Nesta tela o operador precisa ver
@@ -38,9 +40,9 @@ const SEM_LINHAS = [];
  * SEMPRE a vista, apagadas sem marcacao: "Imprimir folha de separação (N)", "Emitir NF (N)" e "Emitir etiquetas (N)"
  * (as duas ultimas abrem a janela da fila). Cada linha ganhou os tres pontinhos (`MenuDaVenda`) com as mesmas acoes so
  * para aquela venda, mais Clonar, Cancelar NF (na venda com nota autorizada) e, por ultimo, Excluir venda. Ao fechar
- * uma janela a lista se atualiza. `pode` = { imprimir, conferir, editar, emitirNF, etiqueta }.
+ * uma janela a lista se atualiza. `etiquetas` = { prontas, esperando } (o numero ambar do Emitir etiquetas). `pode` = { imprimir, conferir, editar, emitirNF, etiqueta }.
  */
-export default function VendasComSelecao({ chave, filtros, tabela = null, navegacao = null, pode = {}, children = null }) {
+export default function VendasComSelecao({ chave, filtros, etiquetas = null, tabela = null, navegacao = null, pode = {}, children = null }) {
   const router = useRouter();
   const [selecao, setSelecao] = useState({ chave, ids: SEM_LINHAS });
   // As vendas que o ultimo clique marcou: e o que o Desfazer devolve.
@@ -55,6 +57,13 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
   const podeMarcar = Boolean(pode.imprimir || pode.emitirNF || pode.etiqueta);
   const linhas = tabela?.linhas ?? SEM_LINHAS;
   const marcaveis = useMemo(() => (podeMarcar ? linhas.filter(vaiNaFolha).map((linha) => linha.id) : SEM_LINHAS), [linhas, podeMarcar]);
+  // O quadradinho do topo: no "Enviar hoje" so as que ainda nao sairam na folha (as impressas continuam na lista ate a
+  // postagem, e marcar todas reimprimiria tudo); reimprimir e marcar a linha a mao. Nas outras listas, todas da pagina.
+  const alvosDoTopo = useMemo(() => {
+    if (!filtros?.enviarHoje?.ativo) return marcaveis;
+    const faltam = new Set(linhas.filter(faltaImprimirAFolha).map((linha) => linha.id));
+    return marcaveis.filter((id) => faltam.has(id));
+  }, [filtros?.enviarHoje?.ativo, linhas, marcaveis]);
   // Na ordem da lista, e so o que ainda esta nela (a venda que saiu enquanto a tela estava aberta deixa de contar).
   const ids = useMemo(() => {
     const guardadas = new Set(selecao.chave === chave ? selecao.ids : SEM_LINHAS);
@@ -64,7 +73,14 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
 
   const guardar = (novas) => setSelecao({ chave, ids: novas });
   const aoAlternar = (id) => guardar(marcadas.has(id) ? ids.filter((outro) => outro !== id) : [...ids, id]);
-  const aoAlternarTodas = () => guardar(ids.length === marcaveis.length ? SEM_LINHAS : marcaveis);
+  const todasMarcadas = ids.length > 0 && alvosDoTopo.every((id) => marcadas.has(id));
+  const aoAlternarTodas = () => guardar(todasMarcadas ? SEM_LINHAS : alvosDoTopo);
+  const topo = {
+    todasMarcadas,
+    // Sem nada a marcar o quadradinho so serve para limpar o que foi marcado a mao.
+    desabilitado: alvosDoTopo.length === 0 && ids.length === 0,
+    dica: todasMarcadas ? "Desmarcar todas" : alvosDoTopo.length > 0 ? (filtros?.enviarHoje?.ativo ? "Marcar as que ainda estão sem folha impressa" : "Marcar todas as vendas desta página") : marcaveis.length > 0 ? "Todas já têm a folha impressa. Para reimprimir, marque a venda na linha" : "Nenhuma venda nesta página",
+  };
 
   // Sem `preventDefault`: o link abre o PDF; aqui so a marcacao. A selecao sai depois da resposta (se a acao falhar, fica).
   function imprimir(daFolha, limparSelecao = true) {
@@ -106,8 +122,18 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
     router.refresh();
   }
 
+  // So com a aba a vista e nenhuma janela aberta (ela tem a propria leitura).
+  const esperandoEtiqueta = (etiquetas?.esperando ?? 0) > 0 && !conferindo && !janela;
+  useEffect(() => {
+    if (!esperandoEtiqueta) return undefined;
+    const relogio = setInterval(() => document.visibilityState === "visible" && router.refresh(), ATUALIZAR_A_CADA_MS);
+    return () => clearInterval(relogio);
+  }, [esperandoEtiqueta, router]);
+
   const semMarcacao = ids.length === 0 ? "Marque as vendas na lista (o quadradinho de cada linha)" : undefined;
   const contagem = <span className="tabular-nums">({ids.length})</span>;
+
+  const resumoDasEtiquetas = etiquetas && (etiquetas.prontas > 0 || etiquetas.esperando > 0) ? `${etiquetas.prontas} ${etiquetas.prontas === 1 ? "pronta" : "prontas"} para imprimir, ${etiquetas.esperando} aguardando o Mercado Livre` : null;
 
   // Cada passo da embalagem e um botao; a ordem deles na faixa e do `FiltrosDePedidos` (26/12/2026).
   const imprimirFolha = !pode.imprimir ? null : ids.length > 0 ? (
@@ -131,9 +157,10 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
           </button>
         )}
         {pode.etiqueta && (
-          <button type="button" onClick={() => setJanela({ tipo: "etiquetas", ids })} disabled={ids.length === 0} data-tour="emitir-etiquetas" title={semMarcacao ?? "Comprar a etiqueta de envio das vendas marcadas, uma por vez"} className={BOTAO_DE_ACAO}>
+          <button type="button" onClick={() => setJanela({ tipo: "etiquetas", ids })} disabled={ids.length === 0} data-tour="emitir-etiquetas" title={[resumoDasEtiquetas, semMarcacao ?? "Imprimir ou comprar a etiqueta de envio das vendas marcadas"].filter(Boolean).join("\n")} className={BOTAO_DE_ACAO}>
             <Tag size={14} aria-hidden="true" />
             Emitir etiquetas {contagem}
+            {etiquetas?.prontas > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{etiquetas.prontas}</span>}
           </button>
         )}
       </>
@@ -220,7 +247,7 @@ export default function VendasComSelecao({ chave, filtros, tabela = null, navega
         </p>
       )}
 
-      {tabela && <TabelaPedidosDeVenda {...tabela} selecao={podeMarcar ? { marcadas, aoAlternar, aoAlternarTodas } : null} acoesDaLinha={acoesDaLinha} menuDaLinha={menuDaLinha} />}
+      {tabela && <TabelaPedidosDeVenda {...tabela} selecao={podeMarcar ? { marcadas, aoAlternar, aoAlternarTodas, topo } : null} acoesDaLinha={acoesDaLinha} menuDaLinha={menuDaLinha} />}
       {children}
     </>
   );

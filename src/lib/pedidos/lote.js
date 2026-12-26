@@ -1,4 +1,7 @@
 import { comoVaiSugerido, ETIQUETA_SEM_NF } from "@/lib/conferencia/passos";
+import { passosDaConferencia } from "@/lib/conferencia/dosPassos";
+import { modoDaEtiquetaDoML } from "@/lib/conferencia/etiquetaDireta";
+import { grupoDaEtiqueta } from "@/lib/conferencia/etiquetaNaLista";
 import { NF_AUTORIZADA } from "@/lib/conferencia/notaComum";
 import { prisma } from "@/lib/db";
 import { lerEnviosDosPedidos } from "@/lib/frete/envios";
@@ -24,9 +27,8 @@ const NOME = { MERCADO_LIVRE: "Mercado Livre", LOJA_INTEGRADA: "Loja Integrada",
 export function motivoForaDasNotas(venda) {
   if (venda.status === "CANCELADO") return "Venda cancelada.";
   if (notaAutorizada(venda.nf)) return `Já tem a nota fiscal${venda.nf?.numero ? ` ${venda.nf.numero}` : ""}.`;
-  if (venda.origem === "MERCADO_LIVRE") return "Venda do Mercado Livre: a nota sai pela conferência, no emissor do ML.";
   if (vendaSemNf(venda)) return SEM_NF;
-  if (venda.origem !== "BLING") return `Venda da ${NOME[venda.origem] ?? "loja"}: a nota é emitida lá.`;
+  if (!["BLING", "MERCADO_LIVRE"].includes(venda.origem)) return `Venda da ${NOME[venda.origem] ?? "loja"}: a nota é emitida lá.`;
   if (venda.conferencia?.situacao !== "CONCLUIDA") return "Venda não conferida: passe pelo Conferir vendas antes.";
   if (!venda.conferencia.embalagemId) return "Sem embalagem: escolha a embalagem na conferência.";
   return null;
@@ -36,7 +38,7 @@ export function motivoForaDasNotas(venda) {
 export function motivoForaDasEtiquetas(venda, envio = null) {
   if (venda.status === "CANCELADO") return "Venda cancelada.";
   if (venda.soServico) return "Só serviço: não tem envio.";
-  if (venda.origem === "MERCADO_LIVRE") return "Venda do Mercado Livre: usa a etiqueta do ML, na conferência.";
+  if (venda.origem === "MERCADO_LIVRE") return "Venda do Mercado Livre: a etiqueta é do ML, não se compra.";
   if (envio && envio.status !== "RASCUNHO") return "Já tem etiqueta.";
   if (venda.conferencia?.etiquetaManual) return "Etiqueta já informada à mão.";
   if (venda.conferencia?.situacao !== "CONCLUIDA") return "Venda não conferida: passe pelo Conferir vendas antes.";
@@ -66,7 +68,8 @@ async function lerVendas(ids, db) {
         envio: true,
         nomeDoComprador: true,
         cliente: { select: { nome: true } },
-        conferencia: { select: { id: true, situacao: true, embalagemId: true, comoVai: true, etiquetaManual: true } },
+        // Inteira: os passos da venda (a etiqueta pronta, pendente ou impressa) saem dela.
+        conferencia: true,
       },
     }),
     db.pedidoDeVenda.findMany({ where: { id: { in: lista }, ...ONDE_SO_SERVICO }, select: { id: true } }),
@@ -87,21 +90,39 @@ const linha = (venda, motivo, extra = {}) => ({
   ...extra,
 });
 
-/** @returns {Promise<{ ok: true, bloqueio: string|null, vendas: object[] }>} */
+/**
+ * A trava da nota e por canal: com um canal liberado, a venda do outro fica de fora com o motivo; com todos os canais
+ * marcados fechados, a janela inteira fica bloqueada.
+ * @returns {Promise<{ ok: true, bloqueio: string|null, vendas: object[] }>}
+ */
 export async function lerLoteDeNotas(ids, { db = prisma, travas = config.travas } = {}) {
-  const trava = notaLiberada("BLING", travas);
-  const vendas = await lerVendas(ids, db);
-  return { ok: true, bloqueio: trava.ok ? null : trava.motivo, vendas: vendas.map((venda) => linha(venda, motivoForaDasNotas(venda))) };
+  const lidas = (await lerVendas(ids, db)).map((venda) => ({ venda, motivo: motivoForaDasNotas(venda), trava: notaLiberada(venda.origem, travas) }));
+  const aptas = lidas.filter((lida) => !lida.motivo);
+  const travada = aptas.length > 0 ? aptas.every((lida) => !lida.trava.ok) && aptas[0].trava.motivo : null;
+  const bloqueio = travada || (travas.nfe ? null : notaLiberada("BLING", travas).motivo);
+  return { ok: true, bloqueio, vendas: lidas.map(({ venda, motivo, trava }) => linha(venda, motivo ?? (bloqueio || trava.ok ? null : trava.motivo))) };
 }
 
-/** @returns {Promise<{ ok: true, bloqueio: string|null, vendas: object[] }>} */
+/**
+ * Cada venda com o `grupo` (`grupoDaEtiqueta`): PRONTA (imprimir), PENDENTE, COMPRAR ou FORA. `motivo` continua sendo o de quem
+ * nao se compra. `modoML`: "DIRETO" (sai na impressora do ML pelo programa do PC) ou "PDF".
+ * @returns {Promise<{ ok: true, bloqueio: string|null, modoML: string, vendas: object[] }>}
+ */
 export async function lerLoteDeEtiquetas(ids, { db = prisma, travas = config.travas } = {}) {
   const vendas = await lerVendas(ids, db);
   const envios = await lerEnviosDosPedidos(vendas.map((venda) => venda.id), db);
   return {
     ok: true,
     bloqueio: travas.freteCompra ? null : "Compra de etiqueta desligada (FRETE_COMPRA).",
-    vendas: vendas.map((venda) => linha(venda, motivoForaDasEtiquetas(venda, envios.get(venda.id) ?? null))),
+    modoML: await modoDaEtiquetaDoML(),
+    vendas: await Promise.all(
+      vendas.map(async (venda) => {
+        const envio = envios.get(venda.id) ?? null;
+        const passos = venda.conferencia?.situacao === "CONCLUIDA" ? (await passosDaConferencia(venda.conferencia, venda, { travas, envio })).passos : [];
+        const { grupo, texto } = grupoDaEtiqueta(venda, passos, motivoForaDasEtiquetas(venda, envio));
+        return linha(venda, grupo === "COMPRAR" ? null : texto, { grupo, origem: venda.origem, conferenciaId: venda.conferencia?.id ?? null, envioId: grupo === "PRONTA" && venda.origem !== "MERCADO_LIVRE" ? (envio?.id ?? null) : null });
+      }),
+    ),
   };
 }
 

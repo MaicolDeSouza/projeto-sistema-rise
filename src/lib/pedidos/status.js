@@ -22,6 +22,9 @@ export const STATUS = [
   "DEVOLVIDO",
 ];
 
+// A venda que ja saiu do balcao (ou foi cancelada ou devolvida): nada mais a separar, conferir nem emitir por ela.
+export const STATUS_QUE_JA_SAIU = ["ENVIADO", "ENTREGUE", "FINALIZADO", "CANCELADO", "DEVOLVIDO"];
+
 export const TEXTO_DO_STATUS = {
   AGUARDANDO_PAGAMENTO: "Aguardando pagamento",
   PAGO: "Pago",

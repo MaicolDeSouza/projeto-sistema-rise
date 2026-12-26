@@ -2245,7 +2245,7 @@ try {
     const enviada = await gravar("ZZ-PED-H4", "ENVIADO");
     await prisma.itemDoPedidoDeVenda.create({ data: { pedidoId: semPeca.id, ordem: 1, produtoId: pB.id, codigoNaOrigem: "ZZ-PED-B", titulo: "ZZ Ped B", quantidade: 2, precoUnitario: 5, desconto: 0, total: 10 } });
     const hojeAntesDeMarcar = await bancoF.contarEnviosDeHoje(agora);
-    conferir("Enviar hoje não conta a venda já em separação", (await listarPedidosDeVenda({ busca: "ZZ-PED-H", despacho: "hoje", agora })).linhas.map((l) => l.numero).sort(), ["ZZ-PED-H1", "ZZ-PED-H2"]);
+    conferir("Enviar hoje mantém a venda em separação até a postagem; a enviada sai", (await listarPedidosDeVenda({ busca: "ZZ-PED-H", despacho: "hoje", agora })).linhas.map((l) => l.numero).sort(), ["ZZ-PED-H1", "ZZ-PED-H2", "ZZ-PED-H3"]);
     const { total: separandoAntes, atrasadas: atrasadasAntes } = await bancoF.contarEmSeparacao(agora);
 
     const m = await bancoF.marcarParaAFolha([paga.id, semPeca.id, separando.id, enviada.id, "nao-existe"]);
@@ -2266,8 +2266,13 @@ try {
     const linhaDeDoisItens = deHoje.linhas.find((l) => l.id === semPeca.id);
     const comum = await listarPedidosDeVenda({ busca: "ZZ-PED-H", ordenar: "venda", direcao: "desc" });
     const linhaDaListaComum = comum.linhas.find((l) => l.id === semPeca.id);
-    conferir("Enviar hoje conta só o que falta imprimir", await bancoF.contarEnviosDeHoje(agora), hojeAntesDeMarcar - 1);
-    conferir("Enviar hoje lista sem as vendas em separação", deHoje.linhas.some((l) => l.status === "EM_SEPARACAO"), false);
+    conferir("imprimir a folha não muda o total do Enviar hoje, só o sem folha", await bancoF.contarEnviosDeHoje(agora), { total: hojeAntesDeMarcar.total, semFolha: hojeAntesDeMarcar.semFolha - 1 });
+    conferir("a impressa aparece no Enviar hoje e no Em separação", [deHoje.linhas.some((l) => l.id === paga.id), (await listarPedidosDeVenda({ busca: "ZZ-PED-H1", despacho: "separacao", agora })).total], [true, 1]);
+    {
+      const { faltaImprimirAFolha } = await import("../src/lib/pedidos/folha/dados.js");
+      conferir("o quadradinho do topo marca só as sem folha", deHoje.linhas.filter((l) => l.numero.startsWith("ZZ-PED-H") && faltaImprimirAFolha(l)).map((l) => l.numero), ["ZZ-PED-H2"]);
+      conferir("falta a folha: em separação, conferida e enviada não", [{ status: "PAGO" }, { status: "PAGO", conferida: true }, { status: "EM_SEPARACAO" }, { status: "ENVIADO" }, null].map(faltaImprimirAFolha), [true, false, false, false, false]);
+    }
     conferir("Enviar hoje traz todos os itens da venda", linhaDeDoisItens.itens.map((i) => i.sku), ["ZZ-PED-A", "ZZ-PED-B"]);
     conferir("o item da lista tem o formato do primeiro item", Object.keys(linhaDeDoisItens.itens[0]).sort(), Object.keys(linhaDeDoisItens.item).sort());
     conferir("fora do Enviar hoje a linha não leva a lista de itens", "itens" in linhaDaListaComum, false);
@@ -2277,7 +2282,7 @@ try {
     conferir("Em separação: total e atrasadas", await bancoF.contarEmSeparacao(agora), { total: separandoAntes + 1, atrasadas: atrasadasAntes });
     conferir("Em separação com prazo vencido conta como atrasada", (await bancoF.contarEmSeparacao(depoisDoPrazo)).atrasadas, atrasadasAntes + 2);
     const emSeparacao = await listarPedidosDeVenda({ despacho: "separacao", agora, porPagina: 500, desde: new Date("2020-01-01"), ate: new Date("2020-01-02") });
-    conferir("filtro Em separação lista só elas", emSeparacao.linhas.every((l) => l.status === "EM_SEPARACAO"), true);
+    conferir("filtro Em separação lista só elas e as conferidas que não saíram", emSeparacao.linhas.every((l) => l.status === "EM_SEPARACAO" || l.conferida), true);
     conferir("filtro Em separação ignora o período e traz as duas de teste", emSeparacao.linhas.filter((l) => l.numero.startsWith("ZZ-PED-H")).map((l) => l.numero).sort(), ["ZZ-PED-H1", "ZZ-PED-H3"]);
 
     const linha = comum.linhas.find((l) => l.id === paga.id);
@@ -2317,7 +2322,7 @@ try {
     const { passos: passosDaVenda, ...doSelo } = (await lerPedidoDeVenda(v.id)).conferencia;
     conferir("venda: situação, quem e quando", [doSelo.situacao, doSelo.concluidaPor, doSelo.concluidaEm, doSelo.embalagem, Array.isArray(passosDaVenda)], ["CONCLUIDA", "zz-ped", concluidaEm, null, true]);
     conferir("venda sem conferência: null", (await lerPedidoDeVenda(paga.id)).conferencia, null);
-    conferir("MCP ler: a conferência da venda", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm: concluidaEm.toISOString(), embalagem: null, nota: null, comoVai: "TRANSPORTADORA" });
+    conferir("MCP ler: a conferência da venda", (await mcpConf.lerPedidoDeVenda({ pedido: await numeroDe(v) }, { pode: () => true })).conferencia, { situacao: "CONCLUIDA", concluidaPor: "zz-ped", concluidaEm: concluidaEm.toISOString(), embalagem: null, nota: null, comoVai: "TRANSPORTADORA", etiqueta: null });
     // Entrega 3a: a nota que a conferência vê e o Como vai escolhido, só leitura.
     {
       const nfAntes = (await prisma.pedidoDeVenda.findUnique({ where: { id: v.id }, select: { nf: true } })).nf;

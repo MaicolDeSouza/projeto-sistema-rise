@@ -33,23 +33,23 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
 
   if (embalagem && !trocando) {
     return (
-      <div ref={blocoRef} className={`flex items-center justify-between gap-3 ${conferencia.somenteLeitura ? "" : "border-t border-emerald-200 pt-2"}`}>
+      <div ref={blocoRef} className={`flex items-center justify-between gap-3 text-sm`}>
         <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 tabular-nums">
           <Package size={16} aria-hidden="true" className="self-center" />
           <span className="font-semibold">
             {TIPO[embalagem.tipo] ?? "Embalagem"} <span className="text-xl">{embalagem.numero}</span>
           </span>
           <span>· {medidas(embalagem)} · {quilos(embalagem.pesoKg)} kg</span>
-          <span className="text-xs text-emerald-800/80">
+          <span className="text-xs text-suave">
             {embalagem.por ? `por ${embalagem.por} ` : ""}em {quando(embalagem.em)}
           </span>
         </p>
         {!conferencia.somenteLeitura && (
           <span className="flex shrink-0 gap-1">
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={() => setTrocando(true)} disabled={ocupado} aria-label="Trocar a embalagem" className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={() => setTrocando(true)} disabled={ocupado} aria-label="Trocar a embalagem" className="rounded px-2 py-1 font-semibold text-acento hover:bg-superficie disabled:opacity-50">
               Trocar
             </button>
-            <button type="button" onMouseDown={naoRoubarFoco} onClick={aoTirar} disabled={ocupado} aria-label="Desfazer a embalagem" className="rounded px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+            <button type="button" onMouseDown={naoRoubarFoco} onClick={aoTirar} disabled={ocupado} aria-label="Desfazer a embalagem" className="rounded px-2 py-1 font-semibold text-acento hover:bg-superficie disabled:opacity-50">
               Desfazer
             </button>
           </span>
@@ -79,9 +79,8 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
   const naoCabe = semMedida.length === 0 && sugestao?.motivo === "NAO_CABE";
 
   return (
-    <form ref={blocoRef} onSubmit={confirmar} className="border-t border-emerald-200 pt-2">
+    <form ref={blocoRef} onSubmit={confirmar} className="text-sm">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="font-semibold">Embalagem:</span>
         <span className="min-w-[4.5rem] font-semibold tabular-nums">
           {escolhida ? (
             <>
@@ -95,7 +94,7 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
           value={escolhidaId}
           onChange={(evento) => trocar(evento.target.value)}
           aria-label="Escolher a embalagem"
-          className="h-9 min-w-0 flex-1 rounded-md border border-emerald-300 bg-superficie px-2 text-sm text-texto outline-none focus:border-acento focus:ring-2 focus:ring-acento/30"
+          className="h-9 min-w-0 flex-1 rounded-md border border-borda bg-superficie px-2 text-sm text-texto outline-none focus:border-acento focus:ring-2 focus:ring-acento/30"
         >
           {!escolhida && <option value="">Escolha a embalagem</option>}
           {embalagens.map((e) => (
@@ -114,7 +113,7 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
             }}
             inputMode="decimal"
             aria-label="Peso do pacote em kg"
-            className="h-9 w-20 rounded-md border border-emerald-300 bg-superficie px-2 text-right text-sm text-texto tabular-nums outline-none focus:border-acento focus:ring-2 focus:ring-acento/30"
+            className="h-9 w-20 rounded-md border border-borda bg-superficie px-2 text-right text-sm text-texto tabular-nums outline-none focus:border-acento focus:ring-2 focus:ring-acento/30"
           />
           kg
         </label>
@@ -127,7 +126,7 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
               setTrocando(false);
               aoVoltarAoBipe?.();
             }}
-            className="rounded px-2 py-1.5 text-sm font-medium text-emerald-800 hover:bg-emerald-100">
+            className="rounded px-2 py-1.5 text-sm font-medium text-acento hover:bg-superficie">
             Cancelar
           </button>
         )}
@@ -135,7 +134,7 @@ export default function BlocoDaEmbalagem({ conferencia, ocupado, quando, aoEscol
           type="submit"
           disabled={ocupado || !escolhida || !peso}
           title={!escolhida ? "Escolha a embalagem." : !peso ? "Informe o peso do pacote." : undefined}
-          className="h-9 rounded-md bg-emerald-700 px-3 text-sm font-semibold text-white transition-[background-color,scale] duration-150 hover:bg-emerald-800 active:scale-[0.97] disabled:opacity-50"
+          className="h-9 rounded-md bg-acento px-3 text-sm font-semibold text-white transition-[background-color,scale] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50"
         >
           Confirmar embalagem
         </button>

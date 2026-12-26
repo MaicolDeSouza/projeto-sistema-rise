@@ -587,7 +587,7 @@ try {
   conferir("fila de notas: quem fica de fora e quem entra", [
     lote.motivoForaDasNotas({ origem: "BLING", status: "CANCELADO" }),
     /Já tem a nota fiscal 12/.test(lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO", nf: { status: "autorizada", numero: "12" } })),
-    /Mercado Livre/.test(lote.motivoForaDasNotas({ origem: "MERCADO_LIVRE", status: "PAGO" })),
+    /não conferida/.test(lote.motivoForaDasNotas({ origem: "MERCADO_LIVRE", status: "PAGO" })),
     /Loja Integrada/.test(lote.motivoForaDasNotas({ origem: "LOJA_INTEGRADA", status: "PAGO" })),
     /não conferida/.test(lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO" })),
     /Sem embalagem/.test(lote.motivoForaDasNotas({ origem: "BLING", status: "PAGO", conferencia: { situacao: "CONCLUIDA" } })),
@@ -596,7 +596,7 @@ try {
   const comNotaOk = { origem: "BLING", status: "PAGO", nf: { status: "autorizada", numero: "12" }, conferencia: conferida };
   conferir("fila de etiquetas: quem fica de fora e quem entra", [
     /Só serviço/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, soServico: true })),
-    /etiqueta do ML/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, origem: "MERCADO_LIVRE" })),
+    /não se compra/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, origem: "MERCADO_LIVRE" })),
     lote.motivoForaDasEtiquetas(comNotaOk, { status: "A_POSTAR" }),
     /Cliente retira/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, conferencia: { ...conferida, comoVai: "RETIRADA" } })),
     /Sem nota fiscal/.test(lote.motivoForaDasEtiquetas({ ...comNotaOk, nf: null })),

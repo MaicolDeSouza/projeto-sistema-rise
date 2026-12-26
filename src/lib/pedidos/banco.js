@@ -3,8 +3,9 @@ import { prisma } from "@/lib/db";
 import { urlDe } from "@/lib/arquivos";
 import { config } from "@/lib/integracoes/config";
 import { clienteDoPedido } from "@/lib/pedidos/cliente";
+import { STATUS_QUE_A_FOLHA_MARCA } from "@/lib/pedidos/folha/dados";
 import { casarItens } from "@/lib/pedidos/itens";
-import { ONDE_SO_SERVICO, SITUACOES, ehPedidoSoDeServico, condicaoDaSituacao, foraDoFaturamento, situacaoDoPedido, statusDoEnvio, statusDoPedido } from "@/lib/pedidos/status";
+import { ONDE_SO_SERVICO, SITUACOES, STATUS_QUE_JA_SAIU, ehPedidoSoDeServico, condicaoDaSituacao, foraDoFaturamento, situacaoDoPedido, statusDoEnvio, statusDoPedido } from "@/lib/pedidos/status";
 import { devolvido, divergenciaAceitaVale, estimativaPelasContas, estimativaValida, lucroDivergente, lucroFechado, parcelasDaEstimativa, parcelasDoReal } from "@/lib/pedidos/lucro";
 import { codigoVendido } from "@/lib/pedidos/codigo";
 import { conferirComMercadoPago, mercadoPagoParaTela } from "@/lib/pedidos/mercadoPago";
@@ -31,8 +32,6 @@ import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 const STATUS_QUE_SEPARAM = new Set(["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"]);
 const STATUS_COM_PECAS = new Set(["PAGO", "EM_SEPARACAO"]);
-// O que a folha de separacao marca, e o que o "Enviar hoje" lista: o que ainda falta imprimir.
-const STATUS_QUE_A_FOLHA_MARCA = ["PAGO", "AGUARDANDO_PECAS"];
 
 const numero = (valor) => (valor === null || valor === undefined ? null : Number(valor));
 const jsonOuNulo = (valor) => (valor === null || valor === undefined ? Prisma.DbNull : valor);
@@ -474,7 +473,7 @@ const ORDENACOES = {
   venda: (d) => ({ numeroDaVenda: d }),
 };
 
-function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, paradas, agora = new Date() }) {
+function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, agora = new Date() }) {
   const where = {};
   // A aba Pedidos do cadastro do cliente lista so os dele.
   if (clienteId) where.clienteId = clienteId;
@@ -487,21 +486,27 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   // "Enviar hoje" (pedido do dono em 08/11/2026): a postar com o prazo do ML ate o fim de hoje, os atrasados juntos. Ignora
   // o periodo: a venda de 40 dias atras que ainda nao saiu tambem e envio de hoje.
   if (despacho === "hoje") {
-    // So o que ainda falta IMPRIMIR (pago ou esperando peca; decisao do dono em 05/12/2026): a venda em separacao ja saiu
-    // na folha e mora no botao "Em separacao". O ML, a LI (24 h) e o Bling (data prevista) podem ter prazo em pedido nao
+    // A venda fica aqui ate a POSTAGEM (decisao do dono em 26/12/2026; de 05/12 ate ali ela saia ao imprimir a folha): a em
+    // separacao tambem aparece no "Em separacao". O ML, a LI (24 h) e o Bling (data prevista) podem ter prazo em pedido nao
     // pago, e esse nao e envio de hoje.
-    where.status = { in: STATUS_QUE_A_FOLHA_MARCA };
+    where.status = { in: [...STATUS_QUE_A_FOLHA_MARCA, "EM_SEPARACAO"] };
     where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
     where.despacharAte = { lte: fimDoDiaEmSaoPaulo(agora) };
     // Servico nao vai a agencia (04/12/2026): o Bling pode dar data prevista ao pedido so de servico.
     e.push({ NOT: ONDE_SO_SERVICO });
   } else if (despacho === "separacao") {
     // "Em separacao" (05/12/2026): as vendas impressas na folha, ate o canal avisar a postagem. Ignora o periodo como o
-    // "Enviar hoje": o pacote separado e esquecido ha 40 dias nao pode sumir da tela.
-    where.status = "EM_SEPARACAO";
-    where.statusDoEnvio = { in: ["A_POSTAR", "SEM_ENVIO"] };
+    // "Enviar hoje": o pacote separado e esquecido ha 40 dias nao pode sumir da tela. E a CONFERIDA que ainda nao saiu, em
+    // qualquer outra situacao (conferida sem imprimir a folha): e por aqui que se acha a que parou no meio das etapas, desde
+    // que o botao "Conferidas paradas" saiu (26/12/2026).
+    e.push({
+      OR: [
+        { status: "EM_SEPARACAO", statusDoEnvio: { in: ["A_POSTAR", "SEM_ENVIO"] } },
+        { status: { notIn: STATUS_QUE_JA_SAIU }, conferencia: { is: { situacao: "CONCLUIDA" } } },
+      ],
+    });
     e.push({ NOT: ONDE_SO_SERVICO });
-  } else if ((desde || ate) && !daFolha && !paradas) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
+  } else if ((desde || ate) && !daFolha) where.dataDaVenda = { ...(desde ? { gte: new Date(desde) } : {}), ...(ate ? { lte: new Date(ate) } : {}) };
   if (Array.isArray(canais) && canais.length > 0) where.canal = { in: canais };
   if (Array.isArray(status) && status.length > 0) where.status = { in: status };
   else if (typeof status === "string" && status) where.status = status;
@@ -528,9 +533,6 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
       ],
     });
   }
-  // "Conferidas paradas" (Tarefa 7b): os ids que a conta de `conferencia/paradas.js` achou; ignora o periodo, como o
-  // "Enviar hoje" (a venda parada ha 40 dias tem de aparecer). A busca e os outros filtros continuam valendo.
-  if (Array.isArray(paradas)) where.id = { in: paradas };
   if (daFolha) e.push({ numeroDaVenda: Number(daFolha[1]) });
   else if (texto) {
     const contem = { contains: texto, mode: "insensitive" };
@@ -561,10 +563,17 @@ function filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, co
   return where;
 }
 
-/** A lista de pedidos: `{ linhas, total }`, com o cliente, o primeiro item (com foto) e quantos itens ha. */
-/** Quantos pedidos tem de ir a agencia ate o fim de hoje (atrasados juntos): o numero do botao "Enviar hoje". */
+/**
+ * O numero do botao "Enviar hoje": quantas vendas tem de ir a agencia ate o fim de hoje (atrasadas juntas) e quantas delas
+ * ainda nao sairam na folha de separacao (a mesma regra do `faltaImprimirAFolha`), o que deixa o numero amarelo.
+ */
 export async function contarEnviosDeHoje(agora = new Date()) {
-  return prisma.pedidoDeVenda.count({ where: filtroDaLista({ despacho: "hoje", agora }) });
+  const where = filtroDaLista({ despacho: "hoje", agora });
+  const [total, semFolha] = await Promise.all([
+    prisma.pedidoDeVenda.count({ where }),
+    prisma.pedidoDeVenda.count({ where: { AND: [where, { status: { in: STATUS_QUE_A_FOLHA_MARCA } }, { NOT: { conferencia: { is: { situacao: "CONCLUIDA" } } } }] } }),
+  ]);
+  return { total, semFolha };
 }
 
 /** O numero do botao "Em separacao": quantas vendas impressas ainda nao sairam, e quantas delas ja passaram do prazo. */
@@ -591,8 +600,9 @@ function itemDaLinha(item) {
   };
 }
 
-export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso = false, clienteId, despacho, paradas, etapas, agora, ordenar, direcao, pagina = 1, porPagina = 25 } = {}) {
-  const where = filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, paradas, agora });
+/** A lista de pedidos: `{ linhas, total }`, com o cliente, o primeiro item (com foto) e quantos itens ha. */
+export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso = false, clienteId, despacho, etapas, agora, ordenar, direcao, pagina = 1, porPagina = 25 } = {}) {
+  const where = filtroDaLista({ busca, desde, ate, canais, status, envio, situacoes, codigos, locais, soComAviso, clienteId, despacho, agora });
   const sentido = direcao === "asc" ? "asc" : "desc";
   const orderBy = ORDENACOES[ordenar] ? [ORDENACOES[ordenar](sentido), { dataDaVenda: "desc" }] : [{ dataDaVenda: "desc" }];
   const take = Math.max(1, Number(porPagina) || 25);

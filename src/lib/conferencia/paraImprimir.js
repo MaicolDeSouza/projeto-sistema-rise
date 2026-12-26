@@ -4,6 +4,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { arquivosDaNota } from "@/lib/conferencia/banco";
 import { comoVaiSugerido } from "@/lib/conferencia/passos";
+import { cancelarEtiquetaDaConferencia, estadoDaEtiquetaDaConferencia } from "@/lib/etiquetas/fila";
 import { passosDaConferencia } from "@/lib/conferencia/dosPassos";
 import { baixarDoML } from "@/lib/pedidos/nf";
 import { dadosDaEtiquetaDoRise, pdfDaEtiquetaDoRise } from "@/lib/conferencia/etiquetaDoRise";
@@ -76,6 +77,21 @@ export async function respostaDaEtiquetaDoRise(conferenciaId, opcoes = {}) {
 const FRASE_ML_NAO_LIBEROU = "O Mercado Livre não liberou a etiqueta agora. Feche e abra a venda de novo em alguns minutos.";
 const FRASE_SEM_ETIQUETA_ML = "Esta venda não tem etiqueta do Mercado Livre.";
 
+const ehPdf = (bytes) => Boolean(bytes) && bytes.length >= 5 && Buffer.from(bytes.subarray(0, 4)).toString("latin1") === "%PDF";
+
+/** A venda do ML que pode ter a etiqueta impressa agora: `{ ok, conferencia, envioId }` ou a recusa. So le o banco. */
+async function etiquetaDoMLLiberada(conferenciaId, calcularPassos) {
+  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: true } });
+  if (!conferencia || conferencia.pedido.origem !== "MERCADO_LIVRE") return { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
+  if (conferencia.situacao !== "CONCLUIDA") return { ok: false, erro: "Conclua a conferência da venda primeiro." };
+  const { passos } = await calcularPassos(conferencia, conferencia.pedido);
+  const passo = passos.find((p) => p.id === "imprimirEtiqueta");
+  if (!passo || passo.estado === "fechado") return { ok: false, erro: passo?.motivo ?? FRASE_SEM_ETIQUETA_ML };
+  // O id vem do envio gravado no pedido, nunca de fora; so digitos para a consulta nao apontar para outro envio.
+  const envioId = String(conferencia.pedido.envio?.id ?? "").replace(/\D/g, "");
+  return envioId ? { ok: true, conferencia, envioId } : { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
+}
+
 /**
  * A etiqueta 10x15 do ML da venda, baixada do proprio ML, SEM marcar nada: o PDF (aberto no navegador) e a impressao direta
  * (pela fila, `etiquetaDireta.js`) partem daqui. So devolve bytes de PDF de verdade: o ML responde 400 enquanto a etiqueta
@@ -84,16 +100,9 @@ const FRASE_SEM_ETIQUETA_ML = "Esta venda não tem etiqueta do Mercado Livre.";
  * @returns {Promise<{ ok: true, bytes: Uint8Array, conferencia: object } | { ok: false, erro: string }>}
  */
 export async function baixarEtiquetaDoML(conferenciaId, { buscar = fetch, obterToken, passos: calcularPassos = passosDaConferencia } = {}) {
-  const conferencia = await prisma.conferenciaDeVenda.findUnique({ where: { id: String(conferenciaId ?? "") }, include: { pedido: true } });
-  if (!conferencia || conferencia.pedido.origem !== "MERCADO_LIVRE") return { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
-  if (conferencia.situacao !== "CONCLUIDA") return { ok: false, erro: "Conclua a conferência da venda primeiro." };
-  const { passos } = await calcularPassos(conferencia, conferencia.pedido);
-  const passo = passos.find((p) => p.id === "imprimirEtiqueta");
-  if (!passo || passo.estado === "fechado") return { ok: false, erro: passo?.motivo ?? FRASE_SEM_ETIQUETA_ML };
-
-  // O id vem do envio gravado no pedido, nunca de fora; so digitos para a consulta nao apontar para outro envio.
-  const envioId = String(conferencia.pedido.envio?.id ?? "").replace(/\D/g, "");
-  if (!envioId) return { ok: false, erro: FRASE_SEM_ETIQUETA_ML };
+  const liberada = await etiquetaDoMLLiberada(conferenciaId, calcularPassos);
+  if (!liberada.ok) return liberada;
+  const { conferencia, envioId } = liberada;
   let baixado;
   try {
     baixado = await baixarDoML(`/shipment_labels?shipment_ids=${envioId}&response_type=pdf`, { buscar, ...(obterToken ? { obterToken } : {}) });
@@ -106,7 +115,7 @@ export async function baixarEtiquetaDoML(conferenciaId, { buscar = fetch, obterT
     return { ok: false, erro: /^O Mercado Livre recusou/.test(mensagem) ? mensagem : "Não foi possível baixar a etiqueta do Mercado Livre." };
   }
   const bytes = baixado.bytes;
-  if (!bytes || bytes.length < 5 || Buffer.from(bytes.subarray(0, 4)).toString("latin1") !== "%PDF") {
+  if (!ehPdf(bytes)) {
     return { ok: false, erro: "O Mercado Livre não devolveu o PDF da etiqueta. Tente de novo." };
   }
   return { ok: true, bytes, conferencia };
@@ -124,4 +133,66 @@ export async function etiquetaDoMLParaImprimir(conferenciaId, { login = null, ..
   // O updateMany condicional e a trava: reimprimir nao troca quem e quando, e dois cliques gravam um so.
   await prisma.conferenciaDeVenda.updateMany({ where: { id: conferencia.id, etiquetaImpressaEm: null }, data: { etiquetaImpressaPor: login, etiquetaImpressaEm: new Date() } });
   return { ok: true, bytes, numeroDaVenda: conferencia.pedido.numeroDaVenda ?? null };
+}
+
+/** A etiqueta baixada sai pelo PDF: o que ainda espera a impressora do PC e cancelado, senao sairia em dobro. */
+async function tirarDaFilaDaImpressora(conferenciaId) {
+  const naFila = await estadoDaEtiquetaDaConferencia(conferenciaId);
+  if (naFila?.situacao === "IMPRIMINDO") return { ok: false };
+  if (naFila?.situacao === "PENDENTE") await cancelarEtiquetaDaConferencia(conferenciaId);
+  return { ok: true };
+}
+
+const MAXIMO_DE_ETIQUETAS = 50;
+
+/**
+ * As etiquetas do ML de varias vendas num arquivo so (26/12/2026): UM pedido ao ML com todos os envios. Cada venda passa
+ * pela mesma conferencia da etiqueta sozinha, na hora; a que nao pode ser impressa derruba o pedido com o numero dela, porque
+ * servir um PDF com menos etiquetas do que o clique pediu faria um pacote sair sem etiqueta. So marca impressas depois do PDF.
+ * O pedido com varios envios NUNCA foi medido no ML real: se ele recusar, a frase manda imprimir uma por vez.
+ * @returns {Promise<{ ok: true, bytes: Uint8Array, quantas: number } | { ok: false, erro: string }>}
+ */
+export async function etiquetasDoMLParaImprimir(conferenciaIds, { login = null, buscar = fetch, obterToken, passos: calcularPassos = passosDaConferencia } = {}) {
+  const ids = [...new Set((Array.isArray(conferenciaIds) ? conferenciaIds : []).filter((id) => typeof id === "string" && id))];
+  if (ids.length === 0 || ids.length > MAXIMO_DE_ETIQUETAS) return { ok: false, erro: "Marque de 1 a 50 vendas." };
+  const liberadas = [];
+  for (const id of ids) {
+    const liberada = await etiquetaDoMLLiberada(id, calcularPassos);
+    if (!liberada.ok) return { ok: false, erro: `${await nomeDaVenda(id)}${liberada.erro}` };
+    liberadas.push(liberada);
+  }
+  // Carrinho e envio repetido: a mesma etiqueta nao sai duas vezes.
+  const envios = [...new Set(liberadas.map((l) => l.envioId))];
+  let baixado;
+  try {
+    baixado = await baixarDoML(`/shipment_labels?shipment_ids=${envios.join(",")}&response_type=pdf`, { buscar, ...(obterToken ? { obterToken } : {}) });
+  } catch (erro) {
+    console.error(`[conferencia] etiquetas do ML juntas: ${envios.length} envios nao baixaram: ${erro?.message ?? erro}`);
+    return { ok: false, erro: "O Mercado Livre não entregou as etiquetas juntas. Imprima uma por vez, no caminhão de cada venda." };
+  }
+  if (!ehPdf(baixado.bytes)) return { ok: false, erro: "O Mercado Livre não devolveu o PDF das etiquetas. Imprima uma por vez, no caminhão de cada venda." };
+  for (const { conferencia } of liberadas) {
+    if (!(await tirarDaFilaDaImpressora(conferencia.id)).ok) return { ok: false, erro: `Venda ${conferencia.pedido.numeroDaVenda}: a etiqueta está saindo na impressora. Espere ela terminar.` };
+  }
+  await prisma.conferenciaDeVenda.updateMany({ where: { id: { in: liberadas.map((l) => l.conferencia.id) }, etiquetaImpressaEm: null }, data: { etiquetaImpressaPor: login, etiquetaImpressaEm: new Date() } });
+  return { ok: true, bytes: baixado.bytes, quantas: envios.length };
+}
+
+async function nomeDaVenda(conferenciaId) {
+  const dona = await prisma.conferenciaDeVenda.findUnique({ where: { id: conferenciaId }, select: { pedido: { select: { numeroDaVenda: true } } } });
+  return dona?.pedido?.numeroDaVenda ? `Venda ${dona.pedido.numeroDaVenda}: ` : "";
+}
+
+/**
+ * A etiqueta do Melhor Envio aberta para imprimir fora da janela da conferencia (cartao Frete, popup do caminhao, Emitir
+ * etiquetas) tambem conta como impressa na conferencia da venda: sem isso o selo da impressora nunca sairia do caminhao.
+ */
+export async function marcarImpressasPelosEnvios(envioIds, { login = null } = {}) {
+  const envios = await prisma.envio.findMany({ where: { id: { in: (envioIds ?? []).map(String) }, status: { in: ["A_POSTAR", "POSTADO"] }, pedidoDeVendaId: { not: null } }, select: { pedidoDeVendaId: true } });
+  if (envios.length === 0) return 0;
+  const { count } = await prisma.conferenciaDeVenda.updateMany({
+    where: { pedidoId: { in: envios.map((e) => e.pedidoDeVendaId) }, situacao: "CONCLUIDA", etiquetaImpressaEm: null },
+    data: { etiquetaImpressaPor: login, etiquetaImpressaEm: new Date() },
+  });
+  return count;
 }

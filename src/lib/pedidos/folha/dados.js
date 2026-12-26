@@ -45,6 +45,12 @@ export const STATUS_DA_FOLHA = ["PAGO", "AGUARDANDO_PECAS", "EM_SEPARACAO"];
 /** A venda pode ser marcada para a folha? Qualquer venda gravada (a mesma regra na tela, que desenha o quadradinho, e no banco, que le). */
 export const vaiNaFolha = (venda) => Boolean(venda?.id);
 
+// O que a folha de separacao marca: a venda paga ou esperando peca ainda nao foi impressa; impressa, ela fica em separacao.
+export const STATUS_QUE_A_FOLHA_MARCA = ["PAGO", "AGUARDANDO_PECAS"];
+
+/** Falta imprimir a folha desta linha da lista? (a conferida sem folha ja passou por isso) */
+export const faltaImprimirAFolha = (linha) => STATUS_QUE_A_FOLHA_MARCA.includes(linha?.status) && !linha.conferida;
+
 /** O que vai no codigo de barras e no rodape do bloco: "PV311". */
 export function codigoDaVenda(numero) {
   return `PV${numero}`;

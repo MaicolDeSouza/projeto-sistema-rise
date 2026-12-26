@@ -15,7 +15,8 @@ import TourGuiado from "@/components/ui/TourGuiado";
 import { PASSOS_DE_VENDAS } from "@/lib/tour/vendas";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import ResumoDosCanais from "@/components/pedidos/ResumoDosCanais";
-import { etapasDasConferidasParadas, etapasSemFalhar } from "@/lib/conferencia/paradas";
+import { contarEtiquetas } from "@/lib/conferencia/etiquetaNaLista";
+import { conferidasSemFalhar } from "@/lib/conferencia/paradas";
 import { contarEmSeparacao, contarEnviosDeHoje, listarPedidosDeVenda, opcoesDasColunas } from "@/lib/pedidos/banco";
 import { projetarLinhaDaLista } from "@/lib/pedidos/projecao";
 import { vendasSemRespostaDoBling } from "@/lib/pedidos/rascunho/banco";
@@ -51,7 +52,7 @@ function umMesAntes(dia) {
  * dias (`desde`/`ate` na URL, dias de Sao Paulo). O lucro so aparece para quem ve custo (`dado.custo`).
  *
  * Folha de separacao (05/12/2026): o operador marca as vendas e imprime a folha (`VendasComSelecao`); o "Enviar hoje" lista
- * so o que falta imprimir e o "Em separacao", o que ja foi impresso e ainda nao saiu.
+ * o que tem de sair hoje, ate a postagem, e o "Em separacao", o que ja foi impresso ou conferido e ainda nao saiu.
  */
 export default async function PedidosDeVendaPage({ searchParams }) {
   const acesso = await exigirAcessoNaPagina("tela.pedidos", "ver");
@@ -71,10 +72,8 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   const codigos = lista(params?.codigo).map((v) => v.trim().slice(0, 100)).filter(Boolean).slice(0, 50);
   const locais = lista(params?.local).map((v) => v.trim().slice(0, 100)).filter(Boolean).slice(0, 50);
   const soComAviso = umDe(params?.aviso) === "1";
-  // "Conferidas paradas" (Tarefa 7b): as conferidas que pararam no meio das etapas, ignorando o periodo.
-  const soParadas = umDe(params?.parada) === "1";
   // "Enviar hoje" (08/11/2026): a postar ate o fim de hoje, atrasados juntos; ignora o periodo. "Em separacao"
-  // (05/12/2026): as impressas na folha que ainda nao sairam.
+  // (05/12/2026): as impressas na folha e as conferidas que ainda nao sairam. Impressa, a venda aparece nos dois ate a postagem.
   const despacho = DESPACHOS.includes(umDe(params?.despacho)) ? umDe(params.despacho) : "";
   const agora = new Date();
   const ordenar = ORDENACOES.includes(umDe(params?.ordenar)) ? umDe(params.ordenar) : "";
@@ -93,16 +92,12 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   // As opcoes do filtro de Status e Envio e as caixinhas dos canais saem do mesmo filtro da lista (sem a pagina).
   let opcoes = null;
   let enviosDeHoje = null;
-  // Pedido -> etapa em que a conferida parou: uma conta so, para o filtro, o numero do botao e a linha.
-  let etapas = new Map();
+  // Pedido -> { etapa em que a conferida parou, situacao da etiqueta }: a etapa e o selo do caminhao na linha.
+  let conferidas = new Map();
   let emSeparacao = null;
   let semResposta = [];
   let erro = null;
   try {
-    // Com o filtro ligado a conta DECIDE a lista: falhou, o erro da lista aparece. Sem ele ela so enfeita (a linha e o numero
-    // do botao): corre junto com as outras leituras e, se falhar, a lista carrega sem ela.
-    if (soParadas) etapas = await etapasDasConferidasParadas();
-    const etapasEmParalelo = soParadas ? null : etapasSemFalhar();
     const filtro = {
       busca,
       // O dia inteiro de Sao Paulo nas duas pontas (o Brasil nao tem horario de verao: -03:00 o ano todo).
@@ -116,21 +111,19 @@ export default async function PedidosDeVendaPage({ searchParams }) {
       locais,
       soComAviso,
       despacho: despacho || undefined,
-      paradas: soParadas ? [...etapas.keys()] : undefined,
       agora,
       ordenar: ordenar || undefined,
       direcao,
       porPagina,
     };
-    let lidas;
-    [resultado, opcoes, enviosDeHoje, emSeparacao, lidas] = await Promise.all([
+    // As conferidas so enfeitam a linha: se a conta falhar, a lista carrega sem ela.
+    [resultado, opcoes, enviosDeHoje, emSeparacao, conferidas] = await Promise.all([
       listarPedidosDeVenda({ ...filtro, pagina: paginaPedida }),
       opcoesDasColunas(filtro),
       contarEnviosDeHoje(agora),
       contarEmSeparacao(agora),
-      etapasEmParalelo,
+      conferidasSemFalhar(),
     ]);
-    if (lidas) etapas = lidas;
     if (podeEditarVenda) semResposta = await vendasSemRespostaDoBling();
     // Pagina alem do fim (link antigo, filtro que encolheu a lista): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(resultado.total / porPagina));
@@ -143,8 +136,8 @@ export default async function PedidosDeVendaPage({ searchParams }) {
   const totalPaginas = Math.max(1, Math.ceil(total / porPagina));
   const pagina = Math.min(paginaPedida, totalPaginas);
   // Sem `dado.custo`, o lucro nao vai nem no conteudo da pagina (a coluna some, e o numero tambem).
-  const linhas = (resultado?.linhas ?? []).map((linha) => projetarLinhaDaLista({ ...linha, etapaParada: etapas.get(linha.id) ?? null }, acesso.pode));
-  const filtrando = Boolean(busca || canais.length || status.length || envio.length || situacoes.length || codigos.length || locais.length || soComAviso || soParadas || despacho || umDe(params?.desde) || umDe(params?.ate));
+  const linhas = (resultado?.linhas ?? []).map((linha) => projetarLinhaDaLista({ ...linha, etapaParada: conferidas.get(linha.id)?.etapa ?? null, etiqueta: conferidas.get(linha.id)?.etiqueta ?? null }, acesso.pode));
+  const filtrando = Boolean(busca || canais.length || status.length || envio.length || situacoes.length || codigos.length || locais.length || soComAviso || despacho || umDe(params?.desde) || umDe(params?.ate));
 
   return (
     <>
@@ -196,6 +189,7 @@ export default async function PedidosDeVendaPage({ searchParams }) {
           emitirNF: podeConferir && acesso.pode("acao.pedidos.emitirNF", "executar"),
           etiqueta: podeConferir && acesso.pode("acao.envios.comprarEtiqueta", "executar"),
         }}
+        etiquetas={contarEtiquetas(conferidas)}
         filtros={{
           busca,
           desde,
@@ -205,9 +199,8 @@ export default async function PedidosDeVendaPage({ searchParams }) {
           situacoes,
           soComAviso,
           contagemDasSituacoes: opcoes?.contagemDasSituacoes ?? null,
-          enviarHoje: { ativo: despacho === "hoje", total: enviosDeHoje },
+          enviarHoje: { ativo: despacho === "hoje", total: enviosDeHoje?.total ?? 0, semFolha: enviosDeHoje?.semFolha ?? 0 },
           emSeparacao: { ativo: despacho === "separacao", total: emSeparacao?.total ?? 0, atrasadas: emSeparacao?.atrasadas ?? 0 },
-          paradas: { ativo: soParadas, total: etapas.size },
         }}
         // O "Lucro no período" que morava aqui saiu em 12/11/2026: a caixinha Geral do ResumoDosCanais mostra o lucro.
         navegacao={<NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />}

@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
+import { conferidasSemFalhar } from "@/lib/conferencia/paradas";
+import { etiquetaNaLista } from "@/lib/conferencia/etiquetaNaLista";
 import { situacaoDaConta } from "@/lib/financeiro/regras";
 import { listarPedidosDeVenda as listarDoBanco, lerPedidoDeVenda as lerDoBanco, lucroQueConta } from "@/lib/pedidos/banco";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
@@ -158,7 +160,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
   exigirAcesso(pode);
   const veCusto = pode("dado.custo", "ver");
   const p = periodo({ desde, ate });
-  const { linhas, total } = await listarDoBanco({ desde: p.de, ate: p.atePor, canais, status, busca: termos, porPagina: limite });
+  const [{ linhas, total }, conferidas] = await Promise.all([listarDoBanco({ desde: p.de, ate: p.atePor, canais, status, busca: termos, porPagina: limite }), conferidasSemFalhar()]);
   const agora = new Date();
   return {
     periodo: { desde: p.desde, ate: p.ate },
@@ -173,6 +175,7 @@ export async function listarPedidosDeVenda({ desde, ate, canais, status, termos,
       statusTexto: textoDoStatus(linha),
       envio: TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio,
       prazoDeEnvio: prazoDeEnvio(linha, agora),
+      etiquetaDeEnvio: conferidas.get(linha.id)?.etiqueta?.texto ?? null,
       total: linha.total,
       lucro: veCusto ? lucroQueConta(linha) : RESTRITO,
       itens: linha.quantidadeDeItens,
@@ -258,6 +261,8 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
           // Entrega 3a (so leitura): a nota que a conferencia ve e como a venda vai (a escolha ou a sugestao), com a venda concluida.
           nota: p.conferencia.nota?.numero || p.conferencia.nota?.status ? { numero: p.conferencia.nota.numero ?? null, serie: p.conferencia.nota.serie ?? null, situacao: p.conferencia.nota.status ?? null } : null,
           comoVai: p.conferencia.comoVai ?? null,
+          // O selo do caminhao na lista de Vendas: pronta para imprimir ou esperando o Mercado Livre.
+          etiqueta: etiquetaNaLista(p.conferencia.passos, { origem: p.origem, embalagem: Boolean(p.conferencia.embalagem) })?.texto ?? null,
         }
       : null,
     itens: p.itens.map((item) => ({
@@ -316,7 +321,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "listarPedidosDeVenda",
-    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, prazo de envio (prazoDeEnvio: o mesmo texto da coluna Status de Vendas, \"Enviar amanhã até 16:30\", \"Enviar qua 16/12\" ou \"Atrasado: era hoje até 16:30\", só enquanto o pedido não saiu, e a data-limite despacharAte), total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
+    descricao: "Lista os pedidos de venda de um período, do mais novo ao mais antigo: número da venda no Rise (numeroDaVenda, o da folha de separação), número do canal, canal, data, cliente (só o nome), status, envio, prazo de envio (prazoDeEnvio: o mesmo texto da coluna Status de Vendas, \"Enviar amanhã até 16:30\", \"Enviar qua 16/12\" ou \"Atrasado: era hoje até 16:30\", só enquanto o pedido não saiu, e a data-limite despacharAte), a etiqueta de envio da venda conferida (etiquetaDeEnvio: pronta para imprimir ou quando o Mercado Livre libera; nula quando impressa ou ainda sem conferir), total, lucro, o primeiro item, peças em falta e avisos. Filtra por canal, status e por número (o do canal, o da venda ou o código da folha, PV311), cliente, SKU ou título do item.",
     esquema: z.object({
       ...PERIODO,
       status: z.array(z.enum(STATUS)).max(9).optional().describe("AGUARDANDO_PAGAMENTO, PAGO, AGUARDANDO_PECAS, EM_SEPARACAO, ENVIADO, ENTREGUE, FINALIZADO, CANCELADO, DEVOLVIDO; vazio = todos"),

@@ -1,4 +1,4 @@
-import { CircleDollarSign, FileText, FileX2, Truck } from "lucide-react";
+import { CircleDollarSign, Clock, FileText, FileX2, Printer, Truck } from "lucide-react";
 
 import { abrirNoCanal, linkNoCanal, moeda } from "./formato";
 import IconeDoCanalDoPedido from "./IconeDoCanalDoPedido";
@@ -55,6 +55,21 @@ const Erro = () => (
   </span>
 );
 
+/**
+ * O selo da etiqueta de envio no canto inferior esquerdo do caminhao (pedido do dono em 26/12/2026): impressora ambar = pronta
+ * para imprimir; relogio cinza = a nota saiu e o Mercado Livre ainda nao liberou; sem selo = impressa ou nada a fazer agora.
+ */
+function SeloDaEtiqueta({ etiqueta }) {
+  if (!etiqueta) return null;
+  const pronta = etiqueta.estado === "PRONTA";
+  const Desenho = pronta ? Printer : Clock;
+  return (
+    <span aria-hidden="true" className={`absolute -bottom-1.5 -left-1.5 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-1 ring-superficie ${pronta ? "bg-amber-400 text-amber-950" : "bg-zinc-200 text-zinc-600"}`}>
+      <Desenho size={9} strokeWidth={2.5} />
+    </span>
+  );
+}
+
 function Icone({ tipo, dica, linha, acoes, className, children }) {
   if (acoes)
     return (
@@ -85,7 +100,7 @@ export default function IconesDaVenda({ linha, acoes = null }) {
   const envioDetalhe = linha.envio?.servico ?? linha.envio?.transportadora ?? null;
   const dicaDoFrete = linha.soServico
     ? "Frete: só serviço, sem envio"
-    : [`Frete: ${TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio}${envioDetalhe ? ` · ${envioDetalhe}` : ""}`, linha.envio?.rastreio ? `Rastreio: ${linha.envio.rastreio}` : null]
+    : [`Frete: ${TEXTO_DO_STATUS_DO_ENVIO[linha.statusDoEnvio] ?? linha.statusDoEnvio}${envioDetalhe ? ` · ${envioDetalhe}` : ""}`, linha.envio?.rastreio ? `Rastreio: ${linha.envio.rastreio}` : null, linha.etiqueta?.texto]
         .filter(Boolean)
         .join("\n");
   const contas = CONTAS[linha.contas?.estado] ?? null;
@@ -114,6 +129,7 @@ export default function IconesDaVenda({ linha, acoes = null }) {
       <Icone tipo="frete" dica={dicaDoFrete} linha={linha} acoes={acoes} className={linha.soServico ? SEM_COR : (COR_DO_ENVIO[linha.statusDoEnvio] ?? SEM_COR)}>
         <Truck size={16} aria-hidden="true" />
         {!linha.soServico && ENVIO_COM_ERRO.has(linha.statusDoEnvio) && <Erro />}
+        {!linha.soServico && <SeloDaEtiqueta etiqueta={linha.etiqueta} />}
       </Icone>
     </span>
   );

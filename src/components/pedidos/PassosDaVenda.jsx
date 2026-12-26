@@ -25,11 +25,13 @@ import JanelaDeCompra from "@/components/frete/JanelaDeCompra";
 import { emDinheiro } from "@/lib/dinheiro";
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 import { COMO_VAI_NA_TELA, avisoDoEmail, enterConfirma, estadoDaImpressaoDireta, mostraComoVai, mostraImprimirNotaDoML, mostraLinkDoFaturador, opcoesDaNota, passoEmDestaque, podeAtualizarEtiqueta, podeInformarEtiqueta, textosDoCanal } from "@/lib/conferencia/telaDosPassos";
+import { passosDaEtapa } from "@/lib/conferencia/etapas";
 import { LINK_DO_FATURADOR_ML } from "@/lib/pedidos/reclamacoesTextos";
 
 /**
  * Os passos da venda conferida (entrega 3a, Task 7; spec 2026-12-05-conferencia-de-vendas-design.md): Gerar NF, Imprimir
- * NF, Gerar etiqueta e Imprimir etiqueta, abaixo da embalagem escolhida. Nesta faixa o operador precisa ver primeiro qual e
+ * NF, Gerar etiqueta e Imprimir etiqueta. Desde 26/12/2026 moram dentro das etapas "Nota fiscal" e "Etiqueta de envio" da
+ * janela (`etapa`: so os passos dela aparecem). Nesta faixa o operador precisa ver primeiro qual e
  * o proximo passo, e a acao principal e ele: o UNICO botao cheio e o do primeiro passo aberto (`passoEmDestaque`); o que ja
  * foi feito fica verde com o detalhe, o que ainda nao pode fica cinza com o motivo no `title`.
  *
@@ -43,14 +45,14 @@ const FALHA = "Não foi possível concluir. Tente de novo.";
 const naoRoubarFoco = (evento) => evento.preventDefault();
 
 const BOTAO_PRINCIPAL =
-  "inline-flex h-9 items-center gap-1.5 rounded-md bg-emerald-700 px-3 text-sm font-semibold text-white transition-[background-color,scale] duration-150 hover:bg-emerald-800 active:scale-[0.97] disabled:opacity-50";
+  "inline-flex h-9 items-center gap-1.5 rounded-md bg-acento px-3 text-sm font-semibold text-white transition-[background-color,scale] duration-150 hover:bg-acento/90 active:scale-[0.97] disabled:opacity-50";
 const BOTAO_SECUNDARIO =
-  "inline-flex h-9 items-center gap-1.5 rounded-md border border-emerald-300 bg-superficie px-3 text-sm font-semibold text-emerald-800 transition-[background-color,scale] duration-150 hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-50";
+  "inline-flex h-9 items-center gap-1.5 rounded-md border border-borda bg-superficie px-3 text-sm font-semibold text-acento transition-[background-color,scale] duration-150 hover:bg-superficie active:scale-[0.97] disabled:opacity-50";
 const BOTAO_DISCRETO =
-  "relative inline-flex min-h-9 items-center gap-1 rounded px-2 text-sm font-semibold text-emerald-800 transition-[background-color,scale] duration-150 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] hover:bg-emerald-100 active:scale-[0.97] disabled:opacity-50";
+  "relative inline-flex min-h-9 items-center gap-1 rounded px-2 text-sm font-semibold text-acento transition-[background-color,scale] duration-150 after:absolute after:inset-x-0 after:-inset-y-0.5 after:content-[''] hover:bg-superficie active:scale-[0.97] disabled:opacity-50";
 // O icone (Imprimir de novo, ⋮) desenha 36 px para a faixa continuar densa; o `after` leva o alvo do clique a 40 px.
 const BOTAO_ICONE =
-  "relative inline-flex size-9 items-center justify-center rounded text-emerald-800 transition-[background-color,scale] duration-150 after:absolute after:-inset-0.5 after:content-[''] hover:bg-emerald-100 active:scale-[0.94] disabled:opacity-50";
+  "relative inline-flex size-9 items-center justify-center rounded text-acento transition-[background-color,scale] duration-150 after:absolute after:-inset-0.5 after:content-[''] hover:bg-superficie active:scale-[0.94] disabled:opacity-50";
 
 const FUSO = "America/Sao_Paulo";
 const quando = (data) => (data ? new Date(data).toLocaleString("pt-BR", { timeZone: FUSO, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "");
@@ -74,8 +76,9 @@ function useEscNaCaptura(aoEsc) {
   }, []);
 }
 
-export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMudar, aoVoltarAoBipe, blocoRef }) {
+export default function PassosDaVenda({ etapa, conferencia, ocupado: ocupadoFora, aoMudar, aoVoltarAoBipe, blocoRef }) {
   const { id, canal, passos, comoVai, nota } = conferencia;
+  const daEtapa = passosDaEtapa(passos, etapa);
   const [pendente, iniciar] = useTransition();
   const [agindo, setAgindo] = useState(null);
   const [erro, setErro] = useState(null);
@@ -101,7 +104,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     montado.current = true;
     return () => { montado.current = false; };
   }, []);
-  const destaque = passoEmDestaque(passos);
+  const destaque = passoEmDestaque(daEtapa);
   const passo = (passoId) => (passos ?? []).find((p) => p.id === passoId);
 
   // Um clique: chama a acao, troca o retrato e diz o resultado. Nunca lanca (sem rede vira a frase de sempre).
@@ -280,7 +283,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
         <span className="inline-flex min-h-9 items-center gap-1.5" title={titulosDoFeito(p, conferencia)}>
           <CircleCheck size={16} aria-hidden="true" className="shrink-0 text-emerald-700" />
           <span className="font-semibold">{p.rotulo}</span>
-          {p.detalhe && <span className="text-emerald-800/80 tabular-nums">· {p.detalhe}</span>}
+          {p.detalhe && <span className="text-suave tabular-nums">· {p.detalhe}</span>}
         </span>
       );
     }
@@ -315,7 +318,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
     if (p.estado === "fechado") {
       return (
         <>
-          <button type="button" disabled title={p.motivo} aria-label={`${p.rotulo}: ${p.motivo ?? ""}`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md px-2 text-sm font-medium text-emerald-900/45">
+          <button type="button" disabled title={p.motivo} aria-label={`${p.rotulo}: ${p.motivo ?? ""}`} className="inline-flex h-9 cursor-not-allowed items-center gap-1.5 rounded-md px-2 text-sm font-medium text-suave">
             <Circle size={14} aria-hidden="true" className="shrink-0" />
             {p.rotulo}
           </button>
@@ -410,20 +413,20 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
   }
 
   return (
-    <div ref={blocoRef} className="space-y-1.5 border-t border-emerald-200 pt-2">
-      {mostraComoVai(canal) && (
+    <div ref={blocoRef} className="space-y-1.5 text-sm">
+      {etapa === "etiqueta" && mostraComoVai(canal) && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span id={`como-vai-${id}`} className="font-semibold">
             Como vai:
           </span>
-          <div role="radiogroup" aria-labelledby={`como-vai-${id}`} className="inline-flex overflow-hidden rounded-md border border-emerald-300 bg-superficie text-sm">
+          <div role="radiogroup" aria-labelledby={`como-vai-${id}`} className="inline-flex overflow-hidden rounded-md border border-borda bg-superficie text-sm">
             {COMO_VAI_NA_TELA.map((opcao) => (
               <label
                 key={opcao.valor}
                 onMouseDown={naoRoubarFoco}
                 title={opcao.valor === comoVai && !conferencia.comoVaiPor ? "Sugerido pela forma de envio da venda" : undefined}
-                className={`flex min-h-9 cursor-pointer items-center px-3 font-medium whitespace-nowrap transition-colors has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-600 has-[:focus-visible]:ring-inset ${
-                  comoVai === opcao.valor ? "bg-emerald-700 text-white" : "text-emerald-900 hover:bg-emerald-100"
+                className={`flex min-h-9 cursor-pointer items-center px-3 font-medium whitespace-nowrap transition-colors has-[:disabled]:cursor-not-allowed has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-acento has-[:focus-visible]:ring-inset ${
+                  comoVai === opcao.valor ? "bg-acento text-white" : "text-texto hover:bg-fundo"
                 }`}
               >
                 <input
@@ -443,23 +446,25 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
         </div>
       )}
 
-      <ol aria-label="Passos da venda" className="flex flex-wrap items-center gap-x-1 gap-y-1">
-        {(passos ?? []).map((p, i) => (
+      <ol aria-label={etapa === "nota" ? "Nota fiscal" : "Etiqueta de envio"} className="flex flex-wrap items-center gap-x-1 gap-y-1">
+        {daEtapa.map((p, i) => (
           <li key={p.id} className="flex items-center gap-1">
-            {i > 0 && <ChevronRight size={16} aria-hidden="true" className="mx-0.5 shrink-0 text-emerald-700/50" />}
+            {i > 0 && <ChevronRight size={16} aria-hidden="true" className="mx-0.5 shrink-0 text-suave/60" />}
             {acaoDoPasso(p)}
             {extraDoPasso(p)}
           </li>
         ))}
       </ol>
 
-      {passo("gerarNF")?.estado === "incerta" && (
+      {/* Nada a clicar: o motivo a vista (o botao apagado tambem o traz no `title`). */}
+      {!destaque && !daEtapa.some((p) => p.estado === "esperando") && daEtapa.find((p) => p.estado === "fechado")?.motivo && <p className="text-suave">{daEtapa.find((p) => p.estado === "fechado").motivo}</p>}
+      {etapa === "nota" && passo("gerarNF")?.estado === "incerta" && (
         <p className="flex items-center gap-1.5 text-sm text-amber-800">
           <TriangleAlert size={14} aria-hidden="true" className="shrink-0" />
           <span className="truncate">{passo("gerarNF").detalhe}</span>
         </p>
       )}
-      {erroDaNota && (
+      {etapa === "nota" && erroDaNota && (
         <p role="alert" className="flex items-center gap-2 text-sm font-medium text-red-700">
           <span className="min-w-0 truncate" title={erroDaNota}>
             {erroDaNota}
@@ -471,7 +476,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
           )}
         </p>
       )}
-      {avisoEmail && (
+      {etapa === "nota" && avisoEmail && (
         <p className="flex items-center gap-1.5 text-sm text-amber-800">
           <Mail size={14} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 truncate" title={avisoEmail}>
@@ -483,7 +488,7 @@ export default function PassosDaVenda({ conferencia, ocupado: ocupadoFora, aoMud
           </button>
         </p>
       )}
-      {linhaDaImpressao && (
+      {etapa === "etiqueta" && linhaDaImpressao && (
         <p
           role={linhaDaImpressao.tom === "erro" ? "alert" : "status"}
           className={`flex items-center gap-1.5 text-sm ${linhaDaImpressao.tom === "erro" ? "font-medium text-red-700" : linhaDaImpressao.tom === "aviso" ? "text-amber-800" : "text-emerald-800"}`}
@@ -885,7 +890,7 @@ function JanelaInformarEtiqueta({ aoEnviar, aoFechar }) {
           <input name="transportadora" maxLength={60} autoComplete="off" className={`${CAMPO} h-9 font-normal`} />
         </label>
         <label className="flex min-h-9 items-center gap-2 text-sm">
-          <input name="impressa" type="checkbox" required className="size-4 accent-emerald-700" />A etiqueta já está impressa
+          <input name="impressa" type="checkbox" required className="size-4 accent-acento" />A etiqueta já está impressa
         </label>
         {erro && (
           <p role="alert" className="text-sm font-medium text-red-700">

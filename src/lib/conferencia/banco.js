@@ -28,6 +28,7 @@ import { conferirPacote, linkDaEtiqueta, lerEnvioDoPedido, salvarRascunhoDoPedid
 import { cotarFrete } from "@/lib/frete/cotacao";
 import { servicoCompravel } from "@/lib/frete/regras";
 import { destinoDaNF } from "@/lib/pedidos/nf";
+import { ONDE_SO_SERVICO } from "@/lib/pedidos/status";
 
 /**
  * Conferencia de vendas, entrega 1 (05/12/2026, spec 2026-12-05-conferencia-de-vendas-design.md): abrir a venda pela folha,
@@ -94,6 +95,18 @@ const fotoDe = (produto) => {
  * O que a janela mostra: o cabecalho da venda (pelas funcoes da folha) e as linhas na ordem da folha, com o que foi
  * contado. Sem conferencia gravada (venda so para leitura), as linhas vem zeradas.
  */
+/** Quantas vendas impressas na folha ainda esperam a conferencia das pecas (fora a da tela). */
+export async function contarVendasAConferir(menosEsta = null) {
+  return prisma.pedidoDeVenda.count({
+    where: {
+      status: "EM_SEPARACAO",
+      statusDoEnvio: { in: ["A_POSTAR", "SEM_ENVIO"] },
+      NOT: [ONDE_SO_SERVICO, { conferencia: { is: { situacao: "CONCLUIDA" } } }],
+      ...(menosEsta ? { id: { not: menosEsta } } : {}),
+    },
+  });
+}
+
 async function retrato(pedidoId) {
   const pedido = await lerPedido(pedidoId);
   if (!pedido) return null;
@@ -164,6 +177,8 @@ async function retrato(pedidoId) {
     resumo: resumoDaConferencia(linhas),
     linhas,
     embalagem: embalagemDoRetrato(conferencia),
+    // No fim das etapas a janela oferece "Próxima venda", ou "Fechar" quando esta era a ultima.
+    outrasAConferir: concluida || !pode ? await contarVendasAConferir(pedido.id) : null,
     ...(concluida && pode ? await sugestaoDeEmbalagem(pedido.canal, linhas) : { sugestao: null, embalagens: [] }),
   };
 }

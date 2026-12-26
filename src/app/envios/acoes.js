@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, podeAgora, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { marcarImpressasPelosEnvios } from "@/lib/conferencia/paraImprimir";
 import { marcarWhatsapp, reenviarEmail } from "@/lib/frete/aviso";
 import { buscarDestinatarios, cancelarEtiqueta, comprarEtiqueta, conferirPacote, criarEnvioAvulso, linkDaEtiqueta } from "@/lib/frete/envios";
 import { obterProvedor, PROVEDOR_PADRAO } from "@/lib/frete/provedores/registro";
@@ -94,7 +95,12 @@ export async function imprimirEtiquetaAcao(id) {
   const negado = await negarSemVerEnvios();
   if (negado) return negado;
   if (!ehId(id)) return INVALIDO;
-  return protegendo(() => linkDaEtiqueta(id));
+  return protegendo(async () => {
+    const link = await linkDaEtiqueta(id);
+    // Quem confere vendas ja da a etiqueta por impressa (o selo da lista sai); quem so ve envios abre sem marcar nada.
+    if (link.ok && !(await negarSemAcesso("acao.pedidos.conferir", "executar"))) await marcarImpressasPelosEnvios([id], { login: await loginAtual() });
+    return link;
+  });
 }
 
 /** Clientes e fornecedores para o destinatario do envio avulso (quem cria envio pode ver o endereco de quem recebe). */

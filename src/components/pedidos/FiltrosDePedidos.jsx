@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { CirclePause, PackageCheck, Truck } from "lucide-react";
+import { PackageCheck, Truck } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import CampoBusca from "@/components/ui/CampoBusca";
@@ -14,10 +14,10 @@ import { SITUACOES, TEXTO_DA_SITUACAO } from "./textos";
 const CANAIS_DO_FILTRO = CANAIS.filter((canal) => ["BLING", "LOJA_INTEGRADA", "MERCADO_LIVRE", "SHOPEE"].includes(canal.id));
 const LIGAVEIS = new Set(["BLING", "LOJA_INTEGRADA", "MERCADO_LIVRE"]);
 
-/** O numero do botao de situacao: o selo cinza ao lado do texto; o ambar fica para o "Enviar hoje", que pede acao. */
-function Contagem({ valor }) {
+/** O numero do botao: cinza quando so informa, ambar (`pedeAcao`) quando ha algo a fazer. */
+function Contagem({ valor, pedeAcao = false }) {
   if (!valor) return null;
-  return <span className="rounded-full bg-zinc-200 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-zinc-700">{valor}</span>;
+  return <span className={`rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums ${pedeAcao ? "bg-amber-400 text-amber-950" : "bg-zinc-200 text-zinc-700"}`}>{valor}</span>;
 }
 
 /** "2026-11-07" menos N dias, em dia de calendario (sem fuso: a conta e so de datas). */
@@ -32,9 +32,9 @@ function diasAntes(dia, n) {
  * !" (`aviso=1`). Cada mudanca volta a pagina 1. `navegacao` e a paginacao do topo, posta no canto direito da 1a linha;
  * `imprimirFolha`, `conferir` e `emitir` (nota e etiquetas) sao os botoes de acao da faixa "Processo de embalagem", que
  * segue a ORDEM DO TRABALHO (pedido do dono em 26/12/2026): Enviar hoje, folha, conferir, NF e etiquetas; abaixo de uma
- * linha, os que so acompanham (Em separação e Conferidas paradas).
+ * linha, o que so acompanha (Em separação).
  */
-export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, paradas = null, imprimirFolha = null, conferir = null, emitir = null, navegacao = null }) {
+export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situacoes, soComAviso, contagemDasSituacoes = null, enviarHoje = null, emSeparacao = null, imprimirFolha = null, conferir = null, emitir = null, navegacao = null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -161,45 +161,45 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
       </div>
 
       {/* Duas faixas com titulo (pedido do dono em 24/12/2026: "quero dividir melhor estes status"): o que e do DESPACHO
-          (enviar hoje, em separacao, conferidas paradas e o Conferir vendas) separado do STATUS do pedido. Ate ali os
+          (enviar hoje, em separacao e o Conferir vendas) separado do STATUS do pedido. Ate ali os
           botoes do despacho ficavam soltos na linha da busca. */}
       <div className="flex flex-wrap items-stretch gap-2.5">
-        {(enviarHoje || emSeparacao || paradas || imprimirFolha || conferir || emitir) && (
+        {(enviarHoje || emSeparacao || imprimirFolha || conferir || emitir) && (
           <fieldset className={faixa}>
             <legend className={tituloDaFaixa}>Processo de embalagem</legend>
             <div className="flex flex-wrap items-center gap-1.5">
               {/* "Enviar hoje" (pedido do dono em 08/11/2026): o que tem de ir a agencia ate o fim de hoje, atrasados juntos, pelo
-                  prazo que o ML deu a cada venda. Ignora o periodo. O numero e o total, com o filtro ligado ou nao. */}
+                  prazo que o ML deu a cada venda. Ignora o periodo. A venda fica aqui ate a postagem (26/12/2026): o numero e o total,
+                  ambar enquanto houver venda sem folha impressa e cinza com todas impressas. */}
               {enviarHoje && (
                 <button
                   type="button"
                   onClick={() => ir((params) => (enviarHoje.ativo ? params.delete("despacho") : params.set("despacho", "hoje")))}
                   aria-pressed={enviarHoje.ativo}
                   data-tour="enviar-hoje"
-                  title="Vendas ainda não impressas na folha de separação que precisam ser enviadas até o fim de hoje (as atrasadas entram): prazo do Mercado Livre, 24 h na Loja Integrada e a data prevista do pedido no Bling"
+                  title={`${enviarHoje.total === 0 ? "" : enviarHoje.semFolha > 0 ? `${enviarHoje.semFolha} ainda sem folha impressa. ` : "Todas com a folha impressa. "}Vendas que precisam ser enviadas até o fim de hoje (as atrasadas entram): prazo do Mercado Livre, 24 h na Loja Integrada e a data prevista do pedido no Bling`}
                   className={botaoDeFiltro(enviarHoje.ativo)}
                 >
                   <Truck size={14} aria-hidden="true" />
                   Enviar hoje
-                  {enviarHoje.total > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{enviarHoje.total}</span>}
+                  <Contagem valor={enviarHoje.total} pedeAcao={enviarHoje.semFolha > 0} />
                 </button>
               )}
               {imprimirFolha}
               {conferir}
               {emitir}
             </div>
-            {(emSeparacao || paradas) && (
+            {emSeparacao && (
               <div className={`flex flex-wrap items-center gap-1.5 ${enviarHoje || imprimirFolha || conferir || emitir ? "mt-2 border-t border-borda pt-2" : ""}`}>
-                {/* "Em separação" (05/12/2026): as vendas impressas na folha, ate o canal avisar a postagem. Um desliga o outro
+                {/* "Em separação" (05/12/2026): as vendas impressas na folha e as conferidas, ate o canal avisar a postagem. Um desliga o outro
                     (o mesmo parametro). O numero fica vermelho quando alguma passou do prazo: o pacote separado e esquecido nao
                     pode sumir da tela. */}
-                {emSeparacao && (
                   <button
                     type="button"
                     onClick={() => ir((params) => (emSeparacao.ativo ? params.delete("despacho") : params.set("despacho", "separacao")))}
                     aria-pressed={emSeparacao.ativo}
                     data-tour="em-separacao"
-                    title={emSeparacao.atrasadas > 0 ? `${emSeparacao.atrasadas} com o prazo vencido` : "Vendas impressas na folha de separação que ainda não foram enviadas"}
+                    title={emSeparacao.atrasadas > 0 ? `${emSeparacao.atrasadas} com o prazo vencido` : "Vendas impressas na folha de separação ou já conferidas que ainda não foram enviadas"}
                     className={botaoDeFiltro(emSeparacao.ativo)}
                   >
                     <PackageCheck size={14} aria-hidden="true" />
@@ -208,22 +208,6 @@ export default function FiltrosDePedidos({ busca, desde, ate, hoje, canais, situ
                       <span className={`rounded-full px-1.5 text-[11px] leading-4 font-semibold tabular-nums ${emSeparacao.atrasadas > 0 ? "bg-red-600 text-white" : "bg-amber-400 text-amber-950"}`}>{emSeparacao.total}</span>
                     )}
                   </button>
-                )}
-                {/* "Conferidas paradas" (Tarefa 7b): a venda conferida que parou no meio (nota, etiqueta, e-mail) e ainda nao saiu.
-                    Ignora o periodo: a parada de 40 dias atras nao pode sumir. A etapa de cada uma aparece na linha. */}
-                {paradas && (
-                  <button
-                    type="button"
-                    onClick={() => ir((params) => (paradas.ativo ? params.delete("parada") : params.set("parada", "1")))}
-                    aria-pressed={paradas.ativo}
-                    title="Vendas conferidas que pararam no meio das etapas (nota, etiqueta ou e-mail) e ainda não saíram"
-                    className={botaoDeFiltro(paradas.ativo)}
-                  >
-                    <CirclePause size={14} aria-hidden="true" />
-                    Conferidas paradas
-                    {paradas.total > 0 && <span className="rounded-full bg-amber-400 px-1.5 text-[11px] leading-4 font-semibold tabular-nums text-amber-950">{paradas.total}</span>}
-                  </button>
-                )}
               </div>
             )}
           </fieldset>

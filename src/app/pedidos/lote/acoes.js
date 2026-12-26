@@ -4,7 +4,8 @@ import { revalidatePath } from "next/cache";
 
 import { saldoDoProvedorAcao } from "@/app/envios/acoes";
 import { emitirNotaAcao, prepararEtiquetaAcao } from "@/app/pedidos/conferencia/acoes";
-import { negarSemAcesso } from "@/lib/acessos/servidor";
+import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { marcarImpressasPelosEnvios } from "@/lib/conferencia/paraImprimir";
 import { prisma } from "@/lib/db";
 import { linkDasEtiquetas } from "@/lib/frete/envios";
 import { conferirExclusaoDaVenda, excluirVenda } from "@/lib/pedidos/excluir";
@@ -82,7 +83,15 @@ export async function imprimirEtiquetasDoLoteAcao(envioIds) {
   const negado = (await negarSemAcesso("acao.envios.comprarEtiqueta", "executar")) ?? (await negarSemAcesso("acao.pedidos.conferir", "executar"));
   if (negado) return negado;
   if (!ehLista(envioIds)) return INVALIDO;
-  return protegendo(() => linkDasEtiquetas(envioIds));
+  return protegendo(async () => {
+    const link = await linkDasEtiquetas(envioIds);
+    if (link.ok) {
+      const sessao = await sessaoDeAcessos();
+      await marcarImpressasPelosEnvios(envioIds, { login: sessao?.login ?? null });
+      revalidatePath("/pedidos");
+    }
+    return link;
+  });
 }
 
 export async function conferirExclusaoDaVendaAcao(id) {
