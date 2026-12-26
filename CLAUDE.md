@@ -7392,7 +7392,7 @@ categorias num nível só; acessos separados; um aviso por dia no Telegram com h
   (`editadaAMao`, inclusive só o vencimento) para de acompanhar e, se o valor da parcela muda, ganha o "!" `pedidoMudou`. A
   Entrada cujo único pagamento é o do próprio sistema segue o pedido corrigido. Mudar só o vencimento não apaga esse aviso. Conta que deixou de ser esperada e tem pagamento
   vivo fica encerrada, com o "!" (`pedirDevolucao`, `parcelaSobrou`), e nunca mostra falta. Voltar o pedido a Rascunho cancela só as sem pagamento.
-- **Conta paga com "!" é vista:** "N contas pedem atenção" (`contarContasPedindoAtencao`) no topo, no cartão do Financeiro, no MCP e no fim do Telegram (que não sai só por isso); pagar outra conta do mesmo pedido mostra o alerta (`comAlertaDoPedido`), sem impedir.
+- **Conta paga com "!" é vista:** "N contas pedem atenção" (`contarContasPedindoAtencao`) no topo, no cartão do Financeiro, no MCP e no fim do Telegram (que não sai só por isso). Em aberto conta com qualquer aviso; paga, só com `pedidoMudou`, `pedirDevolucao` ou `parcelaSobrou`. Pagar outra conta do mesmo pedido mostra o alerta (`comAlertaDoPedido`), sem impedir.
 - **Parcelas do pedido** (`parcelasDoPagamento` em todo lugar; o Int `parcelas` é a quantidade): prazo ou data, valor
   opcional, centavos na última, até 24. Se não fecham com o total, o pedido não é enviado. **Quem não vê custo nunca apaga
   parcelas:** `salvarPedido(id, entrada, { veCusto })` ignora a quantidade dessa pessoa e recusa a troca para Pix. O padrão é

@@ -1190,7 +1190,7 @@ try {
         }
 
         // Mesma ordem de travas: nenhum espera o outro para sempre
-        const trava =await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+        const trava = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
         const [trava1, trava2] = await vivasDe(trava.id);
         const pagoTrava = await pagarConta(trava1.id, { valor: 10, data: hoje }, "zz");
         const juntos = await Promise.allSettled([
@@ -1414,7 +1414,7 @@ try {
   // -------------------------------------------------------------------------
   {
     const {
-      listarContasAPagar, resumoDasContasAPagar, lerContaAPagar, criarContasAPagarManuais, listarCategorias, salvarCategoria,
+      contarContasPedindoAtencao, listarContasAPagar, resumoDasContasAPagar, lerContaAPagar, criarContasAPagarManuais, listarCategorias, salvarCategoria,
       lerConfigDoAPagar, salvarConfigDoAPagar, buscarFornecedores, buscarPedidosDeCompra,
     } = await import("../src/lib/financeiro/pagar/banco.js");
     const { ORIGENS_DA_LISTA, SITUACOES_DA_LISTA, CAMINHO_DA_LISTA_A_PAGAR } = await import("../src/lib/financeiro/pagar/lista.js");
@@ -1473,6 +1473,16 @@ try {
     await nova(-3, { status: "CANCELADA" });
     await nova(-3, { status: "CANCELADA", aviso: { tipo: "pedidoMudou", texto: "x" } });
     await nova(-3, { status: "QUITADA", valorPago: 5, aviso: { tipo: "pedirDevolucao", texto: "x" }, origem: "COMPRA" });
+    // R35: na paga so pedem atencao os avisos que alguem ainda tem de resolver; na aberta, qualquer um.
+    const comAviso = (tipo, mais) => nova(2, { aviso: { tipo, texto: "x" }, ...mais });
+    const paga = { status: "QUITADA", valorPago: 5 };
+    const pedem = [];
+    const naoPedem = [];
+    for (const tipo of ["pedidoMudou", "pedirDevolucao", "parcelaSobrou"]) pedem.push(await comAviso(tipo, paga));
+    for (const tipo of ["dolarEstimado", "cartaoSemFatura", "semPrazo"]) {
+      naoPedem.push(await comAviso(tipo, paga));
+      pedem.push(await comAviso(tipo), await comAviso(tipo, { status: "PARCIAL", valorPago: 5 }));
+    }
     const deCompra = await nova(2, { origem: "COMPRA", documento: "NF 50% ZZ", descricao: "Peças" });
     await nova(2, { origem: "BLING", documento: "NF 501 ZZ" });
     await nova(2, { origem: "MODELO" });
@@ -1489,8 +1499,7 @@ try {
       seteDias: (c) => aberta(c) && c.situacao.dias < 0 && c.situacao.dias >= -7,
       // R21: a vencida e a de hoje tambem esperam o valor, embora a coluna diga primeiro o vencimento.
       aConfirmar: (c) => aberta(c) && c.valorAConfirmar,
-      // R34: tambem a paga; so a cancelada fica de fora.
-      pedemAtencao: (c) => c.status !== "CANCELADA" && c.aviso !== null,
+      pedemAtencao: (c) => c.aviso !== null && c.status !== "CANCELADA" && (c.status !== "QUITADA" || ["pedidoMudou", "pedirDevolucao", "parcelaSobrou"].includes(c.aviso.tipo)),
       pagasNoMes: (c) => c.valorPago === 10,
       pagas: (c) => c.situacao.chave === "PAGA",
       naFatura: (c) => c.situacao.chave === "NA_FATURA",
@@ -1504,6 +1513,12 @@ try {
       const esperadas = numeros(todas.filter(serve));
       conferir(`filtro ${situacao} traz as contas certas`, [numeros(contas), total, esperadas.length > 0], [esperadas, esperadas.length, true]);
     }
+    const queAtentam = (await minhas({ situacao: "pedemAtencao" })).contas.map((c) => c.id);
+    conferir("R35: a paga só pede atenção com aviso que ainda se resolve; a aberta, com qualquer um", [
+      pedem.filter((c) => !queAtentam.includes(c.id)).map((c) => [c.status, c.aviso.tipo]),
+      naoPedem.filter((c) => queAtentam.includes(c.id)).map((c) => c.aviso.tipo),
+    ], [[], []]);
+    conferir("R35: a contagem é a da lista", await contarContasPedindoAtencao(), (await listarContasAPagar({ situacao: "pedemAtencao" }, { hoje })).total);
     conferir("sem situação, em aberto", (await minhas()).total, (await minhas({ situacao: "abertas" })).total);
     conferir("situação e origem desconhecidas não abrem um filtro qualquer", (await minhas({ situacao: "constructor", origem: "constructor" })).total, (await minhas()).total);
     for (const [origem, { origens }] of Object.entries(ORIGENS_DA_LISTA)) {

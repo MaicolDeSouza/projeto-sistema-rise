@@ -18,7 +18,7 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
     alvo: "atencao",
     pularSemAlvo: true,
     titulo: "Contas que pedem atenção",
-    texto: "São as contas com o \"!\", também as já pagas. Exemplo: o pedido mudou de valor depois de a conta ser paga, e a diferença não está em nenhum total. Clique para ver só elas.",
+    texto: "São as contas em aberto com o \"!\" e as já pagas cujo pedido mudou depois: essa diferença não está em nenhum total. Clique para ver só elas.",
   },
   { alvo: "origens", titulo: "De onde vem a conta", texto: "Fornecedores são os pedidos de compra. Em Outras ficam as contas que você digita, como a luz e o contador. Todas mostra tudo junto." },
   { alvo: "situacao", titulo: "Situação", texto: "Escolha o que a lista mostra. Ela abre em \"Em aberto\"; para ver as que já foram pagas, escolha \"Pagas\"." },

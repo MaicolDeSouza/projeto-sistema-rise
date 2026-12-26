@@ -19,7 +19,7 @@ const NUMEROS = [
  * Os cinco numeros da origem escolhida; cada um abre a lista das contas que o formam. `enderecoDe(situacao)` monta o link:
  * ele tira a busca e o periodo, que os numeros nao olham, para a lista fechar com o numero clicado.
  *
- * Embaixo, so quando ha alguma, as contas com aviso: a diferenca do pedido que mudou depois de pago nao esta em nenhum dos cinco.
+ * Embaixo, so quando ha alguma, as contas que pedem atencao: a diferenca do pedido que mudou depois de pago nao esta em nenhum dos cinco.
  */
 export default function TopoDasContasAPagar({ resumo, situacao, enderecoDe }) {
   const { n: comAviso } = resumo.pedemAtencao;

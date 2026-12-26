@@ -30,7 +30,7 @@ const noVencimento = ({ atrasadas, hoje }) => {
 };
 
 /**
- * O que esta atrasado ou vence hoje e, no a pagar, quantas contas tem aviso: com alguma nao esta "tudo em dia", mesmo sem
+ * O que esta atrasado ou vence hoje e, no a pagar, quantas contas pedem atencao: com alguma nao esta "tudo em dia", mesmo sem
  * nada a vencer. A falha nao derruba a pagina.
  */
 async function detalheDasContas(lerResumo, quais) {

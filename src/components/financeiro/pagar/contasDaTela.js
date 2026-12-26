@@ -32,7 +32,7 @@ export function deQueConta({ pedido, descricao, parcela }) {
   return [pedido ? numeroDoPedido(pedido.numero) : descricao, qual].filter(Boolean).join(" ");
 }
 
-/** Quantas contas tem aviso, por extenso: o topo da lista e o cartao do Financeiro. */
+/** Quantas contas pedem atencao, por extenso: o topo da lista e o cartao do Financeiro. */
 export const textoDaAtencao = (n) => (n === 1 ? "1 conta pede atenção" : `${n} contas pedem atenção`);
 
 /** Os alertas da janela de pagamento, com o nome de cada conta como a lista do lote a mostra; a que nao se paga nao alerta. */

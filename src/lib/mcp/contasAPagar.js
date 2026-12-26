@@ -575,7 +575,7 @@ const DE_ONDE_SAIU = TEXTO(100).optional().describe("De onde saiu, pelo nome: Ba
 export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
   {
     nome: "resumoDasContasAPagar",
-    descricao: "Os cinco números de Financeiro > Contas a pagar: atrasadas, vence hoje, próximos 7 dias, a pagar no total e pago no mês, em valor e quantidade. pedemAtencao = quantas contas têm aviso, também as já pagas (ex.: o pedido mudou depois do pagamento e a diferença não está em nenhum total); liste-as com listarContasAPagar, situacao pedemAtencao.",
+    descricao: "Os cinco números de Financeiro > Contas a pagar: atrasadas, vence hoje, próximos 7 dias, a pagar no total e pago no mês, em valor e quantidade. pedemAtencao = quantas contas em aberto têm aviso, mais as já pagas em que o pedido mudou, foi cancelado ou perdeu a parcela depois do pagamento (essa diferença não está em nenhum total); liste-as com listarContasAPagar, situacao pedemAtencao.",
     esquema: z.object({}),
     anotacoes: LEITURA,
     executar: resumoDasContasAPagar,
@@ -585,7 +585,7 @@ export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
     descricao: "As contas a pagar, com o total. Sem filtro: as em aberto de todas as origens, por vencimento. Com pedido: todas as contas dele. valorAConfirmar = o valor ainda é uma estimativa.",
     esquema: z.object({
       origem: z.enum(Object.keys(ORIGENS_DA_LISTA)).optional().describe("Padrão todas; fornecedores = as que nasceram de pedido de compra"),
-      situacao: z.enum(Object.keys(SITUACOES_DA_LISTA)).optional().describe("Padrão abertas; hoje = vence hoje; seteDias = de amanhã a 7 dias; pedemAtencao = as que têm aviso, também as pagas"),
+      situacao: z.enum(Object.keys(SITUACOES_DA_LISTA)).optional().describe("Padrão abertas; hoje = vence hoje; seteDias = de amanhã a 7 dias; pedemAtencao = as em aberto com aviso e as pagas cujo pedido mudou, foi cancelado ou perdeu a parcela"),
       categoria: TEXTO(100).optional().describe("Categoria de despesa, pelo nome"),
       fornecedor: TEXTO(160).optional().describe("Credor do cadastro (nome ou CNPJ); para nome digitado à mão use busca"),
       pedido: TEXTO(40).optional().describe("Pedido de compra: PC-0073 ou 73"),

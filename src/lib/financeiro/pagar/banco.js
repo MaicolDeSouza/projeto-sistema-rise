@@ -119,8 +119,19 @@ export async function gravarComStatus(tx, conta, dados) {
 
 const ABERTAS = { status: { in: ["ABERTA", "PARCIAL"] } };
 
-/** O "!" da linha, tambem o da conta ja paga: a diferenca do pedido que mudou depois nao esta em nenhum total (R34). */
-const PEDEM_ATENCAO = { status: { not: "CANCELADA" }, aviso: { not: Prisma.DbNull } };
+/** Na conta paga, so estes avisos ainda pedem algo de alguem: a diferenca deles nao esta em nenhum total. */
+const AVISOS_QUE_FICAM_NA_PAGA = ["pedidoMudou", "pedirDevolucao", "parcelaSobrou"];
+
+/**
+ * A conta que pede atencao: em aberto, com qualquer aviso; paga, so com os de cima (R35). O "dolar estimado" de um pedido ja
+ * pago nao tem mais o que resolver, e prenderia a contagem para sempre.
+ */
+const PEDEM_ATENCAO = {
+  OR: [
+    { status: { notIn: ["CANCELADA", "QUITADA"] }, aviso: { not: Prisma.DbNull } },
+    { status: "QUITADA", OR: AVISOS_QUE_FICAM_NA_PAGA.map((tipo) => ({ aviso: { path: ["tipo"], equals: tipo } })) },
+  ],
+};
 
 /** Os pagamentos vivos do mes de `hoje`, pelo dia em que o dinheiro saiu: o "Pago no mes" do topo e a lista que ele abre. */
 function pagoNoMesDe(hoje) {
@@ -241,7 +252,7 @@ export async function listarContasAPagar({ ordenar, direcao, pagina = 1, porPagi
   return { contas: await comAlertaDoPedido(contas.map((conta) => contaAPagarParaTela(conta, hoje))), total };
 }
 
-/** Quantas contas tem aviso: a mesma contagem no topo, no cartao do Financeiro, no MCP e no Telegram. */
+/** Quantas contas pedem atencao: a mesma contagem no topo, no cartao do Financeiro, no MCP e no Telegram. */
 export const contarContasPedindoAtencao = ({ origem } = {}) => prisma.contaAPagar.count({ where: { ...daOrigem(origem), ...PEDEM_ATENCAO } });
 
 /**
