@@ -875,6 +875,52 @@ try {
         const desfeito = await desfazerPagamento(pago.pagamento.id, "zz");
         conferir("R20: desfeito, o valor novo entra e o aviso sai", [desfeito.ok, desfeito.conta?.valor, desfeito.conta?.valorPago, desfeito.conta?.status, desfeito.conta?.aviso], [true, 600, 0, "ABERTA", null]);
 
+        // R28: a pergunta do Desfazer diz o que vai acontecer. A previa da leitura contra o que o Desfazer faz de fato.
+        {
+          const { lerContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+          const { efeitoDoDesfazer } = await import("../src/components/financeiro/pagar/contasDaTela.js");
+          const casos = [
+            ["pedido igual", () => {}, ["ABERTA", 500, null], () => "A conta volta a dever R$500,00."],
+            ["pedido em rascunho", (pedido) => compras.mudarStatus(pedido.id, "RASCUNHO"), ["CANCELADA", 500, "RASCUNHO"], (pc) => `A conta será cancelada, porque o pedido ${pc} está em Rascunho.`],
+            ["pedido cancelado", (pedido) => compras.mudarStatus(pedido.id, "CANCELADO"), ["CANCELADA", 500, "CANCELADO"], (pc) => `A conta será cancelada, porque o pedido ${pc} foi cancelado.`],
+            ["parcela que saiu do pedido", (pedido) => compras.salvarPedido(pedido.id, { parcelasDoPagamento: linhas(null) }), ["CANCELADA", 500, "SEM_PARCELA"], (pc) => `A conta será cancelada, porque o pedido ${pc} não tem mais esta parcela.`],
+            ["valor novo no pedido", (pedido) => compras.salvarPedido(pedido.id, { parcelasDoPagamento: linhas(400, 600) }), ["ABERTA", 600, null], (pc) => `A conta volta a dever R$600,00, o valor de agora no pedido ${pc}.`],
+            ["valor novo no pedido, conta editada a mão", async (pedido, conta) => {
+              await editarContaAPagar(conta.id, { vencimento: somarDias(hoje, 70) }, "zz");
+              await compras.salvarPedido(pedido.id, { parcelasDoPagamento: linhas(400, 600) });
+            }, ["ABERTA", 500, null], () => "A conta volta a dever R$500,00."],
+            ["parcelas que não fecham", (pedido) => prisma.itemDoPedidoDeCompra.update({ where: { id: pedido.item.id }, data: { precoUnitario: 1100 } }).then(() => prisma.parcelaDoPedidoDeCompra.updateMany({ where: { pedidoId: pedido.id }, data: { valor: 500 } })), ["ABERTA", 500, null], () => "A conta volta a dever R$500,00."],
+          ];
+          for (const [nome, mexer, [status, valor, motivo], frase] of casos) {
+            const pedido = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+            const conta = (await vivasDe(pedido.id))[1];
+            const { pagamento } = await pagarConta(conta.id, { valor: 200, data: hoje }, "zz");
+            await mexer(pedido, conta);
+            const lida = await lerContaAPagar(conta.id);
+            conferir(`R28: ${nome}, a prévia`, lida.seDesfizer, { status, valor, motivo });
+            conferir(`R28: ${nome}, a pergunta`, efeitoDoDesfazer(lida, 200), frase(`PC-${String(lida.pedido.numero).padStart(4, "0")}`));
+            const { conta: depois } = await desfazerPagamento(pagamento.id, "zz");
+            conferir(`R28: ${nome}, o que aconteceu`, [depois?.status, depois?.valor], [status, valor]);
+          }
+
+          const doisPagamentos = await enviado({}, { parcelasDoPagamento: linhas(null, null) });
+          const [comDois] = await vivasDe(doisPagamentos.id);
+          const um = await pagarConta(comDois.id, { valor: 200, data: hoje }, "zz");
+          await pagarConta(comDois.id, { valor: 50, data: hoje }, "zz");
+          await compras.mudarStatus(doisPagamentos.id, "RASCUNHO");
+          const lidaComDois = await lerContaAPagar(comDois.id);
+          conferir("R28: com outro pagamento vivo, a pergunta de sempre", [lidaComDois.seDesfizer, efeitoDoDesfazer(lidaComDois, 200)], [null, "A conta volta a dever R$450,00."]);
+          const { conta: ficou } = await desfazerPagamento(um.pagamento.id, "zz");
+          conferir("R28: e é o que acontece", [ficou?.status, ficou?.falta], ["PARCIAL", 450]);
+
+          // Digitada e ligada ao pedido: ela e do dono, e o pedido em rascunho nao a cancela.
+          const digitada = await prisma.contaAPagar.create({ data: { origem: "MANUAL", nomeDoCredor: "ZZ PAG Digitada", categoriaId: "outras", valor: 90, vencimento: data(hoje), vencimentoOriginal: data(hoje), pedidoDeCompraId: doisPagamentos.id } });
+          const pagaDigitada = await pagarConta(digitada.id, { valor: 90, data: hoje }, "zz");
+          const lidaDigitada = await lerContaAPagar(digitada.id);
+          conferir("R28: a digitada não segue o pedido", [lidaDigitada.seDesfizer, efeitoDoDesfazer(lidaDigitada, 90)], [null, "A conta volta a dever R$90,00."]);
+          conferir("R28: e volta a dever", (await desfazerPagamento(pagaDigitada.pagamento.id, "zz")).conta?.status, "ABERTA");
+        }
+
         // R4 pelo caminho de verdade
         const r4 = await enviado();
         const [r4a] = await vivasDe(r4.id);
@@ -1081,6 +1127,15 @@ try {
     conferir("recusado, o valor não muda", [(await lerContaAPagar(luz.id)).valor, (await lerContaAPagar(luz.id)).valorAConfirmar], [900, true]);
     const confirmada = await pagar(luz, { valor: 950, valorConfirmado: 950, faltaVista: 900 });
     conferir("R5: confirmada e paga", [confirmada.ok, confirmada.conta?.valor, confirmada.conta?.valorAConfirmar, confirmada.conta?.status], [true, 950, false, "QUITADA"]);
+
+    // A resposta se perdeu e a pessoa tentou de novo: o que falta agora e o mesmo numero da estimativa de antes.
+    const perdida = await nova(500, { valorAConfirmar: true });
+    const comMil = { valor: 500, valorConfirmado: 1000, faltaVista: 500 };
+    const primeira = await pagar(perdida, comMil);
+    conferir("a confirmar: estimada em 500, confirmada em 1000 e paga em parte", [primeira.ok, primeira.conta?.valor, primeira.conta?.falta, primeira.conta?.status], [true, 1000, 500, "PARCIAL"]);
+    conferir("repetido depois da resposta perdida: recusa e nada entra", [await pagar(perdida, comMil), await pagamentosDe(perdida)], [{ ok: false, erro: "A conta mudou: o valor já foi confirmado e falta R$500,00.", mudou: true }, 1]);
+    conferir("sem faltaVista também recusa", [(await pagar(perdida, { valor: 500, valorConfirmado: 1000 })).mudou, await pagamentosDe(perdida)], [true, 1]);
+    conferir("o resto, sem confirmar de novo, entra", (await pagar(perdida, { valor: 500, faltaVista: 500 })).conta?.status, "QUITADA");
 
     // Lote
     const [l1, l2, l3, aConfirmar, dolar] = [await nova(10), await nova("20.5"), await nova(30), await nova(40, { valorAConfirmar: true }), await nova(50, { moeda: "USD" })];

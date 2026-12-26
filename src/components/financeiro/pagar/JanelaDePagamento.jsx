@@ -130,12 +130,15 @@ export default function JanelaDePagamento({ contas: iniciais, contasBancarias, p
     const resposta = await chamar(() => pagarContaAcao(conta.id, dados));
     if (!resposta.ok) {
       setErro(resposta.erro);
-      if (resposta.mudou) {
+      // Sem resposta, o pagamento pode ter entrado: a conta e relida antes de a pessoa poder tentar de novo.
+      if (resposta.mudou || resposta.incerta) {
         const { [conta.id]: agora } = await reler([conta.id]);
-        if (agora) {
+        if (agora && (resposta.mudou || agora.falta !== conta.falta || agora.valorAConfirmar !== conta.valorAConfirmar)) {
+          const frase = resposta.mudou ? resposta.erro : `Sem resposta do Rise, e a conta mudou: falta ${emDinheiro(agora.falta)}.`;
+          setErro(frase);
           const novo = valorDepoisDaMudanca(campos.valor, conferida.falta, comValorConfirmado(agora, confirmado).falta);
           setCampos((atuais) => ({ ...atuais, valor: novo }));
-          if (!novo) setErro(`${resposta.erro} Veja em Pagamentos se este já entrou antes de digitar o valor de novo.`);
+          if (!novo) setErro(`${frase} Veja em Pagamentos se este já entrou antes de digitar o valor de novo.`);
         }
       }
       return;

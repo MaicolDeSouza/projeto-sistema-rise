@@ -50,19 +50,31 @@ function seMudou(conta, faltaVista) {
   return { ...recusa(`A conta mudou: falta ${emDinheiro(faltaAPagar(conta))}.`), mudou: true };
 }
 
+const semValor = (valor) => valor == null || valor === "";
+
+/**
+ * Quem confirma o valor viu a conta a confirmar; se ela ja nao esta, outro pagamento chegou antes. O `seMudou` nao basta: na
+ * estimativa de 500 confirmada em 1.000 e paga em 500, o que falta continua 500, e o pedido repetido entraria de novo.
+ */
+function seJaConfirmada(conta, valorConfirmado) {
+  if (conta.status === "CANCELADA" || conta.valorAConfirmar || semValor(valorConfirmado)) return null;
+  return { ...recusa(`A conta mudou: o valor já foi confirmado e falta ${emDinheiro(faltaAPagar(conta))}.`), mudou: true };
+}
+
 /**
  * Registra o pagamento de uma conta, inteiro ou em parte. `valor` e o que ABATE dela; sem `forma`, vale a da conta.
  * `faltaVista` (opcional) e o que faltava quando a pessoa olhou, antes de `valorConfirmado`: diferente do que falta
- * agora, recusa com `mudou: true`. `valorConfirmado` so vale na conta a confirmar, e vira o valor dela.
+ * agora, recusa com `mudou: true`. `valorConfirmado` so vale na conta a confirmar, e vira o valor dela; na que ja foi
+ * confirmada, recusa do mesmo jeito.
  */
 export async function pagarConta(contaId, dados, quem, { hoje = hojeEmSaoPaulo() } = {}) {
   const erro = await erroDosDados(dados);
   if (erro) return recusa(erro);
   const resultado = await comContaAPagarTravada(contaId, async (tx, conta) => {
-    const mudou = seMudou(conta, dados.faltaVista);
+    const mudou = seMudou(conta, dados.faltaVista) ?? seJaConfirmada(conta, dados.valorConfirmado);
     if (mudou) return mudou;
     if (!conta.valorAConfirmar || conta.status === "CANCELADA") return registrar(tx, conta, dados, quem, hoje);
-    if (dados.valorConfirmado == null || dados.valorConfirmado === "") return recusa("Confirme o valor da conta.");
+    if (semValor(dados.valorConfirmado)) return recusa("Confirme o valor da conta.");
     const erroNoValor = erroDoValor(dados.valorConfirmado);
     if (erroNoValor) return recusa(erroNoValor);
     const confirmado = { valor: centavos(dados.valorConfirmado) / 100, valorAConfirmar: false };

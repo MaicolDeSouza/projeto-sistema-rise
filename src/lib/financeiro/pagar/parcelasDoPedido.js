@@ -10,7 +10,7 @@ import { centavos, diaDe } from "../regras.js";
  */
 
 const GERAM_CONTA = new Set(["ENVIADO", "PARCIAL", "FINALIZADO"]);
-const DESFAZEM_CONTA = new Set(["RASCUNHO", "CANCELADO"]);
+export const DESFAZEM_CONTA = new Set(["RASCUNHO", "CANCELADO"]);
 const FORMAS = { PIX: "Pix", BOLETO: "Boleto", CARTAO: "Cartão" };
 const AVISOS = {
   semPrazo: "Complete a forma e o vencimento.",

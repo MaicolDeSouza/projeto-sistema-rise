@@ -7,7 +7,7 @@ import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 import { escaparLike } from "@/lib/texto";
 
-import { sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
 import {
   contaAPagarParaTela,
@@ -72,14 +72,18 @@ export async function comPedidoEContaTravados(contaId, corpo) {
 }
 
 /** So a conta que nasceu do pedido o acompanha: a digitada e do dono, mesmo ligada a ele. */
+const acompanha = (conta) => conta.origem === "COMPRA" && Boolean(conta.pedidoDeCompraId);
+
 export async function acompanharOPedido(tx, conta) {
-  if (conta.origem === "COMPRA" && conta.pedidoDeCompraId) await sincronizarContasDoPedidoDeCompra(conta.pedidoDeCompraId, tx);
+  if (acompanha(conta)) await sincronizarContasDoPedidoDeCompra(conta.pedidoDeCompraId, tx);
 }
+
+// Dentro da fatura quem decide o status e ela.
+const statusCom = (conta, dados) => (conta.status === "NA_FATURA" ? conta.status : statusPeloPago({ ...conta, ...dados }));
 
 /** Regrava a conta travada com o status do que ja foi pago nela. */
 export async function gravarComStatus(tx, conta, dados) {
-  // Dentro da fatura quem decide o status e ela.
-  const status = conta.status === "NA_FATURA" ? conta.status : statusPeloPago({ ...conta, ...dados });
+  const status = statusCom(conta, dados);
   const quitadaEm = status === "QUITADA" ? conta.quitadaEm ?? new Date() : null;
   // Desfeito o ultimo pagamento de uma encerrada: nao ha mais o que pedir de volta.
   const semAviso = status === "CANCELADA" ? { aviso: Prisma.DbNull } : {};
@@ -223,6 +227,17 @@ export async function resumoDasContasAPagar({ origem } = {}, { hoje = hojeEmSaoP
   return { ...totaisDoTopoAPagar(abertas, hoje), pagoNoMes: { valor: Number(pago._sum.valorEmReais ?? 0), n } };
 }
 
+/**
+ * O que Desfazer o ULTIMO pagamento causa na conta que acompanha o pedido: `{ status, valor, motivo }`. Null quando nao ha o
+ * que prever: a conta so volta a dever o que foi desfeito.
+ */
+async function seDesfizer(conta) {
+  const vivos = conta.pagamentos.filter(({ desfeitoEm }) => !desfeitoEm);
+  if (conta.status === "CANCELADA" || vivos.length !== 1 || vivos[0].automatico || !acompanha(conta)) return null;
+  const semNada = { valorPago: 0 };
+  return contaSemPagamento({ ...conta, ...semNada, status: statusCom(conta, semNada) });
+}
+
 /** A conta inteira (janela da conta, MCP), com os pagamentos desfeitos tambem; null quando nao existe. */
 export async function lerContaAPagar(id, { hoje = hojeEmSaoPaulo() } = {}) {
   const conta = await prisma.contaAPagar.findUnique({
@@ -239,6 +254,7 @@ export async function lerContaAPagar(id, { hoje = hojeEmSaoPaulo() } = {}) {
     ...contaAPagarParaTela(conta, hoje),
     fornecedor: conta.fornecedor,
     pagamentos: conta.pagamentos.map(pagamentoAPagarParaTela),
+    seDesfizer: await seDesfizer(conta),
     anexos: conta.anexos.map(anexoParaTela),
     criadoPor: conta.criadoPor,
     criadoEm: conta.criadoEm.toISOString(),

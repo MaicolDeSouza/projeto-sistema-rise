@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { emDinheiro } from "../../dinheiro.js";
 import { colunaDate } from "../banco.js";
 import { centavos, diaDe } from "../regras.js";
-import { contasEsperadasDoPedidoDeCompra } from "./parcelasDoPedido.js";
+import { DESFAZEM_CONTA, contasEsperadasDoPedidoDeCompra } from "./parcelasDoPedido.js";
 import { contaEncerrada, statusPeloPago } from "./regras.js";
 
 /**
@@ -134,11 +134,11 @@ const pagamentoDaEntrada = ({ valor, forma }, { data, contaBancariaId }) => ({
   create: { valor, valorEmReais: valor, data: colunaDate(data), forma, contaBancariaId, automatico: true, criadoPor: DO_SISTEMA },
 });
 
-async function sincronizar(tx, pedidoId, agora) {
-  const resultado = { criadas: 0, atualizadas: 0, canceladas: 0, encerradas: 0, avisos: 0 };
-  // A trava e o pedido, sempre antes das contas: dois Salvar juntos viram um depois do outro.
-  await tx.$queryRaw`SELECT "id" FROM "PedidoDeCompra" WHERE "id" = ${pedidoId} FOR UPDATE`;
-  await tx.$queryRaw`SELECT "id" FROM "ContaAPagar" WHERE "pedidoDeCompraId" = ${pedidoId} ORDER BY "id" FOR UPDATE`;
+/**
+ * O que o pedido, como esta gravado, manda fazer com as contas dele; nao escreve nada. Sem `plano`, nenhuma conta muda.
+ * `hipotese` troca uma conta antes de decidir: e a previa de `contaSemPagamento`.
+ */
+async function decidir(tx, pedidoId, agora, hipotese = (conta) => conta) {
   const pedido = await tx.pedidoDeCompra.findUnique({
     where: { id: pedidoId },
     include: {
@@ -149,17 +149,40 @@ async function sincronizar(tx, pedidoId, agora) {
       contasAPagar: { where: { origem: "COMPRA" }, include: { pagamentos: { where: { desfeitoEm: null }, orderBy: { criadoEm: "asc" } } } },
     },
   });
-  if (!pedido) return resultado;
+  if (!pedido) return {};
 
-  const { fornecedor, contasAPagar } = pedido;
+  const { fornecedor } = pedido;
+  const contasAPagar = pedido.contasAPagar.map(hipotese);
   const config = await tx.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
   const esperado = contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config, acompanhado: contasAPagar.some((conta) => conta.status !== "CANCELADA") });
-  if (esperado.erro) return { ...resultado, erro: esperado.erro };
-  if (!esperado.gera && !esperado.cancelar) return resultado;
+  if (esperado.erro) return { erro: esperado.erro };
+  if (!esperado.gera && !esperado.cancelar) return {};
 
   const credor = { fornecedorId: fornecedor.id, nomeDoCredor: fornecedor.nome };
   const contas = esperado.contas.map((conta) => ({ ...conta, credor }));
-  const plano = planejar(contasAPagar, { ...esperado, contas }, agora);
+  return { statusDoPedido: pedido.status, credor, plano: planejar(contasAPagar, { ...esperado, contas }, agora) };
+}
+
+/**
+ * Como a conta de pedido fica quando perde o ultimo pagamento, sem gravar nada: a decisao e a mesma da sincronizacao, que
+ * roda logo depois do Desfazer. `conta` ja vem sem o pagamento e com o status refeito. `motivo` so quando ela fica cancelada.
+ */
+export async function contaSemPagamento(conta) {
+  const { plano, statusDoPedido } = await decidir(prisma, conta.pedidoDeCompraId, new Date(), (outra) => (outra.id === conta.id ? { ...outra, ...conta, pagamentos: [] } : outra));
+  const [, mudancas] = [...(plano?.mudancas ?? [])].find(([{ id }]) => id === conta.id) ?? [];
+  const { status, valor } = { ...conta, ...mudancas };
+  const motivo = DESFAZEM_CONTA.has(statusDoPedido) ? statusDoPedido : "SEM_PARCELA";
+  return { status, valor: Number(valor), motivo: status === "CANCELADA" ? motivo : null };
+}
+
+async function sincronizar(tx, pedidoId, agora) {
+  const resultado = { criadas: 0, atualizadas: 0, canceladas: 0, encerradas: 0, avisos: 0 };
+  // A trava e o pedido, sempre antes das contas: dois Salvar juntos viram um depois do outro.
+  await tx.$queryRaw`SELECT "id" FROM "PedidoDeCompra" WHERE "id" = ${pedidoId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "ContaAPagar" WHERE "pedidoDeCompraId" = ${pedidoId} ORDER BY "id" FOR UPDATE`;
+  const { erro, plano, credor } = await decidir(tx, pedidoId, agora);
+  if (erro) return { ...resultado, erro };
+  if (!plano) return resultado;
 
   if (plano.desfazer.length > 0) {
     await tx.pagamentoDeContaAPagar.updateMany({ where: { id: { in: plano.desfazer } }, data: { desfeitoEm: agora, desfeitoPor: DO_SISTEMA } });

@@ -21,6 +21,7 @@ export default function CampoDeBusca({ texto, escolhido, buscar, chave, minimo =
   const relogio = useRef(null);
   const vez = useRef(0);
   const idDaLista = useId();
+  const idDaOpcao = (indice) => `${idDaLista}-${indice}`;
   useEffect(() => () => clearTimeout(relogio.current), []);
 
   function fechar() {
@@ -78,6 +79,7 @@ export default function CampoDeBusca({ texto, escolhido, buscar, chave, minimo =
         aria-expanded={Boolean(achados)}
         aria-controls={idDaLista}
         aria-autocomplete="list"
+        aria-activedescendant={achados?.[marcado] ? idDaOpcao(marcado) : undefined}
         className={CAMPO}
         {...props}
       />
@@ -89,6 +91,7 @@ export default function CampoDeBusca({ texto, escolhido, buscar, chave, minimo =
             return (
               <li
                 key={achado.id}
+                id={idDaOpcao(indice)}
                 role="option"
                 aria-selected={indice === marcado}
                 // mousedown: o clique tira o foco do campo, e o blur fecharia a lista antes dele.

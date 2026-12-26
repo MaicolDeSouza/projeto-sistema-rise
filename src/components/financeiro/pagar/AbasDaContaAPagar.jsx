@@ -45,9 +45,14 @@ function Travado({ rotulo, motivo, className, children }) {
   );
 }
 
-/** Na conta de pedido de compra a forma e a descricao vem dele; a categoria e do dono em qualquer uma. */
-export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, aoMudar }) {
+/**
+ * Na conta de pedido de compra a forma e a descricao vem dele; a categoria e do dono em qualquer uma. `aoNavegar(evento, para)`
+ * roda antes de um link sair desta tela, e pode impedir.
+ */
+export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, aoMudar, aoNavegar }) {
   const doPedido = conta.origem === "COMPRA";
+  const linkDoFornecedor = `/cadastros/fornecedores/${conta.fornecedorId}`;
+  const linkDoPedido = `/compras/pedidos/${conta.pedido?.id}`;
   const travado = porQueOValorNaoMuda(conta);
   const comOriginal = conta.vencimentoOriginal !== campos.vencimento;
   const texto = (campo) => ({ value: campos[campo], onChange: (evento) => aoMudar(campo, evento.target.value) });
@@ -56,7 +61,7 @@ export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, a
     <fieldset disabled={ocupado} className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-6">
       <Dado rotulo="A quem pagar" className={METADE}>
         {acesso.verFornecedor && conta.fornecedorId ? (
-          <Link href={`/cadastros/fornecedores/${conta.fornecedorId}`} className={LINK}>
+          <Link href={linkDoFornecedor} onNavigate={(evento) => aoNavegar(evento, linkDoFornecedor)} className={LINK}>
             {conta.credor}
           </Link>
         ) : (
@@ -66,7 +71,7 @@ export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, a
       {conta.pedido && (
         <Dado rotulo="Pedido de compra" className={METADE}>
           {acesso.verPedido ? (
-            <Link href={`/compras/pedidos/${conta.pedido.id}`} className={LINK}>
+            <Link href={linkDoPedido} onNavigate={(evento) => aoNavegar(evento, linkDoPedido)} className={LINK}>
               {numeroDoPedido(conta.pedido.numero)}
             </Link>
           ) : (
