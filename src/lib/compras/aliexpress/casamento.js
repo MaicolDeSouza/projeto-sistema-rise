@@ -273,32 +273,57 @@ async function soltarLinha(tx, linha) {
 async function linhaParaMudar(tx, linhaId) {
   const linha = await tx.linhaAliExpress.findUnique({
     where: { id: String(linhaId ?? "") },
-    include: { pedidoAliExpress: { select: { pedido: { select: { status: true } } } } },
+    include: { pedidoAliExpress: { select: { pedido: { select: { status: true, origem: true } } } } },
   });
   if (!linha) return { erro: "Item do AliExpress não encontrado." };
   if (FECHADOS.includes(linha.pedidoAliExpress.pedido.status)) return { erro: "Pedido fechado: não muda." };
   return { linha };
 }
 
+/**
+ * As outras linhas do MESMO anuncio e opcao no pedido, no mesmo estado (sem produto, ou no mesmo item). A compra do ML
+ * dividida em pacotes traz uma linha por pacote (26/12/2026): a escolha do dono vale para todas de uma vez.
+ * No AliExpress cada linha continua por si.
+ */
+async function linhasIrmas(tx, linha) {
+  if (linha.pedidoAliExpress.pedido.origem !== "MERCADO_LIVRE") return [linha];
+  const outras = await tx.linhaAliExpress.findMany({
+    where: { pedidoAliExpressId: linha.pedidoAliExpressId, productId: linha.productId, skuId: linha.skuId, itemId: linha.itemId, NOT: { id: linha.id } },
+    orderBy: { externoLinhaId: "asc" },
+  });
+  return [linha, ...outras];
+}
+
 /** "Casar" da tela: o dono escolhe o produto e o fator. Troca o casamento anterior (sem estoque lancado). */
 export async function casarManual(linhaId, produtoId, fator, { cliente = clienteBling() } = {}) {
   const fatorNumero = Number(fator);
   if (!Number.isInteger(fatorNumero) || fatorNumero < 1 || fatorNumero > 100000) return { ok: false, erro: "Fator: número inteiro de 1 a 100000." };
-  let antigo = null;
+  let antigos = [];
+  let linhas = [];
   let resultado;
   try {
     resultado = await prisma.$transaction(async (tx) => {
       const { linha, erro } = await linhaParaMudar(tx, linhaId);
       if (erro) return { ok: false, erro };
-      antigo = await oQueEstaNoVirtual(tx, linha.id);
-      const solta = await soltarLinha(tx, linha);
-      if (!solta.ok) return solta;
-      const casado = await casarLinha(tx, linha.id, { produtoId, fator: fatorNumero });
-      if (!casado.ok) {
-        // Desfaz o que a transacao ja fez (o item antigo solto) e devolve o motivo.
-        throw Object.assign(new Error(casado.motivo === "kit" ? "Kit não recebe compra: escolha uma peça." : "Produto não encontrado."), { recusa: true });
+      linhas = await linhasIrmas(tx, linha);
+      for (const uma of linhas) {
+        const dados = await oQueEstaNoVirtual(tx, uma.id);
+        if (dados) antigos.push({ linhaId: uma.id, dados });
       }
-      return casado;
+      for (const uma of linhas) {
+        const solta = await soltarLinha(tx, uma);
+        if (!solta.ok) return solta;
+      }
+      let primeiro = null;
+      for (const uma of linhas) {
+        const casado = await casarLinha(tx, uma.id, { produtoId, fator: fatorNumero });
+        if (!casado.ok) {
+          // Desfaz o que a transacao ja fez (o item antigo solto) e devolve o motivo.
+          throw Object.assign(new Error(casado.motivo === "kit" ? "Kit não recebe compra: escolha uma peça." : "Produto não encontrado."), { recusa: true });
+        }
+        primeiro ??= casado;
+      }
+      return primeiro;
     });
   } catch (erro) {
     if (erro?.recusa) return { ok: false, erro: erro.message };
@@ -306,22 +331,37 @@ export async function casarManual(linhaId, produtoId, fator, { cliente = cliente
   }
   if (!resultado.ok) return resultado;
   // Depois do commit: tira do Virtual o que estava no produto antigo e poe no novo.
-  if (antigo) await saidaDaLinhaDoVirtual(String(linhaId), antigo, { cliente });
-  const virtual = await entradaDaLinhaNoVirtual(String(linhaId), { cliente });
+  for (const { linhaId: id, dados } of antigos) await saidaDaLinhaDoVirtual(id, dados, { cliente });
+  let virtual = null;
+  for (const uma of linhas) {
+    const entrada = await entradaDaLinhaNoVirtual(uma.id, { cliente });
+    // A recusa de uma linha e a que a tela precisa mostrar.
+    if (!virtual || (virtual.ok && !entrada.ok)) virtual = entrada;
+  }
   return { ok: true, itemId: resultado.itemId, virtual };
 }
 
 /** "Trocar produto": a linha volta a pendente e sai do Virtual. Recusa com estoque lancado. */
 export async function desfazerCasamento(linhaId, { cliente = clienteBling() } = {}) {
-  let antigo = null;
+  const antigos = [];
   const resultado = await prisma.$transaction(async (tx) => {
     const { linha, erro } = await linhaParaMudar(tx, linhaId);
     if (erro) return { ok: false, erro };
-    antigo = await oQueEstaNoVirtual(tx, linha.id);
-    return soltarLinha(tx, linha);
+    // Sem item nao ha o que desfazer (e as irmas seriam todas as sem produto).
+    if (!linha.itemId) return { ok: true };
+    const linhas = await linhasIrmas(tx, linha);
+    for (const uma of linhas) {
+      const dados = await oQueEstaNoVirtual(tx, uma.id);
+      if (dados) antigos.push({ linhaId: uma.id, dados });
+    }
+    for (const uma of linhas) {
+      const solta = await soltarLinha(tx, uma);
+      if (!solta.ok) return solta;
+    }
+    return { ok: true };
   });
   if (!resultado.ok) return resultado;
-  if (antigo) await saidaDaLinhaDoVirtual(String(linhaId), antigo, { cliente });
+  for (const { linhaId: id, dados } of antigos) await saidaDaLinhaDoVirtual(id, dados, { cliente });
   return { ok: true };
 }
 
