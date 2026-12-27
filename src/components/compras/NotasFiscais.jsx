@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { FileCode2, FileText, Loader2, Trash2, Upload } from "lucide-react";
+import { FileCode2, FileText, Loader2, Trash2, Undo2, Upload } from "lucide-react";
 
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { anexarNotaFiscalAcao, excluirNotaFiscalAcao } from "@/app/compras/acoes";
@@ -90,16 +90,22 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
             >
               {resumo(nota)}
             </a>
+            {nota.canceladaEm && <span className="shrink-0 text-xs font-medium text-rose-600">Cancelada</span>}
+            {nota.daSefaz && (
+              <span title="Esta nota veio da SEFAZ" className="shrink-0 rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                SEFAZ
+              </span>
+            )}
             {podeEditar && (
               <button
                 type="button"
                 onClick={() => setExcluindo(nota)}
                 disabled={pendente}
-                aria-label={`Excluir a nota ${nota.numero ?? nota.nomeOriginal ?? ""}`}
-                title="Excluir a nota"
+                aria-label={`${nota.daSefaz ? "Tirar do pedido" : "Excluir"} a nota ${nota.numero ?? nota.nomeOriginal ?? ""}`}
+                title={nota.daSefaz ? "Desfazer: tirar a nota deste pedido" : "Excluir a nota"}
                 className="rounded p-1 text-suave hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
               >
-                <Trash2 size={15} />
+                {nota.daSefaz ? <Undo2 size={15} /> : <Trash2 size={15} />}
               </button>
             )}
           </div>
@@ -124,10 +130,11 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
 
       {excluindo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" {...propsDoFundo(() => setExcluindo(null))}>
-          <div role="alertdialog" aria-modal="true" aria-label="Excluir nota fiscal" className="w-full max-w-sm overflow-hidden rounded-lg border border-borda bg-superficie shadow-2xl">
+          <div role="alertdialog" aria-modal="true" aria-label={excluindo.daSefaz ? "Tirar nota do pedido" : "Excluir nota fiscal"} className="w-full max-w-sm overflow-hidden rounded-lg border border-borda bg-superficie shadow-2xl">
             <div className="space-y-1 p-4 text-sm">
-              <p className="font-semibold">Excluir nota fiscal?</p>
+              <p className="font-semibold">{excluindo.daSefaz ? "Tirar a nota deste pedido?" : "Excluir nota fiscal?"}</p>
               <p className="truncate text-suave">{resumo(excluindo)}</p>
+              {excluindo.daSefaz && <p className="text-suave">Ela volta para Compras › Notas fiscais, em Sem pedido.</p>}
             </div>
             <div className="flex justify-end gap-2 border-t border-borda p-3">
               <button type="button" autoFocus onClick={() => setExcluindo(null)} disabled={pendente} className="rounded border border-borda px-3 py-1.5 text-sm hover:bg-fundo disabled:opacity-50">
@@ -140,7 +147,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
                 className="inline-flex items-center gap-1.5 rounded bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
               >
                 {pendente && <Loader2 size={13} className="animate-spin" />}
-                Excluir
+                {excluindo.daSefaz ? "Tirar" : "Excluir"}
               </button>
             </div>
           </div>

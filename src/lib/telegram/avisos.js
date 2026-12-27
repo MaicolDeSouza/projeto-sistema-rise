@@ -15,6 +15,7 @@ import { coletarSaude, itensEmFalha } from "@/lib/saude/coletar";
 import { avisoDeCatalogoPendente, textoDoAvisoDeCatalogo } from "@/lib/canaisDeVenda/ml/estadoNoML";
 import { situacaoDoSaldo } from "@/lib/frete/saldo";
 import { aCaminhoDosProdutos } from "@/lib/compras/banco";
+import { notasDesde } from "@/lib/compras/sefaz/banco";
 import { entraNaListaDeMinimo } from "@/lib/compras/regras";
 import { avisosDasFerias } from "@/lib/ferias/avisos";
 import { avisoDasContasAReceber } from "@/lib/financeiro/avisos";
@@ -96,11 +97,11 @@ export function janelaDoResumo(dia) {
 }
 
 /** O que a sessao libera nos avisos de dinheiro: `financeiro` = o dado; `pagar` = a tela Contas a pagar. */
-export const acessosDoAviso = (sessao) => ({ financeiro: sessao.pode("dado.financeiro", "ver"), pagar: sessao.pode("tela.financeiro.pagar", "ver") });
+export const acessosDoAviso = (sessao) => ({ financeiro: sessao.pode("dado.financeiro", "ver"), pagar: sessao.pode("tela.financeiro.pagar", "ver"), compras: sessao.pode("tela.compras.pedidos", "ver") });
 
 /**
  * Quem recebe: usuario ativo, com chat vinculado e com a aba Canais (nao delegavel: o Administrador). `financeiro` e
- * `pagar` vem de `acessosDoAviso` e cortam os avisos das contas.
+ * `pagar` vem de `acessosDoAviso` e cortam os avisos das contas; `compras`, o das notas de compra.
  */
 export async function destinatarios({ env = process.env } = {}) {
   const usuarios = await prisma.usuarioRise.findMany({
@@ -655,7 +656,18 @@ async function contasAPagarDevidas({ agora }) {
   return aviso ? [{ chave: aviso.chave, dados: aviso }] : [];
 }
 
+const HORA_DAS_NOTAS = 8;
+
+/** As notas do ultimo dia, as 8h: a leitura e as 4h, e ninguem quer o aviso de madrugada. Um por dia, so quando ha nota. */
+async function notasDeCompraDoDia({ agora }) {
+  if (horaEmSaoPaulo(agora) < HORA_DAS_NOTAS) return [];
+  const dia = hojeEmSaoPaulo(new Date(agora));
+  const dados = await notasDesde(new Date(Date.parse(`${dia}T${HORA_DAS_NOTAS + 3}:00:00.000Z`) - UM_DIA_MS));
+  return dados ? [{ chave: `notas-compra:${dia}`, dados }] : [];
+}
+
 const CALCULO = {
+  notasDeCompra: notasDeCompraDoDia,
   contasAReceber: contasAReceberDevidas,
   contasAPagar: contasAPagarDevidas,
   produtosParados: relatoriosDeParadosDevidos,
@@ -686,6 +698,7 @@ const CALCULO = {
 const QUEM_PODE = {
   contasAReceber: (destino) => destino.financeiro,
   contasAPagar: (destino) => destino.financeiro && destino.pagar,
+  notasDeCompra: (destino) => destino.compras,
 };
 
 /** Os avisos devidos de um tipo, ainda SEM o destinatario (a chave final e `<chave>:<chatId>`). */
@@ -699,6 +712,7 @@ export function caminhoDoAviso(chave, texto = "") {
   // A chave e uma por dia: se ha atrasada, quem diz e a 1a linha do proprio aviso (os nomes vem depois dela).
   if (fato === "contas-receber") return `/financeiro/receber?situacao=${texto.split("\n")[0].includes("atrasada") ? "atrasadas" : "hoje"}`;
   if (fato === "contas-pagar") return "/financeiro/pagar";
+  if (fato === "notas-compra") return "/compras/notas";
   if (fato === "nova-venda" || fato === "aguardando-pecas" || fato === "reclamacao-ml" || fato === "nota-devolucao" || fato === "email-nota" || fato === "cliente-bloqueado") return `/pedidos/${id}`;
   if (fato === "produto-zerou") return `/produtos/${id}`;
   if (fato === "orcamento") return "/rise-ai/configuracoes";

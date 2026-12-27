@@ -52,7 +52,7 @@ conferir("resposta que nao e da SEFAZ", lerResposta("<html>fora do ar</html>"), 
 const resumo = documentoParaNota(lida.documentos[0], LOJA);
 conferir("resumo vira nota sem XML", [resumo.tipo, resumo.dados.chave, resumo.dados.numero, resumo.dados.valorTotal, resumo.dados.xml, resumo.dados.emitenteNome], ["nota", chaveDe(7), "7", 338.7, null, "ZZ VENDEDOR LTDA"]);
 const completa = documentoParaNota(lida.documentos[1], LOJA);
-conferir("XML completo: itens e numero da venda do ML", [completa.dados.numerosDoML, completa.dados.itens], [["2000020294356182"], [{ codigo: "P1", nome: "ZZ Gerador", quantidade: 3, unidade: "UN", valorUnitario: 112.9, total: 338.7 }]]);
+conferir("XML completo: itens e numero da venda do ML", [completa.dados.numerosDoML, completa.dados.itens], [["2000020294356182"], [{ codigo: "P1", nome: "ZZ Gerador", ncm: null, quantidade: 3, unidade: "UN", valorUnitario: 112.9, total: 338.7 }]]);
 conferir("nota da propria loja fica de fora", documentoParaNota({ nsu: nsu(1), esquema: "resNFe", xml: resumoXml({ numero: 8, valor: "1", cnpj: LOJA }) }, LOJA), null);
 conferir("modelo diferente de 55 fica de fora", documentoParaNota({ nsu: nsu(1), esquema: "resNFe", xml: resumoXml({ numero: 8, valor: "1", modelo: "65" }) }, LOJA), null);
 conferir("cancelamento", documentoParaNota({ nsu: nsu(1), esquema: "resEvento", xml: eventoXml(7, "110111") }, LOJA), { tipo: "cancelamento", chave: chaveDe(7), em: new Date("2026-12-20T09:00:00-03:00") });
@@ -234,6 +234,26 @@ try {
   conferir("lista: busca, ordem e contagem", [lista.total, lista.linhas.map((l) => l.numero), lista.contagens.pendentes], [2, ["9010", "9012"], 2]);
   conferir("busca pela chave", (await listarNotas({ situacao: "todas", busca: deFora.chave })).linhas.map((l) => l.numero), ["9010"]);
   conferir("o aviso conta as novas que esperam", (await notasDesde(new Date(Date.now() - 60_000))).esperam.some((n) => n.numero === "9010"), true);
+
+  console.log("\nPelo MCP");
+  const { FERRAMENTAS_DE_NOTAS_DE_COMPRA_ESCRITA: escrita, FERRAMENTAS_DE_NOTAS_DE_COMPRA_LEITURA: leitura } = await import("../src/lib/mcp/notasDeCompra.js");
+  const { RESTRITO } = await import("../src/lib/riseAi/busca.js");
+  const { numeroDoPedido } = await import("../src/lib/compras/regras.js");
+  const usar = (nome, argumentos, pode = () => true) => [...escrita, ...leitura].find((f) => f.nome === nome).executar(argumentos, { pode, usuario: "zz-teste" }).catch((erro) => ({ recusa: erro.message }));
+  const semCusto = (recurso) => recurso !== "dado.custo";
+  const codigo = numeroDoPedido(junto.numero);
+  const situacao = async () => (await prisma.notaRecebida.findUnique({ where: { id: deFora.id } })).situacao;
+  const lidaSemCusto = await usar("lerNotaDeCompra", { nota: deFora.chave }, semCusto);
+  conferir("sem ver custo: valor e itens restritos", [lidaSemCusto.valor, lidaSemCusto.itens.every((item) => item.total === RESTRITO && item.valorUnitario === RESTRITO)], [RESTRITO, true]);
+  conferir("so leitura nao liga", Boolean((await usar("ligarNotaAoPedido", { nota: deFora.chave, pedido: codigo, confirmo: true }, (_recurso, nivel) => nivel === "ver")).recusa), true);
+  const registros = () => prisma.atividade.count({ where: { acao: { startsWith: "notaDeCompra." }, login: "zz-teste" } });
+  const antesDoMcp = await registros();
+  await usar("ligarNotaAoPedido", { nota: deFora.chave, pedido: codigo });
+  conferir("sem confirmo nada grava", await situacao(), "PENDENTE");
+  conferir("com confirmo liga", [(await usar("ligarNotaAoPedido", { nota: deFora.chave, pedido: codigo, confirmo: true })).gravado, await situacao()], [true, "LIGADA"]);
+  conferir("desfaz em dois passos", [Boolean((await usar("desfazerLigacaoDaNota", { nota: deFora.chave })).gravado), await situacao(), (await usar("desfazerLigacaoDaNota", { nota: deFora.chave, confirmo: true })).gravado, await situacao()], [false, "LIGADA", true, "PENDENTE"]);
+  conferir("marca e desmarca", [(await usar("marcarNotaSemPedido", { nota: deFora.chave, confirmo: true })).gravado, await situacao(), (await usar("marcarNotaSemPedido", { nota: deFora.chave, semPedido: false, confirmo: true })).gravado, await situacao()], [true, "SEM_PEDIDO", true, "PENDENTE"]);
+  conferir("pelo MCP o registro nao sai em dobro", await registros(), antesDoMcp);
 } finally {
   config.travas.sefazNotas = false;
   await limpar();

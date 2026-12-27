@@ -38,6 +38,7 @@ function codigosDeProduto(argumentos) {
 function pedidos(nome, argumentos, resultado) {
   // Na conta a pagar o pedido e o de compra: `contasAPagar` o marca.
   if (/Proposta|ContaAPagar/.test(nome)) return [];
+  if (/^(ligarNotaAoPedido|desfazerLigacaoDaNota)$/.test(nome)) return [resultado?.resultado?.pedido ?? argumentos?.pedido].map((codigo) => marca("pedidoDeCompra", codigo));
   if (/PedidoDeCompra/.test(nome)) return [argumentos?.pedido, resultado?.resultado?.pedido?.codigo].map((codigo) => marca("pedidoDeCompra", codigo));
   if (ehCodigo(argumentos?.pedido)) return [marca("pedidoDeVenda", argumentos.pedido)];
   return [];

@@ -107,6 +107,8 @@ const FERIAS = ["lerFerias", "agendarFerias", "desligarFerias"];
 const FINANCEIRO_LEITURA = ["resumoDasContasAReceber", "listarContasAReceber", "lerContaAReceber", "lerConfiguracaoDoFinanceiro"];
 const FINANCEIRO_ESCRITA = ["criarContaAReceber", "editarContaAReceber", "receberConta", "desfazerRecebimento", "cancelarContaAReceber", "anotarCobranca", "receberContas", "configurarFinanceiro"];
 // Contas a pagar (25/12/2026): 4 leituras e 8 que gravam, em dois passos.
+const NOTAS_DE_COMPRA_ESCRITA = ["ligarNotaAoPedido", "desfazerLigacaoDaNota", "marcarNotaSemPedido"];
+const NOTAS_DE_COMPRA = ["listarNotasDeCompra", "lerNotaDeCompra", ...NOTAS_DE_COMPRA_ESCRITA];
 const A_PAGAR_LEITURA = ["impostoDoMes", "resumoDasContasAPagar", "listarContasAPagar", "lerContaAPagar", "lerConfiguracaoDoAPagar"];
 const A_PAGAR_ESCRITA = ["criarContaAPagar", "editarContaAPagar", "pagarConta", "pagarContas", "desfazerPagamento", "cancelarContaAPagar", "reabrirContaAPagar", "configurarContasAPagar"];
 
@@ -827,7 +829,7 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "filtrarProdutos", "folhaDeContato", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, ...FINANCEIRO_LEITURA, ...FINANCEIRO_ESCRITA, ...A_PAGAR_LEITURA, ...A_PAGAR_ESCRITA, "consultarAtividades"].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "filtrarProdutos", "folhaDeContato", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, ...FINANCEIRO_LEITURA, ...FINANCEIRO_ESCRITA, ...A_PAGAR_LEITURA, ...A_PAGAR_ESCRITA, ...NOTAS_DE_COMPRA, "consultarAtividades"].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
@@ -840,7 +842,8 @@ try {
         // +4 de leitura das Contas a receber (resumo, lista, ler e a configuracao), 25/12/2026.
         // +4 de leitura das Contas a pagar (resumo, lista, ler e a configuracao), 25/12/2026.
         // +1 de leitura do imposto do mes (impostoDoMes), 26/12/2026.
-        64,
+        // +2 de leitura das notas de compra (lista e ler), 26/12/2026.
+        66,
         true,
       ],
     );
@@ -1286,7 +1289,7 @@ try {
       [2, true, 1],
     );
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), quem)))?.result?.tools ?? [];
-    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !FERIAS.includes(ferramenta.name) && !FINANCEIRO_ESCRITA.includes(ferramenta.name) && !A_PAGAR_ESCRITA.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
+    conferir("a descricao de toda ferramenta de consulta lembra de anotar", lista.filter((ferramenta) => ferramenta.name !== "anotarDuvida" && !NOTAS_DE_COMPRA_ESCRITA.includes(ferramenta.name) && !PROPOSTA.includes(ferramenta.name) && !PROPOSTA_DE_ANUNCIO.includes(ferramenta.name) && !REFERENCIAS.includes(ferramenta.name) && !COMPRAS_ESCRITA.includes(ferramenta.name) && !ANALISE_FORNECEDOR.includes(ferramenta.name) && !ESTUDOS.includes(ferramenta.name) && !CANAIS.includes(ferramenta.name) && !ESTOQUE.includes(ferramenta.name) && !FRETE_ESCRITA.includes(ferramenta.name) && !ATENDIMENTO_ML.includes(ferramenta.name) && !DIA_A_DIA_ESCRITA.includes(ferramenta.name) && !LOJA_INTEGRADA_MARKETING.includes(ferramenta.name) && !FERIAS.includes(ferramenta.name) && !FINANCEIRO_ESCRITA.includes(ferramenta.name) && !A_PAGAR_ESCRITA.includes(ferramenta.name) && !ferramenta.description.includes("anotarDuvida")).map((ferramenta) => ferramenta.name), []);
 
     // --- as consultas do dia ---
     const { inicio } = limitesDoDia(hojeEmSaoPaulo());

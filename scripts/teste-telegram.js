@@ -368,7 +368,7 @@ try {
     const { TIPOS_DE_AVISO, ROTULO_DO_AVISO } = await import("../src/lib/telegram/avisosTipos.js");
     const { estadoDoTelegram } = await import("../src/lib/telegram/estado.js");
     const padrao = configuracaoPadrao("pc");
-    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, produtosParados: true, clienteBloqueado: true, emailDaNota: true, ferias: true, contasAReceber: true, contasAPagar: true } });
+    conferir("padrao: bot desligado e todos os avisos marcados", padrao.telegram, { ligado: false, avisos: { resumoDoDia: true, produtoZerou: true, orcamento: true, varreduraPeloPc: true, varreduraFalhou: true, saudeDoRise: true, catalogoML: true, novaVenda: true, aguardandoPecas: true, reclamacaoML: true, notaDevolucao: true, saldoFrete: true, perguntaML: true, mensagemML: true, insumoMinimo: true, promocaoFalhou: true, produtosParados: true, clienteBloqueado: true, emailDaNota: true, ferias: true, contasAReceber: true, contasAPagar: true, notasDeCompra: true } });
     conferir("os tipos de aviso tem rotulo", TIPOS_DE_AVISO.every((tipo) => typeof ROTULO_DO_AVISO[tipo] === "string" && ROTULO_DO_AVISO[tipo].length > 5), true);
     conferir("zod recusa aviso que nao e booleano", validarConfiguracao({ ...padrao, telegram: { ligado: true, avisos: { ...padrao.telegram.avisos, orcamento: "sim" } } }).ok, false);
     conferir("zod aceita o padrao", validarConfiguracao(padrao).ok, true);
@@ -1075,9 +1075,9 @@ try {
     });
     const pessoa = await prisma.usuarioRise.create({ data: { login: "zz-tg-pagar", nome: "ZZ TG Pagar", funcoes: { create: [{ funcaoId: semPagar.id }] } } });
     const acessos = async (login) => a.acessosDoAviso(await permissoesDoLogin(login));
-    conferir("pagar: dado financeiro sem a tela nao basta", await acessos("zz-tg-pagar"), { financeiro: true, pagar: false });
+    conferir("pagar: dado financeiro sem a tela nao basta", await acessos("zz-tg-pagar"), { financeiro: true, pagar: false, compras: false });
     await prisma.excecaoDoUsuario.create({ data: { usuarioId: pessoa.id, recurso: "tela.financeiro.pagar", nivel: "ver" } });
-    conferir("pagar: a excecao libera a tela", await acessos("zz-tg-pagar"), { financeiro: true, pagar: true });
+    conferir("pagar: a excecao libera a tela", await acessos("zz-tg-pagar"), { financeiro: true, pagar: true, compras: false });
     conferir("pagar: o administrador ve as duas", (await a.destinatarios()).filter((d) => d.login === "zz-tg-dono").map((d) => [d.financeiro, d.pagar]), [[true, true]]);
 
     await gravarConfiguracao({ telegram: { ligado: true, avisos: Object.fromEntries(TIPOS_DE_AVISO.map((tipo) => [tipo, tipo === "contasAPagar" || tipo === "contasAReceber"])) } }, { usuario: "zz-tg-admin" });

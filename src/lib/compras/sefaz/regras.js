@@ -50,6 +50,7 @@ function itensDaNota(xml) {
   return [...xml.matchAll(/<det\b[\s\S]*?<\/det>/g)].map(([det]) => ({
     codigo: tag(det, "cProd"),
     nome: tag(det, "xProd"),
+    ncm: tag(det, "NCM"),
     quantidade: emNumero(tag(det, "qCom")),
     unidade: tag(det, "uCom"),
     valorUnitario: emNumero(tag(det, "vUnCom")),

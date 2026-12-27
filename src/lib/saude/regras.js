@@ -19,6 +19,7 @@ export const ROTINAS_DO_WORKER = [
   { id: "aguardandoEstoque", rotulo: "Anúncios do ML sem estoque" },
   { id: "pedidos", rotulo: "Pedidos de venda" },
   { id: "comprasML", rotulo: "Compras do Mercado Livre" },
+  { id: "notasSefaz", rotulo: "Notas de compra (SEFAZ)" },
   { id: "reclamacoesML", rotulo: "Reclamações do Mercado Livre" },
   { id: "atendimentoML", rotulo: "Atendimento do Mercado Livre" },
   { id: "propostas", rotulo: "Propostas vencidas" },

@@ -7,6 +7,7 @@ import { guardarPropostaTemporaria } from "@/lib/compras/arquivos";
 import { casarManual, desfazerCasamento } from "@/lib/compras/aliexpress/casamento";
 import { reenviarAoVirtual } from "@/lib/compras/aliexpress/importacao";
 import { lerComprasDoML } from "@/lib/compras/mercadoLivre/compras";
+import { ligarSozinhas } from "@/lib/compras/sefaz/banco";
 import { desfazerUltimoLancamento, lancarEstoqueDoItem, reenviarPendentes } from "@/lib/compras/lancamento";
 import {
   anexarComprovante,
@@ -328,6 +329,8 @@ export async function lerComprasDoMLAcao() {
   if (negado) return negado;
   try {
     const resultado = await lerComprasDoML();
+    // A nota pode ter chegado antes da compra: agora ela tem pedido.
+    if (resultado.ok) await ligarSozinhas();
     if (resultado.ok) revalidar();
     return resultado;
   } catch (erro) {

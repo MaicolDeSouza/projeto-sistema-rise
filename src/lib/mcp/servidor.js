@@ -31,6 +31,7 @@ import { FERRAMENTAS_DO_PRODUTO_RAPIDO } from "./produtoRapido.js";
 import { FERRAMENTAS_DE_PROPOSTAS_ESCRITA } from "./propostasParaClienteEscrita.js";
 import { FERRAMENTAS_DA_LOJA_INTEGRADA_MARKETING } from "./lojaIntegradaMarketing.js";
 import { FERRAMENTAS_DE_FERIAS } from "./ferias.js";
+import { FERRAMENTAS_DE_NOTAS_DE_COMPRA_ESCRITA, FERRAMENTAS_DE_NOTAS_DE_COMPRA_LEITURA } from "./notasDeCompra.js";
 import { FERRAMENTAS_DO_A_PAGAR_ESCRITA, FERRAMENTAS_DO_A_PAGAR_LEITURA } from "./contasAPagar.js";
 import { FERRAMENTAS_DO_FINANCEIRO_ESCRITA, FERRAMENTAS_DO_FINANCEIRO_LEITURA } from "./financeiro.js";
 
@@ -56,6 +57,7 @@ export const INSTRUCOES = [
   "Para a proposta de ANÚNCIO de um produto (Loja Integrada ou Mercado Livre), chame primeiro situacaoDoProduto, diga à pessoa o próximo passo e então roteiroDaProposta com canal \"li\" ou \"ml\", e siga o roteiro; a proposta só preenche o rascunho do anúncio no Rise (o dono revisa e envia).",
   "Sincronizar canais: sincronizarComBling e sincronizarComLojaIntegrada ESCREVEM no Bling e na Loja Integrada (o mesmo que os ícones B e LI da lista de Produtos). Chame só quando situacaoDoProduto indicar o passo E a pessoa pedir, e diga a ela o que vai fazer antes. Se uma delas devolver ok falso com aviso, não tente de novo: a pessoa confere no Bling ou na loja primeiro.",
   "Compras: produtosAbaixoDoMinimo, listarPedidosDeCompra e lerPedidoDeCompra leem; montarPedidoDeCompra cria ou completa o RASCUNHO do fornecedor com os dados que a pessoa passar (mostre o pedido devolvido); mudarSituacaoDoPedidoDeCompra (enviar, cancelar, finalizar) só quando a pessoa pedir com todas as letras. Lançar estoque recebido é só na tela do Rise.",
+  "Notas de compra: listarNotasDeCompra e lerNotaDeCompra leem as notas que os fornecedores emitiram contra a loja (o Rise as busca na SEFAZ uma vez por dia); ligarNotaAoPedido, desfazerLigacaoDaNota e marcarNotaSemPedido gravam em dois passos, só quando a pessoa pedir. Não há como consultar a SEFAZ por aqui.",
   "Insumos (os materiais que a loja usa e não vende: saquinhos zip, etiquetas, ribbon, caixas de envio): listarInsumos mostra o estoque, o mínimo e o que está acabando; produtosAbaixoDoMinimo traz os insumos junto dos produtos, marcados com insumo: true, e o pedido de compra deles é o de sempre (montarPedidoDeCompra). ajustarEstoque num insumo grava só no Rise. Insumo não tem anúncio e não vai ao Bling nem à loja: situacaoDoProduto diz isso, e as sincronizações e as propostas o recusam.",
   "Estudo de viabilidade (vale a pena trabalhar com um produto mandado pelo Scraper? quanto comprar?): chame primeiro roteiroDoEstudoDeViabilidade e siga o roteiro; o relatório volta ao Rise com gravarEstudoDeViabilidade.",
   "Análise de lista de fornecedor (comparar os preços de um fornecedor, em R$ ou US$, com os concorrentes e os outros fornecedores, e montar a página padrão): chame primeiro roteiroDaAnaliseDeFornecedor e siga o roteiro; com parte \"modelo\" ela traz o HTML da página.",
@@ -78,7 +80,7 @@ const ANOTACAO = { readOnlyHint: false, destructiveHint: false, idempotentHint: 
  * fornecedores e concorrentes coletados, os filtros do catalogo, os anuncios, o historico de preco, os cadastros e a
  * anotacao da duvida. Conferem o `pode()` do login por conta propria. So a anotacao escreve.
  */
-const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FERRAMENTAS_DE_CADASTRO, ...FERRAMENTAS_DE_COMPRAS_LEITURA, ...FERRAMENTAS_DE_PEDIDOS_DE_VENDA, ...FERRAMENTAS_DE_PROPOSTAS_PARA_CLIENTE, ...FERRAMENTAS_DE_FRETE_LEITURA, ...FERRAMENTAS_DE_LICENCAS_LEITURA, ...FERRAMENTAS_DE_PRODUCAO_LEITURA, ...FERRAMENTAS_DE_INSUMOS, ...FERRAMENTAS_DE_ATIVIDADES, ...FERRAMENTAS_DO_FINANCEIRO_LEITURA, ...FERRAMENTAS_DO_A_PAGAR_LEITURA];
+const SO_LEITURA_DO_MCP = [FERRAMENTA_MERCADO, ...FERRAMENTAS_DO_CATALOGO, ...FERRAMENTAS_DE_CADASTRO, ...FERRAMENTAS_DE_COMPRAS_LEITURA, ...FERRAMENTAS_DE_PEDIDOS_DE_VENDA, ...FERRAMENTAS_DE_PROPOSTAS_PARA_CLIENTE, ...FERRAMENTAS_DE_FRETE_LEITURA, ...FERRAMENTAS_DE_LICENCAS_LEITURA, ...FERRAMENTAS_DE_PRODUCAO_LEITURA, ...FERRAMENTAS_DE_INSUMOS, ...FERRAMENTAS_DE_ATIVIDADES, ...FERRAMENTAS_DO_FINANCEIRO_LEITURA, ...FERRAMENTAS_DO_A_PAGAR_LEITURA, ...FERRAMENTAS_DE_NOTAS_DE_COMPRA_LEITURA];
 // O Atendimento do ML (24/11/2026): ler as perguntas e responder em dois passos (preparar, confirmar com o codigo). Todas
 // conferem acao.atendimentoML.mcp (so o dono; a Andrea quando ele liberar) e o envio passa pela trava ML_RESPONDER_PERGUNTAS.
 // Sao trabalho do dono, nao duvida de atendimento: sem o lembrete de anotar, inclusive as duas de leitura.
@@ -120,6 +122,8 @@ const PROPOSTAS = [
   // Contas a receber (25/12/2026): as que gravam, em dois passos, com o acesso da tela e a mesma funcao dela.
   ...FERRAMENTAS_DO_FINANCEIRO_ESCRITA,
   ...FERRAMENTAS_DO_A_PAGAR_ESCRITA,
+  // As notas de compra da SEFAZ (26/12/2026): ligar, desfazer e marcar, em dois passos. Consultar a SEFAZ, nunca por aqui.
+  ...FERRAMENTAS_DE_NOTAS_DE_COMPRA_ESCRITA,
 ];
 const SO_DO_MCP = [...SO_LEITURA_DO_MCP, FERRAMENTA_ANOTAR, ...PROPOSTAS];
 // O registro de atividades (06/12/2026): as que gravam viram linha da historia; a previa dos dois passos (sem confirmo), nao.

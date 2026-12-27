@@ -20,6 +20,8 @@ const numero = (valor) => (valor === null || valor === undefined ? null : Number
 const rotuloDaNota = (nota) => `NF ${nota.numero ?? nota.chave}${nota.emitenteNome ? ` de ${nota.emitenteNome}` : ""}`;
 
 function atividade(acao, nota, pedido, resumo, quem) {
+  // Pelo MCP a propria chamada ja vira a linha do registro.
+  if (quem?.origem === "mcp") return null;
   return registrarAtividade(
     { acao, origem: quem?.origem ?? "tela", alvo: pedido ? { tipo: "pedidoDeCompra", id: pedido.id, codigo: numeroDoPedido(pedido.numero) } : null, resumo, depois: { nota: nota.numero, chave: nota.chave } },
     { quem },
@@ -62,6 +64,31 @@ async function anexarELigar(nota, pedidoId, { por, quem }) {
   return { ok: true, pedidoId: pedido.id, codigo: numeroDoPedido(pedido.numero) };
 }
 
+/** O pedido certo de cada nota pendente, ou null. Duas notas que disputam o mesmo pedido pelo valor ja saem null em `comoLigar`. */
+async function decisoes(pendentes) {
+  const candidatas = pendentes.filter((nota) => nota.xml && !nota.canceladaEm && !nota.naoLigarSozinha);
+  if (candidatas.length === 0) return [];
+  const [compras, anexos] = await Promise.all([
+    prisma.pedidoDeCompra.findMany({
+      where: { origem: "MERCADO_LIVRE", aliexpress: { isNot: null } },
+      select: { id: true, status: true, aliexpress: { select: { dataDoPedido: true, totalInformado: true, linhas: { select: { externoLinhaId: true } } } }, _count: { select: { notasFiscais: true } } },
+    }),
+    prisma.notaFiscalCompra.findMany({ where: { chave: { in: candidatas.map((nota) => nota.chave) } }, select: { chave: true, pedidoId: true } }),
+  ]);
+  const pedidos = compras.map(({ id, status, aliexpress, _count }) => ({
+    id,
+    status,
+    total: numero(aliexpress.totalInformado),
+    dataDaCompra: aliexpress.dataDoPedido,
+    compras: aliexpress.linhas.map((linha) => linha.externoLinhaId.split(":")[0]),
+    temNota: _count.notasFiscais > 0,
+  }));
+  return candidatas.map((nota) => {
+    const jaAnexada = anexos.find((anexo) => anexo.chave === nota.chave);
+    return { nota, achado: jaAnexada ? { pedidoId: jaAnexada.pedidoId, por: "ANEXO" } : comoLigar(nota, pedidos, pendentes) };
+  });
+}
+
 /**
  * Liga o que e certo (regras em `comoLigar`), mais a nota que o dono ja anexou a mao. Chamada depois de cada leitura da SEFAZ
  * e depois de cada leitura das compras do ML que deu certo: e essa que junta a compra dividida, e pedido com nota nao se
@@ -71,40 +98,29 @@ export async function ligarSozinhas() {
   let ligadas = 0;
   try {
     const pendentes = await prisma.notaRecebida.findMany({ where: { situacao: "PENDENTE", canceladaEm: null }, orderBy: { emitidaEm: "asc" } });
-    const candidatas = pendentes.filter((nota) => nota.xml && !nota.naoLigarSozinha);
-    if (candidatas.length === 0) return 0;
-    const [compras, anexos] = await Promise.all([
-      prisma.pedidoDeCompra.findMany({
-        where: { origem: "MERCADO_LIVRE", aliexpress: { isNot: null } },
-        select: { id: true, status: true, aliexpress: { select: { dataDoPedido: true, totalInformado: true, linhas: { select: { externoLinhaId: true } } } }, _count: { select: { notasFiscais: true } } },
-      }),
-      prisma.notaFiscalCompra.findMany({ where: { chave: { in: candidatas.map((nota) => nota.chave) } }, select: { chave: true, pedidoId: true } }),
-    ]);
-    const pedidos = compras.map(({ id, status, aliexpress, _count }) => ({
-      id,
-      status,
-      total: numero(aliexpress.totalInformado),
-      dataDaCompra: aliexpress.dataDoPedido,
-      compras: aliexpress.linhas.map((linha) => linha.externoLinhaId.split(":")[0]),
-      temNota: _count.notasFiscais > 0,
-    }));
-    for (const nota of candidatas) {
-      const jaAnexada = anexos.find((anexo) => anexo.chave === nota.chave);
-      const achado = jaAnexada ? { pedidoId: jaAnexada.pedidoId, por: "ANEXO" } : comoLigar(nota, pedidos, pendentes);
+    for (const { nota, achado } of await decisoes(pendentes)) {
       if (!achado) continue;
       const resultado = await anexarELigar(nota, achado.pedidoId, { por: achado.por, quem: { ...RISE, origem: "worker" } });
-      if (!resultado.ok) {
-        console.error(`[sefaz] NF ${nota.numero} não ligada: ${resultado.erro}`);
-        continue;
-      }
-      ligadas++;
-      const pedido = pedidos.find((outro) => outro.id === achado.pedidoId);
-      if (pedido) pedido.temNota = true;
+      if (resultado.ok) ligadas++;
+      else console.error(`[sefaz] NF ${nota.numero} não ligada: ${resultado.erro}`);
     }
   } catch (erro) {
     console.error("[sefaz] notas não ligadas:", erro?.message ?? erro);
   }
   return ligadas;
+}
+
+/** A simulacao da carga: a que pedido cada nota (ainda fora do banco) iria, sem gravar nada. */
+export async function paraOndeIriam(notas) {
+  const certas = new Map((await decisoes(notas)).map(({ nota, achado }) => [nota.id, achado]));
+  const sugeridas = new Map((await comSugestoes(notas)).map((nota) => [nota.id, nota.sugestao?.codigo]));
+  const pedidos = await prisma.pedidoDeCompra.findMany({ where: { id: { in: [...certas.values()].filter(Boolean).map((achado) => achado.pedidoId) } }, select: { id: true, numero: true } });
+  return notas.map((nota) => {
+    const achado = certas.get(nota.id);
+    const pedido = achado && pedidos.find((outro) => outro.id === achado.pedidoId);
+    if (pedido) return { nota, destino: `${numeroDoPedido(pedido.numero)} (${achado.por})` };
+    return { nota, destino: nota.canceladaEm ? "cancelada" : sugeridas.get(nota.id) ? `sugestão ${sugeridas.get(nota.id)}` : "sem pedido" };
+  });
 }
 
 /** O "Ligar" da tela e do MCP. */

@@ -68,6 +68,8 @@ const { rodarLeituraDePedidos, processarNotificacoes } = await import("../src/li
 const { rodarEmailsDaNota } = await import("../src/lib/conferencia/emailDaNota.js");
 const { recalcularPecasDosPedidosAbertos } = await import("../src/lib/pedidos/banco.js");
 const { lerComprasDoML } = await import("../src/lib/compras/mercadoLivre/compras.js");
+const { deveLerAgora: deveLerNotas, lerNotasDaSefaz } = await import("../src/lib/compras/sefaz/leitura.js");
+const { ligarSozinhas: ligarNotasDeCompra } = await import("../src/lib/compras/sefaz/banco.js");
 const { rodarRastreioDasCompras } = await import("../src/lib/compras/rastreioJT/banco.js");
 const { lerReclamacoesML } = await import("../src/lib/pedidos/reclamacoesML.js");
 const { rodarAtendimentoML, ATENDIMENTO_ML_MS } = await import("../src/lib/atendimentoML/perguntas.js");
@@ -152,6 +154,11 @@ let estadoMLRelidoEm = 0;
 const RELER_MONITOR_LI_MS = INTERVALO_DOS_CANAIS_MS;
 let monitorLIRelidoEm = 0;
 let monitorLIEmCurso = false;
+// As notas de compra (26/12/2026): uma leitura da SEFAZ por dia, depois das 4h. A cada 10 min so se olha se esta na hora.
+const CONFERIR_NOTAS_MS = 10 * 60 * 1000;
+const LER_NOTAS_MS = 24 * 60 * 60 * 1000;
+let notasConferidasEm = 0;
+let notasEmCurso = false;
 /// O espelho das promocoes do ML (Central de promocoes): ~1 GET por anuncio Conferido, minutos por rodada. SEM `await` e uma por vez,
 /// como o monitorLI (deploy 168: rotina que leva minutos nao entra com `await` no laco).
 const ESPELHO_PROMOCOES_MS = INTERVALO_DOS_CANAIS_MS;
@@ -689,6 +696,11 @@ async function laco() {
           const reclamacoes = await rodarRotina("reclamacoesML", LER_RECLAMACOES_ML_MS, () => lerReclamacoesML());
           if (reclamacoes?.novas || reclamacoes?.atualizadas) log(`reclamações do ML: ${reclamacoes.novas} nova(s), ${reclamacoes.atualizadas} atualizada(s), ${reclamacoes.abertas} pedido(s) em mediação`);
         }
+        if (compras.ok !== false) {
+          // Depois da leitura, que junta a compra dividida: pedido com nota nao se junta. `ligarSozinhas` nunca lanca.
+          const ligadas = await ligarNotasDeCompra();
+          if (ligadas > 0) log(`notas de compra: ${ligadas} ligada(s) ao pedido`);
+        }
         if (compras.ok === false) logErro(`compras do ML nao lidas: ${compras.erro}`);
         else if (compras.novas > 0 || compras.pendentes > 0 || compras.virtualPendentes > 0) log(`compras do ML: ${compras.lidas} lida(s), ${compras.novas} nova(s), ${compras.pendentes} sem produto, ${compras.virtualPendentes} sem Virtual`);
         for (const aviso of compras.avisos ?? []) log(`compras do ML: ${aviso}`);
@@ -756,6 +768,22 @@ async function laco() {
         const fatura = estados.faturamento;
         if (fatura?.parou) logErro(`faturamento dos anuncios do ML: parado (${fatura.parou})`);
         else if (fatura?.conferidos) log(`faturamento dos anuncios do ML: ${fatura.conferidos} conferido(s), ${fatura.mudaram} mudaram, ${fatura.falhas} falha(s)`);
+      }
+      // As notas da SEFAZ, SEM `await`: a fila pode levar minutos. So onde SEFAZ_NOTAS esta ligada (a VPS).
+      if (!FONTES && !SO_NO_PC && !encerrando && !notasEmCurso && Date.now() - notasConferidasEm >= CONFERIR_NOTAS_MS) {
+        notasConferidasEm = Date.now();
+        notasEmCurso = true;
+        deveLerNotas()
+          .then(async (hora) => {
+            if (!hora) return;
+            const lidas = await rodarRotina("notasSefaz", LER_NOTAS_MS, () => lerNotasDaSefaz());
+            if (lidas.erro) logErro(`notas de compra: ${lidas.erro}`);
+            else log(`notas de compra: ${lidas.lidas} documento(s), ${lidas.notas} nota(s) nova(s), ${lidas.ligadas} ligada(s)`);
+          })
+          .catch((erro) => logErro(`notas de compra: ${mensagem(erro)}`))
+          .finally(() => {
+            notasEmCurso = false;
+          });
       }
       // A Loja Integrada x Rise x Bling (fora do `coletaPausada`). `relerMonitorLI` nunca lanca.
       if (!FONTES && !SO_NO_PC && !encerrando && !monitorLIEmCurso && Date.now() - monitorLIRelidoEm >= RELER_MONITOR_LI_MS) {

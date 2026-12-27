@@ -1,4 +1,4 @@
-import { ClipboardList, FlaskConical, Ship, TriangleAlert } from "lucide-react";
+import { ClipboardList, FileText, FlaskConical, Ship, TriangleAlert } from "lucide-react";
 
 /**
  * Os cartoes da pagina Compras, no desenho de Configuracoes e Ferramentas: o cartao inteiro e o link. Cada um com o
@@ -22,6 +22,13 @@ export const CARTOES_DE_COMPRAS = [
     rotulo: "Pedidos de compra",
     icone: ClipboardList,
     resumo: "Rascunhos, pedidos enviados e o lançamento do estoque que chegou.",
+  },
+  {
+    href: "/compras/notas",
+    recurso: "tela.compras.pedidos",
+    rotulo: "Notas fiscais",
+    icone: FileText,
+    resumo: "As notas emitidas contra o CNPJ da loja, lidas da SEFAZ e ligadas ao pedido de compra.",
   },
   {
     href: "/compras/estudos",

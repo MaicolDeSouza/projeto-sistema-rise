@@ -218,6 +218,15 @@ function contasAPagar({ hoje, atrasadas, proximas, atencao = 0, contas = [] }) {
 const TIPOS = {
   contasAReceber,
   contasAPagar,
+  // Notas de compra (26/12/2026): sem o valor, porque nem todo mundo que ve pedidos de compra ve custo.
+  notasDeCompra: ({ ligadas = 0, esperam = [] }) => ({
+    linhas: [
+      `Notas de compra: ${[ligadas > 0 && `${tantos(ligadas, "ligada", "ligadas")} ao pedido`, esperam.length > 0 && `${tantos(esperam.length, "espera", "esperam")} você escolher o pedido`].filter(Boolean).join(" · ")}`,
+      ...esperam.slice(0, 2).map((nota) => `• NF ${trechoSeguro(nota.numero, 20)} · ${trechoSeguro(nota.emitente, 60)}`),
+      esperam.length > 2 ? `e mais ${esperam.length - 2}` : "",
+    ],
+    caminho: "/compras/notas",
+  }),
   ferias: (dados) => ({
     linhas: (FERIAS[dados.fato] ?? (() => ["Férias da loja"]))(dados),
     caminho: dados.fato === "venda" ? `/pedidos/${dados.pedidoId}` : "/canais-de-venda/ferias",
