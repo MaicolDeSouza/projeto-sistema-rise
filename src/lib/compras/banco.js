@@ -757,6 +757,7 @@ export async function lerPedido(id) {
  */
 const ORDEM_DOS_PEDIDOS = {
   numero: (linha) => linha.numero,
+  criado: (linha) => linha.compradoEm.getTime(),
   fornecedor: (linha) => linha.fornecedor.toLocaleLowerCase("pt-BR"),
   codigo: (linha) => (linha.produtos.length === 1 ? linha.produtos[0].sku : linha.produtos.length ? "~diversos" : null),
   produto: (linha) => (linha.produtos.length === 1 ? linha.produtos[0].nome.toLocaleLowerCase("pt-BR") : linha.produtos.length ? linha.produtos.length : null),
@@ -771,6 +772,7 @@ export const COLUNAS_DOS_PEDIDOS = Object.keys(ORDEM_DOS_PEDIDOS);
 const ALIEXPRESS_DA_LISTA = {
   select: {
     loja: true,
+    dataDoPedido: true,
     statusTexto: true,
     entregueEm: true,
     canceladoNoAliExpressEm: true,
@@ -902,6 +904,8 @@ export async function listarPedidos({ status, busca, acao = [], origem = [], con
         imposto: numero(pedido.imposto),
       }).total,
       enviadoEm: pedido.enviadoEm,
+      // Coluna "Criado em" (pedido do dono em 27/12/2026): no importado (AliExpress, ML) vale o dia da COMPRA, nao o da leitura.
+      compradoEm: pedido.aliexpress?.dataDoPedido ?? pedido.criadoEm,
       atualizadoEm: pedido.atualizadoEm,
       origem: pedido.origem,
       loja: pedido.aliexpress?.loja ?? null,

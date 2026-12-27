@@ -42,6 +42,7 @@ function TextoDoPrazo({ prazo, faltam, atraso }) {
 }
 
 const moeda = formatoDeMoeda();
+const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo" });
 const FILTROS = ["RASCUNHO", "ENVIADO", "PARCIAL", "FINALIZADO", "CANCELADO"];
 // "Pede ação" e Origem (pedido do dono em 10/12/2026). O `dica` vai no title: o que o botao traz, sem texto fixo na tela.
 const ACOES = [
@@ -178,6 +179,7 @@ export default function TabelaPedidos({ linhas, status, acao = [], origem = [], 
               {/* Filtro de coluna = cabecalho que ordena (pedido do dono em 07/11/2026; padrao do Rise). */}
               <tr>
                 <CabecalhoOrdenavel {...coluna("numero", "Número")} className="w-px whitespace-nowrap" />
+                <CabecalhoOrdenavel {...coluna("criado", "Criado em")} className="w-px whitespace-nowrap" />
                 <CabecalhoOrdenavel {...coluna("fornecedor", "Fornecedor")} className="w-40" />
                 <CabecalhoOrdenavel {...coluna("codigo", "Código")} className="w-32" />
                 <CabecalhoOrdenavel {...coluna("produto", "Produto")} />
@@ -200,6 +202,7 @@ export default function TabelaPedidos({ linhas, status, acao = [], origem = [], 
                       {linha.codigo}
                     </Link>
                   </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 tabular-nums text-suave">{DIA.format(new Date(linha.compradoEm))}</td>
                   {/* So o nome do fornecedor (pedido do dono em 29/10/2026: a etiqueta AliExpress saiu; a loja fica no title). */}
                   <td className="max-w-0 truncate px-3 py-2.5" title={linha.loja ? `${linha.fornecedor} · ${linha.loja}` : undefined}>
                     {linha.fornecedor}
