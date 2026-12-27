@@ -799,6 +799,11 @@ notas (9 ligadas: 7 no PC-0075, PC-0048 e PC-0082) e `SEFAZ_NOTAS=true` no `.env
 leitura do worker contra a SEFAZ real foi às 08:11, sem bloqueio: 1 documento, nenhuma nota nova. Conferido: as 6 respostas de
 fora e os contêineres de pé. As menções a "SEM deploy" para esses itens estão obsoletas. A tela não foi vista na VPS (pede login).
 
+**Deploy 27.12.2026.214 (commit `9f1e560e`, a `main`, 27/12/2026):** "Pode publicar" do dono; 161 s, sem migration. Levou o PDF da
+nota (DANFE), o PDF anexado que traz o XML, o nome "NF de compra" e a coluna "Criado em" dos pedidos de compra. As 20 notas do piloto
+já estavam todas resolvidas pelo dono (13 ligadas, 7 "Não é de pedido"), então o `chave-dos-pdfs-de-nota.js` não foi gravado.
+Conferido: as 6 respostas de fora, o chat da loja e os 6 contêineres. A tela não foi vista na VPS (pede login).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
@@ -7041,17 +7046,17 @@ propostas, e anexa cada uma no pedido de compra. Tela **Compras › NF de compra
 - No pedido, selo "SEFAZ" e a seta de tirar (devolve para Sem pedido). Worker: rotina `notasSefaz`, sem `await`, na Saúde. Telegram:
   `notasDeCompra`, às 8h, só quando chegou nota, sem valor. MCP: 2 de leitura e 3 em dois passos; **sem "Ler agora"**, porque
   uma conversa pode repetir a consulta. Quem não vê custo não vê valor nem baixa o XML.
-- **PDF da nota (27/12/2026, pedido do dono, SEM deploy, sem migration):** a SEFAZ só entrega o XML, então o Rise monta o DANFE
+- **PDF da nota (27/12/2026, pedido do dono, NO AR em 27.12.2026.214):** a SEFAZ só entrega o XML, então o Rise monta o DANFE
   dele na hora, sem guardar (`src/lib/compras/danfe/`: `ler.js` puro e `pdf.js` com pdfkit; só modelo 55, sem logotipo; "NOTA
   CANCELADA" atravessado). Botão **PDF** em NF de compra (apagado enquanto só há o resumo) e nas linhas com XML do bloco Nota
   fiscal do pedido, inclusive o XML anexado à mão; no MCP, `pdf` com o link (pede login). Conferido com as 20 notas reais: cada
   valor do XML está no PDF e as barras correspondem à chave.
-- **PDF anexado traz o XML (27/12/2026, pedido do dono, SEM deploy):** ao anexar o PDF da nota no pedido, o Rise lê nele a chave
+- **PDF anexado traz o XML (27/12/2026, pedido do dono, NO AR em 27.12.2026.214):** ao anexar o PDF da nota no pedido, o Rise lê nele a chave
   (`src/lib/compras/chaveNoPdf.js`, só texto, dígito verificador conferido; duas chaves no mesmo PDF = nenhuma) e liga a nota da
   SEFAZ (`anexarNotaAoPedido`); se o XML ainda não veio, `ligarSozinhas` liga quando chegar. PDF escaneado e foto ficam só
   anexados, com o aviso. O PDF e o XML são duas linhas no pedido, cada uma com a sua exclusão. PDFs anexados antes:
-  `scripts/chave-dos-pdfs-de-nota.js --simular | --confirmo`, a rodar **na VPS depois do deploy** (os 2 de lá foram lidos certo: NF
-  12114 no PC-0024 e NF 1547 no PC-0026).
+  `scripts/chave-dos-pdfs-de-nota.js --simular | --confirmo` (na VPS
+  não foi preciso: o dono já tinha ligado as 2).
 - **Carga do piloto:** `scripts/notas-sefaz-carga.js --arquivo=dados/sefaz-piloto/fila.jsonl --simular | --confirmo` (sem SEFAZ;
   repetir não duplica). Ensaiada numa cópia do banco do PC: 20 notas, 7 no PC-0075, 1 no PC-0048.
 - **Não visto:** uma nota nova chegando pela leitura diária, o "Ler agora" e o aviso real no Telegram.
