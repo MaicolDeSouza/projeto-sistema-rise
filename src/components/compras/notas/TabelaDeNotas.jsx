@@ -105,7 +105,7 @@ export default function TabelaDeNotas({ linhas, situacao, contagens, veCusto, po
     if (nota.pedido) {
       return (
         <>
-          <Link href={`/compras/pedidos/${nota.pedido.id}`} className="font-mono text-xs font-semibold hover:text-acento hover:underline">{nota.pedido.codigo}</Link>
+          <Link href={`/compras/pedidos/${nota.pedido.id}`} target="_blank" rel="noopener noreferrer" className="font-mono text-xs font-semibold hover:text-acento hover:underline">{nota.pedido.codigo}</Link>
           <span className="ml-1.5 text-xs text-suave">({COMO_LIGOU[nota.ligadaPor] ?? `por ${nota.ligadaQuem}`})</span>
         </>
       );
@@ -116,7 +116,7 @@ export default function TabelaDeNotas({ linhas, situacao, contagens, veCusto, po
       <span className="flex flex-wrap items-center gap-2">
         {nota.sugestao && (
           <span className="text-xs">
-            Sugestão: <Link href={`/compras/pedidos/${nota.sugestao.id}`} className="font-mono font-semibold hover:text-acento hover:underline">{nota.sugestao.codigo}</Link>
+            Sugestão: <Link href={`/compras/pedidos/${nota.sugestao.id}`} target="_blank" rel="noopener noreferrer" className="font-mono font-semibold hover:text-acento hover:underline">{nota.sugestao.codigo}</Link>
           </span>
         )}
         {podeEditar && nota.sugestao && (

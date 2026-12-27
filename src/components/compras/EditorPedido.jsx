@@ -324,7 +324,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
           {/* O cartao "Fornecedor" saiu (07/11/2026, o nome ja esta aqui): o nome leva ao cadastro dele. */}
           <h1 className="truncate text-2xl font-semibold text-balance">
             <span className="font-mono">{pedido.codigo}</span> ·{" "}
-            <Link href={`/cadastros/fornecedores/${pedido.fornecedor.id}`} className="hover:text-acento hover:underline" title="Abrir o cadastro do fornecedor">
+            <Link href={`/cadastros/fornecedores/${pedido.fornecedor.id}`} target="_blank" rel="noopener noreferrer" className="hover:text-acento hover:underline" title="Abrir o cadastro do fornecedor">
               {pedido.fornecedor.nome}
             </Link>
           </h1>

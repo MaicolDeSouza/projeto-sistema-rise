@@ -158,7 +158,7 @@ export default function JanelaReclamacaoLoja({ id, pode, resolucaoPorEngano, aoF
                 </h2>
                 <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-suave">
                   {r.pedido && (
-                    <a href={`/pedidos/${r.pedido.id}`} className="text-acento hover:underline">
+                    <a href={`/pedidos/${r.pedido.id}`} target="_blank" rel="noopener noreferrer" className="text-acento hover:underline">
                       Pedido {r.pedido.numero}
                     </a>
                   )}

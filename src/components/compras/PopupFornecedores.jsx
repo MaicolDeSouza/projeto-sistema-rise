@@ -112,7 +112,7 @@ export default function PopupFornecedores({ produto, aoFechar }) {
             <div className="flex flex-col items-center gap-2 py-8 text-center">
               <PackageOpen size={28} className="text-suave" />
               <p className="text-sm font-medium">Este produto não tem fornecedor vinculado.</p>
-              <Link href={`/produtos/${produto.id}`} className="text-sm text-acento hover:underline">
+              <Link href={`/produtos/${produto.id}`} target="_blank" rel="noopener noreferrer" className="text-sm text-acento hover:underline">
                 Cadastrar fornecedor no produto
               </Link>
             </div>
@@ -185,7 +185,7 @@ export default function PopupFornecedores({ produto, aoFechar }) {
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-right">
                           {linha.noRascunho ? (
-                            <Link href={`/compras/pedidos/${linha.noRascunho.pedidoId}`} className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline">
+                            <Link href={`/compras/pedidos/${linha.noRascunho.pedidoId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs font-medium text-sky-700 hover:underline">
                               No rascunho {numeroDoPedido(linha.noRascunho.numero)} · Abrir
                             </Link>
                           ) : (
@@ -218,7 +218,7 @@ export default function PopupFornecedores({ produto, aoFechar }) {
               <>
                 <CheckCircle2 size={16} />
                 <span>{feito.jaEstava ? "Já estava no" : "Adicionado ao"} {numeroDoPedido(feito.numero)}.</span>
-                <Link href={`/compras/pedidos/${feito.pedidoId}`} className="font-medium underline-offset-2 hover:underline">
+                <Link href={`/compras/pedidos/${feito.pedidoId}`} target="_blank" rel="noopener noreferrer" className="font-medium underline-offset-2 hover:underline">
                   Abrir pedido
                 </Link>
                 {feito.avisoOutroRascunho && <span className="w-full text-amber-700">{feito.avisoOutroRascunho}</span>}

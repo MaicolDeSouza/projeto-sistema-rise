@@ -465,7 +465,7 @@ export default function JanelaAnuncioML({ produtoId, aoFechar, naoAnunciar }) {
           <p role="alert" className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
             Este produto ainda não foi Conferido. Só produto Conferido vira anúncio.
           </p>
-          <Link href={`/produtos/${produto.id}`} className="inline-block text-acento hover:underline">
+          <Link href={`/produtos/${produto.id}`} target="_blank" rel="noopener noreferrer" className="inline-block text-acento hover:underline">
             Abrir o cadastro do produto
           </Link>
         </div>

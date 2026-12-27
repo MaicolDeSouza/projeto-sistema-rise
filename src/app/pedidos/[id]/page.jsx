@@ -21,6 +21,7 @@ import { envialiParaATela } from "@/lib/frete/enviali";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { permissoesDaVenda } from "@/lib/pedidos/permissoes";
+import { impedimentoDeAlterarPagamento } from "@/lib/pedidos/pagamentoCombinado";
 import { projetarPedido } from "@/lib/pedidos/projecao";
 import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
 import { vendaEditavelParaATela } from "@/lib/pedidos/rascunho/editar";
@@ -59,7 +60,14 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   let edicaoNaTela = null;
   let trava = null;
   const motivoFixo = impedimentosDeEditar(pedido)[0] ?? null;
-  if (motivoFixo) trava = { motivo: motivoFixo, definitiva: true };
+  if (motivoFixo) {
+    trava = { motivo: motivoFixo, definitiva: true };
+    // As opcoes do "Alterar pagamento" (27/12/2026): so quando ele existe para esta venda e este login.
+    if (pode.editarVenda && !impedimentoDeAlterarPagamento(bruto, [motivoFixo])) {
+      const condicoes = await prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } });
+      trava.pagamento = { formas: FORMAS_DE_PAGAMENTO, condicoes: ordenarCondicoes(condicoes).map((c) => c.nome) };
+    }
+  }
   else if (pode.editarVenda) {
     const lida = await vendaEditavelParaATela(bruto).catch(() => ({ ok: false, erro: "Não foi possível ler o pedido no Bling agora." }));
     if (!lida.ok) trava = { motivo: lida.erro, definitiva: false, presa: lida.presa ?? null };

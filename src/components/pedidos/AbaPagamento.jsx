@@ -46,14 +46,14 @@ export function linhasDasParcelas(pedido) {
  * receber dela, com o Pago e o clipe do comprovante; no ML e na LI, a situacao da conta que o intermediario repassa. Tudo
  * dentro do cartao ("deve ficar limitada ao card de pagamento"). So mostra o que o canal informou.
  */
-export default function AbaPagamento({ pedido, pode = {}, hoje = null }) {
+export default function AbaPagamento({ pedido, pode = {}, hoje = null, acao = null }) {
   const pagamentos = Array.isArray(pedido.pagamento) ? pedido.pagamento : [];
   const doBling = pedido.origem === "BLING";
   const linhas = linhasDasParcelas(pedido);
   const parcelasDaVenda = <ParcelasDaVenda linhas={linhas} origem={pedido.origem} hoje={hoje} pode={pode} />;
   if (pagamentos.length === 0)
     return (
-      <SecaoDoAnuncio titulo="Pagamento">
+      <SecaoDoAnuncio titulo="Pagamento" acao={acao}>
         {!linhas.length && <p className="text-sm text-suave">O canal não informou o pagamento.</p>}
         {parcelasDaVenda}
       </SecaoDoAnuncio>
@@ -71,7 +71,7 @@ export default function AbaPagamento({ pedido, pode = {}, hoje = null }) {
   const textoDasParcelas = quantas === null ? null : quantas > 1 ? (iguais ? `${quantas}x de ${moeda.format(cadaUma)}` : `${quantas}x`) : doBling ? "1 parcela" : "À vista";
 
   return (
-    <SecaoDoAnuncio titulo="Pagamento" ajuda={doBling ? "Condição, datas e valores vêm do pedido. O Pago e o clipe do comprovante gravam na hora, também depois da nota e do envio." : "Somente leitura: o pagamento vem do canal da venda."}>
+    <SecaoDoAnuncio titulo="Pagamento" acao={acao} ajuda={pedido.pagamentoAlterado ? `Pagamento alterado em ${dataCompleta(pedido.pagamentoAlterado.em)}${pedido.pagamentoAlterado.por ? ` por ${pedido.pagamentoAlterado.por}` : ""}. O pedido no Bling e a nota continuam com o pagamento de antes.` : doBling ? "Condição, datas e valores vêm do pedido. O Pago e o clipe do comprovante gravam na hora, também depois da nota e do envio." : "Somente leitura: o pagamento vem do canal da venda."}>
       <dl className="grid gap-x-8 gap-y-4 sm:grid-cols-2">
         <Campo rotulo="Condição">{condicao}</Campo>
         <Campo rotulo="Forma">

@@ -49,6 +49,7 @@ export function camposDaCondicao(condicoes, id) {
  * `daVenda` (25/12/2026, so na venda) = { linhas, nome, pago, embaixo }: o vencimento de toda parcela e editavel na linha
  * (mudar um transforma a condicao em Personalizado, com as mesmas parcelas) e a 4a coluna traz o Pago e o clipe.
  * `linhas` = as parcelas que a venda ja tem no Bling, enquanto o pagamento nao for mexido (nula = as da condicao);
+ * `presas` = numeros das parcelas ja recebidas, que nao mudam nem saem (nem as de antes delas, que trocariam o numero);
  * `nome`, `pago` e `embaixo` desenham a linha: recebem ({ rotulo, vencimento, valor }, numero da parcela, quantas).
  */
 export default function CartaoPagamento({
@@ -67,6 +68,7 @@ export default function CartaoPagamento({
   semCondicao = "Sem condição da lista",
   semForma = "—",
   daVenda = null,
+  acao = null,
   children = null,
 }) {
   const hoje = hojeEmSaoPaulo();
@@ -129,6 +131,9 @@ export default function CartaoPagamento({
   };
   const adicionarEntrada = () => aoMudar("parcelasManuais", [{ entrada: true, vencimento: hoje, valor: "" }, ...manuais]);
   let numeroDaParcela = 0;
+  const presas = daVenda?.presas ?? [];
+  const presa = (indice) => presas.includes(indice + 1);
+  const fica = (indice) => presas.some((numero) => numero > indice);
   const comSoma = manuais && (!daVenda || diferenca !== 0 || !manuais.length);
   const linhaDaVenda = manuais && editar ? LINHA_DA_VENDA_COM_LIXEIRA : LINHA_DA_VENDA;
   const grade = daVenda ? linhaDaVenda : LINHA;
@@ -137,7 +142,7 @@ export default function CartaoPagamento({
   const campoDaData = `${campo} py-1.5 tabular-nums ${daVenda ? "min-w-0 px-1! text-xs! [&::-webkit-calendar-picker-indicator]:m-0 [&::-webkit-calendar-picker-indicator]:w-3 [&::-webkit-calendar-picker-indicator]:p-0" : ""}`;
 
   return (
-    <SecaoDoAnuncio className={className} titulo="Pagamento" ajuda={ajuda}>
+    <SecaoDoAnuncio className={className} titulo="Pagamento" ajuda={ajuda} acao={acao}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Rotulo texto="Condição">
           <select value={manuais ? PERSONALIZADO : formulario.condicaoPagamentoId} disabled={!editar} onChange={(e) => escolherCondicao(e.target.value)} className={campo}>
@@ -243,7 +248,7 @@ export default function CartaoPagamento({
             <div key={indice}>
               <div className={`${grade} py-1 tabular-nums`}>
                 {daVenda ? daVenda.nome(parcela, indice + 1) : <span>{parcela.rotulo}</span>}
-                {daVenda && editar ? (
+                {daVenda && editar && !presa(indice) ? (
                   <input type="date" value={parcela.vencimento} aria-label={`Vencimento da ${parcela.rotulo.toLowerCase()}`} onChange={(e) => e.target.value && mudarVencimento(indice, e.target.value)} className={campoDaData} />
                 ) : (
                   <span>{dataBR(parcela.vencimento)}</span>
@@ -260,10 +265,10 @@ export default function CartaoPagamento({
               <div key={indice}>
               <div className={`${grade} py-1`}>
                 {daVenda ? daVenda.nome({ rotulo }, indice + 1) : <span>{rotulo}</span>}
-                <input type="date" value={linha.vencimento} disabled={!editar} aria-label={`Vencimento da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { vencimento: e.target.value })} className={campoDaData} />
-                <input inputMode="decimal" value={linha.valor} disabled={!editar} placeholder="0,00" aria-label={`Valor da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { valor: soDecimal(e.target.value) })} className={`${campo} py-1.5 text-right tabular-nums`} />
+                <input type="date" value={linha.vencimento} disabled={!editar || presa(indice)} aria-label={`Vencimento da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { vencimento: e.target.value })} className={campoDaData} />
+                <input inputMode="decimal" value={linha.valor} disabled={!editar || presa(indice)} placeholder="0,00" aria-label={`Valor da ${rotulo.toLowerCase()}`} onChange={(e) => mudarLinha(indice, { valor: soDecimal(e.target.value) })} className={`${campo} py-1.5 text-right tabular-nums`} />
                 {daVenda?.pago({ rotulo, vencimento: linha.vencimento, valor: doTexto(linha.valor) ?? 0 }, indice + 1, manuais.length)}
-                {editar ? (
+                {editar && !fica(indice) ? (
                   <button type="button" onClick={() => aoMudar("parcelasManuais", manuais.filter((_, i) => i !== indice))} aria-label={`Remover a ${rotulo.toLowerCase()}`} title="Remover" className="rounded p-1 text-suave hover:bg-rose-50 hover:text-rose-600">
                     <Trash2 className="h-4 w-4" />
                   </button>
@@ -280,7 +285,7 @@ export default function CartaoPagamento({
               <button type="button" onClick={adicionarParcela} className="inline-flex items-center gap-1 text-sm font-medium text-acento hover:underline">
                 <Plus className="h-4 w-4" /> Adicionar parcela
               </button>
-              {!manuais.some((linha) => linha.entrada) && (
+              {!manuais.some((linha) => linha.entrada) && !presas.length && (
                 <button type="button" onClick={adicionarEntrada} className="inline-flex items-center gap-1 text-sm font-medium text-acento hover:underline">
                   <Plus className="h-4 w-4" /> Adicionar entrada
                 </button>

@@ -14,6 +14,7 @@ import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
 import { retornoParaTela, valorDaNotaDeVenda } from "@/lib/pedidos/notaDeRetornoRegras";
+import { condicaoCombinada, pagamentoQueVale } from "@/lib/pedidos/pagamentoCombinado";
 import { comEnvioAMao, envioComAMao } from "@/lib/pedidos/envioAMaoRegras";
 import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA, vendaSemNf } from "@/lib/pedidos/extras";
 import { custoDaEtiquetaDoPedido } from "@/lib/frete/lucro";
@@ -677,7 +678,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
       despacharAte: p.despacharAte,
       emSeparacao: p.emSeparacao,
       // So o que a linha mostra: a forma e as parcelas do 1o pagamento, o tipo e o rastreio do envio, as pecas em falta.
-      pagamento: (Array.isArray(p.pagamento) ? p.pagamento : []).slice(0, 1).map((pg) => ({ forma: pg?.forma ?? null, tipo: pg?.tipo ?? null, parcelas: pg?.parcelas ?? 1 })),
+      pagamento: (Array.isArray(p.pagamento) ? pagamentoQueVale(p) : []).slice(0, 1).map((pg) => ({ forma: pg?.forma ?? null, tipo: pg?.tipo ?? null, parcelas: pg?.parcelas ?? 1 })),
       envio: { tipo: envio?.tipo ?? null, servico: envio?.servico ?? null, transportadora: envio?.transportadora ?? null, rastreio: envio?.rastreio ?? null },
       faltas: (p.pecas?.pecas ?? []).filter((peca) => peca.falta > 0).map((peca) => ({ sku: peca.sku, falta: peca.falta, previsao: peca.previsao ?? null })),
       total: numero(p.total),
@@ -1029,7 +1030,11 @@ export async function lerPedidoDeVenda(id) {
     garantia: (guardados ? guardados.garantia : doRise ? doRise.garantia : proposta?.garantia) || GARANTIA_PADRAO_DA_VENDA,
     vendedor: (typeof daVenda?.vendedor === "string" ? daVenda.vendedor : (doRise?.vendedor ?? proposta?.vendedor)) || null,
     semNf: p.origem === "BLING" && daVenda?.semNf === true,
-    condicaoDePagamento: daVenda?.pagamento?.condicaoNome ?? null,
+    // O combinado depois da nota passa na frente; o do Bling fica em `pagamentoDoBling`, para quem edita o pedido de la.
+    pagamento: pagamentoQueVale(p),
+    pagamentoDoBling: p.pagamento,
+    condicaoDePagamento: condicaoCombinada(p) ?? daVenda?.pagamento?.condicaoNome ?? null,
+    pagamentoAlterado: daVenda?.pagamentoCombinado && condicaoCombinada(p) ? { em: daVenda.pagamentoCombinado.em, por: daVenda.pagamentoCombinado.por, desfaz: Boolean(daVenda.pagamentoCombinado.antes) } : null,
     entregueAMao: daVenda?.entregue ? { em: daVenda.entregue.em, por: daVenda.entregue.por } : null,
     // Os passos do envio marcados a mao (25/12/2026): o rastreio e a data de postagem ja entram no `envio`.
     envioAMao: p.origem === "BLING" ? (daVenda?.envioAMao ?? null) : null,
@@ -1188,11 +1193,12 @@ export const MAXIMO_DAS_OBSERVACOES = 500;
 const notaVale = (nf) => Boolean(nf && (nf.numero || nf.idExterno || nf.chave)) && !/cancel|rejei|reject|deneg/i.test(String(nf.status ?? ""));
 
 /** O Confirmar e o Salvar da venda gravam nela a condicao de pagamento escolhida e, na venda nova, o "Sem NF" da tela. */
-export async function guardarNaVenda(id, { pagamento = null, semNf = false } = {}) {
+export async function guardarNaVenda(id, { pagamento = null, combinado = null, semNf = false } = {}) {
   const atual = await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { extrasDoRise: true } });
   if (!atual) return;
   const extras = { ...(atual.extrasDoRise && typeof atual.extrasDoRise === "object" && !Array.isArray(atual.extrasDoRise) ? atual.extrasDoRise : {}) };
   if (pagamento) extras.pagamento = pagamento;
+  if (combinado) extras.pagamentoCombinado = combinado;
   if (semNf) extras.semNf = true;
   await prisma.pedidoDeVenda.update({ where: { id }, data: { extrasDoRise: extras } });
   if (semNf) await refazerLucroPelaNota(id);
@@ -1266,6 +1272,10 @@ export async function salvarExtrasDaVenda(id, mudanca) {
   const pagamento = extrasGuardados(anterior)?.pagamento ?? null;
   if (pagamento) novo = { ...(novo ?? {}), pagamento };
   else if (novo) delete novo.pagamento;
+  // Nem o pagamento combinado depois da nota: ele anda junto das contas a receber (`alterarPagamento.js`).
+  const pagamentoCombinado = extrasGuardados(anterior)?.pagamentoCombinado ?? null;
+  if (pagamentoCombinado) novo = { ...(novo ?? {}), pagamentoCombinado };
+  else if (novo) delete novo.pagamentoCombinado;
   const mudouANota = (extrasGuardados(anterior)?.semNf === true) !== (novo?.semNf === true);
   await prisma.pedidoDeVenda.update({ where: { id: venda.id }, data: { extrasDoRise: novo ?? Prisma.DbNull } });
   if (mudouANota) await refazerLucroPelaNota(venda.id);

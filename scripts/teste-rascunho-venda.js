@@ -18,6 +18,7 @@ register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
 const manter = process.argv.includes("--manter");
 
 const { prisma } = await import("../src/lib/db.js");
+const { Prisma } = await import("../src/generated/prisma/client.ts");
 const { criarBlingFalso } = await import("./lib/blingFalso.js");
 const { RECURSOS } = await import("../src/lib/acessos/recursos.js");
 
@@ -597,6 +598,124 @@ try {
     conferir("envio: desfazer o Entregue direto leva o rastreio junto", [(await doEnvio()).status, (await doEnvio()).marca], [inicio.status, null]);
     const comEtiqueta = regrasDoEnvio.ofertaDoEnvioAMao(await lerParaEnvioAMao(vendaDoBling.id), { temEtiqueta: true });
     conferir("envio: com etiqueta comprada pelo Rise nada se marca", Boolean(regrasDoEnvio.motivoDoPasso("POSTADO", comEtiqueta)), true);
+  }
+
+  // -------------------------------------------------------------------------
+  console.log("\nPagamento alterado depois da nota (27/12/2026)");
+  {
+    const { salvarNoRise, desfazerNoRise } = await import("../src/lib/pedidos/salvarNoRise.js");
+    const { lerPedidoDeVenda: lerVenda } = await import("../src/lib/pedidos/banco.js");
+    const { marcarParcela } = await import("../src/lib/pedidos/parcelas.js");
+    const { alterarPagamentoDaVenda } = await import("../src/lib/mcp/pedidosDeVendaEscrita.js");
+    const { conteudoDaVenda: conteudoDoPdf } = await import("../src/lib/pedidos/documento.js");
+    const { lerDadosDaEmpresa: empresa } = await import("../src/lib/compras/empresa.js");
+    const id = vendaDoBling.id;
+    const falsoPg = falsoDaEdicao();
+    const comNota = (nf = { numero: "77", status: "autorizada" }) => prisma.pedidoDeVenda.update({ where: { id }, data: { nf: nf ?? Prisma.DbNull } });
+    const reler = async () => {
+      await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoPg }));
+      await comNota();
+    };
+    const contas = () => prisma.contaFinanceira.findMany({ where: { pedidoId: id, status: { not: "CANCELADA" } }, orderBy: { parcela: "asc" }, include: { baixas: { where: { desfeitaEm: null } } } });
+    const retrato = async () => (await contas()).map((c) => `${c.parcela}/${c.parcelas} ${c.vencimento.toISOString().slice(0, 10)} ${Number(c.valor)} ${c.status}`);
+    // O recebimento que as secoes de cima deixaram (e as de baixo usam) sai de cena e volta no fim.
+    const recebidasAntes = (await contas()).filter((c) => c.baixas.length);
+    for (const conta of recebidasAntes) {
+      await prisma.baixaDeConta.updateMany({ where: { id: { in: conta.baixas.map((b) => b.id) } }, data: { desfeitaEm: new Date() } });
+      await prisma.contaFinanceira.update({ where: { id: conta.id }, data: { valorBaixado: 0, status: "ABERTA", quitadaEm: null } });
+    }
+    const nfDeAntes = (await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { nf: true } })).nf;
+    await reler();
+    const venda0 = await lerVenda(id);
+    const total = Math.round(venda0.pagamento.reduce((soma, p) => soma + Number(p.valor), 0) * 100) / 100;
+    const contas0 = await retrato();
+    const manual = (...linhas) => ({ codigo: "123", formaPagamento: "PIX", parcelasManuais: linhas.map(([vencimento, valor]) => ({ entrada: false, vencimento, valor })) });
+    const terco = Math.floor((total / 3) * 100) / 100;
+    const tres = manual(["2027-01-10", terco], ["2027-02-10", terco], ["2027-03-10", Math.round((total - 2 * terco) * 100) / 100]);
+    const recusas = [];
+    for (const pagamento of [{ ...tres, codigo: "124" }, { ...tres, codigo: undefined }, manual(["2027-01-10", total + 1]), { codigo: "123" }]) recusas.push((await salvarNoRise(id, { pagamento })).ok);
+    conferir("pagamento: código errado, sem código, soma que não fecha e sem condição são recusados", [recusas, await retrato()], [[false, false, false, false], contas0]);
+    conferir("pagamento: venda de canal recusada", (await salvarNoRise(venda.id, { pagamento: tres })).ok, false);
+    await comNota(null);
+    conferir("pagamento: venda ainda editável recusada (muda no próprio cartão)", (await salvarNoRise(id, { pagamento: tres })).ok, false);
+    await comNota();
+    const garantiaDeAntes = venda0.garantia;
+    conferir("pagamento recusado devolve o resto do mesmo Salvar", [(await salvarNoRise(id, { garantia: "ZZ 2 anos", pagamento: { ...tres, codigo: "9" } })).ok, (await lerVenda(id)).garantia], [false, garantiaDeAntes]);
+
+    // Conta editada a mao: passa a acompanhar, e o Desfazer a devolve como estava.
+    const primeira = (await contas())[0];
+    await prisma.contaFinanceira.update({ where: { id: primeira.id }, data: { editadaAMao: true, vencimento: new Date("2027-06-01T00:00:00Z") } });
+    const editada = await retrato();
+    const salvo = await salvarNoRise(id, { pagamento: tres }, { quem: "zz-rv" });
+    const emTres = [`1/3 2027-01-10 ${terco} ABERTA`, `2/3 2027-02-10 ${terco} ABERTA`, `3/3 2027-03-10 ${tres.parcelasManuais[2].valor} ABERTA`];
+    conferir("pagamento: três contas a receber com as datas novas, a editada à mão também", [salvo.ok, await retrato()], [true, emTres]);
+    await reler();
+    const depois = await lerVenda(id);
+    conferir("pagamento: a releitura do Bling não desfaz; a venda, o status e a forma", [await retrato(), depois.condicaoDePagamento, depois.pagamento.length, depois.pagamento[0].forma, depois.status, depois.pagamentoDoBling.length], [emTres, "Personalizado", 3, "PIX", venda0.status, venda0.pagamento.length]);
+    conferir("pagamento: nada foi escrito no Bling", falsoPg.chamadas.filter((c) => c.metodo !== "GET").length, 0);
+    conferir("pagamento: o PDF traz as parcelas novas", /Personalizado/.test(JSON.stringify(conteudoDoPdf(depois, await empresa()))), true);
+    conferir("pagamento: o Salvar da garantia não o apaga", [(await salvarNoRise(id, { garantia: "ZZ 1 ano" })).ok, (await lerVenda(id)).pagamento.length], [true, 3]);
+    conferir("pagamento: Desfazer devolve as contas, com a edição à mão", [(await desfazerNoRise(id, salvo.anterior)).ok, await retrato(), (await lerVenda(id)).pagamentoAlterado], [true, editada, null]);
+    conferir("pagamento: desfazer de novo é recusado", (await desfazerNoRise(id, salvo.anterior)).ok, false);
+
+    // Conta cancelada a mao volta com o pagamento novo, e o Desfazer a cancela outra vez.
+    await prisma.contaFinanceira.updateMany({ where: { pedidoId: id, status: { not: "CANCELADA" } }, data: { status: "CANCELADA", canceladaAMao: true } });
+    const comCancelada = await salvarNoRise(id, { pagamento: tres });
+    conferir("pagamento: a conta cancelada à mão volta", [comCancelada.ok, await retrato()], [true, emTres]);
+    conferir("pagamento: e o Desfazer a deixa cancelada", [(await desfazerNoRise(id, comCancelada.anterior)).ok, await retrato()], [true, []]);
+    await prisma.contaFinanceira.updateMany({ where: { pedidoId: id }, data: { canceladaAMao: false, editadaAMao: false } });
+    await reler();
+    conferir("pagamento: de volta ao do Bling", await retrato(), contas0);
+
+    // Parcela recebida: fica com numero, data e valor; o resto se ajeita em volta dela.
+    const emTresDeNovo = await salvarNoRise(id, { pagamento: tres });
+    const recebida = (await contas())[0];
+    await marcarParcela(id, recebida.id, true, { quem: "zz-rv" });
+    conferir("pagamento: Desfazer com recebimento depois é recusado", [(await desfazerNoRise(id, emTresDeNovo.anterior)).ok, (await contas()).length], [false, 3]);
+    const resto = Math.round((total - terco) * 100) / 100;
+    conferir("pagamento: mexer na parcela recebida é recusado", [(await salvarNoRise(id, { pagamento: manual(["2027-01-11", terco], ["2027-04-10", resto]) })).ok, (await salvarNoRise(id, { pagamento: manual(["2027-04-10", total]) })).ok], [false, false]);
+    const emDuas = await salvarNoRise(id, { pagamento: manual(["2027-01-10", terco], ["2027-04-10", resto]) });
+    conferir("pagamento: três viram duas com a 1ª recebida", [emDuas.ok, await retrato(), (await contas()).some((c) => c.aviso)], [true, [`1/2 2027-01-10 ${terco} QUITADA`, `2/2 2027-04-10 ${resto} ABERTA`], false]);
+    const porCondicao = await salvarNoRise(id, { pagamento: { codigo: "123", formaPagamento: "Boleto", condicaoNome: "30/60 dias", parcelas: 2 } });
+    const dasDuas = await contas();
+    conferir("pagamento: condição da lista mantém a recebida e fecha com o total", [porCondicao.ok, dasDuas.length, Number(dasDuas[0].valor), Number(dasDuas[1].valor), dasDuas[0].status], [true, 2, terco, resto, "QUITADA"]);
+    conferir("pagamento: condição de uma parcela só com parcela recebida é recusada", (await salvarNoRise(id, { pagamento: { codigo: "123", condicaoNome: "À vista", parcelas: 1 } })).ok, false);
+    const datas = await retrato();
+    const soForma = await salvarNoRise(id, { pagamento: { codigo: "123", formaPagamento: "Transferência", condicaoNome: "30/60 dias", mesmasParcelas: true } });
+    conferir("pagamento: só a forma muda, datas e valores ficam", [soForma.ok, await retrato(), (await lerVenda(id)).pagamento[1].forma], [true, datas, "Transferência"]);
+
+    // MCP: dois passos e o codigo.
+    const acesso = { pode: () => true, usuario: "zz-rv" };
+    const numeroDoPedido = depois.numero;
+    const tenta = async (dados, comAcesso = acesso) => alterarPagamentoDaVenda({ pedido: numeroDoPedido, ...dados }, comAcesso).then((r) => r, (e) => ({ recusado: e.message }));
+    const previa = await tenta({ forma: "PIX" });
+    conferir("MCP: a prévia não grava nem revela o código", [previa.vaiFicar?.forma, /123/.test(JSON.stringify(previa.falta ?? "")), (await lerVenda(id)).pagamento[1].forma], ["PIX", false, "Transferência"]);
+    conferir("MCP: sem código e sem acesso recusa", [/Código/.test((await tenta({ forma: "PIX", confirmo: true })).recusado ?? ""), Boolean((await tenta({ forma: "PIX", confirmo: true, codigo: "123" }, { ...acesso, pode: () => false })).recusado)], [true, true]);
+    conferir("MCP: grava com o código e desfaz", [(await tenta({ forma: "PIX", confirmo: true, codigo: "123" })).gravado, (await lerVenda(id)).pagamento[1].forma, (await tenta({ desfazer: true, confirmo: true, codigo: "123" })).gravado, (await lerVenda(id)).pagamento[1].forma], [true, "PIX", true, "Transferência"]);
+
+    // Nota cancelada: a venda volta a ser editavel e abre com o pagamento combinado; o Salvar o leva ao Bling.
+    await comNota({ numero: "77", status: "cancelada" });
+    const { vendaEditavelParaATela, abrirEdicao: abrir, salvarEdicaoNoBling: salvar, desfazerEdicao: desfazer } = await import("../src/lib/pedidos/rascunho/editar.js");
+    const combinada = await lerVenda(id);
+    const aberta = await vendaEditavelParaATela(combinada, { bling: falsoPg });
+    conferir("nota cancelada: a venda abre com o pagamento combinado", [aberta.ok, aberta.rascunho?.parcelasManuais?.length, aberta.rascunho?.parcelasManuais?.map((p) => Number(p.valor))], [true, 2, [terco, resto]]);
+    const edicao = await abrir(id, { quem: "zz-rv", bling: falsoPg, nova: true });
+    const levado = await salvar(edicao.numero, { bling: falsoPg });
+    const put = falsoPg.chamadas.filter((c) => c.metodo === "PUT").at(-1);
+    conferir("nota cancelada: o Salvar leva as parcelas ao Bling e o combinado sai", [levado.ok, levado.erro ?? null, put?.corpo?.parcelas?.map((p) => Number(p.valor)), (await lerVenda(id)).pagamentoAlterado, (await contas()).map((c) => Number(c.valor))], [true, null, [terco, resto], null, [terco, resto]]);
+    const voltou = await desfazer(edicao.numero, { bling: falsoPg });
+    conferir("nota cancelada: desfazer o Salvar traz o combinado de volta", [voltou.ok, voltou.erro ?? null, Boolean((await lerVenda(id)).pagamentoAlterado)], [true, null, true]);
+
+    for (const conta of await contas()) if (conta.baixas.length) await marcarParcela(id, conta.id, false, { quem: "zz-rv" });
+    await prisma.pedidoDeVenda.update({ where: { id }, data: { extrasDoRise: Prisma.DbNull } });
+    await prisma.rascunhoDeVenda.deleteMany({ where: { numero: edicao.numero } });
+    await reler();
+    for (const conta of recebidasAntes) {
+      const atual = (await contas()).find((c) => c.parcela === conta.parcela);
+      await prisma.baixaDeConta.updateMany({ where: { id: { in: conta.baixas.map((x) => x.id) } }, data: { desfeitaEm: null, contaId: atual.id } });
+      await prisma.contaFinanceira.update({ where: { id: atual.id }, data: { valorBaixado: conta.valorBaixado, status: conta.status, quitadaEm: conta.quitadaEm } });
+    }
+    await comNota(nfDeAntes ?? Prisma.DbNull);
   }
 
   // -------------------------------------------------------------------------

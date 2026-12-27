@@ -220,7 +220,7 @@ function Custo({ fornecedores, parecidos }) {
               {parecidos.map((parecido) => (
                 <tr key={parecido.sku}>
                   <td className="max-w-0 py-1.5 pr-3">
-                    <Link href={`/produtos/${parecido.produtoId}`} className="block truncate hover:text-acento" title={parecido.nome}>
+                    <Link href={`/produtos/${parecido.produtoId}`} target="_blank" rel="noopener noreferrer" className="block truncate hover:text-acento" title={parecido.nome}>
                       <span className="font-mono text-xs">{parecido.sku}</span> {parecido.nome}
                     </Link>
                   </td>

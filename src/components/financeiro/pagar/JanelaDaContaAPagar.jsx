@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 
 import SeloSomenteLeitura from "@/components/acessos/SeloSomenteLeitura";
@@ -45,14 +44,13 @@ const camposDa = (conta) => ({
  * `inicial` e a linha da lista, para a janela abrir ja preenchida; pagamentos e anexos chegam com a leitura.
  */
 export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "dados", contasBancarias, categorias, acesso, aoFechar }) {
-  const router = useRouter();
   const [conta, setConta] = useState(inicial);
   const [aba, setAba] = useState(abaInicial);
   // So o que a pessoa mexeu: e o que vai ao servidor, e o que sobrevive a releitura depois de um anexo.
   const [mexidos, setMexidos] = useState({});
   const [tipoDoAnexo, setTipoDoAnexo] = useState(null);
   const [pagando, setPagando] = useState(false);
-  // { tipo: "valor" | "cancelar" | "desfazer" | "anexo" | "sair", alvo }
+  // { tipo: "valor" | "cancelar" | "desfazer" | "anexo", alvo }
   const [pergunta, setPergunta] = useState(null);
   const [motivo, setMotivo] = useState("");
   const [erro, setErro] = useState(null);
@@ -106,13 +104,6 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
   function mudar(campo, valor) {
     setRecado(null);
     setMexidos((atuais) => ({ ...atuais, [campo]: valor }));
-  }
-
-  /** O link do fornecedor ou do pedido leva o digitado embora, como o Fechar: a mesma pergunta antes. */
-  function navegar(evento, para) {
-    if (mudou.length === 0) return;
-    evento.preventDefault();
-    setPergunta({ tipo: "sair", alvo: para });
   }
 
   function abrirPagamento() {
@@ -261,7 +252,7 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
       {/* Altura minima: a janela nao muda de tamanho a cada aba. */}
       <div className="min-h-[21.5rem] pt-4">
         <div role="tabpanel" id="painel-dados" aria-labelledby="aba-dados" hidden={aba !== "dados"}>
-          <AbaDados conta={conta} campos={campos} categorias={categorias} editar={editar} ocupado={Boolean(ocupado)} acesso={acesso} aoMudar={mudar} aoNavegar={navegar} />
+          <AbaDados conta={conta} campos={campos} categorias={categorias} editar={editar} ocupado={Boolean(ocupado)} acesso={acesso} aoMudar={mudar} />
         </div>
         <div role="tabpanel" id="painel-pagamentos" aria-labelledby="aba-pagamentos" hidden={aba !== "pagamentos"}>
           <AbaPagamentos conta={conta} acesso={acesso} ocupado={Boolean(ocupado)} aoDesfazer={(pagamento) => setPergunta({ tipo: "desfazer", alvo: pagamento })} />
@@ -300,11 +291,6 @@ export default function JanelaDaContaAPagar({ id, inicial = null, abaInicial = "
       {pergunta?.tipo === "valor" && (
         <Pergunta titulo="Mudar o valor desta conta?" confirmar="Mudar o valor" ocupado={Boolean(ocupado)} aoRecuar={() => setPergunta(null)} aoConfirmar={() => salvar(true)}>
           De {emDinheiro(conta.valor)} para {emDinheiro(pergunta.alvo)}. A conta deixa de acompanhar o valor do pedido de compra.
-        </Pergunta>
-      )}
-      {pergunta?.tipo === "sair" && (
-        <Pergunta titulo="Sair sem salvar?" confirmar="Sair sem salvar" recuar="Continuar editando" destrutiva ocupado={Boolean(ocupado)} aoRecuar={() => setPergunta(null)} aoConfirmar={() => router.push(pergunta.alvo)}>
-          O que foi digitado nesta janela será perdido.
         </Pergunta>
       )}
       {pergunta?.tipo === "desfazer" && (

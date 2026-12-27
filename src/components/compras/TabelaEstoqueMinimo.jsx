@@ -56,7 +56,7 @@ export default function TabelaEstoqueMinimo({ linhas, ordenar, direcao }) {
                   {linha.foto ? <FotoComLupa src={linha.foto} alt={linha.nome} /> : <span className="block h-11 w-11 rounded border border-dashed border-borda" />}
                 </td>
                 <td className="max-w-0 px-3 py-2">
-                  <Link href={`/produtos/${linha.id}`} className="block truncate font-medium hover:text-acento" title={linha.nome}>
+                  <Link href={`/produtos/${linha.id}`} target="_blank" rel="noopener noreferrer" className="block truncate font-medium hover:text-acento" title={linha.nome}>
                     {linha.nome}
                   </Link>
                 </td>

@@ -131,7 +131,7 @@ export default function CartaoCliente({ seletorDoPadrao = null, formulario, clie
         </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="min-w-0 space-y-0.5 text-sm">
-            <Link href={`/cadastros/clientes/${cliente.id}`} className="block text-base font-semibold break-words hover:text-acento hover:underline" title="Abrir o cadastro do cliente">
+            <Link href={`/cadastros/clientes/${cliente.id}`} target="_blank" rel="noopener noreferrer" className="block text-base font-semibold break-words hover:text-acento hover:underline" title="Abrir o cadastro do cliente">
               {cliente.nome}
             </Link>
             {linhasDoCliente({ cliente, clienteDocumento: cliente.documento, clienteTelefone: cliente.telefone, clienteEmail: cliente.email }).map((linha) => (

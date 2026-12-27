@@ -105,7 +105,7 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
           </button>
         )}
         {daLoja && reclamacaoLoja && (
-          <a href={`/atendimento?canal=loja&abrir=${reclamacaoLoja.id}`} title="Abrir a reclamação deste pedido" className={`${BOTAO_DO_TOPO} ${reclamacaoLoja.status === "ABERTA" ? "border-amber-300! bg-amber-50! text-amber-900!" : ""}`}>
+          <a href={`/atendimento?canal=loja&abrir=${reclamacaoLoja.id}`} target="_blank" rel="noopener noreferrer" title="Abrir a reclamação deste pedido" className={`${BOTAO_DO_TOPO} ${reclamacaoLoja.status === "ABERTA" ? "border-amber-300! bg-amber-50! text-amber-900!" : ""}`}>
             <MessageSquareWarning size={15} aria-hidden="true" /> Reclamação {reclamacaoLoja.numero}
             {reclamacaoLoja.status === "ABERTA" ? "" : " (encerrada)"}
           </a>

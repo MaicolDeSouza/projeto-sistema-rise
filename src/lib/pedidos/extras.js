@@ -8,6 +8,7 @@
  *   (vale o da proposta, ou os e-mails do cadastro do cliente).
  * - `semNf` (25/12/2026): a venda sai sem nota fiscal e o imposto nao entra no lucro. So grava `true`.
  * - `pagamento` (25/12/2026): a condicao que o dono escolheu, porque o Bling so guarda as parcelas (`pagamentoGuardado.js`).
+ * - `pagamentoCombinado` (27/12/2026): o pagamento mudado depois da nota, que o Bling nao aceita (`pagamentoCombinado.js`).
  * - `envioAMao` (25/12/2026): os passos do envio marcados a mao e o rastreio digitado (`envioAMaoRegras.js`).
  */
 
@@ -33,6 +34,7 @@ export function extrasGuardados(bruto) {
     ...(typeof bruto.emailsNf === "string" ? { emailsNf: bruto.emailsNf } : {}),
     ...(bruto.semNf === true ? { semNf: true } : {}),
     ...(bruto.pagamento && typeof bruto.pagamento === "object" ? { pagamento: bruto.pagamento } : {}),
+    ...(Array.isArray(bruto.pagamentoCombinado?.linhas) ? { pagamentoCombinado: bruto.pagamentoCombinado } : {}),
     ...(entregaGuardada(bruto.entregue) ? { entregue: entregaGuardada(bruto.entregue) } : {}),
     ...(envioAMaoGuardado(bruto.envioAMao) ? { envioAMao: envioAMaoGuardado(bruto.envioAMao) } : {}),
   };
@@ -48,7 +50,7 @@ export function entregaGuardada(entregue) {
   return { em: entregue.em, por: typeof entregue.por === "string" ? entregue.por : null, situacaoAntes: Number(entregue.situacaoAntes) || null };
 }
 
-/** O que continua na venda depois do Salvar que manda tudo ao Bling (vendedor, e-mails, Sem NF, condicao, entrega, envio a mao); null sem nada. */
+/** O que continua na venda depois do Salvar que manda tudo ao Bling (vendedor, e-mails, Sem NF, condicao, entrega, envio a mao); null sem nada. O pagamento combinado nao: o Salvar o leva ao Bling. */
 export function extrasQueFicam(bruto) {
   const guardados = extrasGuardados(bruto);
   if (!guardados) return null;

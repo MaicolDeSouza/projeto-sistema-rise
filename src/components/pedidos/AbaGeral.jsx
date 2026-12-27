@@ -8,7 +8,7 @@ import { prazoGeral } from "@/lib/propostas/regras";
 import AbaAnexos from "./AbaAnexos";
 import AbasDoFimDaVenda from "./AbasDoFimDaVenda";
 import AbaItens, { descontoDaLinha } from "./AbaItens";
-import AbaPagamento from "./AbaPagamento";
+import PagamentoDaVendaTravada from "./PagamentoDaVendaTravada";
 import CartaoDoCliente from "./CartaoDoCliente";
 import CartaoNotaFiscal from "./CartaoNotaFiscal";
 import { useVendaAberta } from "./VendaAberta";
@@ -103,7 +103,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
       {trava && (
         <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border px-3 py-2 text-sm ${trava.definitiva ? "border-borda bg-fundo text-texto" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
           <Lock size={15} aria-hidden="true" className="shrink-0" />
-          <span className="font-medium">{trava.definitiva ? "Cliente, itens, valores, pagamento e frete travados:" : "Edição indisponível agora:"}</span>
+          <span className="font-medium">{trava.definitiva ? "Cliente, itens, valores e frete travados:" : "Edição indisponível agora:"}</span>
           <span>{trava.motivo}</span>
           {trava.presa && (
             <a href={`/pedidos/rascunhos/${trava.presa}`} className="font-semibold underline">
@@ -114,7 +114,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
             variante="inline"
             texto={
               trava.definitiva
-                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
+                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. O pagamento muda pelo botão Alterar pagamento, no cartão dele. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
                 : "A venda do Bling abre editável quando o Rise consegue ler o pedido no Bling. Recarregue a página para tentar de novo."
             }
           />
@@ -128,7 +128,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
       </SecaoDoAnuncio>
       <TotaisDaVenda pedido={pedido} totais={totais} veCusto={veCusto} />
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <AbaPagamento pedido={pedido} pode={pode} hoje={hoje} />
+        <PagamentoDaVendaTravada pedido={pedido} pode={pode} hoje={hoje} opcoes={trava?.pagamento ?? null} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}
         {!pedido.soServico && (
           <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} podeMarcar={Boolean(pode.editarVenda)} motivoDaTrava={motivoDaTrava} />

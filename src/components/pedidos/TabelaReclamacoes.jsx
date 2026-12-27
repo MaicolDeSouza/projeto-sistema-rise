@@ -48,7 +48,7 @@ export default function TabelaReclamacoes({ linhas, ordenar, direcao, podeMarcar
               <td className="whitespace-nowrap px-3 py-2 tabular-nums">{DIA.format(new Date(linha.abertaEm))}</td>
               <td className="px-3 py-2">
                 {linha.pedido ? (
-                  <Link href={`/pedidos/${linha.pedido.id}`} className="font-mono text-xs text-acento hover:underline">
+                  <Link href={`/pedidos/${linha.pedido.id}`} target="_blank" rel="noopener noreferrer" className="font-mono text-xs text-acento hover:underline">
                     {linha.pedido.numero}
                   </Link>
                 ) : linha.pedidoNumero ? (
@@ -97,7 +97,7 @@ export default function TabelaReclamacoes({ linhas, ordenar, direcao, podeMarcar
                   <span className="text-suave">{TEXTO_DA_RESOLUCAO[linha.resolucao] ?? "Fechada"}</span>
                 )}
                 {linha.conversa && (
-                  <Link href={`/atendimento?tipo=reclamacoes&status=todas&q=${encodeURIComponent(linha.id)}&abrir=${encodeURIComponent(linha.id)}`} className="mt-1 flex items-center gap-1 text-acento hover:underline" title="Abrir a conversa da reclamação no Pós-venda">
+                  <Link href={`/atendimento?tipo=reclamacoes&status=todas&q=${encodeURIComponent(linha.id)}&abrir=${encodeURIComponent(linha.id)}`} target="_blank" rel="noopener noreferrer" className="mt-1 flex items-center gap-1 text-acento hover:underline" title="Abrir a conversa da reclamação no Pós-venda">
                     <MessagesSquare size={12} aria-hidden="true" />
                     Conversa
                   </Link>

@@ -18,6 +18,7 @@ import {
   resumoDosCanais,
   vincularCliente,
 } from "@/lib/pedidos/banco";
+import { CODIGO_ERRADO, codigoConfere, descritorDoPagamento } from "@/lib/pedidos/alterarPagamento";
 import { marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
 import { descritorDoRetorno, desfazerNotaDeRetorno, salvarNotaDeRetorno } from "@/lib/pedidos/notaDeRetorno";
 import { marcarParcela } from "@/lib/pedidos/parcelas";
@@ -90,7 +91,16 @@ export async function salvarNoRiseAcao(id, mudancas) {
   const negado = await negarSemAcessos(...(comResto || !comFrete ? [["tela.pedidos", "editar"]] : []), ...(comFrete ? [["acao.pedidos.editarCustoDoFrete", "executar"]] : []));
   if (negado) return negado;
   if (!ehId(id) || !mudancas || typeof mudancas !== "object") return INVALIDO;
-  return protegendo(() => salvarNoRise(id, mudancas));
+  const salvar = async () => protegendo(async () => salvarNoRise(id, mudancas, { quem: (await sessaoDeAcessos()).login ?? "pc" }));
+  if (!mudancas.pagamento) return salvar();
+  return comAtividade("pedidoDeVenda.pagamento", descritorDoPagamento(id), async () => (await negarSemAcesso("acao.pedidos.editar", "executar")) ?? salvar());
+}
+
+/** O codigo que libera o "Alterar pagamento" na venda com nota (27/12/2026). O Salvar o confere de novo. */
+export async function liberarPagamentoAcao(codigo) {
+  const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
+  if (negado) return negado;
+  return codigoConfere(codigo) ? { ok: true } : { ok: false, erro: CODIGO_ERRADO };
 }
 
 /** O Desfazer do aviso "Venda N salva" para o que ficou so no Rise. */
@@ -98,7 +108,9 @@ export async function desfazerNoRiseAcao(id, anterior) {
   const negado = await negarSemAcessos(["tela.pedidos", "editar"], ...(anterior && typeof anterior === "object" && "custoDoFrete" in anterior ? [["acao.pedidos.editarCustoDoFrete", "executar"]] : []));
   if (negado) return negado;
   if (!ehId(id) || !anterior || typeof anterior !== "object") return INVALIDO;
-  return protegendo(async () => revalidar(id, await desfazerNoRise(id, anterior)));
+  const desfazer = async () => protegendo(async () => revalidar(id, await desfazerNoRise(id, anterior)));
+  if (!anterior.pagamento) return desfazer();
+  return comAtividade("pedidoDeVenda.desfazerPagamento", descritorDoPagamento(id), async () => (await negarSemAcesso("acao.pedidos.editar", "executar")) ?? desfazer());
 }
 
 /** Marca ou desfaz um passo do envio a mao (25/12/2026): Postado e Em transito so no Rise; Entregue escreve a situacao no Bling. */

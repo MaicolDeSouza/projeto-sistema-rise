@@ -261,7 +261,7 @@ function PainelDaCaixinha({ caixinha, podeMover, aoMover, aoFechar }) {
         >
           <MoveRight size={14} /> Mover
         </button>
-        <Link href={`/produtos/${caixinha.produtoId}`} className="inline-flex items-center gap-1.5 text-sm font-medium text-acento hover:underline">
+        <Link href={`/produtos/${caixinha.produtoId}`} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm font-medium text-acento hover:underline">
           Abrir o produto <ExternalLink size={13} />
         </Link>
       </div>
@@ -280,7 +280,7 @@ function ForaDasPrateleiras({ titulo, itens }) {
         {itens.map((item) => (
           <li key={item.produtoId} className="flex gap-2 py-0.5">
             <span className="w-12 shrink-0 font-semibold">{item.localizacao}</span>
-            <Link href={`/produtos/${item.produtoId}`} className="min-w-0 truncate hover:underline">
+            <Link href={`/produtos/${item.produtoId}`} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate hover:underline">
               <span className="tabular-nums">{item.sku}</span> · {item.nome}
             </Link>
           </li>

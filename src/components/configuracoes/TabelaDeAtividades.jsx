@@ -205,7 +205,7 @@ export default function TabelaDeAtividades({ linhas, opcoes, filtros, ordenar, d
                 <td className="max-w-56 truncate px-3 py-2 whitespace-nowrap">{linha.acao}</td>
                 <td className="px-3 py-2 whitespace-nowrap">
                   {linha.codigo && linha.alvoTipo === "produto" ? (
-                    <Link href={`/produtos?q=${encodeURIComponent(linha.codigo)}`} onClick={(evento) => evento.stopPropagation()} className="text-acento hover:underline">
+                    <Link href={`/produtos?q=${encodeURIComponent(linha.codigo)}`} target="_blank" rel="noopener noreferrer" onClick={(evento) => evento.stopPropagation()} className="text-acento hover:underline">
                       {linha.codigo}
                     </Link>
                   ) : (

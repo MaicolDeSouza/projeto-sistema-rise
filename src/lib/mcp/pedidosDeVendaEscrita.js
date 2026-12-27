@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { comAtividade } from "@/lib/atividades/banco";
 import { prisma } from "@/lib/db";
+import { CODIGO_ERRADO, codigoConfere, descritorDoPagamento, desfazerPagamentoCombinado, previaDoPagamento, salvarPagamentoCombinado } from "@/lib/pedidos/alterarPagamento";
 import { lerPedidoDeVenda, marcarEmSeparacao, salvarExtrasDaVenda, vincularCliente } from "@/lib/pedidos/banco";
 import { lerParaEnvioAMao, marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
 import { NOME_DO_PASSO, motivoDoPasso } from "@/lib/pedidos/envioAMaoRegras";
@@ -101,6 +102,50 @@ export async function marcarVendaSemNF({ pedido, semNf = true, confirmo }, { pod
   return { gravado: true, ...resumo };
 }
 
+/** O "Alterar pagamento" da venda com nota (27/12/2026): so no Rise, com o mesmo codigo da tela e as contas a receber junto. */
+export async function alterarPagamentoDaVenda({ pedido, condicao, parcelas, entrada, entradaPercentual, linhas, forma, desfazer = false, codigo, confirmo }, { pode, usuario }) {
+  exigir(pode, "acao.pedidos.editar", "executar", "alterar o pagamento de vendas");
+  const id = await acharPedido(pedido);
+  const venda = await lerPedidoDeVenda(id);
+  if (confirmo && !codigoConfere(codigo)) throw new ErroDeFerramenta(`${CODIGO_ERRADO} Peça o código de alteração à pessoa.`);
+  const deAgora = { condicao: venda.condicaoDePagamento ?? null, forma: venda.pagamento?.[0]?.forma ?? null, parcelas: (venda.pagamento ?? []).map((p) => ({ vencimento: p.vencimento, valor: p.valor })) };
+  if (desfazer) {
+    if (!venda.pagamentoAlterado?.desfaz) throw new ErroDeFerramenta("Não há alteração de pagamento para desfazer.");
+    const resumo = { pedido: venda.numero, pagamentoAtual: deAgora, efeito: "o pagamento e as contas a receber voltam ao que eram antes da última alteração" };
+    if (!confirmo) return previa(resumo);
+    exigirOk(await comAtividade("pedidoDeVenda.desfazerPagamento", descritorDoPagamento(id), () => desfazerPagamentoCombinado(id, { em: venda.pagamentoAlterado.em })));
+    return { gravado: true, ...resumo };
+  }
+  let condicaoNome = null;
+  if (condicao && !linhas) {
+    const ativas = await prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { nome: true } });
+    condicaoNome = ativas.find((c) => c.nome.toLowerCase() === condicao.toLowerCase())?.nome ?? null;
+    if (!condicaoNome) throw new ErroDeFerramenta(`Condição não encontrada. As da lista: ${ativas.map((c) => c.nome).join(", ")}.`);
+  }
+  const dados = {
+    codigo,
+    formaPagamento: forma ?? deAgora.forma,
+    condicaoNome: condicaoNome ?? venda.condicaoDePagamento ?? null,
+    // So a forma muda: as datas e os valores ficam.
+    mesmasParcelas: !condicaoNome && !linhas,
+    parcelas: parcelas ?? 1,
+    entradaTipo: entrada ? "VALOR" : "PERCENTUAL",
+    entradaValor: entrada ?? 0,
+    entradaPercentual: entradaPercentual ?? 0,
+    parcelasManuais: linhas?.map((linha) => ({ entrada: linha.entrada === true, vencimento: linha.vencimento, valor: linha.valor })) ?? null,
+  };
+  const calculado = exigirOk(await previaDoPagamento(id, dados));
+  const resumo = {
+    pedido: venda.numero,
+    pagamentoAtual: deAgora,
+    vaiFicar: { condicao: linhas ? "Personalizado" : dados.condicaoNome, forma: dados.formaPagamento, parcelas: calculado.depois.map(({ vencimento, valor }) => ({ vencimento, valor })) },
+    efeito: "as contas a receber acompanham; o pedido no Bling e a nota fiscal continuam com o pagamento de antes",
+  };
+  if (!confirmo) return previa({ ...resumo, falta: "o código de alteração, que a pessoa informa" });
+  exigirOk(await comAtividade("pedidoDeVenda.pagamento", descritorDoPagamento(id), () => salvarPagamentoCombinado(id, dados, { quem: usuario ?? null })));
+  return { gravado: true, ...resumo };
+}
+
 export async function vincularClienteAoPedido({ pedido, cliente, confirmo }, { pode }) {
   exigir(pode, "acao.pedidos.vincularCliente", "executar", "vincular cliente a pedidos");
   const atual = await lerResumo(await acharPedido(pedido));
@@ -190,6 +235,25 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA_ESCRITA = [
     esquema: z.object({ pedido: PEDIDO, semNf: z.boolean().optional().describe("Padrão true; false desfaz"), confirmo: CONFIRMO }),
     anotacoes: ESCRITA,
     executar: marcarVendaSemNF,
+  },
+  {
+    nome: "alterarPagamentoDaVenda",
+    descricao:
+      "Altera o pagamento de uma venda do Bling que já tem nota ou já foi enviada, como o botão Alterar pagamento da tela: as contas a receber acompanham, e o Bling e a nota continuam com o de antes. Informe a condicao (com parcelas e entrada, quando houver), ou linhas para datas e valores livres, ou só a forma. Parcela já recebida não muda. desfazer: true volta a última alteração. Exige o código de alteração, que só a pessoa sabe: peça a ela, nunca adivinhe. Dois passos: sem confirmo devolve a prévia; com confirmo: true e o codigo grava.",
+    esquema: z.object({
+      pedido: PEDIDO,
+      condicao: TEXTO(120).optional().describe("O nome da condição de pagamento da lista do Rise"),
+      parcelas: z.number().int().min(1).max(12).optional().describe("Quantas parcelas, sem contar a entrada (padrão 1)"),
+      entrada: z.number().positive().optional().describe("Entrada em reais"),
+      entradaPercentual: z.number().min(0).max(100).optional().describe("Entrada em %"),
+      linhas: z.array(z.object({ entrada: z.boolean().optional(), vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), valor: z.number().positive() })).min(1).max(48).optional().describe("Personalizado: cada parcela com data e valor; a soma fecha com o total"),
+      forma: TEXTO(60).optional().describe("PIX, Boleto, Cartão de crédito, Transferência, Dinheiro"),
+      desfazer: z.boolean().optional().describe("true volta a última alteração (padrão false)"),
+      codigo: TEXTO(20).optional().describe("O código de alteração informado pela pessoa"),
+      confirmo: CONFIRMO,
+    }),
+    anotacoes: ESCRITA,
+    executar: alterarPagamentoDaVenda,
   },
   {
     nome: "vincularClienteAoPedido",

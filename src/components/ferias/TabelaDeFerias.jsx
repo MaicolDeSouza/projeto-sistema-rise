@@ -67,7 +67,7 @@ export default function TabelaDeFerias({ linhas, canal, ordenar, direcao, comFil
                 </td>
                 <td className="max-w-0 px-3 py-2">
                   {linha.produtoId ? (
-                    <Link href={`/produtos/${linha.produtoId}`} className="block truncate font-medium hover:text-acento" title={linha.titulo}>
+                    <Link href={`/produtos/${linha.produtoId}`} target="_blank" rel="noopener noreferrer" className="block truncate font-medium hover:text-acento" title={linha.titulo}>
                       {linha.titulo}
                     </Link>
                   ) : (

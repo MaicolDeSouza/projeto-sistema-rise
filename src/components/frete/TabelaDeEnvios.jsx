@@ -126,7 +126,7 @@ export default function TabelaDeEnvios({ linhas, status, contagem, veCusto }) {
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5">
                     {linha.pedido ? (
-                      <Link href={`/pedidos/${linha.pedido.id}?aba=envio`} className="hover:text-acento hover:underline" onClick={(e) => e.stopPropagation()}>
+                      <Link href={`/pedidos/${linha.pedido.id}?aba=envio`} target="_blank" rel="noopener noreferrer" className="hover:text-acento hover:underline" onClick={(e) => e.stopPropagation()}>
                         Pedido {linha.pedido.numero}
                       </Link>
                     ) : (

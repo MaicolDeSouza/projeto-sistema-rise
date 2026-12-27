@@ -135,7 +135,7 @@ export default function TabelaDeCaixas({ caixas, podeEditar, podeExcluir }) {
                   {temInsumo && (
                     <td className="px-3 py-2.5 tabular-nums">
                       {caixa.insumo && (
-                        <Link href={`/produtos/${caixa.insumo.id}`} title={caixa.insumo.nome} className="text-acento hover:underline">
+                        <Link href={`/produtos/${caixa.insumo.id}`} target="_blank" rel="noopener noreferrer" title={caixa.insumo.nome} className="text-acento hover:underline">
                           {caixa.insumo.sku} · {caixa.insumo.estoque} un.
                         </Link>
                       )}

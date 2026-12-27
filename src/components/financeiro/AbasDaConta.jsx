@@ -38,7 +38,7 @@ export function AbaDados({ conta, campos, editar, ocupado, acesso, aoMudar }) {
     <fieldset disabled={ocupado} className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-3.5 sm:grid-cols-6">
       <Dado rotulo="Cliente" className={METADE}>
         {acesso.verCliente && conta.clienteId ? (
-          <Link href={`/cadastros/clientes/${conta.clienteId}`} className="text-acento hover:underline">
+          <Link href={`/cadastros/clientes/${conta.clienteId}`} target="_blank" rel="noopener noreferrer" className="text-acento hover:underline">
             {conta.nomeDaPessoa}
           </Link>
         ) : (
@@ -52,7 +52,7 @@ export function AbaDados({ conta, campos, editar, ocupado, acesso, aoMudar }) {
       ) : (
         <Dado rotulo={daVenda ? "Venda" : "Descrição"} className={METADE}>
           {acesso.verVenda && conta.pedido ? (
-            <Link href={`/pedidos/${conta.pedido.id}?aba=pagamento`} className="text-acento hover:underline">
+            <Link href={`/pedidos/${conta.pedido.id}?aba=pagamento`} target="_blank" rel="noopener noreferrer" className="text-acento hover:underline">
               {conta.descricao}
             </Link>
           ) : (

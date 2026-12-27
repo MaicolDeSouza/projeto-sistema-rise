@@ -31,7 +31,7 @@ export function NomeDaParcela({ rotulo, conta = null, podeAbrir = false }) {
     <span className="flex min-w-0 items-center gap-1.5">
       {conta && podeAbrir ? (
         // "Todas": a conta do ML ou da LI tambem aparece na lista que fica atras da janela.
-        <Link href={`${CAMINHO_DA_LISTA}?grupo=todas&conta=${conta.id}`} title={`Abrir a conta ${conta.codigo}`} className="truncate rounded text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento">
+        <Link href={`${CAMINHO_DA_LISTA}?grupo=todas&conta=${conta.id}`} target="_blank" rel="noopener noreferrer" title={`Abrir a conta ${conta.codigo}`} className="truncate rounded text-acento hover:underline focus-visible:outline-2 focus-visible:outline-acento">
           {rotulo}
         </Link>
       ) : (

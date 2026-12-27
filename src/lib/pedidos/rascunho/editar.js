@@ -8,8 +8,10 @@ import { formaDoBlingPara, parcelasDoPedido } from "@/lib/propostas/pedidoDeVend
 import { diferencaDasParcelasManuais, FRETES_COM_TRANSPORTE, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, guardarNaVenda, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
+import { tentarSincronizarContas } from "@/lib/financeiro/doPedido";
 import { extrasGuardados, extrasQueFicam } from "@/lib/pedidos/extras";
-import { escolhaDoDia, linhasDoBling, mesmoPagamento, pagamentoDaVenda, pagamentoParaGuardar, vencimentosDe } from "@/lib/pedidos/pagamentoGuardado";
+import { combinadoDaVenda, combinadoQueVale } from "@/lib/pedidos/pagamentoCombinado";
+import { camposDoPagamento, escolhaDoDia, linhasDoBling, mesmoPagamento, pagamentoDaVenda, pagamentoParaGuardar, vencimentosDe } from "@/lib/pedidos/pagamentoGuardado";
 import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
 import {
   assinaturaDoPedido,
@@ -93,7 +95,7 @@ async function pagamentoDeAbertura(doBling, pedido, db) {
     proposta?.pedidoDeVendaEm ? escolhaDoDia(emNumeros({ ...proposta, condicaoNome: proposta.condicaoPagamento?.nome ?? null }), { total, dia: hojeEmSaoPaulo(proposta.pedidoDeVendaEm) }) : null,
   ].filter(Boolean);
   // A leitura do pedido ja guardou o nome da forma (o GET do Bling so da o id dela).
-  const forma = Array.isArray(pedido.pagamento) ? (pedido.pagamento.find((parcela) => parcela?.forma)?.forma ?? null) : null;
+  const forma = Array.isArray(pedido.pagamentoDoBling) ? (pedido.pagamentoDoBling.find((parcela) => parcela?.forma)?.forma ?? null) : null;
   return pagamentoDaVenda(doBling, { guardados, condicoes: condicoes.map((c) => c.nome), forma });
 }
 
@@ -143,7 +145,7 @@ export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db =
     editaDaVenda: pedido.numeroDaVenda ?? null,
     editaBlingId: String(lida.pedido.id),
     // O pagamento da abertura vai junto: e contra ele que o Salvar sabe se o dono trocou o pagamento.
-    corpoAntes: { ...lida.pedido, pagamentoDoRise: lida.pagamento },
+    corpoAntes: { ...lida.pedido, pagamentoDoRise: lida.pagamento, combinadoDoRise: combinadoDaVenda(pedido) },
     ...lida.campos,
     parcelasManuais: lida.campos.parcelasManuais ?? Prisma.DbNull,
   });
@@ -165,6 +167,10 @@ async function lerVendaNoBling(pedido, { bling, db }) {
   const produtos = await db.produto.findMany({ where: { OR: [{ blingId: { in: idsNoBling } }, { sku: { in: codigos, mode: "insensitive" } }] }, select: { id: true, sku: true, tituloBase: true, blingId: true } });
   const pagamento = await pagamentoDeAbertura(lido.pedido, pedido, db);
   const campos = { ...comOsDadosDoRise(rascunhoDoPedidoDoBling(lido.pedido, produtos), pedido), ...pagamento };
+  // O pagamento mudado depois da nota (27/12/2026), se a nota foi cancelada e a venda voltou a ser editavel: a tela abre com
+  // ele, e o Salvar, que o compara com o do Bling, o leva para la.
+  const combinado = combinadoQueVale(pedido);
+  if (combinado) Object.assign(campos, camposDoPagamento({ parcelasManuais: combinado.linhas, formaPagamento: combinado.formaPagamento ?? pagamento.formaPagamento }));
   // A simulacao de frete da venda ou da proposta que a gerou (27/12/2026, pedido do dono). So com transporte: na venda
   // "cliente retira" ela descreveria um frete que nao existe. So entra quando ha: nulo em campo JSON o Prisma recusa.
   if (pedido.freteDoRise?.cotacao && FRETES_COM_TRANSPORTE.includes(campos.fretePorConta)) campos.cotacaoDoFrete = pedido.freteDoRise.cotacao;
@@ -309,6 +315,8 @@ export async function salvarEdicaoNoBling(numero, { bling = clienteBling(), db =
   // So mudou o que fica no Rise (24/12/2026): grava aqui e nao chama o Bling, que recusaria o pedido "identico".
   if (await soMudaORise(rascunho, original, venda?.clienteId ?? null, db)) {
     await fecharNoRise();
+    // O pagamento voltou ao do Bling: sem a releitura, as contas ficariam nas parcelas do combinado que saiu.
+    if (original.combinadoDoRise) await tentarSincronizarContas(rascunho.edicao.pedidoId);
     return { ok: true, pedidoId: rascunho.edicao.pedidoId, total: totalDaEdicao(original, rascunho), soNoRise: true };
   }
 
@@ -423,7 +431,7 @@ export async function desfazerEdicao(numero, { bling = clienteBling(), db = pris
     const erro = `O Bling recusou o desfazer (HTTP ${resposta?.status ?? "?"}${detalhe ? `: ${detalhe}` : ""}).`;
     return (resposta?.status ?? 0) < 500 ? recusar(erro) : { ok: false, erro };
   }
-  if (original.pagamentoDoRise) await guardarNaVenda(rascunho.edicao.pedidoId, { pagamento: pagamentoParaGuardar(original.pagamentoDoRise, vencimentosDe(original.parcelas)) }).catch(() => {});
+  if (original.pagamentoDoRise) await guardarNaVenda(rascunho.edicao.pedidoId, { pagamento: pagamentoParaGuardar(original.pagamentoDoRise, vencimentosDe(original.parcelas)), combinado: original.combinadoDoRise ?? null }).catch(() => {});
   await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId };
 }

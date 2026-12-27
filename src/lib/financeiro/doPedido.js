@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { emDinheiro } from "@/lib/dinheiro";
 import { CONTA_DO_MERCADO_PAGO, CONTA_DO_PAGALI, centavos, contaEncerrada, statusPeloRecebido } from "@/lib/financeiro/regras";
 import { pagoEmNoHistoricoDaLI } from "@/lib/pedidos/despacho";
+import { pagamentoQueVale } from "@/lib/pedidos/pagamentoCombinado";
 import { taxaCobradaNaLI } from "@/lib/pedidos/lucro";
 import { dinheiro, texto } from "@/lib/pedidos/normalizado";
 import { formaDoPagamentoLI } from "@/lib/pedidos/pagamentoLI";
@@ -21,6 +22,7 @@ export const SELECT_DO_PEDIDO = Object.freeze({
   total: true,
   numeroDaVenda: true,
   pagamento: true,
+  extrasDoRise: true,
   historico: true,
   mercadoPago: true,
   real: true,
@@ -37,7 +39,8 @@ const diaEmSaoPaulo = (instante) => hojeEmSaoPaulo(new Date(instante));
 
 /** Bling: o cliente deve parcela a parcela, no vencimento dela. A soma das parcelas vale mais que o total do pedido. */
 function doBling(pedido, diaDaVenda) {
-  const parcelas = lista(pedido.pagamento);
+  // O pagamento combinado depois da nota passa na frente das parcelas do Bling.
+  const parcelas = lista(pagamentoQueVale(pedido));
   if (parcelas.length === 0) return [{ valor: dinheiro(pedido.total), vencimento: diaDaVenda, forma: null }];
   return parcelas.map((parcela, indice) => ({
     parcela: indice + 1,

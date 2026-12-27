@@ -221,7 +221,7 @@ function PopupDasContas({ venda }) {
       </div>
       {pode.abrirConta && contas.length > 0 && (
         <Botoes>
-          <Link href={`${CAMINHO_DA_LISTA}?grupo=todas&situacao=todas&q=PV${pedido.numeroDaVenda}`} className={BOTAO}>
+          <Link href={`${CAMINHO_DA_LISTA}?grupo=todas&situacao=todas&q=PV${pedido.numeroDaVenda}`} target="_blank" rel="noopener noreferrer" className={BOTAO}>
             <ExternalLink size={14} aria-hidden="true" /> Abrir contas a receber
           </Link>
         </Botoes>
