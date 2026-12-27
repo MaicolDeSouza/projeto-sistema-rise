@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { enviarClienteAoBling } from "@/lib/propostas/cliente";
 import { formaDoBlingPara, parcelasDoPedido } from "@/lib/propostas/pedidoDeVenda";
-import { diferencaDasParcelasManuais, hojeEmSaoPaulo } from "@/lib/propostas/regras";
+import { diferencaDasParcelasManuais, FRETES_COM_TRANSPORTE, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { aplicarPedidoLido, guardarNaVenda, lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { extrasGuardados, extrasQueFicam } from "@/lib/pedidos/extras";
@@ -165,6 +165,9 @@ async function lerVendaNoBling(pedido, { bling, db }) {
   const produtos = await db.produto.findMany({ where: { OR: [{ blingId: { in: idsNoBling } }, { sku: { in: codigos, mode: "insensitive" } }] }, select: { id: true, sku: true, tituloBase: true, blingId: true } });
   const pagamento = await pagamentoDeAbertura(lido.pedido, pedido, db);
   const campos = { ...comOsDadosDoRise(rascunhoDoPedidoDoBling(lido.pedido, produtos), pedido), ...pagamento };
+  // A simulacao de frete da venda ou da proposta que a gerou (27/12/2026, pedido do dono). So com transporte: na venda
+  // "cliente retira" ela descreveria um frete que nao existe. So entra quando ha: nulo em campo JSON o Prisma recusa.
+  if (pedido.freteDoRise?.cotacao && FRETES_COM_TRANSPORTE.includes(campos.fretePorConta)) campos.cotacaoDoFrete = pedido.freteDoRise.cotacao;
   if (campos.itens.some((item) => !Number.isInteger(item.quantidade) || item.quantidade < 1)) return { ok: false, erro: "A venda tem item com quantidade fracionada: edite no Bling." };
 
   const contatoId = String(lido.pedido.contato?.id ?? "");

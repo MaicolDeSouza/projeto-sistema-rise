@@ -7,6 +7,8 @@ import { Boxes, ExternalLink, ImagePlus, Loader2, PackagePlus, Plus, Search, Tra
 import { buscarProdutosAcao, enviarFotoDoItemAcao, estoqueDosItensAcao, produtoParaPropostaAcao } from "@/app/propostas/acoes";
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
+import { dicaDaQuantidade } from "@/components/estoque/EstoqueVirtual";
+import DicaRapida from "@/components/ui/DicaRapida";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { UNIDADES_DA_PROPOSTA, UNIDADE_POR_EXTENSO, itensComFreteDiluido, markupDoItem, totalDoItem } from "@/lib/propostas/regras";
 import { doTexto, itemDoFormulario, moeda, moedaUnitaria, paraTexto, soDecimal, soDigitos } from "./formato";
@@ -733,16 +735,19 @@ export default function ItensDaProposta({ numero, itens, editar, veCusto, erros,
                       />
                     </td>
                     <td className={td}>
-                      <input
-                        inputMode="decimal"
-                        value={item.quantidade}
-                        disabled={!editar}
-                        aria-label="Quantidade"
-                        aria-invalid={Boolean(erro("quantidade"))}
-                        title={erro("quantidade")}
-                        onChange={(e) => mudarItem(indice, "quantidade", soDecimal(e.target.value))}
-                        className={`${celula} tabular-nums`}
-                      />
+                      {/* O estoque e as compras a caminho (27/12/2026), em unidades do Rise: a quantidade x o fator. */}
+                      <DicaRapida noCampo className="block" conteudo={dicaDaQuantidade({ estoque: estoque[item.chave]?.estoque, quantidade: numeros.quantidade * fator, virtual: estoque[item.chave]?.aCaminho })}>
+                        <input
+                          inputMode="decimal"
+                          value={item.quantidade}
+                          disabled={!editar}
+                          aria-label="Quantidade"
+                          aria-invalid={Boolean(erro("quantidade"))}
+                          title={erro("quantidade")}
+                          onChange={(e) => mudarItem(indice, "quantidade", soDecimal(e.target.value))}
+                          className={`${celula} tabular-nums`}
+                        />
+                      </DicaRapida>
                     </td>
                     <td className={td}>
                       {/* So a sigla; o significado aparece no mouse (pedido do dono em 17/11/2026). */}

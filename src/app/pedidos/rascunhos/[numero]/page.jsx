@@ -7,6 +7,7 @@ import TopoDaVenda from "@/components/pedidos/TopoDaVenda";
 import TourGuiado from "@/components/ui/TourGuiado";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
+import { comACaminho } from "@/lib/compras/estoqueVirtual";
 import { prisma } from "@/lib/db";
 import { listarCaixas } from "@/lib/frete/caixas";
 import { lerRascunho } from "@/lib/pedidos/rascunho/banco";
@@ -42,7 +43,7 @@ export default async function RascunhoDeVendaPage({ params }) {
   const paraATela = JSON.parse(
     JSON.stringify({
       ...rascunho,
-      itens: rascunho.itens.map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
+      itens: (await comACaminho(rascunho.itens, { pode: verEstoque })).map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
       // O numero da proposta de origem aparece para todos; o link, so para quem ve Propostas.
       verPropostas: acesso.pode("tela.propostas", "ver"),
       cliente: rascunho.cliente && !verPessoal ? { id: rascunho.cliente.id, nome: rascunho.cliente.nome, nivel: rascunho.cliente.nivel, enderecos: [] } : rascunho.cliente,

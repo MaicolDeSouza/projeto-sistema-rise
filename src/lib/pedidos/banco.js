@@ -972,8 +972,11 @@ export async function lerPedidoDeVenda(id) {
           select: {
             numero: true,
             ocCliente: true,
+            fretePorConta: true,
             frete: true,
             freteDiluido: true,
+            transportadoraNome: true,
+            cotacaoDoFrete: true,
             anexos: { orderBy: { criadoEm: "asc" }, select: { id: true, nomeOriginal: true, tipo: true, tamanho: true, criadoEm: true } },
             // Prazo, observacao do item e garantia (24/12/2026): a venda de proposta mostra os da proposta.
             garantia: true,
@@ -991,7 +994,7 @@ export async function lerPedidoDeVenda(id) {
     prisma.rascunhoDeVenda.findFirst({
       where: { blingPedidoId: { not: null }, desfeitoEm: null, OR: [{ pedidoId: p.id }, { editaPedidoId: p.id }] },
       orderBy: { numero: "desc" },
-      select: { garantia: true, vendedor: true, itens: true, ocCliente: true, fretePorConta: true, frete: true },
+      select: { garantia: true, vendedor: true, itens: true, ocCliente: true, fretePorConta: true, frete: true, transportadoraNome: true, cotacaoDoFrete: true },
     }),
   ]);
   // Desde 24/12/2026 (pedido do dono: observacao por item, prazo e garantia editaveis em qualquer canal e depois da
@@ -1033,7 +1036,20 @@ export async function lerPedidoDeVenda(id) {
     ...(p.origem === "BLING" && daVenda?.envioAMao ? { envio: envioComAMao(p.envio, daVenda.envioAMao) } : {}),
     emailsDaNota: emailsDaNotaDaVenda({ extras: daVenda, cliente: p.cliente, emailDoComprador: p.emailDoComprador }),
     // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
-    freteDoRise: doRise ? { porConta: doRise.fretePorConta, valor: numero(doRise.frete) } : null,
+    // Sem registro salvo, vale o da proposta que gerou a venda (27/12/2026, pedido do dono: "deve trazer tambem dados do
+    // frete"); o "a combinar" dela nao entra, porque a tela o le como venda sem transporte. O diluido ja esta no preco dos
+    // itens: valor 0, senao o frete seria cobrado duas vezes (`freteNoPreco` diz quanto foi).
+    freteDoRise: doRise
+      ? {
+          porConta: doRise.fretePorConta,
+          valor: numero(doRise.frete),
+          transportadora: doRise.transportadoraNome ?? null,
+          // A venda salva antes de 27/12/2026 perdia a simulacao da proposta ao abrir: sem uma propria, vale a de la.
+          cotacao: doRise.cotacaoDoFrete ?? proposta?.cotacaoDoFrete ?? null,
+        }
+      : proposta && proposta.fretePorConta !== "A_COMBINAR"
+        ? { porConta: proposta.fretePorConta, valor: proposta.freteDiluido ? 0 : numero(proposta.frete), transportadora: proposta.transportadoraNome ?? null, cotacao: proposta.cotacaoDoFrete ?? null }
+        : null,
     ocDoCliente: doRise?.ocCliente || proposta?.ocCliente || null,
     temPrazoPorItem: temExtras,
     totalProdutos: numero(p.totalProdutos),

@@ -10,6 +10,7 @@ import TopoDaVenda from "@/components/pedidos/TopoDaVenda";
 import { LugarNaDescricao } from "@/components/ui/AcoesNoTopo";
 import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { ordenarCondicoes } from "@/lib/condicoesDePagamento";
+import { comACaminho } from "@/lib/compras/estoqueVirtual";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/integracoes/config";
 import { linkDoWhatsappDoEnvio } from "@/lib/frete/aviso";
@@ -51,7 +52,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
   const verPropostas = acesso.pode("tela.propostas", "ver");
   if (pedido.proposta && !verPropostas) pedido.proposta = { ...pedido.proposta, anexos: [] };
 
-  const pode = permissoesDaVenda(acesso.pode);
+  const pode = { ...permissoesDaVenda(acesso.pode), verPropostas };
   // A venda do Bling sem nota, nao enviada e nao cancelada abre JA EDITAVEL (pedido do dono em 24/12/2026): o pedido e
   // lido ao vivo no Bling (so leitura; nada e gravado ao abrir) e vira o formulario da aba Geral. A que nao pode ser
   // editada (nota, enviada, cancelada, venda de loja) abre so leitura com o motivo (`trava`).
@@ -81,7 +82,9 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
           caixas,
           rascunho: {
             ...lida.rascunho,
-            itens: lida.rascunho.itens.map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
+            // O CEP da simulacao e dado do cliente, como o endereco.
+            cotacaoDoFrete: lida.rascunho.cotacaoDoFrete && !acesso.pode("dado.pessoalDoCliente", "ver") ? { ...lida.rascunho.cotacaoDoFrete, cepDestino: null } : lida.rascunho.cotacaoDoFrete,
+            itens: (await comACaminho(lida.rascunho.itens, { pode: verEstoque })).map((item) => ({ ...item, localizacao: verLocal ? item.localizacao : null, estoque: verEstoque ? item.estoque : null })),
             verPropostas,
             cliente: cliente && !acesso.pode("dado.pessoalDoCliente", "ver") ? { id: cliente.id, nome: cliente.nome, nivel: cliente.nivel, enderecos: [] } : cliente,
           },
@@ -163,15 +166,8 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
               </span>
             )}
             {pedido.blingNumero && <span>Bling {pedido.blingNumero}</span>}
-            {/* De que proposta veio e a OC do cliente (30/11/2026). */}
-            {pedido.proposta &&
-              (verPropostas ? (
-                <a href={`/propostas/${pedido.proposta.numero}`} className="text-acento hover:underline">
-                  Proposta {pedido.proposta.numero}
-                </a>
-              ) : (
-                <span>Proposta {pedido.proposta.numero}</span>
-              ))}
+            {/* De que proposta veio: quem ve Propostas tem o botao "Abrir proposta" (27/12/2026); os demais, so o numero. */}
+            {pedido.proposta && !verPropostas && <span>Proposta {pedido.proposta.numero}</span>}
             {pedido.proposta?.oc && <span>OC do cliente {pedido.proposta.oc}</span>}
           </span>
         }

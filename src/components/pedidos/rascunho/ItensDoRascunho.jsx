@@ -9,6 +9,8 @@ import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import { moeda } from "@/components/pedidos/formato";
 import { doTexto, paraTexto, soDecimal, soDigitos } from "@/components/propostas/formato";
 import { ComSimbolo, espacoDoSimbolo, RealOuPercentual } from "@/components/propostas/PecasDosTotais";
+import { dicaDaQuantidade } from "@/components/estoque/EstoqueVirtual";
+import DicaRapida from "@/components/ui/DicaRapida";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import { totalDoItem } from "@/lib/pedidos/rascunho/regras";
 
@@ -66,6 +68,7 @@ const doProduto = (produto) => ({
   foto: produto.foto,
   localizacao: produto.localizacao,
   estoque: produto.estoque,
+  aCaminho: produto.aCaminho ?? null,
   precoDeHoje: produto.preco,
   existe: true,
   noBling: produto.noBling,
@@ -351,7 +354,7 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
   // O nome digitado vira o item: sem produto, sem codigo, sem foto e sem estoque (o preco e a quantidade ficam).
   // A foto enviada para o item sem cadastro fica; a que vinha do produto trocado sai.
   const fotoLivre = (chave) => (itens.find((item) => item.chave === chave)?.fotoDoItem ? {} : { foto: null });
-  const nomeLivre = (chave, texto) => mudarItem(chave, { produtoId: null, sku: null, titulo: texto, ...fotoLivre(chave), localizacao: null, estoque: null, precoDeHoje: null, existe: false, noBling: false, prontaEntrega: true, prazoDiasUteis: "", observacao: "" });
+  const nomeLivre = (chave, texto) => mudarItem(chave, { produtoId: null, sku: null, titulo: texto, ...fotoLivre(chave), localizacao: null, estoque: null, aCaminho: null, precoDeHoje: null, existe: false, noBling: false, prontaEntrega: true, prazoDiasUteis: "", observacao: "" });
 
   const th = "border-l border-borda px-2 py-2 text-left font-medium first:border-l-0";
   const td = "border-l border-borda px-2 py-2.5 first:border-l-0";
@@ -471,15 +474,17 @@ export default function ItensDoRascunho({ numero, itens, aoMudar, bloqueado, err
                     </td>
                     <td className={`${td} pt-4 text-suave`}>{item.localizacao ?? "—"}</td>
                     <td className={td}>
-                      <input
-                        inputMode="numeric"
-                        value={item.quantidade}
-                        disabled={bloqueado}
-                        onChange={(evento) => mudarItem(item.chave, { quantidade: soDigitos(evento.target.value, 5) })}
-                        aria-label={`Quantidade de ${nome}`}
-                        title={poucoEstoque ? `Só ${item.estoque} em estoque` : item.estoque === null || item.estoque === undefined ? undefined : `${item.estoque} em estoque`}
-                        className={`${CELULA} tabular-nums ${poucoEstoque ? "border-rose-500 bg-rose-50 font-semibold text-rose-700" : ""}`}
-                      />
+                      {/* O estoque e as compras a caminho, como na lista de Produtos (pedido do dono em 27/12/2026). */}
+                      <DicaRapida noCampo className="block" conteudo={dicaDaQuantidade({ estoque: item.estoque, quantidade: item.quantidade, virtual: item.aCaminho })}>
+                        <input
+                          inputMode="numeric"
+                          value={item.quantidade}
+                          disabled={bloqueado}
+                          onChange={(evento) => mudarItem(item.chave, { quantidade: soDigitos(evento.target.value, 5) })}
+                          aria-label={`Quantidade de ${nome}`}
+                          className={`${CELULA} tabular-nums ${poucoEstoque ? "border-rose-500 bg-rose-50 font-semibold text-rose-700" : ""}`}
+                        />
+                      </DicaRapida>
                     </td>
                     <td className={td}>
                       <input

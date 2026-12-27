@@ -280,6 +280,15 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
     totais: { produtos: p.totalProdutos, desconto: p.desconto, frete: p.freteCobrado, total: p.total },
     pagamento: (Array.isArray(p.pagamento) ? p.pagamento : []).map((pg) => ({ forma: pg?.forma ?? null, parcelas: pg?.parcelas ?? 1, valor: numero(pg?.valor), status: pg?.status ?? null, aprovadoEm: pg?.aprovadoEm ?? null })),
     ...contasAReceber(p.contas, pode),
+    // A proposta que gerou a venda e o frete combinado (o salvo na venda ou, sem ele, o da proposta).
+    proposta: p.proposta?.numero ?? null,
+    freteCombinado: p.freteDoRise && {
+      porConta: p.freteDoRise.porConta,
+      transportadora: p.freteDoRise.transportadora,
+      servico: p.freteDoRise.cotacao?.servicoNome ?? null,
+      prazoDias: p.freteDoRise.cotacao?.prazoDias ?? null,
+      jaNoPrecoDosItens: p.freteNoPreco?.valor ?? null,
+    },
     envio: {
       status: TEXTO_DO_STATUS_DO_ENVIO[p.statusDoEnvio] ?? p.statusDoEnvio,
       prazo: prazoDeEnvio(p),
@@ -336,7 +345,7 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA = [
   },
   {
     nome: "lerPedidoDeVenda",
-    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, as contas a receber da venda (contasAReceber: o código CR, a parcela, o valor, o que falta, o vencimento, a situação e o aviso, como o de devolver o dinheiro de uma venda cancelada; para receber ou editar use as ferramentas de contas a receber), envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
+    descricao: "Lê um pedido de venda inteiro pelo número (o do canal, o do Bling ou o número da venda no Rise, PV311 ou 311; sem o PV, o número do canal ou do Bling vence): itens com preço e custo, totais, pagamento, as contas a receber da venda (contasAReceber: o código CR, a parcela, o valor, o que falta, o vencimento, a situação e o aviso, como o de devolver o dinheiro de uma venda cancelada; para receber ou editar use as ferramentas de contas a receber), a proposta que gerou a venda e o frete combinado (freteCombinado; jaNoPrecoDosItens é o frete que a proposta diluiu nos itens, não some de novo), envio com rastreio e o prazo de envio (envio.prazo: o texto da coluna Status de Vendas, como \"Enviar amanhã até 16:30\", e a data-limite), nota fiscal, lucro estimado e real com as parcelas, peças em falta e avisos. Do cliente vêm só o nome e a cidade.",
     esquema: z.object({ pedido: z.string().trim().min(1).max(60).describe("O número do pedido (ex.: 2000019299804380, 5001, o número no Bling ou PV311, o código da folha de separação)") }),
     anotacoes: LEITURA,
     executar: lerPedidoDeVenda,

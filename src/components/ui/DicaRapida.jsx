@@ -11,8 +11,10 @@ const MARGEM = 6;
  * posicao fixa (a tabela tem `overflow-x-auto`, que cortaria uma caixa absoluta). Mesmo tempo do texto cortado (150 ms,
  * `TextoCortadoAoClicar`). Primeiro uso: o estoque da lista de Produtos, com o estoque virtual e a previsao de entrega
  * (pedido do dono em 07/11/2026). `conteudo` nulo = sem dica (o filho aparece igual).
+ * `noCampo` (27/12/2026, a Qtd. dos itens): em volta de um campo de digitar. Envolve sempre, porque a dica que chega depois
+ * recriaria o campo e tiraria o cursor de quem digita, e abre so com o mouse, senao cobriria a linha de cima ao digitar.
  */
-export default function DicaRapida({ conteudo, children, className = "" }) {
+export default function DicaRapida({ conteudo, children, className = "", noCampo = false }) {
   const [aberta, setAberta] = useState(false);
   const ancora = useRef(null);
   const caixa = useRef(null);
@@ -29,7 +31,7 @@ export default function DicaRapida({ conteudo, children, className = "" }) {
     caixa.current.style.left = `${esquerda}px`;
   }, [aberta]);
 
-  if (!conteudo) return children;
+  if (!conteudo && !noCampo) return children;
 
   const abrir = () => {
     clearTimeout(relogio.current);
@@ -41,9 +43,10 @@ export default function DicaRapida({ conteudo, children, className = "" }) {
   };
 
   return (
-    <span ref={ancora} onMouseEnter={abrir} onMouseLeave={fechar} onFocus={abrir} onBlur={fechar} className={className}>
+    <span ref={ancora} onMouseEnter={abrir} onMouseLeave={fechar} onFocus={noCampo ? undefined : abrir} onBlur={noCampo ? undefined : fechar} className={className}>
       {children}
       {aberta &&
+        conteudo &&
         createPortal(
           <span
             ref={caixa}

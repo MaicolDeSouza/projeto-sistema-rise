@@ -244,7 +244,8 @@ export function comOsDadosDoRise(campos, venda) {
       ...(extra.observacao ? { observacao: extra.observacao } : {}),
     };
   });
-  const gratis = campos.fretePorConta === "A_COMBINAR" && venda?.freteDoRise?.porConta === "GRATIS";
+  // Sem valor, o Bling nao distingue "a combinar" de gratis nem de CIF sem cobranca (o frete diluido da proposta): o Rise lembra.
+  const lembrado = campos.fretePorConta === "A_COMBINAR" ? (venda?.freteDoRise?.porConta ?? null) : null;
   return {
     ...campos,
     itens,
@@ -252,7 +253,9 @@ export function comOsDadosDoRise(campos, venda) {
     // O vendedor so mora no Rise: sem isto o Salvar da edicao gravaria um registro sem ele e a venda o perderia.
     vendedor: venda?.vendedor ?? null,
     ocCliente: campos.ocCliente ?? venda?.ocDoCliente ?? null,
-    ...(gratis ? { fretePorConta: "GRATIS", frete: Number(venda.freteDoRise.valor) || 0 } : {}),
+    ...(lembrado === "GRATIS" ? { fretePorConta: "GRATIS", frete: Number(venda.freteDoRise.valor) || 0 } : {}),
+    // Valor 0 sempre: se o Bling esta sem frete, por aqui nunca se volta a cobrar.
+    ...(lembrado === "CIF" ? { fretePorConta: "CIF", frete: 0 } : {}),
   };
 }
 
@@ -277,9 +280,9 @@ export function edicaoMudaOBling(original, rascunho) {
   if (mudouItem) return true;
   const totais = totaisDoRascunho(rascunho);
   if (centavos(totais.desconto) + centavos(totais.descontoEmReaisDosItens) !== centavos(antes.descontoGeral)) return true;
-  // O frete gratis que so o Rise lembra (o Bling devolve "a combinar" sem valor) nao e mudanca no pedido.
-  const gratisDoRise = rascunho.fretePorConta === "GRATIS" && antes.fretePorConta === "A_COMBINAR";
-  if (!gratisDoRise && (antes.fretePorConta !== rascunho.fretePorConta || centavos(antes.frete) !== centavos(rascunho.frete))) return true;
+  // O frete gratis e o CIF sem valor que so o Rise lembra (o Bling devolve "a combinar" sem valor) nao sao mudanca no pedido.
+  const soDoRise = antes.fretePorConta === "A_COMBINAR" && (rascunho.fretePorConta === "GRATIS" || (rascunho.fretePorConta === "CIF" && centavos(rascunho.frete) === 0));
+  if (!soDoRise && (antes.fretePorConta !== rascunho.fretePorConta || centavos(antes.frete) !== centavos(rascunho.frete))) return true;
   if (COM_TRANSPORTADORA.has(rascunho.fretePorConta) && texto(rascunho.transportadoraNome) !== antes.transportadoraNome) return true;
   return texto(rascunho.ocCliente) !== antes.ocCliente || texto(rascunho.observacoesNf) !== antes.observacoesNf || texto(rascunho.observacoesInternas) !== antes.observacoesInternas;
 }

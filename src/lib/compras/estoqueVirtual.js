@@ -17,6 +17,25 @@ const DIA_MS = 24 * 60 * 60 * 1000;
 const DIA_ISO = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit" });
 const DIA_MES = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" });
 
+/**
+ * Os itens com `aCaminho` para a dica da Qtd. (venda e proposta, 27/12/2026): { quantidade, pedidos }, vazio quando nao ha
+ * compra enviada. Nulo = a dica nao fala de compra: item sem produto, kit (o que se compra sao as pecas), login sem o
+ * estoque exato (`pode` falso) ou falha na leitura, que nunca derruba a tela. `campo` = onde esta o id do produto.
+ */
+export async function comACaminho(itens, { pode = true, campo = "produtoId" } = {}) {
+  const ids = [...new Set(itens.map((item) => item?.[campo]).filter(Boolean))];
+  const semNada = () => itens.map((item) => ({ ...item, aCaminho: null }));
+  if (!pode || !ids.length) return semNada();
+  try {
+    const [virtual, kits] = await Promise.all([estoqueVirtualDosProdutos(ids), prisma.produto.findMany({ where: { id: { in: ids }, tipo: "COMPOSICAO" }, select: { id: true } })]);
+    const ehKit = new Set(kits.map((kit) => kit.id));
+    return itens.map((item) => ({ ...item, aCaminho: !item?.[campo] || ehKit.has(item[campo]) ? null : (virtual.get(item[campo]) ?? { quantidade: 0, pedidos: [] }) }));
+  } catch (erro) {
+    console.error("[estoque virtual] itens", erro);
+    return semNada();
+  }
+}
+
 /** Dias de calendario (Sao Paulo) de `agora` ate `data`: 0 = hoje, negativo = atrasado. */
 export function diasAte(data, agora = new Date()) {
   const dia = (valor) => Date.parse(`${DIA_ISO.format(valor)}T00:00:00Z`);

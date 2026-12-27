@@ -18,6 +18,7 @@ import {
   semCusto,
 } from "@/lib/propostas/banco";
 import { buscarClienteParaProposta, copiarContatoDoBling, documentoValido, enviarClienteAoBling } from "@/lib/propostas/cliente";
+import { comACaminho } from "@/lib/compras/estoqueVirtual";
 import { estoqueDosItens } from "@/lib/propostas/estoque";
 import { prisma } from "@/lib/db";
 
@@ -166,7 +167,14 @@ export async function enviarClienteAoBlingAcao(clienteId) {
 export async function estoqueDosItensAcao(itens) {
   if (!(await podeAgora("tela.propostas", "ver"))) return [];
   const lista = (Array.isArray(itens) ? itens : []).map((item) => ({ produtoId: item?.produtoId ? String(item.produtoId).slice(0, 40) : null, quantidade: item?.quantidade }));
-  return estoqueDosItens(lista);
+  // O estoque do produto e as compras a caminho, para a dica da Qtd. (27/12/2026): so de quem ve o estoque exato, e nao no
+  // kit, em que as pecas ja aparecem uma a uma no "i".
+  const pode = await podeAgora("dado.estoqueExato", "ver");
+  const [lidos, comCompras] = await Promise.all([estoqueDosItens(lista), comACaminho(lista, { pode })]);
+  return lidos.map((info, indice) => {
+    const aCaminho = comCompras[indice]?.aCaminho ?? null;
+    return info && { ...info, aCaminho, estoque: aCaminho ? (info.pecas.find((peca) => peca.produtoId === lista[indice].produtoId)?.estoque ?? null) : null };
+  });
 }
 
 export async function buscarProdutosAcao(texto) {

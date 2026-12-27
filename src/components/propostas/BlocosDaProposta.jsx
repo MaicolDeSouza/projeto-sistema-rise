@@ -198,6 +198,8 @@ export function CartaoFrete({
   tituloDoLivre = "Nome digitado: fica só nesta proposta, sem entrar no cadastro de transportadoras.",
   // O que vem abaixo de uma linha, no mesmo cartao (24/12/2026): na venda, o "Status do envio" com os botoes da etiqueta.
   rodape = null,
+  // Uma linha embaixo do valor, no CIF (27/12/2026): na venda, o frete da proposta que ja esta no preco dos itens.
+  aviso = null,
 }) {
   // No Frete gratis (24/12/2026) tambem se cota: o valor e o custo que a loja paga.
   const podeCotar = aoCotar && (formulario.fretePorConta === "CIF" || formulario.fretePorConta === "GRATIS" || (cotarNoFob && formulario.fretePorConta === "FOB"));
@@ -260,6 +262,7 @@ export function CartaoFrete({
                 )}
               </div>
             </Rotulo>
+            {aviso && formulario.fretePorConta === "CIF" && <p className="mt-1 text-xs text-suave tabular-nums">{aviso}</p>}
             {simulacaoSalva && cotacao && (
               <p className="mt-1 text-xs text-suave tabular-nums">
                 Simulado em {new Date(cotacao.cotadoEm).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", timeZone: "America/Sao_Paulo" })}

@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { comACaminho } from "@/lib/compras/estoqueVirtual";
 import { buscarClientesParaVincular } from "@/lib/pedidos/banco";
 import { projetarClientesDaBusca } from "@/lib/pedidos/projecao";
 import { buscarClienteParaProposta, copiarContatoDoBling } from "@/lib/propostas/cliente";
@@ -91,7 +92,8 @@ export async function buscarProdutosDoRascunhoAcao(texto) {
     // Localizacao e estoque exato sao dados de Acessos: saem no servidor para quem nao os ve.
     const verLocal = pode("dado.localizacao", "ver");
     const verEstoque = pode("dado.estoqueExato", "ver");
-    return { ok: true, produtos: produtos.map((p) => ({ ...p, localizacao: verLocal ? p.localizacao : null, estoque: verEstoque ? p.estoque : null })) };
+    const comCompras = await comACaminho(produtos, { pode: verEstoque, campo: "id" });
+    return { ok: true, produtos: comCompras.map((p) => ({ ...p, localizacao: verLocal ? p.localizacao : null, estoque: verEstoque ? p.estoque : null })) };
   });
 }
 

@@ -35,6 +35,7 @@ async function limpar() {
   const doTeste = await prisma.pedidoDeVenda.findMany({ where: { OR: [{ origem: "BLING", idExterno: "20000007001" }, { numero: { startsWith: "ZZ-RV-" } }, { id: { in: criadas } }] }, select: { id: true } });
   await prisma.contaFinanceira.deleteMany({ where: { OR: [{ pedidoId: { in: doTeste.map((p) => p.id) } }, { descricao: { startsWith: "ZZ RV" } }] } });
   await prisma.rascunhoDeVenda.deleteMany({ where: { criadoPor: "zz-rv" } });
+  await prisma.propostaParaCliente.deleteMany({ where: { criadoPor: "zz-rv" } });
   await prisma.pedidoDeVenda.deleteMany({ where: { origem: "BLING", idExterno: "20000007001" } });
   await prisma.pedidoDeVenda.deleteMany({ where: { OR: [{ numero: { startsWith: "ZZ-RV-" } }, { id: { in: criadas } }] } });
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-RV-" } } });
@@ -343,6 +344,34 @@ try {
   const vendaDoBling = await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoE }));
   conferir("a venda do Bling entrou no Rise", Boolean(vendaDoBling?.id), true);
   conferir("venda de loja não abre edição", /Clonar venda/.test((await abrirEdicao(venda.id, { quem: "zz-rv", bling: falsoE })).erro ?? ""), true);
+
+  // 27/12/2026: a venda gerada de proposta abre com o frete dela (o Bling, sem valor, so diria "a combinar").
+  {
+    const { vendaEditavelParaATela } = await import("../src/lib/pedidos/rascunho/editar.js");
+    const { lerPedidoDeVenda: lerAVenda } = await import("../src/lib/pedidos/banco.js");
+    const semValor = () => ({ ...pedidoNoBling(), total: 65, transporte: { ...pedidoNoBling().transporte, frete: 0, contato: { id: 5, nome: "JADLOG" } } });
+    const falsoF = falsoDaEdicao({ pedidosDeVenda: [semValor()] });
+    const cotacaoDoFrete = { servicoNome: ".Package", transportadora: "JADLOG", caixaNome: "CX 16x11x3", pesoKg: 0.2, prazoDias: 4, valorCobrado: 30, cotadoEm: "2026-12-20T12:00:00.000Z" };
+    const proposta = await prisma.propostaParaCliente.create({ data: { numero: 990002, clienteNome: "ZZ RV Cliente", validadeAte: new Date(), criadoPor: "zz-rv", pedidoDeVendaBlingId: String(ID), fretePorConta: "CIF", frete: 30, freteDiluido: true, transportadoraNome: "JADLOG", cotacaoDoFrete } });
+    const abrir = async (mudar) => {
+      await prisma.propostaParaCliente.update({ where: { id: proposta.id }, data: mudar });
+      const pedido = await lerAVenda(vendaDoBling.id);
+      const { rascunho } = await vendaEditavelParaATela(pedido, { bling: falsoF });
+      return { pedido, rascunho, frete: [rascunho.fretePorConta, rascunho.frete, rascunho.transportadoraNome, rascunho.cotacaoDoFrete?.servicoNome ?? null] };
+    };
+    const diluido = await abrir({});
+    conferir("frete diluído: CIF, valor 0, transportadora e simulação; o valor fica só no aviso e não soma no total", [diluido.frete, diluido.pedido.freteNoPreco, diluido.rascunho.totais.frete, diluido.rascunho.totais.total], [["CIF", 0, "JADLOG", ".Package"], { valor: 30, proposta: 990002 }, 0, 65]);
+    conferir("frete da proposta: abrir e salvar sem mexer não muda o Bling; valor digitado muda", [0, 12].map((frete) => edicao.edicaoMudaOBling({ ...semValor(), pagamentoDoRise: diluido.rascunho.pagamentoAtual.campos }, { ...diluido.rascunho, frete })), [false, true]);
+    conferir("frete grátis da proposta: volta grátis, com o custo e a simulação", (await abrir({ freteDiluido: false, fretePorConta: "GRATIS" })).frete, ["GRATIS", 30, "JADLOG", ".Package"]);
+    conferir("proposta a combinar: a venda fica a combinar, sem simulação", [(await abrir({ fretePorConta: "A_COMBINAR", cotacaoDoFrete })).frete, (await lerAVenda(vendaDoBling.id)).freteDoRise], [["A_COMBINAR", 0, "JADLOG", null], null]);
+    await prisma.propostaParaCliente.update({ where: { id: proposta.id }, data: { fretePorConta: "GRATIS" } });
+    const mexida = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoF });
+    conferir("o registro de trabalho nasce com o frete e a simulação da proposta", ((r) => [r.fretePorConta, r.frete, r.cotacaoDoFrete?.servicoNome])(await banco.lerRascunho(mexida.numero)), ["GRATIS", 30, ".Package"]);
+    await prisma.rascunhoDeVenda.update({ where: { numero: mexida.numero }, data: { blingPedidoId: String(ID), fretePorConta: "FOB", frete: 0, transportadoraNome: "CORREIOS" } });
+    conferir("o frete salvo na venda passa na frente do da proposta", ((f) => [f.porConta, f.transportadora])((await lerAVenda(vendaDoBling.id)).freteDoRise), ["FOB", "CORREIOS"]);
+    await prisma.rascunhoDeVenda.delete({ where: { numero: mexida.numero } });
+    await prisma.propostaParaCliente.delete({ where: { id: proposta.id } });
+  }
 
   const aberta = await abrirEdicao(vendaDoBling.id, { quem: "zz-rv", bling: falsoE });
   const naTela = await banco.lerRascunho(aberta.numero);

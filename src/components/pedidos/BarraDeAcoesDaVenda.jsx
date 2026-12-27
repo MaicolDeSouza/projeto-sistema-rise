@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, Copy, ExternalLink, FileDown, Link2, MessageSquareWarning, Printer, X } from "lucide-react";
+import { Check, Copy, ExternalLink, FileDown, FileText, Link2, MessageSquareWarning, Printer, X } from "lucide-react";
 
 import { desfazerFolhaAcao, imprimirFolhaAcao, linkPublicoDaVendaAcao } from "@/app/pedidos/acoes";
 import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamacaoLoja";
@@ -21,7 +21,7 @@ import { BotaoClonarVenda } from "./rascunho/BotoesDoRascunho";
  * "Abrir reclamacao" (Pos-venda, 04/12/2026) so na venda do Bling e da Loja Integrada: a do ML nasce no ML. Com uma ja
  * aberta, no lugar do botao fica o selo que leva a ela.
  */
-export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = false, reclamacaoLoja = null, podeReclamar = false }) {
+export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = false, reclamacaoLoja = null, podeReclamar = false, verPropostas = false }) {
   const [erro, setErro] = useState(null);
   const [reclamando, setReclamando] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -88,6 +88,12 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
         {noBling && (
           <a href={noBling} target="_blank" rel="noreferrer" className={BOTAO_DO_TOPO}>
             <ExternalLink size={15} aria-hidden="true" /> Abrir no Bling
+          </a>
+        )}
+        {/* A proposta que gerou a venda (pedido do dono em 27/12/2026); venda sem proposta nao tem o botao. */}
+        {pedido.proposta && verPropostas && (
+          <a href={`/propostas/${pedido.proposta.numero}`} target="_blank" rel="noopener" title={`Proposta ${pedido.proposta.numero}`} className={BOTAO_DO_TOPO}>
+            <FileText size={15} aria-hidden="true" /> Abrir proposta
           </a>
         )}
         {/* "Clonar venda" (23/12/2026): a venda de qualquer canal vira uma venda nova editavel; esta nao muda. */}

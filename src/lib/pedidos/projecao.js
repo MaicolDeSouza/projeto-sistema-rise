@@ -24,6 +24,8 @@ export function projetarPedido(pedido, pode) {
   if (!vePessoal) {
     // `emailsDaNota` (24/12/2026): os e-mails que recebem o XML e o DANFE sao dado pessoal como o e-mail do cliente.
     Object.assign(copia, { documentoDoComprador: null, telefoneDoComprador: null, emailDoComprador: null, enderecoDeEntrega: null, emailsDaNota: null });
+    // O CEP de entrega vai dentro da simulacao de frete (27/12/2026).
+    if (copia.freteDoRise?.cotacao) copia.freteDoRise = { ...copia.freteDoRise, cotacao: { ...copia.freteDoRise.cotacao, cepDestino: null } };
     if (copia.cliente) {
       copia.cliente = { ...copia.cliente };
       for (const campo of PESSOAIS_DO_CLIENTE) delete copia.cliente[campo];

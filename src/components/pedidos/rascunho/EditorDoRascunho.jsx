@@ -659,6 +659,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
             cotarNoFob
             simulacaoSalva
             comDiluir={false}
+            aviso={venda?.pedido?.freteNoPreco ? `${moeda.format(venda.pedido.freteNoPreco.valor)} já está no preço dos itens (Proposta ${venda.pedido.freteNoPreco.proposta})` : null}
             ajuda={
               edicao
                 ? "O valor do frete soma no total só no CIF. A transportadora trocada aqui vai ao pedido no Bling no Salvar; sem transporte (cliente retira, a combinar) a do Bling é mantida."

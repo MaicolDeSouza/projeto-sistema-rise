@@ -318,6 +318,14 @@ try {
 
     await prisma.pedidoDeCompra.update({ where: { id: primeiro.pedidoId }, data: { status: "ENVIADO" } });
     conferir("a caminho", (await banco.aCaminhoDosProdutos([produto.id])).get(produto.id), 40);
+    {
+      // A dica da Qtd. na venda e na proposta (27/12/2026).
+      const { comACaminho } = await import("../src/lib/compras/estoqueVirtual.js");
+      const outro = await prisma.produto.findFirst({ where: { tipo: "SIMPLES", id: { not: produto.id }, itensDeCompra: { none: {} } }, select: { id: true } });
+      const [comCompra, semCompra, livre] = await comACaminho([{ produtoId: produto.id }, { produtoId: outro?.id ?? "zz-nenhum" }, { produtoId: null }]);
+      conferir("dica da Qtd.: soma e pedidos; sem compra, lista vazia; item sem cadastro, nulo", [comCompra.aCaminho.quantidade, comCompra.aCaminho.pedidos.length, semCompra.aCaminho, livre.aCaminho], [40, 1, { quantidade: 0, pedidos: [] }, null]);
+      conferir("dica da Qtd.: sem o acesso ao estoque exato não vai nada", (await comACaminho([{ produtoId: produto.id }], { pode: false }))[0].aCaminho, null);
+    }
     lista = await banco.listarAbaixoDoMinimo({ busca: "ZZ-COMPRA" });
     conferir("enviado cobre o minimo: sai da lista", lista.linhas.length, 0);
     await prisma.pedidoDeCompra.update({ where: { id: primeiro.pedidoId }, data: { status: "CANCELADO" } });

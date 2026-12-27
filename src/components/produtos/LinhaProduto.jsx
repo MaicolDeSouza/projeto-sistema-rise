@@ -11,6 +11,7 @@ import JanelaAnuncioML from "@/components/anuncios/ml/JanelaAnuncioML";
 import JanelaAnuncioLI from "@/components/anuncios/li/JanelaAnuncioLI";
 import JanelaEtiquetas from "@/components/etiquetas/JanelaEtiquetas";
 import { rotuloDoIconeML, temProblemaNoIconeML } from "@/lib/canaisDeVenda/ml/icone";
+import { LinhasDoEstoqueVirtual } from "@/components/estoque/EstoqueVirtual";
 import Copiar from "@/components/ui/Copiar";
 import FotoComLupa from "@/components/ui/FotoComLupa";
 import ConferidoProduto from "./ConferidoProduto";
@@ -69,32 +70,9 @@ function Miniatura({ url, alt }) {
  */
 function dicaDoEstoque(estoquesNosCanais, virtual) {
   if (!estoquesNosCanais && !virtual) return null;
-  const sozinho = virtual?.pedidos?.length === 1 ? virtual.pedidos[0] : null;
-  const previsao = (pedido) => (pedido.previsao ? `${pedido.previsao}${pedido.data ? ` (${pedido.data})` : ""}` : "sem prazo no pedido");
   return (
     <>
-      {virtual && (
-        <>
-          <span className="block font-semibold">Estoque virtual: {virtual.quantidade.toLocaleString("pt-BR")} un. a caminho</span>
-          {sozinho ? (
-            <>
-              <span className={`block ${sozinho.dias !== null && sozinho.dias < 0 ? "text-amber-300" : ""}`}>
-                Previsão de entrega: {previsao(sozinho)}
-                <span className="text-slate-400"> · {sozinho.codigo}</span>
-              </span>
-              {/* O fornecedor do pedido (pedido do dono em 25/11/2026). */}
-              {sozinho.fornecedor && <span className="block">Fornecedor: {sozinho.fornecedor}</span>}
-            </>
-          ) : (
-            virtual.pedidos.map((pedido, indice) => (
-              <span key={`${pedido.codigo}-${indice}`} className={`block ${pedido.dias !== null && pedido.dias < 0 ? "text-amber-300" : ""}`}>
-                {pedido.codigo}
-                {pedido.fornecedor ? ` · ${pedido.fornecedor}` : ""} · {pedido.quantidade.toLocaleString("pt-BR")} un. · {previsao(pedido)}
-              </span>
-            ))
-          )}
-        </>
-      )}
+      {virtual && <LinhasDoEstoqueVirtual virtual={virtual} />}
       {estoquesNosCanais && <span className={`block text-slate-300 ${virtual ? "mt-1 border-t border-white/15 pt-1" : ""}`}>{estoquesNosCanais}</span>}
     </>
   );
