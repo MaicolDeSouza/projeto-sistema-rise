@@ -1,5 +1,5 @@
 import { registrarAtividade } from "@/lib/atividades/banco";
-import { anexarNotaFiscal, excluirNotaFiscal, listarPedidos } from "@/lib/compras/banco";
+import { anexarNotaFiscal, excluirNotaFiscal, listarPedidos, notasDoPedido } from "@/lib/compras/banco";
 import { numeroDoPedido, totaisDoPedido } from "@/lib/compras/regras";
 import { prisma } from "@/lib/db";
 
@@ -35,14 +35,15 @@ async function anexarELigar(nota, pedidoId, { por, quem }) {
   if (pedido.status === "CANCELADO") return { ok: false, erro: `O ${numeroDoPedido(pedido.numero)} está cancelado.` };
   if (!nota.xml) return { ok: false, erro: "O XML desta nota ainda não chegou da SEFAZ; só o resumo." };
 
-  const daChave = { where: { chave: nota.chave }, select: { id: true, pedidoId: true, pedido: { select: { numero: true } } } };
+  // So o XML conta: o PDF da mesma nota que o dono anexou fica ao lado dele.
+  const daChave = { where: { chave: nota.chave, arquivo: { endsWith: ".xml" } }, select: { id: true, pedidoId: true, pedido: { select: { numero: true } } } };
   let anexo = await prisma.notaFiscalCompra.findFirst(daChave);
   if (anexo && anexo.pedidoId !== pedido.id) return { ok: false, erro: `Esta nota já está anexada no ${numeroDoPedido(anexo.pedido.numero)}.` };
   const criou = !anexo;
   if (criou) {
     const anexada = await anexarNotaFiscal(pedido.id, new File([nota.xml], `NFe${nota.chave}.xml`), quem.login);
     if (!anexada.ok) return anexada;
-    anexo = await prisma.notaFiscalCompra.findFirst({ ...daChave, where: { chave: nota.chave, pedidoId: pedido.id } });
+    anexo = await prisma.notaFiscalCompra.findFirst({ ...daChave, where: { ...daChave.where, pedidoId: pedido.id } });
   }
 
   const cnpjDoCadastro = String(pedido.fornecedor.cnpj ?? "").replace(/\D/g, "");
@@ -73,7 +74,7 @@ async function decisoes(pendentes) {
       where: { origem: "MERCADO_LIVRE", aliexpress: { isNot: null } },
       select: { id: true, status: true, aliexpress: { select: { dataDoPedido: true, totalInformado: true, linhas: { select: { externoLinhaId: true } } } }, _count: { select: { notasFiscais: true } } },
     }),
-    prisma.notaFiscalCompra.findMany({ where: { chave: { in: candidatas.map((nota) => nota.chave) } }, select: { chave: true, pedidoId: true } }),
+    prisma.notaFiscalCompra.findMany({ where: { chave: { in: candidatas.map((nota) => nota.chave) } }, select: { chave: true, pedidoId: true, arquivo: true } }),
   ]);
   const pedidos = compras.map(({ id, status, aliexpress, _count }) => ({
     id,
@@ -84,7 +85,9 @@ async function decisoes(pendentes) {
     temNota: _count.notasFiscais > 0,
   }));
   return candidatas.map((nota) => {
-    const jaAnexada = anexos.find((anexo) => anexo.chave === nota.chave);
+    const daNota = anexos.filter((anexo) => anexo.chave === nota.chave);
+    // O XML anexado manda; so com o PDF, ele diz o pedido quando esta num pedido so.
+    const jaAnexada = daNota.find((anexo) => anexo.arquivo.endsWith(".xml")) ?? (new Set(daNota.map((anexo) => anexo.pedidoId)).size === 1 ? daNota[0] : null);
     return { nota, achado: jaAnexada ? { pedidoId: jaAnexada.pedidoId, por: "ANEXO" } : comoLigar(nota, pedidos, pendentes) };
   });
 }
@@ -129,6 +132,22 @@ export async function ligarNota(notaId, pedidoId, quem) {
   if (!nota) return { ok: false, erro: "Nota não encontrada." };
   if (nota.canceladaEm) return { ok: false, erro: "Esta nota foi cancelada pelo fornecedor." };
   return anexarELigar(nota, pedidoId, { por: "MANUAL", quem });
+}
+
+/**
+ * O "Anexar nota fiscal" do pedido. PDF com a chave legivel traz junto o XML da mesma nota, quando ela ja veio da SEFAZ
+ * (pedido do dono em 27/12/2026); se ainda nao veio, `ligarSozinhas` a liga quando chegar, pela chave gravada no PDF. O PDF
+ * fica anexado em todo caso, e `aviso` diz por que o XML nao veio.
+ */
+export async function anexarNotaAoPedido(pedidoId, arquivo, quem) {
+  const anexada = await anexarNotaFiscal(pedidoId, arquivo, quem.login);
+  if (!anexada.ok || !anexada.pdf) return anexada;
+  if (!anexada.chave) return { ...anexada, aviso: "PDF anexado, mas a chave da nota não pôde ser lida nele: o XML não veio junto." };
+  if (anexada.notas.some((nota) => nota.xml && nota.chave === anexada.chave)) return anexada;
+  const nota = await prisma.notaRecebida.findUnique({ where: { chave: anexada.chave } });
+  if (!nota?.xml && !nota?.canceladaEm) return { ...anexada, aviso: "PDF anexado. O XML desta nota ainda não veio da SEFAZ; quando chegar, entra sozinho neste pedido." };
+  const ligada = await ligarNota(nota.id, pedidoId, quem);
+  return ligada.ok ? { ...anexada, notas: await notasDoPedido(pedidoId) } : { ...anexada, aviso: `PDF anexado, mas o XML não veio junto: ${ligada.erro}` };
 }
 
 /** Solta a nota do pedido. O anexo que a ligacao criou sai; o que o dono tinha posto fica. Ela nao volta sozinha. */

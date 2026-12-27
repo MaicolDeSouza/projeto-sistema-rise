@@ -33,6 +33,7 @@ import {
   resumoDoAtraso,
 } from "@/lib/compras/aliexpress/regras";
 import { apagarComprovanteDoDisco, apagarNotaFiscalDoDisco, apagarPastaDoPedido, apagarPropostaDoPedido, guardarComprovante, guardarNotaFiscal, moverPropostaParaPedido } from "@/lib/compras/arquivos";
+import { chaveNoPdf, dadosDaChave } from "@/lib/compras/chaveNoPdf";
 import { chaveTemDanfe } from "@/lib/compras/danfe/ler";
 import { lerXmlDaNfe } from "@/lib/compras/notaFiscalXml";
 import { soltarNotas } from "@/lib/compras/sefaz/soltar";
@@ -1396,7 +1397,7 @@ export async function excluirComprovante(pedidoId, comprovanteId) {
 // ---- Notas fiscais (pedido do dono em 11/11/2026) ----
 
 /** A lista de notas do pedido, para a tela (da mais antiga a mais nova), com o que foi lido do XML. */
-async function notasDoPedido(pedidoId) {
+export async function notasDoPedido(pedidoId) {
   const notas = await prisma.notaFiscalCompra.findMany({
     where: { pedidoId },
     orderBy: { enviadoEm: "asc" },
@@ -1427,21 +1428,24 @@ function notaParaTela(nota) {
 
 /**
  * Anexa uma nota fiscal ao pedido, em qualquer situacao. O XML da NF-e e lido na hora (numero, serie, chave, emissao, valor,
- * emitente); XML que nao e NF-e e recusado. A mesma chave duas vezes no mesmo pedido e recusada. Grava o arquivo e depois a
- * linha; se a linha falhar, o arquivo sai. Devolve a lista atualizada.
+ * emitente); XML que nao e NF-e e recusado. Do PDF le a chave de acesso (quem traz o XML dela e o `anexarNotaAoPedido`, em
+ * sefaz/banco.js). O mesmo arquivo da mesma nota duas vezes no pedido e recusado; o PDF e o XML dela convivem. Grava o arquivo
+ * e depois a linha; se a linha falhar, o arquivo sai. Devolve a lista atualizada e a chave lida.
  */
 export async function anexarNotaFiscal(pedidoId, arquivo, quem = null) {
   const pedido = await prisma.pedidoDeCompra.findUnique({ where: { id: String(pedidoId ?? "") }, select: { id: true } });
   if (!pedido) return { ok: false, erro: "Pedido não encontrado." };
   const guardado = await guardarNotaFiscal(pedido.id, arquivo);
   if (!guardado.ok) return guardado;
-  const lido = guardado.xml === null ? null : lerXmlDaNfe(guardado.xml);
+  const extensao = guardado.nome.slice(guardado.nome.lastIndexOf("."));
+  const chaveDoPdf = extensao === ".pdf" ? await chaveNoPdf(await arquivo.arrayBuffer()) : null;
+  const lido = guardado.xml !== null ? lerXmlDaNfe(guardado.xml) : chaveDoPdf ? dadosDaChave(chaveDoPdf) : null;
   const recusar = async (erro) => {
     await apagarNotaFiscalDoDisco(pedido.id, guardado.nome).catch(() => {});
     return { ok: false, erro };
   };
   if (guardado.xml !== null && !lido) return recusar("O XML não é de uma NF-e.");
-  if (lido?.chave && (await prisma.notaFiscalCompra.count({ where: { pedidoId: pedido.id, chave: lido.chave } }))) return recusar(`A nota ${lido.numero ?? lido.chave} já está neste pedido.`);
+  if (lido?.chave && (await prisma.notaFiscalCompra.count({ where: { pedidoId: pedido.id, chave: lido.chave, arquivo: { endsWith: extensao } } }))) return recusar(`A nota ${lido.numero ?? lido.chave} já está neste pedido.`);
   try {
     await prisma.notaFiscalCompra.create({
       data: { pedidoId: pedido.id, arquivo: guardado.nome, nomeOriginal: guardado.nomeOriginal, enviadoPor: quem, ...(lido ?? {}) },
@@ -1450,7 +1454,7 @@ export async function anexarNotaFiscal(pedidoId, arquivo, quem = null) {
     await apagarNotaFiscalDoDisco(pedido.id, guardado.nome).catch(() => {});
     throw erro;
   }
-  return { ok: true, notas: await notasDoPedido(pedido.id) };
+  return { ok: true, pdf: extensao === ".pdf", chave: lido?.chave ?? null, notas: await notasDoPedido(pedido.id) };
 }
 
 /** Exclui uma nota do pedido (a linha e o arquivo). Devolve a lista atualizada. */

@@ -14,6 +14,8 @@ const { pathToFileURL } = await import("node:url");
 const { gzipSync } = await import("node:zlib");
 register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
 
+const { chaveNoPdf, chaveNoTexto, digitoDaChave } = await import("../src/lib/compras/chaveNoPdf.js");
+
 let falhas = 0;
 function conferir(nome, obtido, esperado) {
   const ok = JSON.stringify(obtido) === JSON.stringify(esperado);
@@ -24,7 +26,10 @@ function conferir(nome, obtido, esperado) {
 const LOJA = "99888777000166";
 const VENDEDOR = "11222333000181";
 const nsu = (n) => String(n).padStart(15, "0");
-const chaveDe = (numero, cnpj = VENDEDOR, modelo = "55") => `352612${cnpj}${modelo}001${String(numero).padStart(9, "0")}1${String(numero).padStart(8, "0")}0`;
+const chaveDe = (numero, cnpj = VENDEDOR, modelo = "55") => {
+  const primeiros = `352612${cnpj}${modelo}001${String(numero).padStart(9, "0")}1${String(numero).padStart(8, "0")}`;
+  return primeiros + digitoDaChave(primeiros);
+};
 
 const resumoXml = ({ numero, valor, data = "2026-12-18T10:00:00-03:00", cnpj = VENDEDOR, nome = "ZZ VENDEDOR LTDA", modelo = "55" }) =>
   `<resNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><chNFe>${chaveDe(numero, cnpj, modelo)}</chNFe><CNPJ>${cnpj}</CNPJ><xNome>${nome}</xNome><dhEmi>${data}</dhEmi><tpNF>1</tpNF><vNF>${valor}</vNF><cSitNFe>1</cSitNFe></resNFe>`;
@@ -127,6 +132,9 @@ conferir("pedido longe da nota (mais de 45 dias) nao e sugerido", sugerir(daFili
   conferir("um item e texto longo: o texto continua noutra folha", [curtaComTexto.folhas, (await lerPdf(curtaComTexto.bytes)).texto.includes("ULTIMA")], [2, true]);
   conferir("nota cancelada sai com o aviso; a outra nao", [(await lerPdf((await danfeEmPdf(cheia(), { cancelada: true })).bytes)).texto.includes("NOTA CANCELADA"), lidoDoPdf.texto.includes("CANCELADA")], [true, false]);
   conferir("sem protocolo, o PDF diz", (await lerPdf((await danfeEmPdf(notaXml({ numero: 7, valor: "1" }))).bytes)).texto.includes("sem o protocolo"), true);
+  const emGrupos = chaveDe(7).replace(/(.{4})(?=.)/g, "$1 ");
+  conferir("a chave sai do PDF", [await chaveNoPdf(uma.bytes), await chaveNoPdf(longa.bytes)], [chaveDe(7), chaveDe(7)]);
+  conferir("chave colada no telefone; duas chaves, digito errado e PDF quebrado nao", [chaveNoTexto(`(11) 3333-4444\n${emGrupos}\n12`), chaveNoTexto(`${chaveDe(7)} ref ${chaveDe(8)}`), chaveNoTexto(chaveDe(7).slice(0, 43) + ((Number(chaveDe(7)[43]) + 1) % 10)), await chaveNoPdf(Buffer.from("%PDF-1.4 x"))], [chaveDe(7), null, null, null]);
   conferir("so a NF-e (modelo 55) tem PDF", [await danfeEmPdf("<a/>"), await danfeEmPdf(notaXml({ numero: 7, valor: "1" }).replace("<mod>55", "<mod>65")), chaveTemDanfe(chaveDe(7)), chaveTemDanfe(chaveDe(7, VENDEDOR, "65")), respostaDoDanfe(null).status], [null, null, true, false, 422]);
 }
 
@@ -291,6 +299,28 @@ try {
   const { buscarPedidosParaNota } = await import("../src/lib/compras/sefaz/banco.js");
   conferir("a escolha do pedido mostra o total que o ML informou", (await buscarPedidosParaNota(codigo))[0]?.total, Number((await prisma.pedidoAliExpress.findUnique({ where: { pedidoId: junto.id } })).totalInformado));
   conferir("pelo MCP o registro nao sai em dobro", await registros(), antesDoMcp);
+  // ---- O PDF anexado no pedido traz o XML ----
+  const { anexarNotaAoPedido } = await import("../src/lib/compras/sefaz/banco.js");
+  const { danfeEmPdf } = await import("../src/lib/compras/danfe/pdf.js");
+  const notaNova = (n) => prisma.notaRecebida.findUnique({ where: { chave: chaveDe(n, ALHEIO) } });
+  const pdfDe = async (xml, nome = "danfe.pdf") => new File([(await danfeEmPdf(xml)).bytes], nome);
+  const doPdf = await criar(9020, { valor: "55.00", cnpj: ALHEIO, nome: "ZZ DO PDF", data: "2026-12-11T10:00:00-03:00" });
+  const pcPdf = await pedidoDoRise(55, "2026-12-10T10:00:00-03:00");
+  const comPdf = await anexarNotaAoPedido(pcPdf.id, await pdfDe(doPdf.xml), EU);
+  conferir("PDF anexado traz o XML e liga a nota", [comPdf.ok, comPdf.aviso ?? null, comPdf.notas.map((n) => [n.xml, n.numero, n.daSefaz]), (await notaNova(9020)).pedidoId], [true, null, [[false, "9020", false], [true, "9020", true]], pcPdf.id]);
+  conferir("o mesmo PDF de novo recusa", (await anexarNotaAoPedido(pcPdf.id, await pdfDe(doPdf.xml), EU)).ok, false);
+  await desfazerLigacao(doPdf.id, EU);
+  await ligarSozinhas();
+  conferir("desfazer tira o XML, deixa o PDF e a nota nao volta sozinha", [(await prisma.notaFiscalCompra.findMany({ where: { pedidoId: pcPdf.id } })).map((n) => n.arquivo.slice(-4)), (await notaNova(9020)).situacao], [[".pdf"], "PENDENTE"]);
+  const tarde = notaXml({ numero: 9021, valor: "56.00", cnpj: ALHEIO, nome: "ZZ TARDE" });
+  const antes = await anexarNotaAoPedido(pcPdf.id, await pdfDe(tarde), EU);
+  conferir("XML que ainda nao veio: avisa e entra quando chegar", [antes.ok, /quando chegar/.test(antes.aviso)], [true, true]);
+  await criar(9021, { valor: "56.00", cnpj: ALHEIO, nome: "ZZ TARDE", data: "2026-12-11T10:00:00-03:00" });
+  await ligarSozinhas();
+  conferir("chegou: ligou sozinha pelo PDF", [(await notaNova(9021)).pedidoId, (await notaNova(9021)).ligadaPor], [pcPdf.id, "ANEXO"]);
+  const pcOutro = await pedidoDoRise(56, "2026-12-10T10:00:00-03:00");
+  conferir("nota de outro pedido: o PDF fica e o aviso diz", [(await anexarNotaAoPedido(pcOutro.id, await pdfDe(tarde), EU)).aviso?.includes("já está anexada"), (await notaNova(9021)).pedidoId], [true, pcPdf.id]);
+  conferir("PDF sem chave avisa", /não pôde ser lida/.test((await anexarNotaAoPedido(pcOutro.id, new File(["%PDF-1.4 x"], "a.pdf"), EU)).aviso), true);
 } finally {
   config.travas.sefazNotas = false;
   await limpar();

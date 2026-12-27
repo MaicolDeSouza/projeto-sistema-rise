@@ -7,11 +7,10 @@ import { guardarPropostaTemporaria } from "@/lib/compras/arquivos";
 import { casarManual, desfazerCasamento } from "@/lib/compras/aliexpress/casamento";
 import { reenviarAoVirtual } from "@/lib/compras/aliexpress/importacao";
 import { lerComprasDoML } from "@/lib/compras/mercadoLivre/compras";
-import { ligarSozinhas } from "@/lib/compras/sefaz/banco";
+import { anexarNotaAoPedido, ligarSozinhas } from "@/lib/compras/sefaz/banco";
 import { desfazerUltimoLancamento, lancarEstoqueDoItem, reenviarPendentes } from "@/lib/compras/lancamento";
 import {
   anexarComprovante,
-  anexarNotaFiscal,
   excluirComprovante,
   excluirNotaFiscal,
   adicionarAoPedido,
@@ -291,12 +290,12 @@ async function notasParaQuemVe(resultado) {
   return { ...resultado, notas: semValorDasNotas(resultado.notas) };
 }
 
-/** Anexa UMA nota (a tela manda uma por vez); devolve a lista atualizada. */
+/** Anexa UMA nota (a tela manda uma por vez); o PDF traz o XML da SEFAZ junto. Devolve a lista atualizada. */
 export async function anexarNotaFiscalAcao(formData) {
   const negado = await negarSemAcesso("tela.compras.pedidos", "editar");
   if (negado) return negado;
   try {
-    const resultado = await anexarNotaFiscal(String(formData?.get("pedidoId") ?? ""), formData?.get("arquivo"), await quemEsta());
+    const resultado = await anexarNotaAoPedido(String(formData?.get("pedidoId") ?? ""), formData?.get("arquivo"), { login: await quemEsta(), origem: "tela" });
     if (resultado.ok) revalidar();
     return notasParaQuemVe(resultado);
   } catch (erro) {

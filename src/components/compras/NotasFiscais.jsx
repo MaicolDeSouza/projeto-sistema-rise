@@ -11,7 +11,7 @@ import { moeda } from "./formato";
 
 const DIA = new Intl.DateTimeFormat("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric" });
 
-/** "NF 12345 · série 1 · 05/11/2026 · R$ 990,90 · EMITENTE", so com o que o XML trouxe; PDF e foto: o nome do arquivo. */
+/** "NF 12345 · série 1 · 05/11/2026 · R$ 990,90 · EMITENTE", so com o que o XML trouxe; do PDF, o que a chave diz; sem chave, o nome do arquivo. */
 function resumo(nota) {
   if (!nota.numero) return nota.nomeOriginal ?? "Nota fiscal";
   return [
@@ -20,6 +20,7 @@ function resumo(nota) {
     nota.emitidaEm ? DIA.format(new Date(nota.emitidaEm)) : null,
     nota.valorTotal !== null && nota.valorTotal !== undefined ? moeda.format(nota.valorTotal) : null,
     nota.emitenteNome,
+    nota.xml ? null : "PDF anexado",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -35,6 +36,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
   const entrada = useRef(null);
   const [lista, setLista] = useState(inicial);
   const [erro, setErro] = useState(null);
+  const [aviso, setAviso] = useState(null);
   const [excluindo, setExcluindo] = useState(null);
   const [pendente, iniciar] = useTransition();
 
@@ -46,18 +48,23 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
     evento.target.value = "";
     if (arquivos.length === 0) return;
     setErro(null);
+    setAviso(null);
     iniciar(async () => {
       // Uma por vez: cada envio devolve a lista inteira, e um arquivo recusado nao derruba os outros.
       const recusados = [];
+      const avisos = [];
       for (const arquivo of arquivos) {
         const dados = new FormData();
         dados.set("pedidoId", pedidoId);
         dados.set("arquivo", arquivo);
         const resposta = await anexarNotaFiscalAcao(dados);
-        if (resposta?.ok) setLista(resposta.notas);
-        else recusados.push(`${arquivo.name}: ${resposta?.erro ?? "não foi possível anexar."}`);
+        if (resposta?.ok) {
+          setLista(resposta.notas);
+          if (resposta.aviso) avisos.push(arquivos.length > 1 ? `${arquivo.name}: ${resposta.aviso}` : resposta.aviso);
+        } else recusados.push(`${arquivo.name}: ${resposta?.erro ?? "não foi possível anexar."}`);
       }
       if (recusados.length > 0) setErro(recusados.join(" "));
+      if (avisos.length > 0) setAviso(avisos.join(" "));
     });
   }
 
@@ -68,6 +75,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
       if (resposta?.ok) {
         setLista(resposta.notas);
         setErro(null);
+        setAviso(null);
       } else {
         setErro(resposta?.erro ?? "Não foi possível excluir.");
       }
@@ -76,7 +84,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
   }
 
   return (
-    <SecaoDoAnuncio titulo="Nota fiscal" ajuda="PDF, XML, JPG ou PNG, até 20 MB cada. Do XML da NF-e o Rise lê número, data, valor e emitente e monta o PDF, e a busca da lista acha o pedido pelo número ou pela chave da nota.">
+    <SecaoDoAnuncio titulo="Nota fiscal" ajuda="PDF, XML, JPG ou PNG, até 20 MB cada. Ao anexar o PDF da nota, o XML dela que veio da SEFAZ entra junto. Do XML da NF-e o Rise lê número, data, valor e emitente e monta o PDF, e a busca da lista acha o pedido pelo número ou pela chave da nota.">
       <div className="space-y-2">
         {lista.map((nota) => (
           <div key={nota.id} className="flex items-center gap-2 rounded-md border border-borda px-3 py-2 text-sm">
@@ -137,6 +145,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
             </button>
           </>
         )}
+        {aviso && <p className="text-xs text-suave">{aviso}</p>}
         {erro && <p className="text-xs text-red-700">{erro}</p>}
       </div>
 
