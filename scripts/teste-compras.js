@@ -422,6 +422,8 @@ try {
       const porNumero = (await banco.listarPedidos({ ordenar: "numero", direcao: "asc", porPagina: 1000 })).linhas.map((linha) => linha.numero);
       const pagina2 = await banco.listarPedidos({ ordenar: "numero", direcao: "asc", porPagina: 1, pagina: 2 });
       conferir("lista ordena por total e numero, e pagina depois", [emOrdem(porTotal, true), emOrdem(porNumero, false), pagina2.linhas[0]?.numero === porNumero[1]], [true, true, true]);
+      const porData = (await banco.listarPedidos({ ordenar: "criado", direcao: "desc", porPagina: 1000 })).linhas.map((linha) => linha.compradoEm.getTime());
+      conferir("lista ordena pela data de criacao", emOrdem(porData, true), true);
       conferir("coluna desconhecida cai na ordem padrao", (await banco.listarPedidos({ ordenar: "x", porPagina: 3 })).linhas.length <= 3, true);
     }
 

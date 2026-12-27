@@ -6963,6 +6963,8 @@ Fortek, 62 itens).
 - **Lista:** a coluna Prazo de entrega mostra o item atrasado mais antigo ("15 dias atrasado (25/11) · 2 itens") e só fica
   vermelha com item atrasado (ou "Hoje"); ordenar pela coluna usa esse vencimento. A janela dos produtos do pedido a caminho
   ganhou **Falta** e **Prazo** por item (atrasado em vermelho, "Sem prazo", "A conferir" para o que chegou e falta lançar).
+- **Coluna "Criado em"** (27/12/2026, pedido do dono), depois do Número e com ordenação (`?ordenar=criado`): `compradoEm` do
+  `listarPedidos` = dia em que o pedido nasceu no Rise; no AliExpress e no ML, o dia da COMPRA (`dataDoPedido`), não o da leitura.
 - **Segunda linha de botões de filtro** (`TabelaPedidos.jsx`), com a contagem em cada um: "Pede ação" (`?acao=` ATRASADO,
   CONFERENCIA, ALERTA, SEM_PRAZO; **somam entre si**) e "Origem" (`?origem=` RISE, ALIEXPRESS, MERCADO_LIVRE). Os grupos valem
   juntos com a situação; "Todos" limpa os três. `listarPedidos` ganhou `acao`, `origem` e `contar`: a ação é filtrada **em

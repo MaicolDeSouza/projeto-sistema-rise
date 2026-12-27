@@ -284,6 +284,8 @@ try {
 
   const naLista = (await listarPedidos({ busca: "AD276050926BR" })).linhas;
   conferir("busca pelo rastreio dos Correios", naLista.map((l) => l.id), [sedex.pedidoId]);
+  const compradoNoML = (await prisma.pedidoAliExpress.findUnique({ where: { pedidoId: sedex.pedidoId }, select: { dataDoPedido: true } })).dataDoPedido;
+  conferir("lista: Criado em = dia da compra no ML, nao o da leitura", naLista[0].compradoEm.getTime(), compradoNoML.getTime());
   const tela = await lerPedido(sedex.pedidoId);
   conferir("tela: canal e links", [tela.aliexpress.canal, tela.aliexpress.linkDoRastreio], ["Mercado Livre", "https://rastreamento.correios.com.br/app/index.php?objeto=AD276050926BR"]);
   conferir("lista: fase do pedido", (await listarPedidos({ busca: "AD276050926BR" })).linhas[0]?.fase?.rotulo, "Aguardando envio");
