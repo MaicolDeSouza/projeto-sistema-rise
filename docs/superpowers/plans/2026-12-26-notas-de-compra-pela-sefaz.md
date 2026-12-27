@@ -42,12 +42,13 @@ mesma transação e liga pelo `anexarNotaFiscal` de hoje; tela, worker e MCP cha
 - `documentoParaNota({ nsu, esquema, xml }, cnpjDaLoja) -> { tipo: "nota", dados } | { tipo: "cancelamento", chave, em } | null`
 - `depoisDaResposta({ cStat, ultNSU, maxNSU }, { feitas, agora }) -> { seguir, proximaPermitidaEm, erro, bloqueio }`
 - `proximas4h(agora) -> Date`
-- `comoLigar(nota, pedidosML) -> { pedidoId, por: "NUMERO_ML"|"VALOR" } | null`; pedido = `{ id, status, compras: [numero], total, dataDaCompra, esperaJuncao, temNota }`; recebe também `notasPendentes` para a unicidade do valor
+- `comoLigar(nota, pedidosML) -> { pedidoId, por: "NUMERO_ML"|"VALOR" } | null`; pedido = `{ id, status, compras: [numero], total, dataDaCompra, temNota }`; recebe também `notasPendentes` para a unicidade do valor
 - `sugerir(nota, pedidos, cnpjsPorFornecedor) -> pedidoId | null`
 
+- Junção: `ligarSozinhas` só roda depois de um `lerComprasDoML` que deu certo (é ele que junta); não há marca por pedido.
 - [ ] Testes com XML de mentira (CNPJ, nomes e chaves inventados): 138/137/656, resumo, XML, nota da própria loja ignorada,
       modelo diferente de 55 ignorado, cancelamento (110111 e `101`), `xPed`, valor único, valor em dois pedidos (null),
-      dois lados com o mesmo valor (null), data fora de 0 a 10 dias (null), `esperaJuncao` (null).
+      dois lados com o mesmo valor (null), data fora de 0 a 10 dias (null).
 - [ ] Rodar e ver falhar; implementar; rodar e ver passar; commit.
 
 ## Tarefa 2: cliente e leitura

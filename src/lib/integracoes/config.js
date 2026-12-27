@@ -133,6 +133,9 @@ export const config = {
     // Gerar, imprimir e cancelar a etiqueta do Enviali (Loja Integrada) pelo Rise (24/12/2026). Nasce fechada e so abre
     // depois da 1a etiqueta real conferida com o dono: nenhuma escrita no Enviali foi medida. Precisa tambem da LI_ESCRITA.
     envialiEtiqueta: lerBooleano("ENVIALI_ETIQUETA"),
+    // Consultar na SEFAZ as notas emitidas contra o CNPJ da loja (26/12/2026). So a VPS liga: duas maquinas consultando o
+    // mesmo CNPJ bloqueiam a consulta por 1 hora, para todos os programas da loja.
+    sefazNotas: lerBooleano("SEFAZ_NOTAS"),
   },
 };
 

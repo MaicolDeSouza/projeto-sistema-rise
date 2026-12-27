@@ -74,6 +74,7 @@
     "pedidos:conferir-mp": "node scripts/conferir-mercado-pago.js",
     "teste:aliexpress": "node scripts/teste-aliexpress.js",
     "teste:compras-ml": "node scripts/teste-compras-ml.js",
+    "teste:notas-sefaz": "node scripts/teste-notas-sefaz.js",
     "teste:rastreio-jt": "node scripts/teste-rastreio-jt.js",
     "teste:estoque3d": "node scripts/teste-estoque3d.js",
     "teste:etiquetas": "node scripts/teste-etiquetas.js",

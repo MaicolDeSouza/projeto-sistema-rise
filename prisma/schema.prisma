@@ -1467,6 +1467,7 @@ model Fornecedor {
   categoriaDeDespesaId   String?
   categoriaDeDespesa     CategoriaDeDespesa?       @relation(fields: [categoriaDeDespesaId], references: [id], onDelete: SetNull)
   contasAPagar           ContaAPagar[]
+  cnpjsDeFaturamento     CnpjDeFaturamento[]
   modelosDeContaMensal   ModeloDeContaMensal[]
 
   @@index([fonteId])
@@ -2652,6 +2653,8 @@ model PedidoDeCompra {
   /// Contas a pagar: as parcelas digitadas (a coluna `parcelas` continua sendo a quantidade) e as contas geradas.
   parcelasDoPagamento ParcelaDoPedidoDeCompra[]
   contasAPagar        ContaAPagar[]
+  /// As notas que a SEFAZ entregou e que foram ligadas a este pedido.
+  notasRecebidas      NotaRecebida[]
 
   @@index([status])
   @@index([fornecedorId, status])
@@ -3369,9 +3372,83 @@ model NotaFiscalCompra {
   /// O login de quem anexou ("pc" no PC sem login).
   enviadoPor   String?
   enviadoEm    DateTime       @default(now())
+  /// Preenchida quando a nota veio da SEFAZ (ou quando a da SEFAZ e a mesma que o dono ja tinha anexado).
+  recebida     NotaRecebida?
 
   @@index([pedidoId])
   @@index([chave])
+}
+
+/// As notas emitidas contra o CNPJ da loja, lidas da SEFAZ (spec 2026-12-26-notas-de-compra-pela-sefaz-design.md). O Rise so
+/// CONSULTA: nunca registra manifestacao. A chave junta o resumo (sem `xml`) e o XML completo, que chega depois.
+model NotaRecebida {
+  id           String    @id @default(cuid())
+  chave        String    @unique
+  nsu          String
+  numero       String?
+  serie        String?
+  emitenteCnpj String?
+  emitenteNome String?
+  emitidaEm    DateTime?
+  valorTotal   Decimal?  @db.Decimal(12, 2)
+  xml          String?
+  /// [{ codigo, nome, quantidade, unidade, valorUnitario, total }], do XML.
+  itens        Json      @default("[]")
+  /// Os numeros de venda do ML escritos nos itens (`xPed:2000...`).
+  numerosDoML  String[]
+  canceladaEm  DateTime?
+
+  situacao        SituacaoDaNotaRecebida @default(PENDENTE)
+  pedidoId        String?
+  pedido          PedidoDeCompra?        @relation(fields: [pedidoId], references: [id], onDelete: SetNull)
+  /// O anexo do pedido. SetNull: apagado no pedido, a nota recebida volta para "Sem pedido" (lib/compras/sefaz/banco.js).
+  notaFiscalId    String?                @unique
+  notaFiscal      NotaFiscalCompra?      @relation(fields: [notaFiscalId], references: [id], onDelete: SetNull)
+  /// false: o anexo ja era do dono, e o Desfazer nao o apaga.
+  criouOAnexo     Boolean                @default(false)
+  ligadaPor       String?
+  ligadaEm        DateTime?
+  ligadaQuem      String?
+  /// O dono desfez: a rotina nao liga de novo.
+  naoLigarSozinha Boolean                @default(false)
+  criadoEm        DateTime               @default(now())
+
+  cnpjsDeFaturamento CnpjDeFaturamento[]
+
+  @@index([situacao, emitidaEm])
+  @@index([pedidoId])
+}
+
+enum SituacaoDaNotaRecebida {
+  PENDENTE
+  LIGADA
+  SEM_PEDIDO
+}
+
+/// O cursor da fila da SEFAZ (uma linha, id "sefaz"). Consultar fora da sequencia bloqueia o CNPJ por 1 hora.
+model LeituraDaSefaz {
+  id                 String    @id @default("sefaz")
+  ultNSU             String
+  maxNSU             String?
+  lidaEm             DateTime?
+  /// Antes disto nada consulta, nem o botao.
+  proximaPermitidaEm DateTime?
+  ultimoErro         String?
+  /// Bloqueios (656) seguidos: 2 dizem que outro programa consulta o mesmo CNPJ.
+  bloqueios          Int       @default(0)
+}
+
+/// Outro CNPJ pelo qual o fornecedor fatura (a filial da Fortek, a Alltele da Nightech), aprendido quando o dono liga a nota.
+model CnpjDeFaturamento {
+  id             String        @id @default(cuid())
+  fornecedorId   String
+  fornecedor     Fornecedor    @relation(fields: [fornecedorId], references: [id], onDelete: Cascade)
+  cnpj           String
+  notaRecebidaId String?
+  notaRecebida   NotaRecebida? @relation(fields: [notaRecebidaId], references: [id], onDelete: SetNull)
+  criadoEm       DateTime      @default(now())
+
+  @@unique([fornecedorId, cnpj])
 }
 
 // ---------------------------------------------------------------------------

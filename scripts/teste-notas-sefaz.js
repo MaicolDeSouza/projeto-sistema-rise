@@ -1,0 +1,244 @@
+import "dotenv/config";
+
+/**
+ * Testes das notas de compra pela SEFAZ (spec 2026-12-26-notas-de-compra-pela-sefaz-design.md). SEM rede: as respostas sao
+ * montadas aqui no formato medido no piloto, com CNPJ, nomes e chaves inventados.
+ *
+ *   npm run teste:notas-sefaz
+ *
+ * No banco so escreve dados ZZ e a linha "zz-teste" do cursor; apaga tudo no fim.
+ */
+
+const { register } = await import("node:module");
+const { pathToFileURL } = await import("node:url");
+const { gzipSync } = await import("node:zlib");
+register(new URL("./resolver-alias.js", import.meta.url), pathToFileURL("./"));
+
+let falhas = 0;
+function conferir(nome, obtido, esperado) {
+  const ok = JSON.stringify(obtido) === JSON.stringify(esperado);
+  if (!ok) falhas++;
+  console.log(`${ok ? "ok   " : "FALHA"} ${nome}${ok ? "" : ` -> obtido ${JSON.stringify(obtido)}, esperado ${JSON.stringify(esperado)}`}`);
+}
+
+const LOJA = "99888777000166";
+const VENDEDOR = "11222333000181";
+const nsu = (n) => String(n).padStart(15, "0");
+const chaveDe = (numero, cnpj = VENDEDOR, modelo = "55") => `352612${cnpj}${modelo}001${String(numero).padStart(9, "0")}1${String(numero).padStart(8, "0")}0`;
+
+const resumoXml = ({ numero, valor, data = "2026-12-18T10:00:00-03:00", cnpj = VENDEDOR, nome = "ZZ VENDEDOR LTDA", modelo = "55" }) =>
+  `<resNFe xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><chNFe>${chaveDe(numero, cnpj, modelo)}</chNFe><CNPJ>${cnpj}</CNPJ><xNome>${nome}</xNome><dhEmi>${data}</dhEmi><tpNF>1</tpNF><vNF>${valor}</vNF><cSitNFe>1</cSitNFe></resNFe>`;
+
+const notaXml = ({ numero, valor, data = "2026-12-18T10:00:00-03:00", cnpj = VENDEDOR, nome = "ZZ VENDEDOR LTDA", pedidoML = null, itens = [["ZZ Gerador", 3, 112.9]] }) =>
+  `<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${chaveDe(numero, cnpj)}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>${numero}</nNF><dhEmi>${data}</dhEmi></ide><emit><CNPJ>${cnpj}</CNPJ><xNome>${nome}</xNome></emit><dest><CNPJ>${LOJA}</CNPJ></dest>${itens
+    .map(([item, quantidade, preco], i) => `<det nItem="${i + 1}"><prod><cProd>P${i + 1}</cProd><xProd>${item}</xProd><uCom>UN</uCom><qCom>${quantidade}.0000</qCom><vUnCom>${preco}</vUnCom><vProd>${(quantidade * preco).toFixed(2)}</vProd></prod>${pedidoML ? `<infAdProd>xPed:${pedidoML} Total aproximado de tributos: R$10,00</infAdProd>` : ""}</det>`)
+    .join("")}<total><ICMSTot><vNF>${valor}</vNF></ICMSTot></total></infNFe></NFe><protNFe><infProt><chNFe>${chaveDe(numero, cnpj)}</chNFe></infProt></protNFe></nfeProc>`;
+
+const eventoXml = (numero, tipo) => `<resEvento xmlns="http://www.portalfiscal.inf.br/nfe" versao="1.01"><chNFe>${chaveDe(numero)}</chNFe><dhEvento>2026-12-20T09:00:00-03:00</dhEvento><tpEvento>${tipo}</tpEvento><xEvento>x</xEvento></resEvento>`;
+
+/** A resposta SOAP com os documentos comprimidos, como a SEFAZ manda. */
+function resposta({ cStat = 138, ult, max = ult, docs = [] }) {
+  const zips = docs.map(([n, esquema, xml]) => `<docZip NSU="${nsu(n)}" schema="${esquema}_v1.01.xsd">${gzipSync(xml).toString("base64")}</docZip>`).join("");
+  return `<?xml version="1.0"?><soap:Envelope><soap:Body><nfeDistDFeInteresseResult><retDistDFeInt><cStat>${cStat}</cStat><xMotivo>motivo ${cStat}</xMotivo><ultNSU>${nsu(ult)}</ultNSU><maxNSU>${nsu(max)}</maxNSU>${zips ? `<loteDistDFeInt>${zips}</loteDistDFeInt>` : ""}</retDistDFeInt></nfeDistDFeInteresseResult></soap:Body></soap:Envelope>`;
+}
+
+// ---- Regras puras ----
+const { lerResposta, documentoParaNota, depoisDaResposta, proximas4h, comoLigar, sugerir } = await import("../src/lib/compras/sefaz/regras.js");
+
+const lida = lerResposta(resposta({ ult: 12, max: 40, docs: [[11, "resNFe", resumoXml({ numero: 7, valor: "338.70" })], [12, "procNFe", notaXml({ numero: 7, valor: "338.70", pedidoML: "2000020294356182" })]] }));
+conferir("resposta: situacao e cursor", [lida.cStat, lida.ultNSU, lida.maxNSU, lida.documentos.map((d) => [d.nsu, d.esquema])], [138, nsu(12), nsu(40), [[nsu(11), "resNFe"], [nsu(12), "procNFe"]]]);
+conferir("resposta que nao e da SEFAZ", lerResposta("<html>fora do ar</html>"), null);
+
+const resumo = documentoParaNota(lida.documentos[0], LOJA);
+conferir("resumo vira nota sem XML", [resumo.tipo, resumo.dados.chave, resumo.dados.numero, resumo.dados.valorTotal, resumo.dados.xml, resumo.dados.emitenteNome], ["nota", chaveDe(7), "7", 338.7, null, "ZZ VENDEDOR LTDA"]);
+const completa = documentoParaNota(lida.documentos[1], LOJA);
+conferir("XML completo: itens e numero da venda do ML", [completa.dados.numerosDoML, completa.dados.itens], [["2000020294356182"], [{ codigo: "P1", nome: "ZZ Gerador", quantidade: 3, unidade: "UN", valorUnitario: 112.9, total: 338.7 }]]);
+conferir("nota da propria loja fica de fora", documentoParaNota({ nsu: nsu(1), esquema: "resNFe", xml: resumoXml({ numero: 8, valor: "1", cnpj: LOJA }) }, LOJA), null);
+conferir("modelo diferente de 55 fica de fora", documentoParaNota({ nsu: nsu(1), esquema: "resNFe", xml: resumoXml({ numero: 8, valor: "1", modelo: "65" }) }, LOJA), null);
+conferir("cancelamento", documentoParaNota({ nsu: nsu(1), esquema: "resEvento", xml: eventoXml(7, "110111") }, LOJA), { tipo: "cancelamento", chave: chaveDe(7), em: new Date("2026-12-20T09:00:00-03:00") });
+conferir("cancelamento por substituicao tambem", documentoParaNota({ nsu: nsu(1), esquema: "procEventoNFe", xml: eventoXml(7, "110112") }, LOJA)?.tipo, "cancelamento");
+conferir("CT-e e outros eventos sao ignorados", documentoParaNota({ nsu: nsu(1), esquema: "resEvento", xml: eventoXml(7, "610600") }, LOJA), null);
+
+const DEZ_H = new Date("2026-12-27T10:00:00-03:00");
+conferir("4h de amanha", proximas4h(DEZ_H).toISOString(), "2026-12-28T07:00:00.000Z");
+conferir("de madrugada, antes das 4h: hoje", proximas4h(new Date("2026-12-27T01:00:00-03:00")).toISOString(), "2026-12-27T07:00:00.000Z");
+conferir("as 4h em ponto: amanha", proximas4h(new Date("2026-12-27T04:00:00-03:00")).toISOString(), "2026-12-28T07:00:00.000Z");
+const passo = (r, feitas = 1) => { const p = depoisDaResposta(r, { feitas, agora: DEZ_H }); return [p.seguir, p.bloqueio, p.proximaPermitidaEm?.toISOString() ?? null]; };
+conferir("ha mais na fila: segue", passo({ cStat: 138, ultNSU: nsu(12), maxNSU: nsu(40) }), [true, false, null]);
+conferir("fim da fila: espera 1 hora", passo({ cStat: 138, ultNSU: nsu(40), maxNSU: nsu(40) }), [false, false, "2026-12-27T14:00:00.000Z"]);
+conferir("nada novo: espera 1 hora", passo({ cStat: 137, ultNSU: nsu(40), maxNSU: nsu(40) }), [false, false, "2026-12-27T14:00:00.000Z"]);
+conferir("bloqueio: so amanha as 4h", passo({ cStat: 656, ultNSU: nsu(12), maxNSU: nsu(40) }), [false, true, "2026-12-28T07:00:00.000Z"]);
+conferir("outro codigo: para ate amanha, sem ser bloqueio", passo({ cStat: 215, ultNSU: null, maxNSU: null }), [false, false, "2026-12-28T07:00:00.000Z"]);
+conferir("teto de 30 chamadas: para", passo({ cStat: 138, ultNSU: nsu(12), maxNSU: nsu(40) }, 30)[0], false);
+
+const nota = (extra = {}) => ({ id: "n1", numerosDoML: [], valorTotal: 59.22, emitidaEm: new Date("2026-11-13T12:00:00-03:00"), emitenteCnpj: VENDEDOR, ...extra });
+const pedido = (extra = {}) => ({ id: "p1", status: "ENVIADO", compras: ["2000019489275140"], total: 59.22, dataDaCompra: new Date("2026-11-11T20:00:00-03:00"), temNota: false, ...extra });
+const ligar = (n, ps, ns = [n]) => comoLigar(n, ps, ns);
+conferir("liga pelo numero da venda do ML, mesmo com outro valor", ligar(nota({ numerosDoML: ["2000019489275140"], valorTotal: 1 }), [pedido({ temNota: true })]), { pedidoId: "p1", por: "NUMERO_ML" });
+conferir("numero de compra que o Rise nao tem: nao cai no valor", ligar(nota({ numerosDoML: ["2000019489279999"] }), [pedido()]), null);
+conferir("dois numeros de pedidos diferentes: nao escolhe", ligar(nota({ numerosDoML: ["1", "2"] }), [pedido({ compras: ["1"] }), pedido({ id: "p2", compras: ["2"] })]), null);
+conferir("liga pelo valor unico", ligar(nota(), [pedido(), pedido({ id: "p2", total: 60 })]), { pedidoId: "p1", por: "VALOR" });
+conferir("mesmo valor em dois pedidos: nao liga", ligar(nota(), [pedido(), pedido({ id: "p2" })]), null);
+conferir("duas notas do mesmo valor: nao liga", ligar(nota(), [pedido()], [nota(), nota({ id: "n2" })]), null);
+conferir("nota emitida antes da compra: nao liga", ligar(nota({ emitidaEm: new Date("2026-11-10T12:00:00-03:00") }), [pedido()]), null);
+conferir("nota 11 dias depois: nao liga", ligar(nota({ emitidaEm: new Date("2026-11-22T21:00:00-03:00") }), [pedido()]), null);
+conferir("nota no mesmo dia, mais cedo que a compra: liga (o dia e o que vale)", ligar(nota({ emitidaEm: new Date("2026-11-11T00:00:00-03:00") }), [pedido()])?.por, "VALOR");
+conferir("pedido que ja tem nota nao entra pelo valor", ligar(nota(), [pedido({ temNota: true })]), null);
+conferir("pedido cancelado nao entra", ligar(nota({ numerosDoML: ["2000019489275140"] }), [pedido({ status: "CANCELADO" })]), null);
+
+const fornecedores = [{ id: "f1", cnpj: "17.142.314/0001-21", outros: [] }, { id: "f2", cnpj: "30.715.071/0001-31", outros: ["34550877000178"] }];
+const deCompra = (extra) => ({ id: "c1", fornecedorId: "f1", status: "FINALIZADO", total: 100, data: new Date("2026-11-11T12:00:00-03:00"), ...extra });
+const daFilial = nota({ emitenteCnpj: "17142314000393", valorTotal: 90, emitidaEm: new Date("2026-11-11T12:00:00-03:00") });
+conferir("sugere pela filial (8 primeiros digitos)", sugerir(daFilial, [deCompra()], fornecedores), "c1");
+conferir("sugere pelo CNPJ aprendido", sugerir(nota({ emitenteCnpj: "34550877000178" }), [deCompra({ id: "c2", fornecedorId: "f2" })], fornecedores), "c2");
+conferir("entre dois, o de valor igual vem antes do mais proximo", sugerir(daFilial, [deCompra(), deCompra({ id: "c3", total: 90, data: new Date("2026-11-01T12:00:00-03:00") })], fornecedores), "c3");
+conferir("fornecedor desconhecido: sem sugestao", sugerir(nota({ emitenteCnpj: "55555555000155" }), [deCompra()], fornecedores), null);
+conferir("rascunho e cancelado nao sao sugeridos", sugerir(daFilial, [deCompra({ status: "RASCUNHO" }), deCompra({ id: "c4", status: "CANCELADO" })], fornecedores), null);
+conferir("pedido longe da nota (mais de 45 dias) nao e sugerido", sugerir(daFilial, [deCompra({ data: new Date("2026-09-01T12:00:00-03:00") })], fornecedores), null);
+
+// ---- Com o banco ----
+const { prisma } = await import("../src/lib/db.js");
+const { config } = await import("../src/lib/integracoes/config.js");
+const { lerNotasDaSefaz, deveLerAgora, situacaoDaLeitura } = await import("../src/lib/compras/sefaz/leitura.js");
+const { ligarSozinhas, ligarNota, desfazerLigacao, marcarSemPedido, listarNotas, lerNota, notasDesde } = await import("../src/lib/compras/sefaz/banco.js");
+const { anexarNotaFiscal, excluirNotaFiscal, excluirPedido } = await import("../src/lib/compras/banco.js");
+
+const LINHA = "zz-teste";
+const FORNECEDORES = ["ZZ SEFAZ ML", "ZZ SEFAZ Fornecedor"];
+const EU = { login: "zz-teste", nome: "ZZ" };
+
+async function limpar() {
+  const pedidos = await prisma.pedidoDeCompra.findMany({ where: { fornecedor: { nome: { in: FORNECEDORES } } }, select: { id: true, notasFiscais: { select: { id: true } } } });
+  for (const { id, notasFiscais } of pedidos) for (const anexo of notasFiscais) await excluirNotaFiscal(id, anexo.id);
+  await prisma.notaRecebida.deleteMany({ where: { emitenteNome: { startsWith: "ZZ " } } });
+  await prisma.pedidoDeCompra.deleteMany({ where: { fornecedor: { nome: { in: FORNECEDORES } } } });
+  await prisma.fornecedor.deleteMany({ where: { nome: { in: FORNECEDORES } } });
+  await prisma.leituraDaSefaz.deleteMany({ where: { id: LINHA } });
+  await prisma.atividade.deleteMany({ where: { acao: { startsWith: "notaDeCompra." }, resumo: { contains: "ZZ " } } });
+}
+
+/** A SEFAZ falsa: devolve as respostas na ordem e anota o NSU de cada consulta. Uma funcao na lista e chamada (para lancar). */
+function sefazFalsa(...respostas) {
+  const pedidos = [];
+  return { cnpj: LOJA, pedidos, consultar: async (n) => { pedidos.push(n); const r = respostas.shift(); if (!r) throw new Error("consulta a mais"); return typeof r === "function" ? r() : r; } };
+}
+
+try {
+  await limpar();
+  const ml = await prisma.fornecedor.create({ data: { nome: FORNECEDORES[0] } });
+  const outro = await prisma.fornecedor.create({ data: { nome: FORNECEDORES[1], cnpj: "17.142.314/0001-21" } });
+  let proximo = ((await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } }))._max.numero ?? 0) + 1;
+  const compraDoML = (compras, total, data = "2026-12-17T20:00:00-03:00") =>
+    prisma.pedidoDeCompra.create({
+      data: {
+        fornecedorId: ml.id, numero: proximo++, status: "ENVIADO", origem: "MERCADO_LIVRE", enviadoEm: new Date(data),
+        aliexpress: { create: { externoId: `ZZ${compras[0]}`, statusTexto: "Pago", dataDoPedido: new Date(data), totalInformado: total, moeda: "BRL", linhas: { create: compras.map((c) => ({ externoLinhaId: `${c}:MLB1:`, productId: "MLB1", titulo: "ZZ", quantidadeComprada: 1, precoComprado: 1 })) } } },
+      },
+    });
+  const pedidoDoRise = (preco, data) =>
+    prisma.pedidoDeCompra.create({ data: { fornecedorId: outro.id, numero: proximo++, status: "ENVIADO", enviadoEm: new Date(data), frete: preco } });
+  const notaDe = (n) => prisma.notaRecebida.findUnique({ where: { chave: chaveDe(n) }, include: { pedido: true } });
+  const cursor = () => prisma.leituraDaSefaz.findUnique({ where: { id: LINHA } });
+  let agora = new Date("2026-12-27T04:00:00-03:00");
+  const ler = (cliente) => lerNotasDaSefaz({ cliente, relogio: () => agora, pausaMs: 0, linha: LINHA });
+
+  console.log("\nLeitura da fila");
+  conferir("trava desligada: nada sai", [config.travas.sefazNotas, (await lerNotasDaSefaz({ linha: LINHA })).motivo, await deveLerAgora(agora, LINHA)], [false, "desligada", false]);
+  // Queda no segundo lote: o primeiro fica, com o cursor nele.
+  const caiu = sefazFalsa(resposta({ ult: 3850, max: 3900, docs: [[3849, "resNFe", resumoXml({ numero: 9001, valor: "338.70" })]] }), () => { throw new Error("rede"); });
+  const queda = await ler(caiu);
+  conferir("queda no meio: o que veio fica e o cursor esta no lote gravado", [queda.ok, queda.notas, caiu.pedidos, (await cursor()).ultNSU], [false, 1, ["000000000003835", nsu(3850)], nsu(3850)]);
+  conferir("depois de erro, so as 4h do dia seguinte", (await cursor()).proximaPermitidaEm.toISOString(), "2026-12-28T07:00:00.000Z");
+  const cedo = sefazFalsa();
+  conferir("antes da hora nao consulta", [(await ler(cedo)).motivo, cedo.pedidos.length], ["espera", 0]);
+
+  agora = new Date("2026-12-28T04:00:00-03:00");
+  const bloqueio = await ler(sefazFalsa(resposta({ cStat: 656, ult: 0, max: 0 })));
+  conferir("bloqueio isolado: aviso, sem mexer no cursor", [bloqueio.ok, bloqueio.falhas, (await cursor()).ultNSU, (await cursor()).bloqueios], [true, 1, nsu(3850), 1]);
+  agora = new Date("2026-12-29T04:00:00-03:00");
+  conferir("segundo dia de bloqueio: falha", [(await ler(sefazFalsa(resposta({ cStat: 656, ult: 0, max: 0 })))).ok, (await cursor()).bloqueios], [false, 2]);
+
+  agora = new Date("2026-12-30T04:00:00-03:00");
+  const lote = resposta({ ult: 3860, docs: [
+    [3851, "procNFe", notaXml({ numero: 9001, valor: "338.70", pedidoML: "99000000000001" })],
+    [3852, "resNFe", resumoXml({ numero: 9001, valor: "338.70" })],
+    [3853, "procNFe", notaXml({ numero: 9002, valor: "112.90", pedidoML: "99000000000002" })],
+    [3854, "procNFe", notaXml({ numero: 9003, valor: "50.00" })],
+    [3855, "resEvento", eventoXml(9003, "110111")],
+    [3856, "resNFe", resumoXml({ numero: 9099, valor: "9.99", cnpj: LOJA })],
+  ] });
+  const duas = await Promise.all([ler(sefazFalsa(lote)), ler(sefazFalsa(lote))]);
+  conferir("duas leituras juntas: so uma consulta", duas.map((r) => r.motivo ?? "leu").sort(), ["espera", "leu"]);
+  conferir("o XML completa o resumo e o resumo repetido nao o apaga", [Boolean((await notaDe(9001)).xml), (await notaDe(9001)).numerosDoML, await prisma.notaRecebida.count({ where: { chave: chaveDe(9001) } })], [true, ["99000000000001"], 1]);
+  conferir("cancelada marcada; a da propria loja fora", [Boolean((await notaDe(9003)).canceladaEm), await prisma.notaRecebida.count({ where: { chave: chaveDe(9099, LOJA) } })], [true, 0]);
+  conferir("leitura boa zera o bloqueio", [(await cursor()).bloqueios, (await cursor()).ultimoErro, (await cursor()).ultNSU], [0, null, nsu(3860)]);
+  conferir("com a trava desligada o botao fica apagado", (await situacaoDaLeitura(agora, LINHA)).podeLer, false);
+  config.travas.sefazNotas = true;
+  conferir("no mesmo dia nao le de novo", await deveLerAgora(new Date("2026-12-30T12:00:00-03:00"), LINHA), false);
+  conferir("no dia seguinte, so depois das 4h", [await deveLerAgora(new Date("2026-12-31T03:59:00-03:00"), LINHA), await deveLerAgora(new Date("2026-12-31T04:00:00-03:00"), LINHA)], [false, true]);
+  conferir("botao apagado por 1 hora", [(await situacaoDaLeitura(new Date("2026-12-30T04:30:00-03:00"), LINHA)).podeLer, (await situacaoDaLeitura(new Date("2026-12-30T05:01:00-03:00"), LINHA)).podeLer], [false, true]);
+  config.travas.sefazNotas = false;
+  agora = new Date("2026-12-31T04:00:00-03:00");
+  const parada = sefazFalsa(resposta({ ult: 3860, max: 3999 }));
+  conferir("fila que nao anda: nao repete a mesma consulta", [(await ler(parada)).ok, parada.pedidos.length], [true, 1]);
+
+  console.log("\nLigacao ao pedido");
+  conferir("compra ainda nao lida: a nota espera", (await notaDe(9001)).situacao, "PENDENTE");
+  const junto = await compraDoML(["99000000000001", "99000000000002"], 451.6);
+  await ligarSozinhas();
+  conferir("lida a compra, as duas notas entram no mesmo pedido", [(await notaDe(9001)).pedidoId, (await notaDe(9002)).pedidoId, (await notaDe(9002)).ligadaPor], [junto.id, junto.id, "NUMERO_ML"]);
+  conferir("viraram anexo do pedido", await prisma.notaFiscalCompra.count({ where: { pedidoId: junto.id } }), 2);
+  conferir("a cancelada nao se liga", [(await notaDe(9003)).situacao, (await ligarNota((await notaDe(9003)).id, junto.id, EU)).ok], ["PENDENTE", false]);
+  conferir("desfazer tira o anexo", [(await desfazerLigacao((await notaDe(9002)).id, EU)).ok, await prisma.notaFiscalCompra.count({ where: { pedidoId: junto.id } })], [true, 1]);
+  await ligarSozinhas();
+  conferir("desfeita nao volta sozinha", (await notaDe(9002)).situacao, "PENDENTE");
+  await excluirNotaFiscal(junto.id, (await notaDe(9001)).notaFiscalId);
+  await ligarSozinhas();
+  conferir("apagada no pedido: volta para Sem pedido e fica la", [(await notaDe(9001)).situacao, (await notaDe(9001)).pedidoId], ["PENDENTE", null]);
+
+  const FILIAL = "17142314000393";
+  const ALHEIO = "34550877000178";
+  const criar = async (n, dados) => {
+    const { dados: lidos } = documentoParaNota({ nsu: nsu(n), esquema: "procNFe", xml: notaXml({ numero: n, ...dados }) }, LOJA);
+    return prisma.notaRecebida.create({ data: lidos });
+  };
+  const deFora = await criar(9010, { valor: "90.00", cnpj: ALHEIO, nome: "ZZ ALHEIA", data: "2026-12-10T10:00:00-03:00" });
+  const pc = await pedidoDoRise(100, "2026-12-09T10:00:00-03:00");
+  await ligarSozinhas();
+  conferir("fornecedor fora do ML nunca liga sozinho", (await lerNota(deFora.id)).nota.situacao, "PENDENTE");
+  conferir("CNPJ desconhecido: sem sugestao", (await lerNota(deFora.id)).nota.sugestao, null);
+  const daFilialNoBanco = await criar(9011, { valor: "91.00", cnpj: FILIAL, nome: "ZZ FILIAL", data: "2026-12-10T10:00:00-03:00" });
+  conferir("filial: sugere o pedido", (await lerNota(daFilialNoBanco.id)).nota.sugestao?.id, pc.id);
+  conferir("ligar a mao", (await ligarNota(deFora.id, pc.id, EU)).ok, true);
+  const seguinte = await criar(9012, { valor: "92.00", cnpj: ALHEIO, nome: "ZZ ALHEIA", data: "2026-12-11T10:00:00-03:00" });
+  conferir("aprendeu o CNPJ: a proxima ja vem sugerida", (await lerNota(seguinte.id)).nota.sugestao?.id, pc.id);
+  conferir("dois cliques em Ligar: o segundo recusa e nao duplica", [(await ligarNota(deFora.id, pc.id, EU)).ok, await prisma.notaFiscalCompra.count({ where: { chave: deFora.chave } })], [false, 1]);
+  await desfazerLigacao(deFora.id, EU);
+  conferir("desfazer esquece o CNPJ aprendido", (await lerNota(seguinte.id)).nota.sugestao, null);
+
+  await anexarNotaFiscal(pc.id, new File([seguinte.xml], "a-mao.xml"), "zz");
+  await ligarSozinhas();
+  const aMao = await prisma.notaRecebida.findUnique({ where: { id: seguinte.id } });
+  conferir("ja anexada a mao: so liga", [aMao.situacao, aMao.ligadaPor, aMao.criouOAnexo, await prisma.notaFiscalCompra.count({ where: { chave: seguinte.chave } })], ["LIGADA", "ANEXO", false, 1]);
+  conferir("em outro pedido recusa", (await ligarNota(seguinte.id, junto.id, EU)).ok, false);
+  await desfazerLigacao(seguinte.id, EU);
+  await ligarSozinhas();
+  conferir("desfazer nao apaga o anexo do dono nem religa", [await prisma.notaFiscalCompra.count({ where: { chave: seguinte.chave } }), (await prisma.notaRecebida.findUnique({ where: { id: seguinte.id } })).situacao], [1, "PENDENTE"]);
+
+  await ligarNota(daFilialNoBanco.id, pc.id, EU);
+  await prisma.pedidoDeCompra.update({ where: { id: pc.id }, data: { status: "RASCUNHO" } });
+  conferir("pedido excluido: a nota continua, sem pedido", [(await excluirPedido(pc.id)).ok, (await prisma.notaRecebida.findUnique({ where: { id: daFilialNoBanco.id } }))?.situacao], [true, "PENDENTE"]);
+
+  conferir("nao e de pedido, e o desfazer", [(await marcarSemPedido(deFora.id, true, EU)).ok, (await marcarSemPedido(deFora.id, true, EU)).ok, (await marcarSemPedido(deFora.id, false, EU)).ok], [true, false, true]);
+  const lista = await listarNotas({ situacao: "todas", busca: "ZZ ALHEIA", ordenar: "valor", direcao: "asc" });
+  conferir("lista: busca, ordem e contagem", [lista.total, lista.linhas.map((l) => l.numero), lista.contagens.pendentes], [2, ["9010", "9012"], 2]);
+  conferir("busca pela chave", (await listarNotas({ situacao: "todas", busca: deFora.chave })).linhas.map((l) => l.numero), ["9010"]);
+  conferir("o aviso conta as novas que esperam", (await notasDesde(new Date(Date.now() - 60_000))).esperam.some((n) => n.numero === "9010"), true);
+} finally {
+  config.travas.sefazNotas = false;
+  await limpar();
+  await prisma.$disconnect();
+}
+
+console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
+process.exit(falhas ? 1 : 0);

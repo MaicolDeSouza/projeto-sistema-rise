@@ -34,6 +34,7 @@ import {
 } from "@/lib/compras/aliexpress/regras";
 import { apagarComprovanteDoDisco, apagarNotaFiscalDoDisco, apagarPastaDoPedido, apagarPropostaDoPedido, guardarComprovante, guardarNotaFiscal, moverPropostaParaPedido } from "@/lib/compras/arquivos";
 import { lerXmlDaNfe } from "@/lib/compras/notaFiscalXml";
+import { soltarNotas } from "@/lib/compras/sefaz/soltar";
 import { nomeDoCanal } from "@/lib/compras/aliexpress/casamento";
 import { rastreioParaTela } from "@/lib/compras/rastreioJT/banco";
 import { alertaDoRastreio, codigoDaJT, faseDoRastreio } from "@/lib/compras/rastreioJT/regras";
@@ -719,7 +720,7 @@ const INCLUIR_NO_PEDIDO = {
   // Comprovantes de pagamento (09/11/2026), do mais antigo ao mais novo.
   comprovantes: { orderBy: { enviadoEm: "asc" }, select: { id: true, nomeOriginal: true, enviadoEm: true, enviadoPor: true } },
   // Notas fiscais (11/11/2026), da mais antiga a mais nova.
-  notasFiscais: { orderBy: { enviadoEm: "asc" }, select: { id: true, nomeOriginal: true, arquivo: true, numero: true, serie: true, chave: true, emitidaEm: true, valorTotal: true, emitenteNome: true, enviadoEm: true, enviadoPor: true } },
+  notasFiscais: { orderBy: { enviadoEm: "asc" }, select: { id: true, nomeOriginal: true, arquivo: true, numero: true, serie: true, chave: true, emitidaEm: true, valorTotal: true, emitenteNome: true, enviadoEm: true, enviadoPor: true, recebida: { select: { canceladaEm: true } } } },
   itens: {
     orderBy: { ordem: "asc" },
     include: {
@@ -1261,6 +1262,7 @@ export async function excluirPedido(id) {
         await tx.pedidoDeCompra.update({ where: { id: pedidoId }, data: { status: "CANCELADO" } });
         await sincronizarContasDoPedidoDeCompra(pedidoId, tx);
       }
+      await soltarNotas(tx, { pedidoId });
       await tx.pedidoDeCompra.delete({ where: { id: pedidoId } });
       return { ok: true, numero: linha.numero };
     });
@@ -1393,7 +1395,7 @@ async function notasDoPedido(pedidoId) {
   const notas = await prisma.notaFiscalCompra.findMany({
     where: { pedidoId },
     orderBy: { enviadoEm: "asc" },
-    select: { id: true, nomeOriginal: true, arquivo: true, numero: true, serie: true, chave: true, emitidaEm: true, valorTotal: true, emitenteNome: true, enviadoEm: true, enviadoPor: true },
+    select: { id: true, nomeOriginal: true, arquivo: true, numero: true, serie: true, chave: true, emitidaEm: true, valorTotal: true, emitenteNome: true, enviadoEm: true, enviadoPor: true, recebida: { select: { canceladaEm: true } } },
   });
   return notas.map(notaParaTela);
 }
@@ -1411,6 +1413,8 @@ function notaParaTela(nota) {
     emitenteNome: nota.emitenteNome,
     enviadoEm: nota.enviadoEm,
     enviadoPor: nota.enviadoPor,
+    daSefaz: Boolean(nota.recebida),
+    canceladaEm: nota.recebida?.canceladaEm ?? null,
   };
 }
 
@@ -1449,7 +1453,11 @@ export async function excluirNotaFiscal(pedidoId, notaId) {
     select: { id: true, pedidoId: true, arquivo: true },
   });
   if (!nota) return { ok: false, erro: "Nota fiscal não encontrada." };
-  await prisma.notaFiscalCompra.delete({ where: { id: nota.id } });
+  await prisma.$transaction(async (tx) => {
+    // A nota que veio da SEFAZ volta para "Sem pedido", e o Rise nao a liga de novo sozinho.
+    await soltarNotas(tx, { notaFiscalId: nota.id }, { naoLigarSozinha: true });
+    await tx.notaFiscalCompra.delete({ where: { id: nota.id } });
+  });
   await apagarNotaFiscalDoDisco(nota.pedidoId, nota.arquivo).catch((erro) => console.error("[compras] nota fiscal não apagada do disco:", erro.message));
   return { ok: true, notas: await notasDoPedido(nota.pedidoId) };
 }
