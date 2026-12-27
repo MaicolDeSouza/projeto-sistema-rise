@@ -792,6 +792,13 @@ migration. Subiu SÓ a junção da compra do Mercado Livre dividida em pacotes: 
 R$2.822,50). O `4cff3895` de outra sessão (Vendas e Financeiro) **não está no ar**: vai no próximo deploy da `main` e pede o
 `lucro-com-desconto.js` na VPS.
 
+**Deploy 27.12.2026.213 (commit `d1eaaa14`, a `main`, 27/12/2026):** "Pode" do dono; 408 s. Levou as **notas de compra pela SEFAZ**
+(migration `20261227_notas_de_compra_sefaz`, com o backup antes) e o `4cff3895` de Vendas e Financeiro (aba Lucro, desconto no
+lucro, parcelas juntas). Depois, na VPS: `lucro-com-desconto.js --confirmo` (33 vendas, −R$357,05; repetir dá 0), a carga das 20
+notas (9 ligadas: 7 no PC-0075, PC-0048 e PC-0082) e `SEFAZ_NOTAS=true` no `.env` (cópia `.env.bak-20261227-080556`). A 1ª
+leitura do worker contra a SEFAZ real foi às 08:11, sem bloqueio: 1 documento, nenhuma nota nova. Conferido: as 6 respostas de
+fora e os contêineres de pé. As menções a "SEM deploy" para esses itens estão obsoletas. A tela não foi vista na VPS (pede login).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
@@ -7015,7 +7022,7 @@ Livre", depois "encontrar pelo rastreio" e "upload da nota fiscal". Spec `docs/s
   lista de itens.
 - **Não visto ainda:** a 1ª leitura real na VPS e os substatus do envio além de `delivered` e `pending/waiting_for_payment`.
 
-## Notas de compra pela SEFAZ (26/12/2026, SEM deploy)
+## Notas de compra pela SEFAZ (26/12/2026, NO AR em 27.12.2026.213)
 
 O Rise lê uma vez por dia (depois das 4h) as notas emitidas contra o CNPJ da loja, pela Distribuição de DF-e com o A1 das
 propostas, e anexa cada uma no pedido de compra. Tela **Compras › Notas fiscais** (`/compras/notas`), lib
@@ -7034,7 +7041,7 @@ propostas, e anexa cada uma no pedido de compra. Tela **Compras › Notas fiscai
   uma conversa pode repetir a consulta. Quem não vê custo não vê valor nem baixa o XML.
 - **Carga do piloto:** `scripts/notas-sefaz-carga.js --arquivo=dados/sefaz-piloto/fila.jsonl --simular | --confirmo` (sem SEFAZ;
   repetir não duplica). Ensaiada numa cópia do banco do PC: 20 notas, 7 no PC-0075, 1 no PC-0048.
-- **Não visto:** a leitura diária pelo worker contra a SEFAZ real, o "Ler agora" e o aviso real.
+- **Não visto:** uma nota nova chegando pela leitura diária, o "Ler agora" e o aviso real no Telegram.
 - **Testes no PC:** `teste:telegram` e `teste:compras-ml` dão falha falsa com dados reais no banco (rodar num banco só com as
   migrations); `teste:mcp` para se o CPF de teste for de um cliente real ou a conta "Caixa" estiver inativa.
 
