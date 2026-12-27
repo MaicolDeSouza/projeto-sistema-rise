@@ -787,6 +787,11 @@ respostas de fora, o chat da loja, os contêineres de pé e o worker lendo pedid
 itens estão obsoletas. A tela não foi vista na VPS (pede login). As travas `NFE_EMISSAO*` e `ENVIALI_ETIQUETA` não mudaram. Falta o dono: a
 data de corte no ⚙ de Contas a pagar (sem ela nenhuma conta nasce de pedido de compra) e o contador confirmar o mês do desconto.
 
+**Deploy 26.12.2026.212 (commit `91b84814`, ramo `deploy-juncao-ml`, 26/12/2026):** "Aprovo, pode subir" do dono; 172 s, sem
+migration. Subiu SÓ a junção da compra do Mercado Livre dividida em pacotes: PC-0076 a PC-0081 entraram no PC-0075 (7 pacotes,
+R$2.822,50). O `4cff3895` de outra sessão (Vendas e Financeiro) **não está no ar**: vai no próximo deploy da `main` e pede o
+`lucro-com-desconto.js` na VPS.
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
@@ -908,6 +913,7 @@ npm run teste:telegram            # 221 asserções da Entrega C1 (com o relató
 npm run teste:producao            # 89 asserções das peças próprias e da ordem de produção: regras (custo, cor do estoque, validação, arredondamento), custo pelas peças e o recálculo, trava da entrada manual, preparo do Salvar, clone, rascunho, a ordem (cria, baixa com falta, baixa, clique duplo, conclui com perda, cancela devolvendo, kit recalculado) contra o Bling falso. Postgres local, SEM rede; só escreve ZZ-PROD-*
 npm run teste:compras             # 206 asserções do módulo Compras (com a observação por item, o link público e o "Voltar para rascunho" do enviado): regras (totais, desconto % ou R$, a caminho, carrinho, situação), lista do mínimo e rascunho automático (com concorrência), pedido (salvar, itens, situação, preço que não se apaga), lançamento contra o Bling falso (clique duplo, Bling que recusa, desfazer com estoque vendido), proposta pelos bytes, dados da empresa, o PDF e as ferramentas de Compras do MCP. Postgres local, SEM rede; só escreve ZZ-COMPRA-* e "ZZ Compra *"
 npm run teste:aliexpress          # 156 asserções do AliExpress no Compras: regras puras, esquema, chave da extensão, depósito Virtual (saída por balanço, Reenviar que acerta), casamento (anúncio+opção, fator), importação, chegada, rotas e a leitura para a tela, contra um Bling falso. Postgres local, SEM rede; só escreve ZZ-ALI-*, "ZZ Ali *" e pedidos 99…; `-- --manter` deixa os dados para conferir a tela
+npm run teste:notas-sefaz          # notas de compra pela SEFAZ: leitura da fila contra uma SEFAZ falsa, bloqueio, ligação ao pedido, desfazer e MCP. Postgres local, SEM rede; só escreve ZZ
 npm run teste:compras-ml           # 50 asserções das compras do Mercado Livre no Compras e da nota fiscal do pedido de compra: regras puras (pack, situação, totais, variação, 1ª leitura, envio e fases), XML da NF-e, leitura contra um ML falso (rascunho que vira enviado, rastreio que aparece, cancelada, sem duplicar), casamento pelo MLB, Virtual contra o Bling falso, busca pelo rastreio e pela nota e a guarda que impede a compra de virar venda. Postgres local, SEM rede; só escreve ZZ-CML-*, "ZZ CML Fornecedor" e compras 98…; `-- --manter` deixa os dados
 npm run teste:rastreio-jt          # 72 asserções do rastreio da J&T nos pedidos de compra pelo PacoteVício: quem é da J&T, a leitura da resposta (eventos do mais recente, a atribuição do plano Básico que não some), próxima leitura, Situação e "!" da lista, o cliente contra um PacoteVício FALSO nesta máquina (cabeçalhos, cobrado ou não, fora do ar), CNPJ e CPF alternativo, código trocado, a rotina com o teto do mês, a tela do pedido e o lerPedidoDeCompra sem o documento. Postgres local, SEM rede; só escreve "ZZ JT Fornecedor *" e devolve a ConfigDeFrete
 npm run teste:estoque3d            # 110 asserções do Mapa do estoque: leitura da localização ("M2"), peças que cabem na caixinha (arrumadas em fileiras com 2 mm de folga, pela medida interna quando existe), caixinha certa, peso, a cena montada (ordem, largura, o que passa do vão, a 1 em cima ou embaixo, fora das prateleiras), as regras da fase 2 (parecidos, vizinhos, pesado em cima, Onde guardar) e o banco (colunas pela localização, coluna, modelo, caixinha do produto, Mover com renumeração e histórico, ordem pelas fotos). Postgres local, SEM rede; só escreve ZZ-E3D-*, as colunas ZY/ZZ e os modelos "ZZ E3D *", e apaga
@@ -7008,6 +7014,29 @@ Livre", depois "encontrar pelo rastreio" e "upload da nota fiscal". Spec `docs/s
   **Limites:** duas compras do mesmo vendedor em menos de 1 minuto viram um pedido; pacote cancelado sozinho continua na
   lista de itens.
 - **Não visto ainda:** a 1ª leitura real na VPS e os substatus do envio além de `delivered` e `pending/waiting_for_payment`.
+
+## Notas de compra pela SEFAZ (26/12/2026, SEM deploy)
+
+O Rise lê uma vez por dia (depois das 4h) as notas emitidas contra o CNPJ da loja, pela Distribuição de DF-e com o A1 das
+propostas, e anexa cada uma no pedido de compra. Tela **Compras › Notas fiscais** (`/compras/notas`), lib
+`src/lib/compras/sefaz/`, migration `20261227_notas_de_compra_sefaz` (`NotaRecebida`, `LeituraDaSefaz`). Desenho em
+`docs/superpowers/specs/2026-12-26-notas-de-compra-pela-sefaz-design.md`.
+
+- **Trava `SEFAZ_NOTAS`**, só na VPS. Consultar de dois lugares, repetir antes de 1 h ou voltar no NSU dá 656 e **bloqueia o
+  CNPJ por 1 h**; o PC nunca consulta. O cursor continua do NSU 3835 (piloto), **nunca de 0**. Bloqueio: para na hora e só tenta
+  no dia seguinte. **Não existe função de Ciência/manifestação, de propósito**; XML, senha e `.pfx` nunca vão a log.
+- **Liga sozinha** só com certeza (`comoLigar`): o número da compra do ML escrito na nota ou, sem número, valor igual até 10 dias
+  depois da compra, com um só pedido e uma só nota nessa condição. Fora do ML é **sugestão** pelo CNPJ do fornecedor (aprende o
+  CNPJ quando o dono liga; o Desfazer esquece). Nota só com resumo não liga. O Desfazer marca para não religar sozinha.
+- `ligarSozinhas` roda depois da SEFAZ e **depois** da leitura das compras do ML, nunca antes: pedido com nota não se junta.
+- No pedido, selo "SEFAZ" e a seta de tirar (devolve para Sem pedido). Worker: rotina `notasSefaz`, sem `await`, na Saúde. Telegram:
+  `notasDeCompra`, às 8h, só quando chegou nota, sem valor. MCP: 2 de leitura e 3 em dois passos; **sem "Ler agora"**, porque
+  uma conversa pode repetir a consulta. Quem não vê custo não vê valor nem baixa o XML.
+- **Carga do piloto:** `scripts/notas-sefaz-carga.js --arquivo=dados/sefaz-piloto/fila.jsonl --simular | --confirmo` (sem SEFAZ;
+  repetir não duplica). Ensaiada numa cópia do banco do PC: 20 notas, 7 no PC-0075, 1 no PC-0048.
+- **Não visto:** a leitura diária pelo worker contra a SEFAZ real, o "Ler agora" e o aviso real.
+- **Testes no PC:** `teste:telegram` e `teste:compras-ml` dão falha falsa com dados reais no banco (rodar num banco só com as
+  migrations); `teste:mcp` para se o CPF de teste for de um cliente real ou a conta "Caixa" estiver inativa.
 
 ## Rastreio da J&T nos pedidos de compra (23/11/2026, NO AR em 23.11.2026.145)
 

@@ -46,7 +46,7 @@ export default async function NotasDeCompraPage({ searchParams }) {
       />
       <div className="mb-3 flex flex-wrap items-start gap-3">
         <div data-tour="busca" className="w-full max-w-sm">
-          <CampoBusca valorInicial={busca} rotulo="Buscar por número, emitente, CNPJ, chave ou pedido (PC-0075)" className="" />
+          <CampoBusca valorInicial={busca} rotulo="Número, emitente, CNPJ ou pedido" className="" />
         </div>
         <NavegacaoDoTopo pagina={pagina} totalPaginas={totalPaginas} total={total} porPagina={porPagina} />
       </div>

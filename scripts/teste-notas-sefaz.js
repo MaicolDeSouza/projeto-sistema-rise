@@ -253,6 +253,8 @@ try {
   conferir("com confirmo liga", [(await usar("ligarNotaAoPedido", { nota: deFora.chave, pedido: codigo, confirmo: true })).gravado, await situacao()], [true, "LIGADA"]);
   conferir("desfaz em dois passos", [Boolean((await usar("desfazerLigacaoDaNota", { nota: deFora.chave })).gravado), await situacao(), (await usar("desfazerLigacaoDaNota", { nota: deFora.chave, confirmo: true })).gravado, await situacao()], [false, "LIGADA", true, "PENDENTE"]);
   conferir("marca e desmarca", [(await usar("marcarNotaSemPedido", { nota: deFora.chave, confirmo: true })).gravado, await situacao(), (await usar("marcarNotaSemPedido", { nota: deFora.chave, semPedido: false, confirmo: true })).gravado, await situacao()], [true, "SEM_PEDIDO", true, "PENDENTE"]);
+  const { buscarPedidosParaNota } = await import("../src/lib/compras/sefaz/banco.js");
+  conferir("a escolha do pedido mostra o total que o ML informou", (await buscarPedidosParaNota(codigo))[0]?.total, Number((await prisma.pedidoAliExpress.findUnique({ where: { pedidoId: junto.id } })).totalInformado));
   conferir("pelo MCP o registro nao sai em dobro", await registros(), antesDoMcp);
 } finally {
   config.travas.sefazNotas = false;

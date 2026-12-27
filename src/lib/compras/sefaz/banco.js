@@ -268,7 +268,10 @@ export async function lerNota(referencia) {
 /** A busca do "Ligar" sem sugestao: a mesma da lista de Pedidos de compra, sem os cancelados. */
 export async function buscarPedidosParaNota(termo) {
   const { linhas } = await listarPedidos({ busca: termo, status: ["RASCUNHO", "ENVIADO", "PARCIAL", "FINALIZADO"], porPagina: 10 });
-  return linhas.map((linha) => ({ id: linha.id, codigo: linha.codigo, fornecedor: linha.fornecedor, status: linha.status, total: linha.total, data: linha.enviadoEm ?? linha.atualizadoEm }));
+  // Compra do ML com item ainda nao casado soma zero nos itens: vale o total que o canal informou.
+  const doCanal = await prisma.pedidoAliExpress.findMany({ where: { pedidoId: { in: linhas.map((linha) => linha.id) } }, select: { pedidoId: true, totalInformado: true } });
+  const informado = new Map(doCanal.map((compra) => [compra.pedidoId, numero(compra.totalInformado)]));
+  return linhas.map((linha) => ({ id: linha.id, codigo: linha.codigo, fornecedor: linha.fornecedor, status: linha.status, total: linha.total || (informado.get(linha.id) ?? linha.total), data: linha.enviadoEm ?? linha.atualizadoEm }));
 }
 
 /** Para quem nao ve custo: a nota sem o valor dela nem dos itens. */
