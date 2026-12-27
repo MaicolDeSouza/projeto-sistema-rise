@@ -76,7 +76,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
   }
 
   return (
-    <SecaoDoAnuncio titulo="Nota fiscal" ajuda="PDF, XML, JPG ou PNG, até 20 MB cada. Do XML da NF-e o Rise lê número, data, valor e emitente, e a busca da lista acha o pedido pelo número ou pela chave da nota.">
+    <SecaoDoAnuncio titulo="Nota fiscal" ajuda="PDF, XML, JPG ou PNG, até 20 MB cada. Do XML da NF-e o Rise lê número, data, valor e emitente e monta o PDF, e a busca da lista acha o pedido pelo número ou pela chave da nota.">
       <div className="space-y-2">
         {lista.map((nota) => (
           <div key={nota.id} className="flex items-center gap-2 rounded-md border border-borda px-3 py-2 text-sm">
@@ -90,6 +90,18 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
             >
               {resumo(nota)}
             </a>
+            {nota.pdf && (
+              <a
+                href={`/api/compras/${pedidoId}/notas/${nota.id}/pdf`}
+                target="_blank"
+                rel="noreferrer"
+                aria-label={`Abrir o PDF da nota ${nota.numero ?? ""}`}
+                title="Abrir o PDF da nota"
+                className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-acento hover:underline"
+              >
+                <FileText size={14} /> PDF
+              </a>
+            )}
             {nota.canceladaEm && <span className="shrink-0 text-xs font-medium text-rose-600">Cancelada</span>}
             {nota.daSefaz && (
               <span title="Esta nota veio da SEFAZ" className="shrink-0 rounded border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">

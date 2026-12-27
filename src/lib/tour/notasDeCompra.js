@@ -11,6 +11,6 @@ export const PASSOS_DAS_NOTAS = [
     alvo: "nota",
     pularSemAlvo: true,
     titulo: "Uma nota",
-    texto: "Clique na linha para ver os itens. Com uma sugestão, \"Ligar\" anexa a nota naquele pedido; sem sugestão, você escolhe o pedido. Se ela não for de um pedido, clique em \"Não é de pedido\". Tudo tem Desfazer.",
+    texto: "Clique na linha para ver os itens; \"PDF\" abre a nota para ver ou imprimir. Com uma sugestão, \"Ligar\" anexa a nota naquele pedido; sem sugestão, você escolhe o pedido. Se ela não for de um pedido, clique em \"Não é de pedido\". Tudo tem Desfazer.",
   },
 ];

@@ -195,6 +195,12 @@ export default function TabelaDeNotas({ linhas, situacao, contagens, veCusto, po
                     <td className="px-3 py-2.5" onClick={(evento) => evento.stopPropagation()}>{pedidoDaNota(nota)}</td>
                     <td className="px-3 py-2.5" onClick={(evento) => evento.stopPropagation()}>
                       <span className="flex items-center gap-3">
+                        {veCusto &&
+                          (nota.temXml ? (
+                            <a href={`/api/compras/notas-recebidas/${nota.id}/pdf`} target="_blank" rel="noreferrer" className={LINK} title="Abrir o PDF da nota"><FileText size={14} /> PDF</a>
+                          ) : (
+                            <button type="button" disabled className={LINK} title="O PDF é montado do XML, que ainda não chegou da SEFAZ"><FileText size={14} /> PDF</button>
+                          ))}
                         {veCusto && nota.temXml && (
                           <a href={`/api/compras/notas-recebidas/${nota.id}`} className={LINK} title="Baixar o XML da nota"><FileCode2 size={14} /> XML</a>
                         )}

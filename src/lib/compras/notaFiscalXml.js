@@ -16,13 +16,13 @@ const decodificar = (texto) =>
     .trim();
 
 /** O texto da primeira tag `nome` dentro de `trecho` (com ou sem prefixo de namespace), ou null. */
-function tag(trecho, nome) {
+export function tag(trecho, nome) {
   const achado = new RegExp(`<(?:[\\w-]+:)?${nome}(?:\\s[^>]*)?>([^<]*)</(?:[\\w-]+:)?${nome}>`).exec(trecho ?? "");
   return achado ? decodificar(achado[1]) || null : null;
 }
 
 /** O bloco da primeira tag `nome` (do abre ao fecha), ou "". */
-function bloco(trecho, nome) {
+export function bloco(trecho, nome) {
   const achado = new RegExp(`<(?:[\\w-]+:)?${nome}[\\s>][\\s\\S]*?</(?:[\\w-]+:)?${nome}>`).exec(trecho ?? "");
   return achado ? achado[0] : "";
 }

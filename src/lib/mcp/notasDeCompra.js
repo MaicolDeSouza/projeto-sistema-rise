@@ -18,6 +18,8 @@ const TELA = "tela.compras.pedidos";
 const SITUACAO = { PENDENTE: "Sem pedido", LIGADA: "Ligada a pedido", SEM_PEDIDO: "Não é de pedido" };
 const COMO = { NUMERO_ML: "pelo número da compra do Mercado Livre", VALOR: "pelo valor e pela data", ANEXO: "já estava anexada no pedido", MANUAL: "à mão" };
 
+const BASE_PUBLICA = () => process.env.APP_URL_PUBLICA || "https://rise.4hobby.com.br";
+
 function paraConversa(nota, pode, { comItens = false } = {}) {
   const veCusto = pode("dado.custo", "ver");
   const vista = veCusto ? nota : semValores(nota);
@@ -32,6 +34,8 @@ function paraConversa(nota, pode, { comItens = false } = {}) {
     pedido: nota.pedido?.codigo ?? null,
     ...(nota.pedido ? { comoLigou: COMO[nota.ligadaPor] ?? null } : {}),
     ...(nota.sugestao ? { sugestaoDePedido: nota.sugestao.codigo } : {}),
+    // O PDF traz os precos: so para quem ve custo. O endereco pede o login do Rise.
+    ...(veCusto && nota.temXml ? { pdf: `${BASE_PUBLICA()}/api/compras/notas-recebidas/${nota.id}/pdf` } : {}),
     ...(nota.canceladaEm ? { cancelada: true } : {}),
     ...(nota.temXml ? {} : { aviso: "Só o resumo: o XML ainda não chegou da SEFAZ." }),
     ...(comItens ? { itens: veCusto ? vista.itens : vista.itens.map((item) => ({ ...item, valorUnitario: RESTRITO, total: RESTRITO })) } : {}),
@@ -102,7 +106,7 @@ export const FERRAMENTAS_DE_NOTAS_DE_COMPRA_LEITURA = [
     anotacoes: LEITURA,
     executar: listarNotasDeCompra,
   },
-  { nome: "lerNotaDeCompra", descricao: "Lê uma nota fiscal de compra recebida da SEFAZ, com os itens (código, produto, NCM, quantidade e valores), o pedido em que está ou a sugestão.", esquema: z.object({ nota: NOTA }), anotacoes: LEITURA, executar: lerNotaDeCompra },
+  { nome: "lerNotaDeCompra", descricao: "Lê uma nota fiscal de compra recebida da SEFAZ, com os itens (código, produto, NCM, quantidade e valores), o pedido em que está ou a sugestão e o link do PDF (DANFE), que abre com o login do Rise.", esquema: z.object({ nota: NOTA }), anotacoes: LEITURA, executar: lerNotaDeCompra },
 ];
 
 export const FERRAMENTAS_DE_NOTAS_DE_COMPRA_ESCRITA = [

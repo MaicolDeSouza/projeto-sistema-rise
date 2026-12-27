@@ -33,6 +33,7 @@ import {
   resumoDoAtraso,
 } from "@/lib/compras/aliexpress/regras";
 import { apagarComprovanteDoDisco, apagarNotaFiscalDoDisco, apagarPastaDoPedido, apagarPropostaDoPedido, guardarComprovante, guardarNotaFiscal, moverPropostaParaPedido } from "@/lib/compras/arquivos";
+import { chaveTemDanfe } from "@/lib/compras/danfe/ler";
 import { lerXmlDaNfe } from "@/lib/compras/notaFiscalXml";
 import { soltarNotas } from "@/lib/compras/sefaz/soltar";
 import { nomeDoCanal } from "@/lib/compras/aliexpress/casamento";
@@ -1405,6 +1406,8 @@ function notaParaTela(nota) {
     id: nota.id,
     nomeOriginal: nota.nomeOriginal,
     xml: nota.arquivo.endsWith(".xml"),
+    // O Rise monta o PDF do XML (o DANFE e so da NF-e modelo 55).
+    pdf: nota.arquivo.endsWith(".xml") && (!nota.chave || chaveTemDanfe(nota.chave)),
     numero: nota.numero,
     serie: nota.serie,
     chave: nota.chave,

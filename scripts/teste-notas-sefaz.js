@@ -96,6 +96,40 @@ conferir("fornecedor desconhecido: sem sugestao", sugerir(nota({ emitenteCnpj: "
 conferir("rascunho e cancelado nao sao sugeridos", sugerir(daFilial, [deCompra({ status: "RASCUNHO" }), deCompra({ id: "c4", status: "CANCELADO" })], fornecedores), null);
 conferir("pedido longe da nota (mais de 45 dias) nao e sugerido", sugerir(daFilial, [deCompra({ data: new Date("2026-09-01T12:00:00-03:00") })], fornecedores), null);
 
+// ---- O PDF da nota (DANFE) ----
+{
+  const { lerDanfe, chaveTemDanfe } = await import("../src/lib/compras/danfe/ler.js");
+  const { danfeEmPdf, respostaDoDanfe } = await import("../src/lib/compras/danfe/pdf.js");
+  const { PDFParse } = await import("pdf-parse");
+  const lerPdf = async (bytes) => {
+    const leitor = new PDFParse({ data: new Uint8Array(bytes) });
+    const { text, total } = await leitor.getText();
+    await leitor.destroy();
+    return { texto: text.replace(/\s+/g, " "), folhas: total };
+  };
+  const tributo = "<imposto><ICMS><ICMS00><orig>1</orig><CST>00</CST><vBC>338.70</vBC><pICMS>12.00</pICMS><vICMS>40.64</vICMS></ICMS00></ICMS><IPI><IPITrib><CST>50</CST><vBC>338.70</vBC><pIPI>3.25</pIPI><vIPI>11.01</vIPI></IPITrib></IPI><PIS><PISAliq><CST>01</CST></PISAliq></PIS></imposto>";
+  const cheia = (opcoes = {}, { complementar = "Obs &amp; aviso", extra = "" } = {}) =>
+    notaXml({ numero: 7, valor: "338.70", ...opcoes })
+      .replaceAll("</prod>", `</prod>${tributo}`)
+      .replace("</total>", `</total><transp><modFrete>0</modFrete><vol><qVol>2</qVol><pesoB>1.500</pesoB></vol><vol><qVol>1</qVol><pesoB>0.500</pesoB></vol></transp><cobr><dup><nDup>001</nDup><dVenc>2027-01-15</dVenc><vDup>169.35</vDup></dup><dup><nDup>002</nDup><dVenc>2027-02-15</dVenc><vDup>169.35</vDup></dup></cobr><infAdic><infCpl>${complementar}</infCpl></infAdic>${extra}`)
+      .replace("<infProt>", "<infProt><dhRecbto>2026-12-18T10:01:02-03:00</dhRecbto><nProt>143260000000001</nProt>");
+  const nota = lerDanfe(cheia());
+  conferir("DANFE: o imposto do item sai do ICMS e do IPI, sem misturar", [nota.itens[0].cst, nota.itens[0].aliquotaIcms, nota.itens[0].valorIcms, nota.itens[0].aliquotaIpi, nota.itens[0].valorIpi], ["100", 12, 40.64, 3.25, 11.01]);
+  conferir("DANFE: volumes somados, parcelas e texto", [nota.volumes.quantidade, nota.volumes.pesoBruto, nota.duplicatas.map((d) => d.valor), nota.complementares], [3, 2, [169.35, 169.35], ["Obs & aviso"]]);
+  const uma = await danfeEmPdf(cheia());
+  const lidoDoPdf = await lerPdf(uma.bytes);
+  conferir("PDF de uma folha com chave, protocolo, parcela e item", [uma.folhas, lidoDoPdf.folhas, [chaveDe(7).replace(/(.{4})(?=.)/g, "$1 "), "143260000000001 - 18/12/2026 10:01:02", "VENC. 15/02/2027", "ZZ Gerador", "Nº 000.000.007", "FOLHA 1/1"].filter((parte) => !lidoDoPdf.texto.includes(parte))], [1, 1, []]);
+  const muitos = Array.from({ length: 150 }, (_, i) => [`ZZ Item ${i + 1} fim`, 1, 1]);
+  const longa = await danfeEmPdf(cheia({ itens: muitos }, { complementar: `${"palavra ".repeat(620)}ULTIMA` }));
+  const doLongo = await lerPdf(longa.bytes);
+  conferir("PDF de varias folhas: nenhum item nem texto se perde", [longa.folhas === doLongo.folhas && longa.folhas > 1, muitos.filter(([nome]) => !doLongo.texto.includes(nome)).length, (doLongo.texto.match(/palavra/g) ?? []).length, doLongo.texto.includes("ULTIMA"), doLongo.texto.includes(`FOLHA ${longa.folhas}/${longa.folhas}`)], [true, 0, 620, true, true]);
+  const curtaComTexto = await danfeEmPdf(cheia({}, { complementar: `${"palavra ".repeat(620)}ULTIMA` }));
+  conferir("um item e texto longo: o texto continua noutra folha", [curtaComTexto.folhas, (await lerPdf(curtaComTexto.bytes)).texto.includes("ULTIMA")], [2, true]);
+  conferir("nota cancelada sai com o aviso; a outra nao", [(await lerPdf((await danfeEmPdf(cheia(), { cancelada: true })).bytes)).texto.includes("NOTA CANCELADA"), lidoDoPdf.texto.includes("CANCELADA")], [true, false]);
+  conferir("sem protocolo, o PDF diz", (await lerPdf((await danfeEmPdf(notaXml({ numero: 7, valor: "1" }))).bytes)).texto.includes("sem o protocolo"), true);
+  conferir("so a NF-e (modelo 55) tem PDF", [await danfeEmPdf("<a/>"), await danfeEmPdf(notaXml({ numero: 7, valor: "1" }).replace("<mod>55", "<mod>65")), chaveTemDanfe(chaveDe(7)), chaveTemDanfe(chaveDe(7, VENDEDOR, "65")), respostaDoDanfe(null).status], [null, null, true, false, 422]);
+}
+
 // ---- Com o banco ----
 const { prisma } = await import("../src/lib/db.js");
 const { config } = await import("../src/lib/integracoes/config.js");
@@ -245,6 +279,7 @@ try {
   const situacao = async () => (await prisma.notaRecebida.findUnique({ where: { id: deFora.id } })).situacao;
   const lidaSemCusto = await usar("lerNotaDeCompra", { nota: deFora.chave }, semCusto);
   conferir("sem ver custo: valor e itens restritos", [lidaSemCusto.valor, lidaSemCusto.itens.every((item) => item.total === RESTRITO && item.valorUnitario === RESTRITO)], [RESTRITO, true]);
+  conferir("o link do PDF so para quem ve custo", [lidaSemCusto.pdf ?? null, (await usar("lerNotaDeCompra", { nota: deFora.chave })).pdf?.endsWith(`/api/compras/notas-recebidas/${deFora.id}/pdf`) ?? (await usar("lerNotaDeCompra", { nota: deFora.chave })).aviso], [null, true]);
   conferir("so leitura nao liga", Boolean((await usar("ligarNotaAoPedido", { nota: deFora.chave, pedido: codigo, confirmo: true }, (_recurso, nivel) => nivel === "ver")).recusa), true);
   const registros = () => prisma.atividade.count({ where: { acao: { startsWith: "notaDeCompra." }, login: "zz-teste" } });
   const antesDoMcp = await registros();
