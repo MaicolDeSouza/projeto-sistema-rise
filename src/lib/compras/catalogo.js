@@ -26,7 +26,7 @@ export const CARTOES_DE_COMPRAS = [
   {
     href: "/compras/notas",
     recurso: "tela.compras.pedidos",
-    rotulo: "Notas fiscais",
+    rotulo: "NF de compra",
     icone: FileText,
     resumo: "As notas emitidas contra o CNPJ da loja, lidas da SEFAZ e ligadas ao pedido de compra.",
   },

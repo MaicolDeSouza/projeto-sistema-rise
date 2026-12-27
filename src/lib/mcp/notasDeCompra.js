@@ -10,7 +10,7 @@ import { acharPedido } from "./compras.js";
 import { CONFIRMO, ESCRITA, LEITURA, exigir, exigirOk, previa } from "./doisPassos.js";
 
 /**
- * Compras › Notas fiscais pelo MCP, com o acesso e as funcoes da tela. O "Ler agora" fica de fora de proposito: a SEFAZ
+ * Compras › NF de compra pelo MCP, com o acesso e as funcoes da tela. O "Ler agora" fica de fora de proposito: a SEFAZ
  * bloqueia o CNPJ por 1 hora quando a consulta se repete, e uma conversa pode repetir.
  */
 

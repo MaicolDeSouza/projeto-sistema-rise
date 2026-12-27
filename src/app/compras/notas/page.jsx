@@ -11,7 +11,7 @@ import { situacaoDaLeitura } from "@/lib/compras/sefaz/leitura";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 import { PASSOS_DAS_NOTAS } from "@/lib/tour/notasDeCompra";
 
-export const metadata = { title: "Notas fiscais de compra | Sistema Rise" };
+export const metadata = { title: "NF de compra | Sistema Rise" };
 export const dynamic = "force-dynamic";
 
 export default async function NotasDeCompraPage({ searchParams }) {
@@ -32,14 +32,14 @@ export default async function NotasDeCompraPage({ searchParams }) {
   return (
     <>
       <PageHeader
-        titulo="Notas fiscais de compra"
+        titulo="NF de compra"
         descricao={total === 1 ? "1 nota." : `${total} notas.`}
         voltarPara="/compras"
         voltarRotulo="Voltar a Compras"
         acao={
           <div className="flex items-center gap-2">
             <BotaoLerNotas leitura={leitura} podeLer={podeEditar} />
-            <TourGuiado passos={PASSOS_DAS_NOTAS} rotulo="Passo a passo de Notas fiscais de compra" />
+            <TourGuiado passos={PASSOS_DAS_NOTAS} rotulo="Passo a passo de NF de compra" />
           </div>
         }
         somenteLeitura={podeEditar ? null : "Você pode ver as notas, mas não ligar a pedidos."}

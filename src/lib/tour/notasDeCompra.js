@@ -1,7 +1,7 @@
-/** Passo a passo de Notas fiscais de compra, aberto so pelo "?" (regra em `TourGuiado`). Mudou o botao: mude o texto aqui. */
+/** Passo a passo de NF de compra, aberto so pelo "?" (regra em `TourGuiado`). Mudou o botao: mude o texto aqui. */
 export const PASSOS_DAS_NOTAS = [
   {
-    titulo: "Notas fiscais de compra",
+    titulo: "NF de compra",
     texto: "Todo dia, às 4h, o Rise busca na SEFAZ as notas emitidas contra o CNPJ da loja. As compras do Mercado Livre são ligadas ao pedido sozinhas; nas outras, você confirma.",
   },
   { alvo: "ler", pularSemAlvo: true, titulo: "Ler agora", texto: "Busca as notas sem esperar as 4h. A SEFAZ pede 1 hora entre uma leitura e outra; antes disso o botão fica apagado." },

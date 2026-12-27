@@ -6,7 +6,7 @@ import { negarSemAcesso, sessaoDeAcessos } from "@/lib/acessos/servidor";
 import { buscarPedidosParaNota, desfazerLigacao, ligarNota, marcarSemPedido } from "@/lib/compras/sefaz/banco";
 import { lerNotasDaSefaz } from "@/lib/compras/sefaz/leitura";
 
-/** As acoes de Compras › Notas fiscais. As regras moram em `lib/compras/sefaz/`, as mesmas do worker e do MCP. */
+/** As acoes de Compras › NF de compra. As regras moram em `lib/compras/sefaz/`, as mesmas do worker e do MCP. */
 
 const revalidar = () => revalidatePath("/compras", "layout");
 

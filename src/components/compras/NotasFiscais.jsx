@@ -155,7 +155,7 @@ export default function NotasFiscais({ pedidoId, inicial = [], podeEditar = fals
             <div className="space-y-1 p-4 text-sm">
               <p className="font-semibold">{excluindo.daSefaz ? "Tirar a nota deste pedido?" : "Excluir nota fiscal?"}</p>
               <p className="truncate text-suave">{resumo(excluindo)}</p>
-              {excluindo.daSefaz && <p className="text-suave">Ela volta para Compras › Notas fiscais, em Sem pedido.</p>}
+              {excluindo.daSefaz && <p className="text-suave">Ela volta para Compras › NF de compra, em Sem pedido.</p>}
             </div>
             <div className="flex justify-end gap-2 border-t border-borda p-3">
               <button type="button" autoFocus onClick={() => setExcluindo(null)} disabled={pendente} className="rounded border border-borda px-3 py-1.5 text-sm hover:bg-fundo disabled:opacity-50">
