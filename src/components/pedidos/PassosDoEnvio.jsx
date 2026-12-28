@@ -108,10 +108,13 @@ function JanelaMarcarEnvio({ pedido, passo, desfazer, aoFechar, aoMudar }) {
  * Os quatro passos do envio de uma venda, no cartao Frete e no popup do caminhao da lista. Na venda do Bling sem etiqueta
  * comprada pelo Rise, Postado, Em transito e Entregue sao clicaveis (pedido do dono em 25/12/2026: "para transportadora que
  * nao possuem etiquetas via API deve ser possivel marcar manualmente"); nas outras, so leitura.
- * `motivo` = por que nada pode ser marcado agora (sem permissao, mudanca por salvar).
+ * `motivo` = por que nada pode ser marcado agora (sem permissao, mudanca por salvar): aparece embaixo ao clicar no passo.
  */
 export default function PassosDoEnvio({ pedido, envioDoRise = null, motivo = null, aoMudar = null }) {
   const [passo, setPasso] = useState(null);
+  const [avisar, setAvisar] = useState(false);
+  // Resolvido o motivo (salvou ou cancelou), o aviso sai e so volta com outro clique.
+  if (avisar && !motivo) setAvisar(false);
   const retrato = retratoDoEnvio(pedido, envioDoRise);
   const temEtiqueta = STATUS_COM_ETIQUETA.includes(envioDoRise?.status);
   const oferta = ofertaDoEnvioAMao(pedido, { temEtiqueta });
@@ -120,18 +123,31 @@ export default function PassosDoEnvio({ pedido, envioDoRise = null, motivo = nul
     const vermelho = Boolean(retrato.falha) && indice === retrato.nivel - 1;
     const data = retrato.datas[indice];
     const chave = PASSOS_A_MAO[indice - 1];
-    const impedimento = aMao && chave ? (motivo ?? motivoDoPasso(chave, oferta)) : null;
+    // O do proprio passo vem antes: "salve antes" num passo ja feito mandaria salvar a toa.
+    const doPasso = aMao && chave ? motivoDoPasso(chave, oferta) : null;
     return {
       rotulo: vermelho ? retrato.falha : rotulo,
       feito: indice < retrato.nivel,
       vermelho,
       detalhe: data ? (retrato.aMao[indice] ? soODia(data) : diaEHora(data)) : null,
-      ...(aMao && chave ? { aoClicar: () => setPasso(chave), motivo: impedimento, dica: oferta.desfazer === chave ? `Mudar a data ou desfazer ${rotulo}` : `Marcar como ${rotulo}` } : {}),
+      ...(aMao && chave
+        ? {
+            aoClicar: () => setPasso(chave),
+            motivo: doPasso ?? motivo,
+            aoRecusar: doPasso ? null : () => setAvisar(true),
+            dica: oferta.desfazer === chave ? `Mudar a data ou desfazer ${rotulo}` : `Marcar como ${rotulo}`,
+          }
+        : {}),
     };
   });
   return (
     <>
       <PassosEmLinha rotulo="Status do envio" passos={passos} />
+      {avisar && motivo && (
+        <p role="alert" className="mt-2 text-center text-sm text-amber-700">
+          {motivo}
+        </p>
+      )}
       {passo && <JanelaMarcarEnvio key={passo} pedido={pedido} passo={passo} desfazer={oferta.desfazer} aoFechar={() => setPasso(null)} aoMudar={aoMudar} />}
     </>
   );

@@ -84,7 +84,7 @@ export async function marcarParcelaAcao(id, contaId, pago, data) {
 
 /**
  * O Salvar unico da venda, na parte que fica so no Rise (25/12/2026): so as chaves conhecidas passam adiante. O custo do frete
- * tem acesso proprio. Sem `revalidatePath`: a tela volta para a lista logo depois.
+ * tem acesso proprio. Sem `revalidatePath`: o que e do Bling ainda pode ir depois, e a tela so se rele no fim do Salvar.
  */
 export async function salvarNoRiseAcao(id, mudancas) {
   const comFrete = Boolean(mudancas && typeof mudancas === "object" && "custoDoFrete" in mudancas);

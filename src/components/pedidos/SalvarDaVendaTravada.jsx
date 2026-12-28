@@ -15,8 +15,8 @@ import { useVendaAberta } from "./VendaAberta";
 
 /**
  * Salvar e Cancelar do topo na venda que nao abre o formulario (Mercado Livre, Loja Integrada e a do Bling com nota, enviada
- * ou cancelada): gravam o que fica so no Rise. Como na venda editavel, o Salvar volta para a lista e sair com algo mudado
- * pergunta (pedido do dono em 25/12/2026). Quem so olha tem o Voltar.
+ * ou cancelada): gravam o que fica so no Rise. Como na venda editavel, o Salvar fica na venda (28/12/2026) e sair com algo
+ * mudado pergunta (pedido do dono em 25/12/2026). Quem so olha tem o Voltar.
  */
 export default function SalvarDaVendaTravada({ numeroDaVenda, podeSalvar }) {
   const router = useRouter();
@@ -32,7 +32,8 @@ export default function SalvarDaVendaTravada({ numeroDaVenda, podeSalvar }) {
     return () => window.removeEventListener(PEDIDO_DE_SAIDA, pedirSaida);
   }, [pedirSaida]);
 
-  async function salvar() {
+  /** `eSair`: o Salvar da pergunta "Salvar as mudanças?", de quem ja estava saindo. O do topo fica na venda. */
+  async function salvar(eSair) {
     setPerguntando(false);
     setErro(null);
     setSalvando(true);
@@ -42,14 +43,14 @@ export default function SalvarDaVendaTravada({ numeroDaVenda, podeSalvar }) {
       return setErro(feito.erro);
     }
     marcarVendaSalva({ tipo: "salva", venda: numeroDaVenda, edicao: null, rise: feito.anterior ? { pedidoId: venda.pedidoId, anterior: feito.anterior } : null });
-    return sair();
+    return eSair ? sair() : venda.reler();
   }
 
   return (
     <>
       <NoTopo onde="principal">
         {podeSalvar && (
-          <button type="button" onClick={salvar} disabled={!venda.mudou || salvando} title={venda.mudou ? "Salva tudo o que mudou nesta venda" : "Nada mudou nesta tela"} className={SALVAR_DO_TOPO}>
+          <button type="button" onClick={() => salvar(false)} disabled={!venda.mudou || salvando} title={venda.mudou ? "Salva tudo o que mudou nesta venda" : "Nada mudou nesta tela"} className={SALVAR_DO_TOPO}>
             {salvando && <Loader2 size={15} className="animate-spin" aria-hidden="true" />}
             {salvando ? "Salvando…" : "Salvar"}
           </button>
@@ -63,7 +64,7 @@ export default function SalvarDaVendaTravada({ numeroDaVenda, podeSalvar }) {
           {erro}
         </p>
       )}
-      {perguntando && <JanelaSairSemSalvar edicao aoSalvar={salvar} aoContinuar={() => setPerguntando(false)} aoSair={sair} />}
+      {perguntando && <JanelaSairSemSalvar edicao aoSalvar={() => salvar(true)} aoContinuar={() => setPerguntando(false)} aoSair={sair} />}
     </>
   );
 }

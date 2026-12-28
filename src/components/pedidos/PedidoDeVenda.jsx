@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 
 import { BarraDeAbas, Painel } from "@/components/cadastros/Abas";
 import NoTopo from "@/components/ui/AcoesNoTopo";
@@ -10,6 +11,7 @@ import AbaGeral from "./AbaGeral";
 import AbaHistorico from "./AbaHistorico";
 import AbaLucro from "./AbaLucro";
 import AbaPecas from "./AbaPecas";
+import AvisoDeVendaSalva from "./AvisoDeVendaSalva";
 import BarraDeAcoesDaVenda from "./BarraDeAcoesDaVenda";
 import { VendedorDaVenda } from "./ExtrasDaVenda";
 import JanelaVincularCliente from "./JanelaVincularCliente";
@@ -25,15 +27,41 @@ const semErro = () => false;
  * molde do cadastro de Cliente). Os botoes moram no topo preso: Salvar e Cancelar vem do editor da venda editavel ou, nas
  * outras, do `SalvarDaVendaTravada`; um Salvar so para tudo o que muda na tela (`VendaAberta`, 25/12/2026). Peças so aparece com falta ou Aguardando peças, e Lucro, so para quem ve custo.
  */
-export default function PedidoDeVenda(tela) {
+export default function PedidoDeVenda({ lidoEm, abaInicial = null, ...tela }) {
+  const router = useRouter();
+  const [aba, setAba] = useState(abaInicial);
+  /**
+   * O Salvar FICA na venda (pedido do dono em 28/12/2026: "pode manter na mesma tela do pedido"; ate ali voltava para a
+   * lista). A tela guarda muito estado do que foi lido (o formulario, as contas, o que falta salvar), entao ela e remontada
+   * (`key`) com a leitura nova, e so quando ela chega (`lidoEm` mudou): ate la o botao segue "Salvando…". A aba e a rolagem
+   * ficam, porque moram aqui e no navegador. As outras releituras da pagina nao remontam: perderiam o digitado.
+   */
+  const [releitura, setReleitura] = useState({ vez: 0, esperando: null });
+  if (releitura.esperando !== null && releitura.esperando !== lidoEm) setReleitura({ vez: releitura.vez + 1, esperando: null });
+  const lidoAgora = useRef(lidoEm);
+  useEffect(() => {
+    lidoAgora.current = lidoEm;
+  }, [lidoEm]);
+  const reler = useCallback(() => {
+    setReleitura((antes) => ({ ...antes, esperando: lidoAgora.current }));
+    router.refresh();
+  }, [router]);
+  // Os links de Envios e da conferencia (`?aba=envio`) apontavam para a aba que saiu: levam ao cartao Frete, so ao abrir.
+  useEffect(() => {
+    if (abaInicial === "envio") document.getElementById("frete")?.scrollIntoView({ block: "start" });
+  }, [abaInicial]);
+
   return (
-    <VendaAberta pedido={tela.pedido}>
-      <TelaDaVenda {...tela} />
-    </VendaAberta>
+    <>
+      <VendaAberta key={releitura.vez} pedido={tela.pedido} reler={reler}>
+        <TelaDaVenda {...tela} abaEscolhida={aba} setAba={setAba} />
+      </VendaAberta>
+      <AvisoDeVendaSalva naVenda={tela.pedido.numeroDaVenda} aoDesfazer={reler} />
+    </>
   );
 }
 
-function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaInicial = null, reclamacaoLoja = null, edicaoNaTela = null, trava = null, hoje = null }) {
+function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaEscolhida, setAba, reclamacaoLoja = null, edicaoNaTela = null, trava = null, hoje = null }) {
   const [vinculando, setVinculando] = useState(false);
   const mostrarPecas = pedido.status === "AGUARDANDO_PECAS" || Boolean(pedido.pecas?.falta);
   // O "!" ao lado da aba onde mora cada aviso (pedido do dono em 09/11/2026); a faixa do topo continua dizendo qual e.
@@ -70,11 +98,7 @@ function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaI
         : item,
     );
   // Abre na aba do link (`?aba=nf`), quando ela existe neste pedido; senao, Geral.
-  const [aba, setAba] = useState(() => (abas.some((item) => item.id === abaInicial) ? abaInicial : "geral"));
-  // Os links de Envios e da conferencia (`?aba=envio`) apontavam para a aba que saiu: levam ao cartao Frete.
-  useEffect(() => {
-    if (abaInicial === "envio") document.getElementById("frete")?.scrollIntoView({ block: "start" });
-  }, [abaInicial]);
+  const aba = abas.some((item) => item.id === abaEscolhida) ? abaEscolhida : "geral";
   const avisos = pedido.avisos ?? [];
 
   return (

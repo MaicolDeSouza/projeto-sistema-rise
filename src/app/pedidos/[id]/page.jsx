@@ -31,6 +31,9 @@ import { FORMAS_DE_PAGAMENTO, hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 export const dynamic = "force-dynamic";
 
+/** Muda a cada leitura da venda no servidor: e por ela que a tela sabe que a releitura pedida pelo Salvar ja chegou. */
+const marcaDaLeitura = () => Date.now();
+
 export async function generateMetadata({ params }) {
   const { id } = await params;
   const pedido = await lerPedidoDeVenda(id).catch(() => null);
@@ -187,6 +190,7 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
         }
       />
       <PedidoDeVenda
+        lidoEm={marcaDaLeitura()}
         pedido={pedido}
         veCusto={acesso.pode("dado.custo", "ver")}
         pode={pode}

@@ -39,7 +39,7 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import Card from "@/components/ui/Card";
 import ConclusaoDoEnvio from "@/components/ui/ConclusaoDoEnvio";
 import { irParaALista } from "@/components/ui/ListaLembrada";
-import { marcarVendaSalva } from "@/lib/pedidos/avisoDeSalvo";
+import { esquecerVendaSalva, marcarVendaSalva } from "@/lib/pedidos/avisoDeSalvo";
 import { FALTA_O_PAGAMENTO, linhasNoTotal, mesmoPagamento, pagamentoDefinido } from "@/lib/pedidos/pagamentoGuardado";
 import { totaisDoRascunho, totalDoItem } from "@/lib/pedidos/rascunho/regras";
 import { GARANTIAS_DA_PROPOSTA } from "@/lib/propostas/regras";
@@ -232,6 +232,8 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       if (naVenda) {
         // Nada vai ao servidor a cada tecla: so o registro de trabalho nasce agora (e avisa cedo se a venda mudou no Bling).
         setMudou(true);
+        // Como no `mudarCampo` da VendaAberta: com algo digitado, o Desfazer do Salvar anterior o perderia.
+        esquecerVendaSalva();
         garantirNumero();
         return;
       }
@@ -375,13 +377,15 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
    * "Salvar" (venda do Bling) e "Confirmar venda" (venda nova) SEM janela (pedido do dono em 25/12/2026: "ao clicar
    * salvar, pode salvar no bling direto sem me mostrar, caso fique pensando mostrar uma animacao ... e depois retorne
    * para tela de venda direto"; depois, "opcao 2": o Confirmar tambem). Os mesmos passos da janela que saiu: grava o
-   * digitado, confere (o que impede vira o aviso vermelho e nada vai ao Bling) e envia. Deu certo, a tela volta para a
-   * LISTA de Vendas como ela estava (pedido do dono em 25/12/2026: "quando eu salvo nao esta voltando para a tela de
-   * vendas"). Um Salvar so (25/12/2026): primeiro o que fica so no Rise, depois o pedido no Bling, e o Bling nem e chamado
-   * quando nada do formulario mudou. No alto da lista aparece "Venda N salva. Desfazer" ou "Venda N criada" (`AvisoDeVendaSalva`).
+   * digitado, confere (o que impede vira o aviso vermelho e nada vai ao Bling) e envia. Deu certo, o Salvar
+   * FICA na venda, relida (pedido do dono em 28/12/2026: "pode manter na mesma tela do pedido"; de 25 a 28/12 voltava para a
+   * lista). O Confirmar, e o Salvar da pergunta "Salvar as mudanças?" (`eSair`), voltam para a LISTA como ela estava. Um
+   * Salvar so (25/12/2026): primeiro o que fica so no Rise, depois o pedido no Bling, e o Bling nem e chamado quando nada do
+   * formulario mudou. "Venda N salva. Desfazer" ou "Venda N criada" e do `AvisoDeVendaSalva`.
    */
-  async function gravar() {
+  async function gravar(eSair) {
     if (enviando) return;
+    const terminar = () => (aberta && !eSair ? aberta.reler() : irParaALista(router, "/pedidos"));
     setEnviando(true);
     setFalha(null);
     setJanela(null);
@@ -399,7 +403,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
         if (feito.anterior) noRise = { pedidoId: aberta.pedidoId, anterior: feito.anterior };
         if (!mudou) {
           marcarVendaSalva({ tipo: "salva", venda: numeroDaVenda, edicao: null, rise: noRise });
-          return irParaALista(router, "/pedidos");
+          return terminar();
         }
       }
       const salvo = await salvarAgora();
@@ -413,7 +417,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
       alterado.current = false;
       if (edicao) {
         marcarVendaSalva({ tipo: "salva", venda: numeroDaVenda, edicao: numeroCerto, rise: noRise });
-        return irParaALista(router, "/pedidos");
+        return terminar();
       }
       if (resultado.pedidoId) {
         marcarVendaSalva({ tipo: "criada", venda: resultado.venda ?? null, edicao: null, naoRecebidas: resultado.parcelasNaoRecebidas?.length ?? 0 });
@@ -772,7 +776,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           <button
             type="button"
             data-tour="confirmar"
-            onClick={gravar}
+            onClick={() => gravar(false)}
             disabled={saindo || enviando || (Boolean(naVenda) && !mudouAlgo) || Boolean(faltaPagamento)}
             aria-busy={enviando}
             title={naVenda && !mudouAlgo ? "Nada mudou nesta tela" : (faltaPagamento ?? (naVenda ? "Salva tudo o que mudou nesta venda" : undefined))}
@@ -828,7 +832,7 @@ export default function EditorDoRascunho({ rascunho, formas, condicoes, transpor
           edicao={Boolean(edicao)}
           saindo={saindo}
           motivoDeNaoSalvar={faltaPagamento}
-          aoSalvar={gravar}
+          aoSalvar={() => gravar(true)}
           aoContinuar={() => setJanela(null)}
           aoSair={sair}
         />

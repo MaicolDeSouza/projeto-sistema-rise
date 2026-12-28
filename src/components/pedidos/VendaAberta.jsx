@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 
 import { marcarParcelaAcao, salvarNoRiseAcao } from "@/app/pedidos/acoes";
 import { anexarComprovanteAcao, excluirComprovanteAcao } from "@/app/pedidos/acoesDosAnexos";
+import { esquecerVendaSalva } from "@/lib/pedidos/avisoDeSalvo";
 
 /**
  * O que os cartoes de uma venda aberta partilham (25/12/2026):
@@ -30,7 +31,8 @@ function mudancasDe(pendentes) {
   return mudancas;
 }
 
-export function VendaAberta({ pedido, children }) {
+/** `reler`: depois do Salvar, le a venda de novo no servidor e redesenha a tela do zero, no mesmo lugar (28/12/2026). */
+export function VendaAberta({ pedido, reler = null, children }) {
   // `pendentes`: { chave: { valor, erro } }. `salvos`: o que ja entrou nesta abertura (o Bling pode recusar o resto depois).
   const [pendentes, setPendentes] = useState({});
   const [salvos, setSalvos] = useState({});
@@ -44,6 +46,8 @@ export function VendaAberta({ pedido, children }) {
   }, []);
   const mudarCampo = useCallback(
     (chave, valor, base, erro = null) => {
+      // Mudou de novo: o "Venda N salva. Desfazer" sai, porque desfazer rele a tela e o digitado agora se perderia.
+      esquecerVendaSalva();
       const { [chave]: _antes, ...outros } = atuais.current;
       mudarPendentes(iguais(valor, base) && !erro ? outros : { ...outros, [chave]: { valor, erro } });
     },
@@ -74,8 +78,8 @@ export function VendaAberta({ pedido, children }) {
   const comprovante = useMemo(() => acoesDoComprovante({ pedido: pedido.id }, setAnexos), [pedido.id]);
 
   const valor = useMemo(
-    () => ({ pedidoId: pedido.id, pendentes, salvos, mudou: Object.keys(pendentes).length > 0, mudarCampo, salvar, contas, marcarPago, anexos, setAnexos, comprovante }),
-    [pedido.id, pendentes, salvos, mudarCampo, salvar, contas, marcarPago, anexos, comprovante],
+    () => ({ pedidoId: pedido.id, pendentes, salvos, mudou: Object.keys(pendentes).length > 0, mudarCampo, salvar, reler, contas, marcarPago, anexos, setAnexos, comprovante }),
+    [pedido.id, pendentes, salvos, mudarCampo, salvar, reler, contas, marcarPago, anexos, comprovante],
   );
   return <Contexto value={valor}>{children}</Contexto>;
 }
