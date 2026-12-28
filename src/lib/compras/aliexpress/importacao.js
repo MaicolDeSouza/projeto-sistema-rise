@@ -5,7 +5,7 @@ import { lerConexao, registrarTeste } from "@/lib/integracoes/conexoes";
 
 import { atualizarCustoDosVinculos, casarLinha, entradaDaLinhaNoVirtual, oQueEstaNoVirtual, saidaDaLinhaDoVirtual } from "./casamento";
 import { fornecedorDoAliExpress } from "./fornecedor";
-import { descontoImplicito, lerData, lerPreco, pacoteDaLinha, quantidadeNoRise, situacaoDoAliExpress, statusNoRise } from "./regras";
+import { descontoImplicito, entregaPeloRastreio, lerData, lerPreco, pacoteDaLinha, quantidadeNoRise, situacaoDoAliExpress, statusNoRise } from "./regras";
 
 /**
  * A importacao dos pedidos do AliExpress que a extensao manda (spec 2026-10-28, §6.3), em duas fases:
@@ -49,6 +49,20 @@ function precisaRastreio(ali) {
   if (ali.canceladoNoAliExpressEm) return false;
   if (!ali.entregueEm) return true;
   return !ali.rastreioLidoEm || ali.rastreioLidoEm < ali.entregueEm;
+}
+
+/**
+ * Os pedidos em aberto no Rise que nao vieram na lista: concluido no AliExpress, o pedido sai da aba "Processado", e na
+ * "Ver tudo" a extensao so le ate o corte. O PC-0067 (28/12/2026) ficou parado em "saiu das instalacoes" dias depois de
+ * entregue. O rastreio e pedido pelo numero, entao nao depende da lista. O que o rastreio ja deu como entregue fica fora.
+ */
+async function rastreiosForaDaLista(tocados) {
+  const emAberto = await prisma.pedidoAliExpress.findMany({
+    where: { id: { notIn: tocados.map((pedido) => pedido.id) }, pedido: { origem: "ALIEXPRESS", status: { in: ABERTOS } } },
+    include: { pacotes: { select: { ultimoCodigo: true, ultimoEvento: true, ultimoEventoEm: true } } },
+    orderBy: { dataDoPedido: "desc" },
+  });
+  return emAberto.filter((ali) => precisaRastreio(ali) && !entregaPeloRastreio(ali.pacotes)).map((ali) => ali.externoId);
 }
 
 /** Fase `lista`. */
@@ -217,7 +231,10 @@ export async function importarLista({ pedidos = [], lidoEm } = {}, { cliente = c
     ...resumo,
     precisaDetalhe: porData.filter((pedido) => !pedido.detalheLidoEm && !pedido.canceladoNoAliExpressEm).map((pedido) => pedido.externoId),
     // Pedido fechado no Rise (finalizado ou cancelado) nao precisa mais de rastreio.
-    precisaRastreio: porData.filter((pedido) => ABERTOS.includes(pedido.status) && precisaRastreio(pedido)).map((pedido) => pedido.externoId),
+    precisaRastreio: [
+      ...porData.filter((pedido) => ABERTOS.includes(pedido.status) && precisaRastreio(pedido)).map((pedido) => pedido.externoId),
+      ...(await rastreiosForaDaLista(pedidosTocados)),
+    ],
   };
   await registrarTeste(SERVICO, { ok: true });
   await registrar({

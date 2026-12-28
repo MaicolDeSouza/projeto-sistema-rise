@@ -406,7 +406,9 @@ const regras = await import("../src/lib/compras/aliexpress/regras.js");
 }
 
 const { readFileSync } = await import("node:fs");
-const fixture = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/aliexpress/${nome}.json`, import.meta.url), "utf8"));
+// O anuncio da amostra existe de verdade e produtos do dono podem apontar para ele (dois candidatos = "ambiguo"): no teste
+// ele vira um numero que nao existe.
+const fixture = (nome) => JSON.parse(readFileSync(new URL(`./fixtures/aliexpress/${nome}.json`, import.meta.url), "utf8").replaceAll("1005006891567710", "9005006891567710"));
 {
   const { lerCorpo } = await import("../src/lib/compras/aliexpress/esquema.js");
   console.log("\nEsquema do que a extensão manda");
@@ -667,7 +669,7 @@ try {
     const ali = await prisma.fornecedor.create({ data: { nome: "ZZ Ali Importa", estrangeiro: true, prazoEntregaDias: 25 } });
     conferir("sem fornecedor marcado recusa", (await (async () => { await prisma.fornecedor.updateMany({ where: { aliexpress: true }, data: { aliexpress: false } }); return importarLista({ pedidos: [], lidoEm: new Date().toISOString() }); })()).erro, "Marque o fornecedor do AliExpress em Integrações.");
     await marcarFornecedorDoAliExpress(ali.id);
-    const I1 = await criarProduto("ZZ-ALI-I1", { blingId: "15000000931", fornecedorRascunho: { nome: "Ali", descricao: "https://pt.aliexpress.com/item/1005006891567710.html?spm=x" } });
+    const I1 = await criarProduto("ZZ-ALI-I1", { blingId: "15000000931", fornecedorRascunho: { nome: "Ali", descricao: "https://pt.aliexpress.com/item/9005006891567710.html?spm=x" } });
     const I2 = await criarProduto("ZZ-ALI-I2", { blingId: "15000000932" });
     await prisma.produtoFornecedor.create({ data: { produtoId: I2.id, fornecedorId: ali.id, codigo: "1005001111111111:12000011111111111" } });
     const falso = criarBlingFalso({ produtos: [noBling("ZZ-ALI-I1", 15000000931), noBling("ZZ-ALI-I2", 15000000932)] });
@@ -675,6 +677,9 @@ try {
     const detalhes = fixture("detalhes");
     const lerAli = (externoId) =>
       prisma.pedidoAliExpress.findUnique({ where: { externoId }, include: { pedido: { include: { itens: true } }, linhas: { orderBy: { externoLinhaId: "asc" }, include: { pacote: true } }, pacotes: true } });
+
+    // Os pedidos reais em aberto do banco local tambem pedem rastreio: as conferencias olham so os do teste.
+    const soDoTeste = (ids) => ids.filter((id) => id.startsWith("9915"));
 
     const r1 = await importarLista(lista, { cliente: falso });
     conferir("primeira importacao", [r1.ok, r1.novos, r1.atualizados, r1.pendentes, r1.virtualPendentes], [true, 2, 0, 1, 0]);
@@ -692,7 +697,7 @@ try {
       await Promise.all([I1, I2].map((produto) => prisma.produtoFornecedor.findFirst({ where: { produtoId: produto.id, fornecedorId: ali.id }, select: { observacao: true } }).then((v) => v?.observacao))),
       ["Color Name: 2M", "Cor: Azul"],
     );
-    conferir("precisa detalhe e rastreio dos dois, mais novo primeiro", [r1.precisaDetalhe, r1.precisaRastreio], [["9915244197193461", "9915189636893461"], ["9915244197193461", "9915189636893461"]]);
+    conferir("precisa detalhe e rastreio dos dois, mais novo primeiro", [r1.precisaDetalhe, soDoTeste(r1.precisaRastreio)], [["9915244197193461", "9915189636893461"], ["9915244197193461", "9915189636893461"]]);
     // A ordem das entradas nao importa: compara ordenado.
     conferir("Virtual: duas entradas (a linha pendente nao vai)", falso.estado.lancamentos.map((lancamento) => [lancamento.operacao, lancamento.quantidade]).sort(), [["E", 2], ["E", 4]]);
 
@@ -740,7 +745,16 @@ try {
     entregue.pedidos = [{ ...entregue.pedidos[1], statusTexto: "Concluído", statusCodigo: null }];
     const r5 = await importarLista(entregue, { cliente: falso });
     const p2 = await lerAli("9915189636893461");
-    conferir("entregue: grava a data, status fica, pede o rastreio final", [p2.entregueEm != null, p2.pedido.status, r5.precisaRastreio], [true, "ENVIADO", ["9915189636893461"]]);
+    conferir("entregue: grava a data, status fica, pede o rastreio final", [p2.entregueEm != null, p2.pedido.status, soDoTeste(r5.precisaRastreio)[0]], [true, "ENVIADO", "9915189636893461"]);
+
+    // PC-0067 (28/12/2026): concluido no AliExpress e mais velho que o corte, o pedido deixou de vir na lista.
+    const semP1 = { ...structuredClone(lista), pedidos: [structuredClone(lista).pedidos[1]] };
+    conferir("em aberto que nao veio na lista tambem pede rastreio, depois dos da lista", soDoTeste((await importarLista(semP1, { cliente: falso })).precisaRastreio), ["9915189636893461", "9915244197193461"]);
+    conferir("lista vazia: o em aberto continua pedindo", soDoTeste((await importarLista({ ...lista, pedidos: [] }, { cliente: falso })).precisaRastreio).includes("9915244197193461"), true);
+    const entregueNoP1 = structuredClone(rastreioDoP1);
+    entregueNoP1.pacotes[0].eventos = [{ em: Date.now(), descricao: "Pacote entregue.", nome: null, codigo: "AE_GTMS_SIGNED" }];
+    await importarDetalhes({ detalhes: [], rastreios: [entregueNoP1] });
+    conferir("fora da lista e ja entregue pelo rastreio: nao pede mais", soDoTeste((await importarLista(semP1, { cliente: falso })).precisaRastreio), ["9915189636893461"]);
 
     const novoCancelado = structuredClone(lista);
     novoCancelado.pedidos = [{ ...novoCancelado.pedidos[0], orderId: "9915000000000002", linhas: [{ ...novoCancelado.pedidos[0].linhas[0], orderLineId: "9915000000000021" }] }];
@@ -762,8 +776,8 @@ try {
     const p5 = await lerAli("9915000000000005");
     conferir(
       "pedido que ja vem entregue na 1a vez nasce FINALIZADO, sem Virtual e sem pedir rastreio",
-      [r8.novos, p5.pedido.status, p5.pedido.finalizadoEm != null, p5.linhas[0].itemId != null, falso.estado.lancamentos.length - lancamentosAntes, r8.precisaRastreio],
-      [1, "FINALIZADO", true, true, 0, []],
+      [r8.novos, p5.pedido.status, p5.pedido.finalizadoEm != null, p5.linhas[0].itemId != null, falso.estado.lancamentos.length - lancamentosAntes, r8.precisaRastreio.includes("9915000000000005")],
+      [1, "FINALIZADO", true, true, 0, false],
     );
 
     await prisma.itemDoPedidoDeCompra.updateMany({ where: { pedidoId: p1.pedidoId }, data: { quantidadeLancada: 1 } });
@@ -929,7 +943,7 @@ try {
     );
     conferir("um pacote so: a coluna Rastreio dos itens nao e necessaria", lido.aliexpress.pacotes.length, 1);
     conferir("fator por item para editar na tela", lido.aliexpress.fatorPorItem[itemId], { linhaId: pa.linhas[0].id, fator: 1 });
-    conferir("produtos no site para o botao", lido.aliexpress.produtosNoSite.map((produto) => produto.url), ["https://www.aliexpress.com/item/1005006891567710.html"]);
+    conferir("produtos no site para o botao", lido.aliexpress.produtosNoSite.map((produto) => produto.url), ["https://www.aliexpress.com/item/9005006891567710.html"]);
 
     // MCP (pedido do dono em 29/10/2026): o status e a previsao de um produto pela conversa.
     const mcp = await import("../src/lib/mcp/compras.js");

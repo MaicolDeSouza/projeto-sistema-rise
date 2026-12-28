@@ -7214,6 +7214,14 @@ Pedido do dono: "vincular o AliExpress via API para pegar minhas compras". A API
   NA LEITURA do rastreio, `rastreioLidoEm`; não conta por hoje), Recebido em parte, Aguardando envio (sem pacote) e a fase
   do pacote menos adiantado. Fornecedor sem rastreio: Aguardando entrega, Recebido em parte ou Atrasado. A cor vem do `tom`
   e o `title` do selo lista cada pacote e o status do Rise. O "!" ganhou "Rastreio sem atualização desde dd/mm".
+- **28/12/2026, pedido em aberto que não vem na lista também pede o rastreio (SEM deploy):** o PC-0067, entregue em 22/12,
+  ficou parado em "Pacote saiu das instalações da transportadora": não veio na lista de 28/12 (ao que tudo indica, concluído no
+  AliExpress ele saiu da aba "Processado", e a "Ver tudo" só vai até a última importação menos 7 dias, e ele é de 08/12).
+  `importarLista` agora devolve em `precisaRastreio`, depois dos da lista, todo pedido de origem ALIEXPRESS em Enviado ou Entrega
+  parcial que não veio (`rastreiosForaDaLista`), menos o que o rastreio já deu como entregue. A extensão não mudou. O `statusTexto`
+  desse pedido fica o da última lista; quem o leva a "Aguardando conferência" é o rastreio. **Não visto:** o `querydetail` de um
+  pedido já concluído na conta real. O `teste:aliexpress` trocou o anúncio da amostra por um número fictício (os produtos 930212 e
+  930218 do banco do PC têm o mesmo link, e a linha ficava ambígua).
 - **Não visto:** a extensão instalada de verdade (o ensaio injetou os scripts na página), uma importação contra o Rise real, o
   Gerar chave por clique. A escrita real no Virtual já aconteceu na VPS (entradas das importações de 28 e 29/10 e o 400 do PC-0015); a saída por balanço ainda não foi vista contra o Bling real.
 
