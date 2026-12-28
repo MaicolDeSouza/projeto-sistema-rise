@@ -21,6 +21,7 @@ import { envialiParaATela } from "@/lib/frete/enviali";
 import { lerPedidoDeVenda } from "@/lib/pedidos/banco";
 import { diaEmSaoPaulo, horaDaVendaConhecida } from "@/lib/pedidos/horaDaVenda";
 import { permissoesDaVenda } from "@/lib/pedidos/permissoes";
+import { impedimentoDeAlterarFrete } from "@/lib/pedidos/freteCombinado";
 import { impedimentoDeAlterarPagamento } from "@/lib/pedidos/pagamentoCombinado";
 import { projetarPedido } from "@/lib/pedidos/projecao";
 import { impedimentosDeEditar } from "@/lib/pedidos/rascunho/edicao";
@@ -35,6 +36,10 @@ export async function generateMetadata({ params }) {
   const pedido = await lerPedidoDeVenda(id).catch(() => null);
   return { title: pedido ? `Venda ${pedido.numeroDaVenda} | Sistema Rise` : "Venda | Sistema Rise" };
 }
+
+/** O que o cartao Frete editavel oferece: as transportadoras do cadastro e as caixas da simulacao. */
+const opcoesDoFrete = () =>
+  Promise.all([prisma.transportadora.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, nomeFantasia: true } }), listarCaixas({ soAtivas: true })]);
 
 /**
  * Um pedido de venda (spec 5.10). Nesta tela o operador ve primeiro o status, o cliente e os avisos do pedido; a acao
@@ -67,16 +72,17 @@ export default async function PedidoDeVendaPage({ params, searchParams }) {
       const condicoes = await prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } });
       trava.pagamento = { formas: FORMAS_DE_PAGAMENTO, condicoes: ordenarCondicoes(condicoes).map((c) => c.nome) };
     }
+    // E as do "Alterar frete", do mesmo dia.
+    if (pode.editarVenda && !impedimentoDeAlterarFrete(bruto, [motivoFixo])) {
+      const [transportadoras, caixas] = await opcoesDoFrete();
+      trava.frete = JSON.parse(JSON.stringify({ transportadoras, caixas }));
+    }
   }
   else if (pode.editarVenda) {
     const lida = await vendaEditavelParaATela(bruto).catch(() => ({ ok: false, erro: "Não foi possível ler o pedido no Bling agora." }));
     if (!lida.ok) trava = { motivo: lida.erro, definitiva: false, presa: lida.presa ?? null };
     else {
-      const [condicoes, transportadoras, caixas] = await Promise.all([
-        prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } }),
-        prisma.transportadora.findMany({ where: { ativo: true }, orderBy: { nome: "asc" }, select: { id: true, nome: true, nomeFantasia: true } }),
-        listarCaixas({ soAtivas: true }),
-      ]);
+      const [condicoes, [transportadoras, caixas]] = await Promise.all([prisma.condicaoPagamento.findMany({ where: { ativo: true }, select: { id: true, nome: true } }), opcoesDoFrete()]);
       const verLocal = acesso.pode("dado.localizacao", "ver");
       const verEstoque = acesso.pode("dado.estoqueExato", "ver");
       const cliente = lida.rascunho.cliente;

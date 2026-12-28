@@ -1,28 +1,33 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Check, Copy, ExternalLink, FileDown, FileText, Link2, MessageSquareWarning, Printer, X } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, Copy, ExternalLink, FileDown, FileText, Link2, MessageSquareWarning, Printer, ScanBarcode, X } from "lucide-react";
 
 import { desfazerFolhaAcao, imprimirFolhaAcao, linkPublicoDaVendaAcao } from "@/app/pedidos/acoes";
 import JanelaAbrirReclamacaoLoja from "@/components/posVenda/JanelaAbrirReclamacaoLoja";
 import NoTopo from "@/components/ui/AcoesNoTopo";
+import { podeConferir } from "@/lib/conferencia/regras";
 
 import { BOTAO_DO_TOPO } from "./estilosDoTopo";
 import { abrirNoCanal, linkNoBling, linkNoCanal } from "./formato";
+import JanelaConferencia from "./JanelaConferencia";
 import { BotaoClonarVenda } from "./rascunho/BotoesDoRascunho";
 
 /**
  * Os botoes da venda pronta, na linha logo abaixo de Salvar e Cancelar (pedido do dono em 25/12/2026: "os 3 pontinhos devem
- * sumir. mostrar todas as opcoes" e "os botoes devem ter o mesmo padrao"): folha de separacao, PDF, link
- * publico, abrir no canal, clonar e reclamacao, todos com o mesmo desenho. O que nao pode fica apagado com o motivo.
+ * sumir. mostrar todas as opcoes" e "os botoes devem ter o mesmo padrao"): folha de separacao,
+ * conferir a venda (27/12/2026, a mesma janela da lista, ja nesta venda), PDF, link publico, abrir no canal, clonar e reclamacao, todos com o mesmo desenho. O que nao pode fica apagado com o motivo.
  *
  * "Marcar em separacao" saiu daqui: imprimir a folha ja coloca a venda paga em separacao, como na lista. WhatsApp e
  * "Ultima alteracao" tambem sairam. A entrega se marca nos passos do cartao Frete.
  * "Abrir reclamacao" (Pos-venda, 04/12/2026) so na venda do Bling e da Loja Integrada: a do ML nasce no ML. Com uma ja
  * aberta, no lugar do botao fica o selo que leva a ela.
  */
-export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = false, reclamacaoLoja = null, podeReclamar = false, verPropostas = false }) {
+export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, permiteConferir = false, podeEditar = false, reclamacaoLoja = null, podeReclamar = false, verPropostas = false }) {
+  const router = useRouter();
   const [erro, setErro] = useState(null);
+  const [conferindo, setConferindo] = useState(false);
   const [reclamando, setReclamando] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [emSeparacao, setEmSeparacao] = useState(false);
@@ -31,6 +36,7 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
   const daLoja = pedido.canal === "BLING" || pedido.canal === "LOJA_INTEGRADA";
   const noCanal = linkNoCanal(pedido);
   const noBling = pedido.origem !== "BLING" ? linkNoBling(pedido) : null;
+  const motivoDeNaoConferir = !permiteConferir ? "Sem permissão para conferir vendas" : pedido.conferencia?.situacao === "CONCLUIDA" ? "Venda já conferida" : podeConferir(pedido.status).motivo;
 
   // Sem `preventDefault`: o link abre o PDF em outra aba; aqui so a marcacao, a mesma da lista de Vendas.
   const imprimirFolha = () =>
@@ -74,6 +80,9 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
             <Printer size={15} aria-hidden="true" /> Imprimir folha de separação
           </button>
         )}
+        <button type="button" onClick={() => setConferindo(true)} disabled={Boolean(motivoDeNaoConferir)} title={motivoDeNaoConferir ?? "Conferir as peças desta venda com o leitor"} className={BOTAO_DO_TOPO}>
+          <ScanBarcode size={15} aria-hidden="true" /> Conferir venda
+        </button>
         <a href={`/api/pedidos/${pedido.id}/pdf`} target="_blank" rel="noopener" title="Abrir o PDF do pedido de venda" className={BOTAO_DO_TOPO}>
           <FileDown size={15} aria-hidden="true" /> Gerar PDF
         </a>
@@ -136,6 +145,16 @@ export default function BarraDeAcoesDaVenda({ pedido, podeSeparar, podeEditar = 
         </NoTopo>
       )}
       {/* Fora do topo: dentro dele a janela ficaria presa na camada do topo, atras do menu. */}
+      {conferindo && (
+        <JanelaConferencia
+          vendaInicial={`PV${pedido.numeroDaVenda}`}
+          aoFechar={() => {
+            setConferindo(false);
+            // O selo "Conferida", a nota e a etiqueta feitos na janela aparecem na venda; o que esta digitado nela fica.
+            router.refresh();
+          }}
+        />
+      )}
       {reclamando && <JanelaAbrirReclamacaoLoja pedidoId={pedido.id} numeroDoPedido={pedido.numero} aoFechar={() => setReclamando(false)} />}
     </>
   );

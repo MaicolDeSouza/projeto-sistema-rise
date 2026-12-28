@@ -107,7 +107,8 @@ function Etapa({ etapa, aberta, aoClicar, children }) {
   );
 }
 
-export default function JanelaConferencia({ aoFechar }) {
+/** `vendaInicial` (PV311): a venda em que a janela ja abre, pelo botao "Conferir venda" de dentro dela. */
+export default function JanelaConferencia({ aoFechar, vendaInicial = null }) {
   const [campo, setCampo] = useState("");
   const [conferencia, setConferencia] = useState(null);
   const [erro, setErro] = useState(null);
@@ -169,6 +170,9 @@ export default function JanelaConferencia({ aoFechar }) {
     const texto = campo.trim();
     if (!texto) return;
     setCampo("");
+    receber(texto);
+  }
+  function receber(texto) {
     fila.current.push(texto);
     if (trabalhando.current) return;
     trabalhando.current = true;
@@ -198,6 +202,15 @@ export default function JanelaConferencia({ aoFechar }) {
       }
     });
   }
+
+  // Aberta de dentro de uma venda (27/12/2026): ela entra como se a folha tivesse sido bipada, uma vez so.
+  const jaRecebeu = useRef(false);
+  useEffect(() => {
+    if (!vendaInicial || jaRecebeu.current) return;
+    jaRecebeu.current = true;
+    receber(vendaInicial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- so ao abrir a janela; `receber` e outra funcao a cada desenho.
+  }, []);
 
   const agir = (acao, id) => iniciar(async () => aplicar(await acao(id)));
   const escolherEmbalagem = (embalagemId, peso) => iniciar(async () => {

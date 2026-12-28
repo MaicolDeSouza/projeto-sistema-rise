@@ -114,7 +114,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
             variante="inline"
             texto={
               trava.definitiva
-                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. O pagamento muda pelo botão Alterar pagamento, no cartão dele. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
+                ? "Continuam editáveis, porque ficam só no Rise: o vendedor, a observação de cada item, os e-mails que recebem a nota, as observações internas, os anexos e a garantia. O pagamento e o frete mudam pelos botões Alterar pagamento e Alterar frete, no cartão de cada um. Para vender de novo com outros itens ou valores, use o botão Clonar venda, no topo."
                 : "A venda do Bling abre editável quando o Rise consegue ler o pedido no Bling. Recarregue a página para tentar de novo."
             }
           />
@@ -131,7 +131,7 @@ export default function AbaGeral({ pedido, podeVincular, aoVincular, pode = {}, 
         <PagamentoDaVendaTravada pedido={pedido} pode={pode} hoje={hoje} opcoes={trava?.pagamento ?? null} />
         {/* Servico nao tem envio (04/12/2026, pedido do dono): a venda so de servico fica sem o cartao. */}
         {!pedido.soServico && (
-          <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} podeMarcar={Boolean(pode.editarVenda)} motivoDaTrava={motivoDaTrava} />
+          <FreteDaVenda pedido={pedido} frete={frete} enviali={enviali} cobrado={totais.frete} podeCotar={Boolean(pode.cotarFrete)} podeEditarFrete={Boolean(pode.editarCustoDoFrete)} podeMarcar={Boolean(pode.editarVenda)} motivoDaTrava={motivoDaTrava} opcoes={trava?.frete ?? null} />
         )}
       </div>
       {/* Nota fiscal e as abas do fim lado a lado, como Pagamento e Frete (pedido do dono em 24/12/2026). */}

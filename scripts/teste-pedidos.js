@@ -1739,7 +1739,7 @@ try {
 
     // No ML a mesma nota: registrar na venda fecha a devolucao postada, e desfazer volta a faltar.
     const totalDV = (await lerVendaDoRetorno(criado.id)).valorDaNota;
-    const doML = await salvarNotaDeRetorno(criado.id, { numero: "913", data: agora.toISOString().slice(0, 10), valor: totalDV }, { por: "zz" });
+    const doML = await salvarNotaDeRetorno(criado.id, { numero: "913", data: agora.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" }), valor: totalDV }, { por: "zz" });
     conferir("ML: a nota da venda marca a reclamacao", [doML.ok, (await linhaDV()).notaDevolucaoNumero, (await pedidoDV()).notaDeDevolucao], [true, "913", "EMITIDA"]);
     await desfazerNotaDeRetorno(criado.id);
     await desfazerNotaDeRetorno(criado.id);

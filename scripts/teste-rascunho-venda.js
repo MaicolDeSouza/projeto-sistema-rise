@@ -719,6 +719,105 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  console.log("\nFrete alterado depois da nota (27/12/2026)");
+  {
+    const { salvarNoRise, desfazerNoRise } = await import("../src/lib/pedidos/salvarNoRise.js");
+    const { lerPedidoDeVenda: lerVenda } = await import("../src/lib/pedidos/banco.js");
+    const { alterarFreteDaVenda } = await import("../src/lib/mcp/pedidosDeVendaEscrita.js");
+    const { conteudoDaVenda: conteudoDoPdf } = await import("../src/lib/pedidos/documento.js");
+    const { lerDadosDaEmpresa: empresa } = await import("../src/lib/compras/empresa.js");
+    const { comoVaiSugerido } = await import("../src/lib/conferencia/passos.js");
+    const { envioDaFolha } = await import("../src/lib/pedidos/folha/dados.js");
+    const { projetarPedido } = await import("../src/lib/pedidos/projecao.js");
+    const { vendaEditavelParaATela, abrirEdicao: abrir, salvarEdicaoNoBling: salvar, desfazerEdicao: desfazer } = await import("../src/lib/pedidos/rascunho/editar.js");
+    const id = vendaDoBling.id;
+    const guardado = await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { nf: true, extrasDoRise: true } });
+    const comNota = (nf = { numero: "78", status: "autorizada" }) => prisma.pedidoDeVenda.update({ where: { id }, data: { nf: nf ?? Prisma.DbNull } });
+    const noBling = (frete) => ({ ...pedidoNoBling(), transporte: { ...pedidoNoBling().transporte, frete, contato: { id: 5, nome: "JADLOG" } } });
+    let falsoFr = falsoDaEdicao({ pedidosDeVenda: [noBling(15)] });
+    const reler = async () => {
+      await aplicarPedidoLido(await lerPedidoDaOrigem("BLING", String(ID), { bling: falsoFr }));
+      await comNota();
+    };
+    const crua = () => prisma.pedidoDeVenda.findUnique({ where: { id }, include: { itens: true } });
+    const doFrete = async () => {
+      const lida = await lerVenda(id);
+      return [lida.freteDoRise?.porConta ?? null, lida.envio?.transportadora ?? null, lida.freteCobrado];
+    };
+    const cotacao = { cotadoEm: "2026-12-27T12:00:00.000Z", provedor: "MELHOR_ENVIO", servicoId: "3", servicoNome: ".Package", transportadora: "Jadlog", prazoDias: 4, preco: 20, valorCobrado: 22, cepDestino: "95000-000", caixaNome: "CX 16x11x3", pesoKg: 0.2 };
+    const fob = { porConta: "FOB", transportadora: "ZZ Cargas", cotacao: null, codigo: "123" };
+
+    await reler();
+    const inicio = await doFrete();
+    conferir("frete: a venda de teste cobra frete", inicio[2] > 0, true);
+    const recusas = [];
+    for (const frete of [{ ...fob, codigo: "124" }, { ...fob, codigo: undefined }, { ...fob, porConta: "XYZ" }, { ...fob, porConta: "toString" }, { ...fob, porConta: "GRATIS" }, { ...fob, porConta: "RETIRA" }, { ...fob, porConta: "A_COMBINAR" }, { ...fob, transportadora: "Z".repeat(121) }, { ...fob, cotacao: { valorCobrado: 1, estranho: 1 } }]) recusas.push((await salvarNoRise(id, { frete })).ok);
+    conferir("frete: código errado ou ausente, tipo inválido, tipo que zera o cobrado, nome longo e simulação inválida são recusados", [recusas, await doFrete()], [recusas.map(() => false), inicio]);
+    conferir("frete: venda de canal recusada", (await salvarNoRise(venda.id, { frete: fob })).ok, false);
+    await comNota(null);
+    conferir("frete: venda ainda editável recusada (muda no próprio cartão)", (await salvarNoRise(id, { frete: fob })).ok, false);
+    await comNota();
+
+    const salvo = await salvarNoRise(id, { frete: fob }, { quem: "zz-rv" });
+    conferir("frete: tipo e transportadora mudam, o valor não", [salvo.ok, await doFrete()], [true, ["FOB", "ZZ Cargas", inicio[2]]]);
+    await reler();
+    conferir("frete: a releitura do Bling não desfaz e nada foi escrito lá", [await doFrete(), falsoFr.chamadas.filter((c) => c.metodo !== "GET").length], [["FOB", "ZZ Cargas", inicio[2]], 0]);
+    conferir("frete: PDF e folha de separação com a transportadora nova", [JSON.stringify(conteudoDoPdf(await lerVenda(id), await empresa())).includes("ZZ Cargas"), envioDaFolha(await crua())], [true, "ZZ Cargas"]);
+    conferir("frete: o Salvar da garantia não o apaga", [(await salvarNoRise(id, { garantia: "ZZ 1 ano" })).ok, await doFrete()], [true, ["FOB", "ZZ Cargas", inicio[2]]]);
+
+    // Segunda alteracao, com a simulacao: o Desfazer volta so uma.
+    const segunda = await salvarNoRise(id, { frete: { porConta: "CIF", transportadora: "Jadlog .Package", cotacao, codigo: "123" } });
+    const comSimulacao = await lerVenda(id);
+    conferir("frete: a simulação separa transportadora e serviço e não muda o valor", [segunda.ok, segunda.erro ?? null, comSimulacao.envio.transportadora, comSimulacao.envio.servico, comSimulacao.freteDoRise.cotacao?.valorCobrado, comSimulacao.freteCobrado], [true, null, "Jadlog", ".Package", 22, inicio[2]]);
+    conferir("frete: sem dado pessoal o CEP não vai ao navegador", JSON.stringify(projetarPedido(comSimulacao, (dado) => dado !== "dado.pessoalDoCliente")).includes("95000-000"), false);
+    conferir("frete: Desfazer volta à alteração de antes", [(await desfazerNoRise(id, segunda.anterior)).ok, await doFrete()], [true, ["FOB", "ZZ Cargas", inicio[2]]]);
+    conferir("frete: desfazer de novo a mesma é recusado", (await desfazerNoRise(id, segunda.anterior)).ok, false);
+
+    // Frete e pagamento no mesmo Salvar: um recusado devolve o outro. So a forma muda: a venda tem parcela recebida.
+    const lidaAgora = await lerVenda(id);
+    const pagamento = { codigo: "123", formaPagamento: "Transferência", condicaoNome: null, mesmasParcelas: true };
+    const juntos = await salvarNoRise(id, { frete: { ...fob, transportadora: "ZZ Junta" }, pagamento });
+    conferir("frete + pagamento: os dois gravam", [juntos.ok, juntos.erro ?? null, (await doFrete())[1], Boolean((await lerVenda(id)).pagamentoAlterado)], [true, null, "ZZ Junta", true]);
+    conferir("frete + pagamento: o Desfazer volta os dois", [(await desfazerNoRise(id, juntos.anterior)).ok, (await doFrete())[1], (await lerVenda(id)).pagamentoAlterado], [true, "ZZ Cargas", null]);
+    conferir("frete + pagamento: pagamento recusado devolve o frete", [(await salvarNoRise(id, { frete: { ...fob, transportadora: "ZZ Junta" }, pagamento: { ...pagamento, codigo: "9" } })).ok, (await doFrete())[1]], [false, "ZZ Cargas"]);
+
+    // MCP: dois passos e o codigo.
+    const acesso = { pode: () => true, usuario: "zz-rv" };
+    const tenta = async (dados, comAcesso = acesso) => alterarFreteDaVenda({ pedido: lidaAgora.numero, ...dados }, comAcesso).then((r) => r, (e) => ({ recusado: e.message }));
+    const previa = await tenta({ transportadora: "ZZ MCP" });
+    conferir("MCP frete: a prévia não grava nem revela o código", [previa.vaiFicar?.transportadora, /123/.test(JSON.stringify(previa.falta ?? "")), (await doFrete())[1]], ["ZZ MCP", false, "ZZ Cargas"]);
+    conferir("MCP frete: sem código, sem acesso, tipo que zera e nada informado recusam", [/Código/.test((await tenta({ transportadora: "ZZ MCP", confirmo: true })).recusado ?? ""), Boolean((await tenta({ transportadora: "ZZ MCP", confirmo: true, codigo: "123" }, { ...acesso, pode: () => false })).recusado), Boolean((await tenta({ porConta: "GRATIS" })).recusado), Boolean((await tenta({})).recusado)], [true, true, true, true]);
+    conferir("MCP frete: grava com o código e desfaz", [(await tenta({ transportadora: "ZZ MCP", confirmo: true, codigo: "123" })).gravado, (await doFrete())[1], (await tenta({ desfazer: true, confirmo: true, codigo: "123" })).gravado, (await doFrete())[1]], [true, "ZZ MCP", true, "ZZ Cargas"]);
+
+    // Sem frete cobrado, todo tipo vale; o cliente que retira muda a sugestao da conferencia.
+    // O total fica em 80 (o preco do item cobre o frete): as parcelas do pedido continuam fechando com ele.
+    const semFrete = noBling(0);
+    semFrete.itens[0].valor = 13.75;
+    falsoFr = falsoDaEdicao({ pedidosDeVenda: [{ ...semFrete, totalProdutos: 82 }] });
+    await reler();
+    const retira = await salvarNoRise(id, { frete: { porConta: "RETIRA", transportadora: "ZZ Ignorada", cotacao, codigo: "123" } });
+    conferir("frete: Cliente retira sem transportadora, na conferência e na folha", [retira.ok, await doFrete(), comoVaiSugerido(await crua()), envioDaFolha(await crua())], [true, ["RETIRA", null, 0], "RETIRADA", "Cliente retira"]);
+    await salvarNoRise(id, { frete: { ...fob, porConta: "GRATIS" } });
+
+    // Nota cancelada: a venda volta a ser editavel e abre com o frete combinado; o Salvar o leva ao Bling.
+    await comNota({ numero: "78", status: "cancelada" });
+    const aberta = await vendaEditavelParaATela(await lerVenda(id), { bling: falsoFr });
+    conferir("frete, nota cancelada: a venda abre com o combinado", [aberta.ok, aberta.rascunho?.fretePorConta, aberta.rascunho?.transportadoraNome], [true, "GRATIS", "ZZ Cargas"]);
+    const edicaoDoFrete = await abrir(id, { quem: "zz-rv", bling: falsoFr, nova: true });
+    const levado = await salvar(edicaoDoFrete.numero, { bling: falsoFr });
+    const put = falsoFr.chamadas.filter((c) => c.metodo === "PUT").at(-1);
+    conferir("frete, nota cancelada: o Salvar leva a transportadora ao Bling e o combinado sai", [levado.ok, levado.erro ?? null, put?.corpo?.transporte?.contato?.nome, (await lerVenda(id)).freteAlterado], [true, null, "ZZ Cargas", null]);
+    const voltou = await desfazer(edicaoDoFrete.numero, { bling: falsoFr });
+    conferir("frete, nota cancelada: desfazer o Salvar traz o combinado de volta", [voltou.ok, voltou.erro ?? null, Boolean((await lerVenda(id)).freteAlterado), (await doFrete()).slice(0, 2)], [true, null, true, ["GRATIS", "ZZ Cargas"]]);
+
+    await prisma.rascunhoDeVenda.deleteMany({ where: { numero: edicaoDoFrete.numero } });
+    await prisma.pedidoDeVenda.update({ where: { id }, data: { extrasDoRise: guardado.extrasDoRise ?? Prisma.DbNull } });
+    falsoFr = falsoDaEdicao();
+    await reler();
+    await comNota(guardado.nf ?? Prisma.DbNull);
+  }
+
+  // -------------------------------------------------------------------------
   console.log("\nPDF do pedido de venda, filas de nota e etiqueta e Excluir venda (24/12/2026)");
   const { conteudoDaVenda, pdfDaVenda } = await import("../src/lib/pedidos/documento.js");
   const { lerPedidoDeVenda } = await import("../src/lib/pedidos/banco.js");

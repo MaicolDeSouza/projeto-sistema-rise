@@ -137,6 +137,8 @@ export const ROTULOS_DAS_ACOES = {
   "contaAPagar.config": "Configuração de Contas a pagar",
   "pedidoDeVenda.pagamento": "Pagamento alterado",
   "pedidoDeVenda.desfazerPagamento": "Desfazer pagamento alterado",
+  "pedidoDeVenda.frete": "Frete alterado",
+  "pedidoDeVenda.desfazerFrete": "Desfazer frete alterado",
   "pedidoDeVenda.notaDeRetorno": "Nota de retorno",
   "pedidoDeVenda.desfazerNotaDeRetorno": "Desfazer nota de retorno",
   "integracao.pagali.guardar": "Guardar a chave do Pagali",

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, Paperclip } from "lucide-react";
+import { Check, Loader2, Paperclip } from "lucide-react";
 
 import { propsDoFundo } from "@/lib/fundoDaJanela";
 
@@ -12,13 +12,17 @@ const ITEM = "block w-full px-3 py-1.5 text-left text-sm whitespace-nowrap trans
  * comprovante. Os dois gravam na hora (na venda nova, o Pago espera o Confirmar) e o desfazer do Pago e desliga-lo. O clipe nao
  * depende do Pago: cinza sem comprovante (o clique escolhe o arquivo), verde com ele (o clique abre as opcoes).
  *
+ * Com `valorPago` (so na venda que ja existe, 27/12/2026), ligar o Pago de uma parcela sem comprovante abre a janela que
+ * convida a anexa-lo. A parcela ja esta paga nessa hora: "Adicionar depois" so fecha.
+ *
  * `aoMudar(pago)` e as acoes do `comprovante` devolvem `{ ok, erro }`; a recusa aparece embaixo, na propria linha.
  */
-export default function PagoDaParcela({ rotulo, ligado = false, motivo = null, dica = null, aoMudar, anexo = null, motivoDoClipe = null, aoAnexar, aoExcluir }) {
+export default function PagoDaParcela({ rotulo, ligado = false, valorPago = null, motivo = null, dica = null, aoMudar, anexo = null, motivoDoClipe = null, aoAnexar, aoExcluir }) {
   const [ocupado, setOcupado] = useState(null); // pago | clipe
   const [erro, setErro] = useState(null);
   const [menu, setMenu] = useState(null); // a posicao do menu do clipe, na tela
   const [excluindo, setExcluindo] = useState(false);
+  const [convite, setConvite] = useState(false); // a janela "Adicione o comprovante", logo depois do Pago
   const campo = useRef(null);
   const nome = rotulo.toLowerCase();
 
@@ -33,7 +37,17 @@ export default function PagoDaParcela({ rotulo, ligado = false, motivo = null, d
       window.removeEventListener("scroll", fechar, true);
     };
   }, [menu]);
+  useEffect(() => {
+    if (!convite) return undefined;
+    const aoTeclar = (evento) => evento.key === "Escape" && setConvite(false);
+    window.addEventListener("keydown", aoTeclar);
+    return () => window.removeEventListener("keydown", aoTeclar);
+  }, [convite]);
 
+  async function mudarPago() {
+    const resposta = await rodar("pago", () => aoMudar(!ligado));
+    if (!ligado && valorPago && resposta?.ok && !anexo && !motivoDoClipe) setConvite(true);
+  }
   async function rodar(qual, acao) {
     setErro(null);
     setOcupado(qual);
@@ -62,7 +76,7 @@ export default function PagoDaParcela({ rotulo, ligado = false, motivo = null, d
         aria-busy={ocupado === "pago"}
         disabled={Boolean(motivo) || Boolean(ocupado)}
         title={motivo ?? dica ?? (ligado ? "Paga. Desligar desfaz o recebimento" : "Marcar esta parcela como paga")}
-        onClick={() => rodar("pago", () => aoMudar(!ligado))}
+        onClick={mudarPago}
         className={`relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-acento focus-visible:ring-offset-1 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 ${ligado ? "bg-emerald-600" : "bg-slate-300"}`}
       >
         <span className={`absolute top-0.5 left-0.5 flex h-5 w-5 items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-150 ${ligado ? "translate-x-5" : ""}`}>
@@ -125,6 +139,41 @@ export default function PagoDaParcela({ rotulo, ligado = false, motivo = null, d
             </button>
           </span>
         </>
+      )}
+      {convite && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" {...propsDoFundo(() => setConvite(false))}>
+          <div role="alertdialog" aria-modal="true" aria-labelledby="titulo-parcela-paga" aria-describedby="texto-parcela-paga" className="w-full max-w-md rounded-lg bg-superficie text-left shadow-xl">
+            <div className="flex items-start gap-3 px-5 pt-5 pb-4">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white">
+                <Check size={20} strokeWidth={2.5} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 id="titulo-parcela-paga" className="text-base font-semibold tabular-nums">
+                  {rotulo} paga: {valorPago}
+                </h2>
+                <p id="texto-parcela-paga" className="mt-1 text-sm text-suave">
+                  Adicione o comprovante de pagamento.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-borda px-5 py-3">
+              <button type="button" onClick={() => setConvite(false)} className="rounded-md border border-borda px-3.5 py-2 text-sm font-medium transition-colors hover:bg-fundo">
+                Adicionar depois
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  setConvite(false);
+                  escolher();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-acento px-3.5 py-2 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+              >
+                <Paperclip size={15} aria-hidden="true" /> Adicionar comprovante
+              </button>
+            </div>
+          </div>
+        </div>
       )}
       {excluindo && anexo && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4" {...propsDoFundo(() => setExcluindo(false))}>

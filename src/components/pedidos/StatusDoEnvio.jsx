@@ -131,8 +131,9 @@ export default function StatusDoEnvio({ pedido = null, frete = null, podeCotar =
   const marcadoAMao = !etiqueta && Boolean(pedido.envioAMao?.postado || pedido.envioAMao?.transito || (pedido.entregueAMao && retrato.nivel === 4));
   // Envio cancelado antes de qualquer passo: nao ha bolinha para pintar, a falha vira uma linha.
   const falhaSolta = retrato.falha && retrato.nivel === 0 ? retrato.falha : null;
+  // O Bling manda prazo 0 quando ninguem informou: "0 dias" nao diz nada.
   const previsao =
-    typeof retrato.prazo === "number"
+    typeof retrato.prazo === "number" && retrato.prazo > 0
       ? `${retrato.prazo} ${retrato.prazoEmDiasUteis ? (retrato.prazo === 1 ? "dia útil" : "dias úteis") : retrato.prazo === 1 ? "dia" : "dias"}`
       : retrato.prazo
         ? dataCompleta(retrato.prazo)

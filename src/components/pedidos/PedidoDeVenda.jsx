@@ -133,7 +133,7 @@ function TelaDaVenda({ pedido, veCusto, pode, frete = null, enviali = null, abaI
         </Painel>
       </Card>
 
-      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeEditar={Boolean(pode.editarVenda)} verPropostas={Boolean(pode.verPropostas)} />
+      <BarraDeAcoesDaVenda pedido={pedido} podeSeparar={pode.marcarSeparacao} permiteConferir={Boolean(pode.conferir)} reclamacaoLoja={reclamacaoLoja} podeReclamar={Boolean(pode.reclamarNaLoja)} podeEditar={Boolean(pode.editarVenda)} verPropostas={Boolean(pode.verPropostas)} />
 
       {/* O Vendedor no topo, na linha logo abaixo dos botoes e alinhado com eles (pedido do dono em 25/12/2026). */}
       {(pode.editar || pedido.vendedor) && (

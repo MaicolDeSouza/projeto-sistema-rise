@@ -16,6 +16,7 @@ import { listarCaixas } from "@/lib/frete/caixas";
 import { pacoteSugerido } from "@/lib/frete/cotacao";
 import { consumirInsumo, devolverConsumo } from "@/lib/insumos/consumo";
 import { aplicarPedidoLido } from "@/lib/pedidos/banco";
+import { envioQueVale } from "@/lib/pedidos/freteCombinado";
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { clienteML } from "@/lib/canaisDeVenda/ml/cliente";
 import { NOTA_AUTORIZADA, comoVaiSugerido } from "@/lib/conferencia/passos";
@@ -892,7 +893,8 @@ export async function prepararEtiquetaDaConferencia(conferenciaId, { login = nul
     // So o servico que o cliente comprou (a Azul Cargo nao se compra pela API): escolher outro seria mandar mais lento ou mais
     // caro sem ninguem ver. Sem servico igual, a pessoa escolhe na cotacao da venda.
     const compraveis = cotacao.atendem.filter((item) => servicoCompravel({ transportadora: item.transportadora }).ok);
-    servico = servicoVendido(compraveis, pedido.envio?.servico, pedido.envio?.transportadora);
+    const vendido = envioQueVale(pedido);
+    servico = servicoVendido(compraveis, vendido?.servico, vendido?.transportadora);
     if (!servico) return { ...(await recusar(lido, SEM_SERVICO_VENDIDO)), link: `/pedidos/${pedido.id}?aba=envio` };
     cotadoEm = cotacao.cotadoEm;
   }

@@ -1,11 +1,12 @@
 import { salvarCustoDoFreteManual, salvarExtrasDaVenda, salvarObservacoes } from "@/lib/pedidos/banco";
 import { prisma } from "@/lib/db";
+import { desfazerFreteCombinado, salvarFreteCombinado } from "@/lib/pedidos/alterarFrete";
 import { desfazerPagamentoCombinado, salvarPagamentoCombinado } from "@/lib/pedidos/alterarPagamento";
 
 /**
  * O que o Salvar unico da venda grava so no Rise (pedido do dono em 25/12/2026: "tudo que for alterado na venda deve usar um
  * unico botao de salvar"). `mudancas` traz so o que mudou: `observacoes`, `vendedor`, `emailsNf`, `garantia`, `semNf`,
- * `custoDoFrete`, `pagamento` (com o codigo, `alterarPagamento.js`) e `itens` ([{ indice, observacao, prontaEntrega, prazoDiasUteis }]). Cada uma passa pela sua funcao de sempre.
+ * `custoDoFrete`, `frete` e `pagamento` (com o codigo, `alterarFrete.js` e `alterarPagamento.js`) e `itens` ([{ indice, observacao, prontaEntrega, prazoDiasUteis }]). Cada uma passa pela sua funcao de sempre.
  *
  * Uma recusada devolve as que ja entraram ao que eram: a tela diz "nao foi salvo" e isso precisa ser verdade.
  * @returns {Promise<{ ok: true, anterior: object } | { ok: false, erro: string }>} `anterior` e o que o Desfazer regrava.
@@ -19,9 +20,12 @@ export async function salvarNoRise(id, mudancas, { quem = null } = {}) {
   for (const item of Array.isArray(mudancas?.itens) ? mudancas.itens.slice(0, 200) : []) passos.push(() => salvarExtrasDaVenda(venda.id, { item }));
   if (typeof mudancas?.observacoes === "string") passos.push(() => salvarObservacoes(venda.id, mudancas.observacoes));
   if (mudancas && "custoDoFrete" in mudancas) passos.push(() => salvarCustoDoFreteManual(venda.id, mudancas.custoDoFrete));
-  // Por ultimo: recusado, nada dele ficou gravado e so os outros voltam atras.
-  const comPagamento = Boolean(mudancas?.pagamento && typeof mudancas.pagamento === "object");
-  if (comPagamento) passos.push(() => salvarPagamentoCombinado(venda.id, mudancas.pagamento, { quem }));
+  // Por ultimo: recusado, nada dele ficou gravado e so os outros voltam atras. A chave guarda o `em` para o Desfazer.
+  const combinado = (chave, gravar) => {
+    if (mudancas?.[chave] && typeof mudancas[chave] === "object") passos.push(async () => ({ ...(await gravar(venda.id, mudancas[chave], { quem })), chave }));
+  };
+  combinado("frete", salvarFreteCombinado);
+  combinado("pagamento", salvarPagamentoCombinado);
   if (!passos.length) return { ok: false, erro: "Nada a salvar." };
 
   // So o que este Salvar toca: o Desfazer nao pode apagar o que outra pessoa mudou nos outros campos.
@@ -33,7 +37,7 @@ export async function salvarNoRise(id, mudancas, { quem = null } = {}) {
   for (const [indice, passo] of passos.entries()) {
     const feito = await passo();
     if (feito.ok) {
-      if (comPagamento && indice === passos.length - 1) anterior.pagamento = feito.em;
+      if (feito.chave) anterior[feito.chave] = feito.em;
       continue;
     }
     if (indice > 0) await desfazerNoRise(venda.id, anterior);
@@ -47,6 +51,7 @@ export async function desfazerNoRise(id, anterior) {
   const passos = [];
   // Primeiro o que pode ser recusado (parcela recebida depois): sem ele, nada volta.
   if (typeof anterior?.pagamento === "string") passos.push(() => desfazerPagamentoCombinado(id, { em: anterior.pagamento }));
+  if (typeof anterior?.frete === "string") passos.push(() => desfazerFreteCombinado(id, { em: anterior.frete }));
   if (anterior && "extras" in anterior) passos.push(() => salvarExtrasDaVenda(id, { tudo: anterior.extras ?? null }));
   if (typeof anterior?.observacoes === "string") passos.push(() => salvarObservacoes(id, anterior.observacoes));
   if (anterior && "custoDoFrete" in anterior) passos.push(() => salvarCustoDoFreteManual(id, anterior.custoDoFrete));

@@ -10,6 +10,7 @@ import { aplicarPedidoLido, guardarNaVenda, lerPedidoDeVenda } from "@/lib/pedid
 import { lerPedidoDaOrigem } from "@/lib/pedidos/leitura";
 import { tentarSincronizarContas } from "@/lib/financeiro/doPedido";
 import { extrasGuardados, extrasQueFicam } from "@/lib/pedidos/extras";
+import { freteCombinadoDaVenda } from "@/lib/pedidos/freteCombinado";
 import { combinadoDaVenda, combinadoQueVale } from "@/lib/pedidos/pagamentoCombinado";
 import { camposDoPagamento, escolhaDoDia, linhasDoBling, mesmoPagamento, pagamentoDaVenda, pagamentoParaGuardar, vencimentosDe } from "@/lib/pedidos/pagamentoGuardado";
 import { clienteParaATela, criarRascunhoCom, excluirRascunho, itensParaATela, lerCorpoAntes, lerRascunho } from "./banco";
@@ -145,7 +146,7 @@ export async function abrirEdicao(pedidoId, { quem, bling = clienteBling(), db =
     editaDaVenda: pedido.numeroDaVenda ?? null,
     editaBlingId: String(lida.pedido.id),
     // O pagamento da abertura vai junto: e contra ele que o Salvar sabe se o dono trocou o pagamento.
-    corpoAntes: { ...lida.pedido, pagamentoDoRise: lida.pagamento, combinadoDoRise: combinadoDaVenda(pedido) },
+    corpoAntes: { ...lida.pedido, pagamentoDoRise: lida.pagamento, combinadoDoRise: combinadoDaVenda(pedido), freteCombinadoDoRise: freteCombinadoDaVenda(pedido) },
     ...lida.campos,
     parcelasManuais: lida.campos.parcelasManuais ?? Prisma.DbNull,
   });
@@ -171,6 +172,12 @@ async function lerVendaNoBling(pedido, { bling, db }) {
   // ele, e o Salvar, que o compara com o do Bling, o leva para la.
   const combinado = combinadoQueVale(pedido);
   if (combinado) Object.assign(campos, camposDoPagamento({ parcelasManuais: combinado.linhas, formaPagamento: combinado.formaPagamento ?? pagamento.formaPagamento }));
+  // O frete combinado depois da nota, pelo mesmo motivo. Com frete cobrado o tipo do Bling fica: outro mudaria o total da venda.
+  const freteCombinado = freteCombinadoDaVenda(pedido);
+  if (freteCombinado) {
+    if (!(Number(campos.frete) > 0)) campos.fretePorConta = freteCombinado.porConta;
+    campos.transportadoraNome = freteCombinado.transportadora ?? null;
+  }
   // A simulacao de frete da venda ou da proposta que a gerou (27/12/2026, pedido do dono). So com transporte: na venda
   // "cliente retira" ela descreveria um frete que nao existe. So entra quando ha: nulo em campo JSON o Prisma recusa.
   if (pedido.freteDoRise?.cotacao && FRETES_COM_TRANSPORTE.includes(campos.fretePorConta)) campos.cotacaoDoFrete = pedido.freteDoRise.cotacao;
@@ -432,6 +439,7 @@ export async function desfazerEdicao(numero, { bling = clienteBling(), db = pris
     return (resposta?.status ?? 0) < 500 ? recusar(erro) : { ok: false, erro };
   }
   if (original.pagamentoDoRise) await guardarNaVenda(rascunho.edicao.pedidoId, { pagamento: pagamentoParaGuardar(original.pagamentoDoRise, vencimentosDe(original.parcelas)), combinado: original.combinadoDoRise ?? null }).catch(() => {});
+  if (original.freteCombinadoDoRise) await guardarNaVenda(rascunho.edicao.pedidoId, { frete: original.freteCombinadoDoRise }).catch(() => {});
   await relerAVenda(rascunho.edicao.blingId, { bling, agora });
   return { ok: true, pedidoId: rascunho.edicao.pedidoId };
 }

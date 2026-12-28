@@ -72,6 +72,7 @@ export function PagoDaConta({ linha, parcela, quantas, pode }) {
     <PagoDaParcela
       rotulo={linha.rotulo}
       ligado={conta?.status === "QUITADA"}
+      valorPago={moeda.format(linha.valor)}
       motivo={motivo}
       aoMudar={(pago) => venda.marcarPago(conta.id, pago, linha.vencimento)}
       anexo={comprovanteDaParcela(venda.anexos, parcela)}

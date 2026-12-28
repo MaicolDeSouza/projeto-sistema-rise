@@ -88,6 +88,7 @@ const DIA_A_DIA_ESCRITA = [
   "marcarParcelaPaga",
   "marcarVendaSemNF",
   "alterarPagamentoDaVenda",
+  "alterarFreteDaVenda",
   "vincularClienteAoPedido",
   "registrarNotaDeRetorno",
   "alterarPrecoDeVenda",

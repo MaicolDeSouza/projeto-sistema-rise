@@ -18,6 +18,7 @@ import {
   resumoDosCanais,
   vincularCliente,
 } from "@/lib/pedidos/banco";
+import { descritorDoFrete } from "@/lib/pedidos/alterarFrete";
 import { CODIGO_ERRADO, codigoConfere, descritorDoPagamento } from "@/lib/pedidos/alterarPagamento";
 import { marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
 import { descritorDoRetorno, desfazerNotaDeRetorno, salvarNotaDeRetorno } from "@/lib/pedidos/notaDeRetorno";
@@ -92,11 +93,18 @@ export async function salvarNoRiseAcao(id, mudancas) {
   if (negado) return negado;
   if (!ehId(id) || !mudancas || typeof mudancas !== "object") return INVALIDO;
   const salvar = async () => protegendo(async () => salvarNoRise(id, mudancas, { quem: (await sessaoDeAcessos()).login ?? "pc" }));
-  if (!mudancas.pagamento) return salvar();
-  return comAtividade("pedidoDeVenda.pagamento", descritorDoPagamento(id), async () => (await negarSemAcesso("acao.pedidos.editar", "executar")) ?? salvar());
+  return registrarCombinados(id, mudancas, { pagamento: "pedidoDeVenda.pagamento", frete: "pedidoDeVenda.frete" }, salvar);
 }
 
-/** O codigo que libera o "Alterar pagamento" na venda com nota (27/12/2026). O Salvar o confere de novo. */
+/** O pagamento e o frete mudados depois da nota pedem o acesso de editar vendas e deixam uma linha cada nas atividades. */
+async function registrarCombinados(id, mudancas, nomes, trabalho) {
+  if (!mudancas.pagamento && !mudancas.frete) return trabalho();
+  const comAcesso = async () => (await negarSemAcesso("acao.pedidos.editar", "executar")) ?? trabalho();
+  const comFrete = mudancas.frete ? () => comAtividade(nomes.frete, descritorDoFrete(id), comAcesso) : comAcesso;
+  return mudancas.pagamento ? comAtividade(nomes.pagamento, descritorDoPagamento(id), comFrete) : comFrete();
+}
+
+/** O codigo que libera o "Alterar pagamento" e o "Alterar frete" na venda com nota (27/12/2026). O Salvar o confere de novo. */
 export async function liberarPagamentoAcao(codigo) {
   const negado = await negarSemAcesso("acao.pedidos.editar", "executar");
   if (negado) return negado;
@@ -109,8 +117,7 @@ export async function desfazerNoRiseAcao(id, anterior) {
   if (negado) return negado;
   if (!ehId(id) || !anterior || typeof anterior !== "object") return INVALIDO;
   const desfazer = async () => protegendo(async () => revalidar(id, await desfazerNoRise(id, anterior)));
-  if (!anterior.pagamento) return desfazer();
-  return comAtividade("pedidoDeVenda.desfazerPagamento", descritorDoPagamento(id), async () => (await negarSemAcesso("acao.pedidos.editar", "executar")) ?? desfazer());
+  return registrarCombinados(id, anterior, { pagamento: "pedidoDeVenda.desfazerPagamento", frete: "pedidoDeVenda.desfazerFrete" }, desfazer);
 }
 
 /** Marca ou desfaz um passo do envio a mao (25/12/2026): Postado e Em transito so no Rise; Entregue escreve a situacao no Bling. */

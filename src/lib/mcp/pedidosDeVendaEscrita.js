@@ -3,6 +3,8 @@ import { z } from "zod";
 import { comAtividade } from "@/lib/atividades/banco";
 import { prisma } from "@/lib/db";
 import { CODIGO_ERRADO, codigoConfere, descritorDoPagamento, desfazerPagamentoCombinado, previaDoPagamento, salvarPagamentoCombinado } from "@/lib/pedidos/alterarPagamento";
+import { conferirFrete, descritorDoFrete, desfazerFreteCombinado, salvarFreteCombinado } from "@/lib/pedidos/alterarFrete";
+import { freteDeAgora, NOME_DO_FRETE } from "@/lib/pedidos/freteCombinado";
 import { lerPedidoDeVenda, marcarEmSeparacao, salvarExtrasDaVenda, vincularCliente } from "@/lib/pedidos/banco";
 import { lerParaEnvioAMao, marcarEnvioAMao } from "@/lib/pedidos/envioAMao";
 import { NOME_DO_PASSO, motivoDoPasso } from "@/lib/pedidos/envioAMaoRegras";
@@ -146,6 +148,38 @@ export async function alterarPagamentoDaVenda({ pedido, condicao, parcelas, entr
   return { gravado: true, ...resumo };
 }
 
+/** O "Alterar frete" da venda com nota (27/12/2026): so no Rise, com o mesmo codigo da tela; o valor cobrado nunca muda. */
+export async function alterarFreteDaVenda({ pedido, porConta, transportadora, desfazer = false, codigo, confirmo }, { pode, usuario }) {
+  exigir(pode, "acao.pedidos.editar", "executar", "alterar o frete de vendas");
+  const id = await acharPedido(pedido);
+  const venda = await lerPedidoDeVenda(id);
+  if (confirmo && !codigoConfere(codigo)) throw new ErroDeFerramenta(`${CODIGO_ERRADO} Peça o código de alteração à pessoa.`);
+  const agora = freteDeAgora(venda);
+  const paraMostrar = (frete) => ({ porConta: NOME_DO_FRETE[frete.porConta], transportadora: frete.transportadora });
+  const falta = "o código de alteração, que a pessoa informa";
+  if (desfazer) {
+    if (!venda.freteAlterado?.desfaz) throw new ErroDeFerramenta("Não há alteração de frete para desfazer.");
+    const resumo = { pedido: venda.numero, freteAtual: paraMostrar(agora), efeito: "o frete volta ao que era antes da última alteração" };
+    if (!confirmo) return previa({ ...resumo, falta });
+    exigirOk(await comAtividade("pedidoDeVenda.desfazerFrete", descritorDoFrete(id), () => desfazerFreteCombinado(id, { em: venda.freteAlterado.em })));
+    return { gravado: true, ...resumo };
+  }
+  if (porConta === undefined && transportadora === undefined) throw new ErroDeFerramenta("Informe porConta ou transportadora.");
+  // O que nao foi informado fica como esta, a simulacao inclusive.
+  const dados = { codigo, porConta: porConta ?? agora.porConta, transportadora: transportadora === undefined ? agora.transportadora : transportadora || null, cotacao: agora.cotacao };
+  const { frete } = exigirOk(conferirFrete(venda, dados));
+  const resumo = {
+    pedido: venda.numero,
+    freteAtual: paraMostrar(agora),
+    vaiFicar: paraMostrar(frete),
+    valorDoFrete: venda.freteCobrado,
+    efeito: "só no Rise; o valor cobrado, o pedido no Bling e a nota fiscal não mudam",
+  };
+  if (!confirmo) return previa({ ...resumo, falta });
+  exigirOk(await comAtividade("pedidoDeVenda.frete", descritorDoFrete(id), () => salvarFreteCombinado(id, dados, { quem: usuario ?? null })));
+  return { gravado: true, ...resumo };
+}
+
 export async function vincularClienteAoPedido({ pedido, cliente, confirmo }, { pode }) {
   exigir(pode, "acao.pedidos.vincularCliente", "executar", "vincular cliente a pedidos");
   const atual = await lerResumo(await acharPedido(pedido));
@@ -254,6 +288,21 @@ export const FERRAMENTAS_DE_PEDIDOS_DE_VENDA_ESCRITA = [
     }),
     anotacoes: ESCRITA,
     executar: alterarPagamentoDaVenda,
+  },
+  {
+    nome: "alterarFreteDaVenda",
+    descricao:
+      "Altera quem paga o frete e a transportadora de uma venda do Bling que já tem nota ou já foi enviada, como o botão Alterar frete da tela. Só no Rise: o valor do frete, o pedido no Bling e a nota não mudam. Com frete cobrado, só CIF ou FOB. O que não for informado fica como está. desfazer: true volta a última alteração. Exige o código de alteração, que só a pessoa sabe: peça a ela, nunca adivinhe. Dois passos: sem confirmo devolve a prévia; com confirmo: true e o codigo grava.",
+    esquema: z.object({
+      pedido: PEDIDO,
+      porConta: z.enum(Object.keys(NOME_DO_FRETE)).optional().describe("CIF (a loja despacha, o cliente paga), FOB (o cliente paga à transportadora), GRATIS, RETIRA (o cliente busca) ou A_COMBINAR"),
+      transportadora: TEXTO(120).optional().describe("O nome da transportadora; vazio apaga"),
+      desfazer: z.boolean().optional().describe("true volta a última alteração (padrão false)"),
+      codigo: TEXTO(20).optional().describe("O código de alteração informado pela pessoa"),
+      confirmo: CONFIRMO,
+    }),
+    anotacoes: ESCRITA,
+    executar: alterarFreteDaVenda,
   },
   {
     nome: "vincularClienteAoPedido",

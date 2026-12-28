@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Lock } from "lucide-react";
 
 import SecaoDoAnuncio from "@/components/anuncios/ml/SecaoDoAnuncio";
 import {
@@ -200,6 +201,10 @@ export function CartaoFrete({
   rodape = null,
   // Uma linha embaixo do valor, no CIF (27/12/2026): na venda, o frete da proposta que ja esta no preco dos itens.
   aviso = null,
+  // A venda com nota (27/12/2026): o botao no canto do titulo, o motivo do valor travado e o de cada tipo que nao se escolhe.
+  acao = null,
+  valorTravado = null,
+  motivosDoTipo = {},
 }) {
   // No Frete gratis (24/12/2026) tambem se cota: o valor e o custo que a loja paga.
   const podeCotar = aoCotar && (formulario.fretePorConta === "CIF" || formulario.fretePorConta === "GRATIS" || (cotarNoFob && formulario.fretePorConta === "FOB"));
@@ -211,14 +216,15 @@ export function CartaoFrete({
   const cotacaoVale =
     (formulario.fretePorConta === "CIF" || gratis) && cotacao && Math.round(Number(String(formulario.frete).replace(/\./g, "").replace(",", ".")) * 100) === Math.round(cotacao.valorCobrado * 100);
   return (
-    <SecaoDoAnuncio className={className} titulo="Frete" ajuda={ajuda}>
+    <SecaoDoAnuncio className={className} titulo="Frete" ajuda={ajuda} acao={acao}>
       <div className="mb-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Frete por conta de">
         {Object.entries(ROTULO_DO_FRETE).map(([valor, texto]) => (
           <label
             key={valor}
-            className={`cursor-pointer rounded-md border px-3 py-1.5 text-sm transition-colors has-[:disabled]:cursor-not-allowed ${formulario.fretePorConta === valor ? "border-acento bg-acento/10 font-medium text-acento" : "border-borda text-suave hover:text-texto"}`}
+            title={motivosDoTipo[valor]}
+            className={`cursor-pointer rounded-md border px-3 py-1.5 text-sm transition-colors has-[:disabled]:cursor-not-allowed ${formulario.fretePorConta === valor ? "border-acento bg-acento/10 font-medium text-acento" : motivosDoTipo[valor] ? "border-borda text-suave opacity-50" : "border-borda text-suave hover:text-texto"}`}
           >
-            <input type="radio" name="fretePorConta" value={valor} checked={formulario.fretePorConta === valor} disabled={!editar} onChange={() => aoMudar("fretePorConta", valor)} className="sr-only" />
+            <input type="radio" name="fretePorConta" value={valor} checked={formulario.fretePorConta === valor} disabled={!editar || Boolean(motivosDoTipo[valor])} onChange={() => aoMudar("fretePorConta", valor)} className="sr-only" />
             {texto}
           </label>
         ))}
@@ -245,9 +251,12 @@ export function CartaoFrete({
           )}
           {/* Duas colunas: o valor e o botao "Cotar frete" lado a lado (numa so, o valor ficava com 3 digitos visiveis). */}
           <div className="sm:col-span-2">
-            <Rotulo texto={gratis ? "Custo do frete (R$), pago pela loja" : "Valor do frete (R$)"} erro={erros.frete}>
+            <Rotulo texto={gratis && !valorTravado ? "Custo do frete (R$), pago pela loja" : "Valor do frete (R$)"} erro={erros.frete}>
               <div className="flex gap-1.5">
-                <input inputMode="decimal" value={formulario.frete} disabled={!editar} aria-invalid={Boolean(erros.frete)} onChange={(e) => aoMudar("frete", soDecimal(e.target.value))} className={`${campo} tabular-nums`} />
+                <span className="relative min-w-0 flex-1" title={valorTravado ?? undefined}>
+                  <input inputMode="decimal" value={formulario.frete} disabled={!editar || Boolean(valorTravado)} aria-invalid={Boolean(erros.frete)} onChange={(e) => aoMudar("frete", soDecimal(e.target.value))} className={`${campo} tabular-nums`} />
+                  {valorTravado && <Lock size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-suave" />}
+                </span>
                 {podeCotar && (
                   <button
                     type="button"

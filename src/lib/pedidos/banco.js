@@ -14,6 +14,7 @@ import { fimDoDiaEmSaoPaulo } from "@/lib/pedidos/despacho";
 import { horaDaVendaDoBling } from "@/lib/pedidos/horaDaVenda";
 import { linkDaNotaNoBling } from "@/lib/pedidos/nf";
 import { retornoParaTela, valorDaNotaDeVenda } from "@/lib/pedidos/notaDeRetornoRegras";
+import { envioQueVale, freteCombinadoDaVenda } from "@/lib/pedidos/freteCombinado";
 import { condicaoCombinada, pagamentoQueVale } from "@/lib/pedidos/pagamentoCombinado";
 import { comEnvioAMao, envioComAMao } from "@/lib/pedidos/envioAMaoRegras";
 import { emailsDaNotaDaVenda, extrasGuardados, extrasQueFicam, GARANTIA_PADRAO_DA_VENDA, listaDeEmails, MAXIMO_DE_EMAILS_DA_NOTA, vendaSemNf } from "@/lib/pedidos/extras";
@@ -652,7 +653,7 @@ export async function listarPedidosDeVenda({ busca, desde, ate, canais, status, 
   const linhas = pedidos.map((p) => {
     const primeiro = p.itens[0] ?? null;
     // O rastreio digitado a mao (25/12/2026) aparece como o do canal.
-    const envio = p.origem === "BLING" ? envioComAMao(p.envio, extrasGuardados(p.extrasDoRise)?.envioAMao) : p.envio;
+    const envio = p.origem === "BLING" ? envioComAMao(envioQueVale(p), extrasGuardados(p.extrasDoRise)?.envioAMao) : p.envio;
     return {
       id: p.id,
       numeroDaVenda: p.numeroDaVenda,
@@ -1017,6 +1018,22 @@ export async function lerPedidoDeVenda(id) {
     return extra ? { ...item, prontaEntrega: extra.prontaEntrega, prazoDiasUteis: extra.prazoDiasUteis, observacaoDoItem: extra.observacao || null } : item;
   });
   const freteNoPreco = proposta?.freteDiluido && numero(proposta.frete) > 0 ? { valor: numero(proposta.frete), proposta: proposta.numero } : null;
+  const freteCombinado = freteCombinadoDaVenda(p);
+  // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
+  // Sem registro salvo, vale o da proposta que gerou a venda (27/12/2026, pedido do dono: "deve trazer tambem dados do
+  // frete"); o "a combinar" dela nao entra, porque a tela o le como venda sem transporte. O diluido ja esta no preco dos
+  // itens: valor 0, senao o frete seria cobrado duas vezes (`freteNoPreco` diz quanto foi).
+  const freteSalvo = doRise
+    ? {
+        porConta: doRise.fretePorConta,
+        valor: numero(doRise.frete),
+        transportadora: doRise.transportadoraNome ?? null,
+        // A venda salva antes de 27/12/2026 perdia a simulacao da proposta ao abrir: sem uma propria, vale a de la.
+        cotacao: doRise.cotacaoDoFrete ?? proposta?.cotacaoDoFrete ?? null,
+      }
+    : proposta && proposta.fretePorConta !== "A_COMBINAR"
+      ? { porConta: proposta.fretePorConta, valor: proposta.freteDiluido ? 0 : numero(proposta.frete), transportadora: proposta.transportadoraNome ?? null, cotacao: proposta.cotacaoDoFrete ?? null }
+      : null;
   return {
     ...semAsContas,
     contas: contasDaVenda(contasFinanceiras),
@@ -1038,23 +1055,14 @@ export async function lerPedidoDeVenda(id) {
     entregueAMao: daVenda?.entregue ? { em: daVenda.entregue.em, por: daVenda.entregue.por } : null,
     // Os passos do envio marcados a mao (25/12/2026): o rastreio e a data de postagem ja entram no `envio`.
     envioAMao: p.origem === "BLING" ? (daVenda?.envioAMao ?? null) : null,
-    ...(p.origem === "BLING" && daVenda?.envioAMao ? { envio: envioComAMao(p.envio, daVenda.envioAMao) } : {}),
+    // A transportadora combinada depois da nota (27/12/2026) passa na frente da do Bling.
+    ...(p.origem === "BLING" ? { envio: envioComAMao(envioQueVale(p), daVenda?.envioAMao) } : {}),
+    freteAlterado: freteCombinado ? { em: freteCombinado.em, por: freteCombinado.por, desfaz: Boolean(freteCombinado.antes) } : null,
     emailsDaNota: emailsDaNotaDaVenda({ extras: daVenda, cliente: p.cliente, emailDoComprador: p.emailDoComprador }),
-    // O Bling nao distingue "a combinar" de frete gratis (os dois sem valor): o Rise lembra do que gravou por ultimo.
-    // Sem registro salvo, vale o da proposta que gerou a venda (27/12/2026, pedido do dono: "deve trazer tambem dados do
-    // frete"); o "a combinar" dela nao entra, porque a tela o le como venda sem transporte. O diluido ja esta no preco dos
-    // itens: valor 0, senao o frete seria cobrado duas vezes (`freteNoPreco` diz quanto foi).
-    freteDoRise: doRise
-      ? {
-          porConta: doRise.fretePorConta,
-          valor: numero(doRise.frete),
-          transportadora: doRise.transportadoraNome ?? null,
-          // A venda salva antes de 27/12/2026 perdia a simulacao da proposta ao abrir: sem uma propria, vale a de la.
-          cotacao: doRise.cotacaoDoFrete ?? proposta?.cotacaoDoFrete ?? null,
-        }
-      : proposta && proposta.fretePorConta !== "A_COMBINAR"
-        ? { porConta: proposta.fretePorConta, valor: proposta.freteDiluido ? 0 : numero(proposta.frete), transportadora: proposta.transportadoraNome ?? null, cotacao: proposta.cotacaoDoFrete ?? null }
-        : null,
+    // O combinado depois da nota manda no tipo, na transportadora e na simulacao; o valor nunca muda.
+    freteDoRise: freteCombinado
+      ? { porConta: freteCombinado.porConta, valor: freteSalvo?.valor ?? null, transportadora: freteCombinado.transportadora ?? null, cotacao: freteCombinado.cotacao ?? null }
+      : freteSalvo,
     ocDoCliente: doRise?.ocCliente || proposta?.ocCliente || null,
     temPrazoPorItem: temExtras,
     totalProdutos: numero(p.totalProdutos),
@@ -1193,12 +1201,13 @@ export const MAXIMO_DAS_OBSERVACOES = 500;
 const notaVale = (nf) => Boolean(nf && (nf.numero || nf.idExterno || nf.chave)) && !/cancel|rejei|reject|deneg/i.test(String(nf.status ?? ""));
 
 /** O Confirmar e o Salvar da venda gravam nela a condicao de pagamento escolhida e, na venda nova, o "Sem NF" da tela. */
-export async function guardarNaVenda(id, { pagamento = null, combinado = null, semNf = false } = {}) {
+export async function guardarNaVenda(id, { pagamento = null, combinado = null, frete = null, semNf = false } = {}) {
   const atual = await prisma.pedidoDeVenda.findUnique({ where: { id }, select: { extrasDoRise: true } });
   if (!atual) return;
   const extras = { ...(atual.extrasDoRise && typeof atual.extrasDoRise === "object" && !Array.isArray(atual.extrasDoRise) ? atual.extrasDoRise : {}) };
   if (pagamento) extras.pagamento = pagamento;
   if (combinado) extras.pagamentoCombinado = combinado;
+  if (frete) extras.freteCombinado = frete;
   if (semNf) extras.semNf = true;
   await prisma.pedidoDeVenda.update({ where: { id }, data: { extrasDoRise: extras } });
   if (semNf) await refazerLucroPelaNota(id);
@@ -1276,6 +1285,10 @@ export async function salvarExtrasDaVenda(id, mudanca) {
   const pagamentoCombinado = extrasGuardados(anterior)?.pagamentoCombinado ?? null;
   if (pagamentoCombinado) novo = { ...(novo ?? {}), pagamentoCombinado };
   else if (novo) delete novo.pagamentoCombinado;
+  // Nem o frete combinado: tem o codigo e o Desfazer dele (`alterarFrete.js`).
+  const freteCombinado = extrasGuardados(anterior)?.freteCombinado ?? null;
+  if (freteCombinado) novo = { ...(novo ?? {}), freteCombinado };
+  else if (novo) delete novo.freteCombinado;
   const mudouANota = (extrasGuardados(anterior)?.semNf === true) !== (novo?.semNf === true);
   await prisma.pedidoDeVenda.update({ where: { id: venda.id }, data: { extrasDoRise: novo ?? Prisma.DbNull } });
   if (mudouANota) await refazerLucroPelaNota(venda.id);

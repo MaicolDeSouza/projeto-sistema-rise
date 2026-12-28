@@ -26,6 +26,11 @@ export function projetarPedido(pedido, pode) {
     Object.assign(copia, { documentoDoComprador: null, telefoneDoComprador: null, emailDoComprador: null, enderecoDeEntrega: null, emailsDaNota: null });
     // O CEP de entrega vai dentro da simulacao de frete (27/12/2026).
     if (copia.freteDoRise?.cotacao) copia.freteDoRise = { ...copia.freteDoRise, cotacao: { ...copia.freteDoRise.cotacao, cepDestino: null } };
+    // Os extras crus repetem esse CEP e os e-mails da nota; a tela usa so os campos ja resolvidos.
+    if (copia.extrasDoRise) {
+      const { emailsNf: _emails, freteCombinado, ...extras } = copia.extrasDoRise;
+      copia.extrasDoRise = freteCombinado ? { ...extras, freteCombinado: { ...freteCombinado, cotacao: null, antes: null } } : extras;
+    }
     if (copia.cliente) {
       copia.cliente = { ...copia.cliente };
       for (const campo of PESSOAIS_DO_CLIENTE) delete copia.cliente[campo];

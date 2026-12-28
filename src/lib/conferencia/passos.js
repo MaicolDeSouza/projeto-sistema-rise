@@ -10,6 +10,7 @@
  */
 
 import { vendaSemNf } from "../pedidos/extras.js";
+import { envioQueVale, freteCombinadoDaVenda } from "../pedidos/freteCombinado.js";
 import { SEM_PACOTE_NA_LI } from "../pedidos/status.js";
 
 // Situacoes da nota que valem como autorizada: as do Bling (SITUACAO_DA_NFE) e a do canal ("authorized").
@@ -44,7 +45,9 @@ const NOTA_DA_ORIGEM = {
 export function comoVaiSugerido(pedido) {
   // O ML sempre despacha por transportadora (o envio e dele).
   if (pedido?.origem === "MERCADO_LIVRE") return "TRANSPORTADORA";
-  const envio = pedido?.envio ?? {};
+  // O frete combinado depois da nota (27/12/2026) vale mais que o do Bling.
+  if (freteCombinadoDaVenda(pedido)?.porConta === "RETIRA") return "RETIRADA";
+  const envio = envioQueVale(pedido) ?? {};
   const tipo = String(envio.tipo ?? "").toLowerCase();
   if (tipo && SEM_PACOTE_NA_LI.has(tipo)) return "RETIRADA";
   if ([envio.tipo, envio.servico, envio.transportadora].some((t) => MOTOBOY.test(String(t ?? "")))) return "MOTOBOY";

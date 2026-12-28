@@ -6,6 +6,7 @@
 
 import { formatarCep } from "@/lib/documentos";
 import { FIM_DO_DIA, horaEmSaoPaulo } from "@/lib/pedidos/despacho";
+import { envioQueVale } from "@/lib/pedidos/freteCombinado";
 import { diaEmSaoPaulo } from "@/lib/pedidos/horaDaVenda";
 
 const FUSO = "America/Sao_Paulo";
@@ -118,7 +119,8 @@ export function linhasDaVenda(itens, produtosPorId, { faltas = [] } = {}) {
  * = a etiqueta comprada pelo Rise para o pedido do Bling (`{ servico, transportadora }`), que vale mais que o lido do Bling.
  */
 export function envioDaFolha(pedido, envioDoRise = null) {
-  const envio = pedido?.envio && typeof pedido.envio === "object" ? pedido.envio : {};
+  const lido = envioQueVale(pedido);
+  const envio = lido && typeof lido === "object" ? lido : {};
   if (pedido?.origem === "MERCADO_LIVRE" && ENVIO_DO_ML[envio.tipo]) return ENVIO_DO_ML[envio.tipo];
   return texto(envioDoRise?.servico) ?? texto(envioDoRise?.transportadora) ?? texto(envio.servico) ?? texto(envio.transportadora) ?? SEM_ENVIO;
 }
