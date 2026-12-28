@@ -824,6 +824,11 @@ chat da loja, os 6 contêineres e o `email-da-nota-teste.js` montando PDF e XML 
 dono pôs a senha, recebeu a nota de teste da Venda 386 ("Chegou certo, pode ligar") e `EMAIL_DA_NOTA=true` entrou no `.env` (0 vendas
 pendentes na hora; `EMAIL_ENVIO`, o aviso de postagem, segue fora). **Não visto:** o 1º envio real a um cliente.
 
+**Deploy 28.12.2026.218 (commit `25dd4927`, a `main`, 28/12/2026):** "pode subir" do dono; 134 s, sem migration. Levou o logo da 4hobby no
+PDF da nota do Bling e o rastreio do AliExpress pedido também para o pedido em aberto fora da lista (`af420ee4`, outra sessão). Conferido:
+as 6 respostas de fora, o chat da loja, os 6 contêineres e a nota da Venda 386 montada na VPS com o logo (18 KB). O rastreio não foi visto com a
+extensão. As menções a "SEM deploy" desses itens estão obsoletas.
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
