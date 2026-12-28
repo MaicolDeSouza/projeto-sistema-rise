@@ -808,6 +808,12 @@ nota (DANFE), o PDF anexado que traz o XML, o nome "NF de compra" e a coluna "Cr
 já estavam todas resolvidas pelo dono (13 ligadas, 7 "Não é de pedido"), então o `chave-dos-pdfs-de-nota.js` não foi gravado.
 Conferido: as 6 respostas de fora, o chat da loja e os 6 contêineres. A tela não foi vista na VPS (pede login).
 
+**Deploy 28.12.2026.215 (commit `323f6eae`, a `main`, 28/12/2026):** "Subir" do dono; 169 s, sem migration. Levou as 3 levas de Vendas de
+27/12: anexos e frete da proposta na venda, compras a caminho na Qtd. e "Abrir proposta" (`9d7656bb`); "Alterar pagamento" na venda com
+nota e os links em nova janela (`15968e3b`); "Conferir venda", janela do comprovante e "Alterar frete" (`323f6eae`). Conferido: as 6
+respostas de fora, o chat da loja e os 6 contêineres. As menções a "SEM deploy" para esses itens estão obsoletas. A tela não foi vista na
+VPS (pede login).
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
