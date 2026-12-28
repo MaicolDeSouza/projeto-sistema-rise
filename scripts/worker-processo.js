@@ -66,6 +66,7 @@ const { rodarAvisosDoTelegram, AVISOS_TELEGRAM_MS } = await import("../src/lib/t
 const { registrarRotina, registrarMemoria } = await import("../src/lib/saude/registro.js");
 const { rodarLeituraDePedidos, processarNotificacoes } = await import("../src/lib/pedidos/leitura.js");
 const { rodarEmailsDaNota } = await import("../src/lib/conferencia/emailDaNota.js");
+const { guardarNotasDoBling } = await import("../src/lib/pedidos/notaGuardada.js");
 const { recalcularPecasDosPedidosAbertos } = await import("../src/lib/pedidos/banco.js");
 const { lerComprasDoML } = await import("../src/lib/compras/mercadoLivre/compras.js");
 const { deveLerAgora: deveLerNotas, lerNotasDaSefaz } = await import("../src/lib/compras/sefaz/leitura.js");
@@ -170,6 +171,11 @@ let espelhoPromocoesEmCurso = false;
 const EMAIL_DA_NOTA_MS = 5 * 60 * 1000;
 let emailDaNotaRodadoEm = 0;
 let emailDaNotaEmCurso = false;
+
+/// O XML das notas do Bling guardado no Rise (28/12/2026), a cada 10 min. SEM `await` e uma por vez: baixa arquivo da internet.
+const NOTAS_DO_BLING_MS = 10 * 60 * 1000;
+let notasDoBlingEm = 0;
+let notasDoBlingEmCurso = false;
 
 /// A Central de promocoes (04/12/2026): aplica a AGENDADA que chegou, devolve a que passou do fim e confere uma vez por dia
 /// as encerradas. A cada 5 min, SEM `await` e uma por vez como o monitorLI: uma volta com muitas promocoes fala com o Bling
@@ -832,6 +838,20 @@ async function laco() {
           .catch((erro) => logErro(`e-mail da nota: ${mensagem(erro)}`))
           .finally(() => {
             emailDaNotaEmCurso = false;
+          });
+      }
+      // O XML das notas do Bling (fora do `coletaPausada`). `guardarNotasDoBling` nunca lanca.
+      if (!FONTES && !SO_NO_PC && !encerrando && !notasDoBlingEmCurso && Date.now() - notasDoBlingEm >= NOTAS_DO_BLING_MS) {
+        notasDoBlingEm = Date.now();
+        notasDoBlingEmCurso = true;
+        guardarNotasDoBling()
+          .then((r) => {
+            if (r.guardadas) log(`notas do Bling: ${r.guardadas} guardada(s)`);
+            if (r.erros.length) logErro(`notas do Bling: ${r.erros.join("; ")}`);
+          })
+          .catch((erro) => logErro(`notas do Bling: ${mensagem(erro)}`))
+          .finally(() => {
+            notasDoBlingEmCurso = false;
           });
       }
       // A Central de promocoes (fora do `coletaPausada`). `rodarPromocoes` nunca lanca.

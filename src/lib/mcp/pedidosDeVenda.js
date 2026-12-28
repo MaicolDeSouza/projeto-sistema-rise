@@ -6,6 +6,7 @@ import { etiquetaNaLista } from "@/lib/conferencia/etiquetaNaLista";
 import { situacaoDaConta } from "@/lib/financeiro/regras";
 import { listarPedidosDeVenda as listarDoBanco, lerPedidoDeVenda as lerDoBanco, lucroQueConta } from "@/lib/pedidos/banco";
 import { situacaoDoDespacho } from "@/lib/pedidos/despacho";
+import { destinoDaNF } from "@/lib/pedidos/nf";
 import { TEXTO_DO_STATUS, TEXTO_DO_STATUS_DO_ENVIO, textoDoStatus } from "@/lib/pedidos/status";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { RESTRITO } from "@/lib/riseAi/busca";
@@ -233,6 +234,13 @@ function contasAReceber(contas, pode) {
   };
 }
 
+/** Os enderecos do PDF e do XML da nota NO RISE (pedem o login): o link do canal nunca sai daqui. */
+function linksDaNota(p, pode) {
+  if (!pode("acao.pedidos.baixarNF", "executar")) return {};
+  const base = `${process.env.APP_URL_PUBLICA || "https://rise.4hobby.com.br"}/api/pedidos/${p.id}/nf?tipo=`;
+  return Object.fromEntries(["pdf", "xml"].filter((tipo) => !destinoDaNF(p.nf, tipo).erro).map((tipo) => [tipo, `${base}${tipo}`]));
+}
+
 export async function lerPedidoDeVenda({ pedido }, { pode }) {
   exigirAcesso(pode);
   const veCusto = pode("dado.custo", "ver");
@@ -300,7 +308,7 @@ export async function lerPedidoDeVenda({ pedido }, { pode }) {
       postadoEm: p.envio?.historico?.postadoEm ?? null,
       entregueEm: p.envio?.historico?.entregueEm ?? p.entregueAMao?.em ?? null,
     },
-    nf: p.nf ? { numero: p.nf.numero ?? null, serie: p.nf.serie ?? null, chave: p.nf.chave ?? null, emitidaEm: p.nf.emitidaEm ?? null, status: p.nf.status ?? null } : null,
+    nf: p.nf ? { numero: p.nf.numero ?? null, serie: p.nf.serie ?? null, chave: p.nf.chave ?? null, emitidaEm: p.nf.emitidaEm ?? null, status: p.nf.status ?? null, ...linksDaNota(p, pode) } : null,
     // A nota de retorno (devolucao): estado FALTA ou EMITIDA; nulo quando o cliente nao devolveu.
     notaDeRetorno: p.retorno && { estado: p.retorno.estado, numero: p.retorno.numero, data: p.retorno.data, valor: p.retorno.valor, temXml: Boolean(p.retorno.nomeDoXml) },
     lucro: veCusto ? { estimado: p.lucroEstimado, real: p.lucroReal, fechado: p.lucroFechado, parcelasEstimadas: p.estimativa ?? null, parcelasReais: p.real ?? null } : RESTRITO,

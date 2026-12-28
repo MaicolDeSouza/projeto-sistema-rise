@@ -4,10 +4,10 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { arquivosDaNota } from "@/lib/conferencia/banco";
 import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
-import { obter } from "@/lib/coleta/http";
 import { enviarEmail } from "@/lib/email/enviar";
 import { config } from "@/lib/integracoes/config";
 import { listaDeEmails } from "@/lib/pedidos/extras";
+import { baixarArquivoDaNota, pdfDoXmlDaNota, xmlDaNotaDoBling } from "@/lib/pedidos/notaGuardada";
 
 /**
  * O e-mail da nota fiscal ao cliente (conferencia de vendas, entrega 3a, Task 4): o PDF e o XML anexados, uma vez por nota.
@@ -28,7 +28,6 @@ const ESPERAS_MS = [10 * 60 * 1000, 60 * 60 * 1000];
 /** Uma reserva que ninguem concluiu (processo morto no meio) volta a valer depois disto. */
 const VALIDADE_DA_RESERVA_MS = 5 * 60 * 1000;
 const LIMITE_DO_ARQUIVO = 5 * 1024 * 1024;
-const TEMPO_DO_DOWNLOAD_MS = 30 * 1000;
 const CANAIS_QUE_RECEBEM = new Set(["BLING", "LOJA_INTEGRADA"]);
 const PASTA_DAS_NOTAS = "dados/notas/";
 const EMAIL_VALIDO = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
@@ -62,14 +61,6 @@ export function textoDoEmailDaNota({ nome, numero, numeroDaVenda, anexos }) {
   return [`Olá, ${primeiro}!`, `Segue em anexo ${qual} da nota fiscal ${numero ?? ""} da sua compra na 4hobby (Venda ${numeroDaVenda}).`.replace("fiscal  da", "fiscal da"), "Obrigado pela compra!", "Equipe 4hobby"].join("\n\n");
 }
 
-/** O download padrao: so https, pela rede publica (o `obter` barra IP interno e redirecionamento para ele), ate 5 MB. */
-async function baixarDeVerdade(url) {
-  const resposta = await obter(url, { sinal: AbortSignal.timeout(TEMPO_DO_DOWNLOAD_MS), tetoDoCorpo: (status) => (status === 200 ? LIMITE_DO_ARQUIVO + 1 : 0) });
-  if (resposta.status !== 200 || !resposta.bytes) throw new Error(`o link respondeu ${resposta.status}`);
-  if (resposta.truncado || resposta.bytes.length > LIMITE_DO_ARQUIVO) throw new Error("arquivo acima de 5 MB");
-  return Buffer.from(resposta.bytes);
-}
-
 const caminhoSeguro = (caminho) => typeof caminho === "string" && caminho.startsWith(PASTA_DAS_NOTAS) && !caminho.includes("..");
 
 async function lerDoDisco(caminho) {
@@ -81,8 +72,10 @@ async function lerDoDisco(caminho) {
 
 /**
  * Junta o PDF e o XML da nota. A ordem e fixa (ruling R4/R12): primeiro os arquivos que a pessoa informou, lidos SO por
- * `arquivosDaNota` (que confere a chave da nota atual); depois os links do Bling gravados na nota. Sem origem para um
- * arquivo ele fica de fora (o texto diz); link que nao e https ou que falha no download LANCA (vira FALHA e tenta de novo).
+ * `arquivosDaNota` (que confere a chave da nota atual); depois a nota do Bling guardada no Rise, com o PDF montado do XML
+ * (o link do PDF do Bling abre uma pagina que pede o CNPJ); por fim os links do canal. Sem origem para um arquivo ele fica
+ * de fora (o texto diz); link que nao e https ou que falha no download LANCA (vira FALHA e tenta de novo). O link que nao
+ * devolve um PDF de verdade fica de fora: pagina de site nunca vai ao cliente com nome de PDF.
  */
 async function juntarArquivos(conferencia, pedido, baixar) {
   const nf = pedido.nf ?? {};
@@ -95,10 +88,31 @@ async function juntarArquivos(conferencia, pedido, baixar) {
     if (!/^https:\/\//i.test(texto)) throw new Error("o link do arquivo não é https");
     return baixar(texto);
   };
+  const doBling = nf.origem === "BLING" && !manuais;
+  const xml = doBling ? await xmlDaNotaDoBling(nf, { baixar }) : await buscar(manuais?.xml ?? null, nf.urlXml || nf.xml, true);
+  const montado = doBling && xml ? await pdfDoXmlDaNota(nf, xml) : null;
+  if (montado) return { pdf: montado, xml };
   const pdf = await buscar(manuais?.pdf ?? null, nf.urlPdf, false);
-  const xml = await buscar(manuais?.xml ?? null, nf.urlXml || nf.xml, true);
-  return { pdf, xml };
+  return { pdf: pdf && ehPdf(pdf) ? pdf : null, xml };
 }
+
+const ehPdf = (bytes) => Buffer.from(bytes).subarray(0, 4).toString("latin1") === "%PDF";
+
+/** Assunto, texto e anexos do e-mail da nota de uma venda; null sem PDF nem XML. O envio e o script de teste usam o mesmo. */
+export async function montarEmailDaNota(conferencia, pedido, { baixar = baixarArquivoDaNota } = {}) {
+  const { pdf, xml } = await juntarArquivos(conferencia, pedido, baixar);
+  if (!pdf && !xml) return null;
+  const numero = pedido.nf?.numero ?? "";
+  const base = `NF-${String(numero || pedido.nf?.chave || "nota").replace(/[^\w.-]/g, "")}`;
+  return {
+    assunto: ASSUNTO_DA_NOTA(pedido.numeroDaVenda),
+    texto: textoDoEmailDaNota({ nome: pedido.nomeDoComprador, numero, numeroDaVenda: pedido.numeroDaVenda, anexos: { pdf: Boolean(pdf), xml: Boolean(xml) } }),
+    anexos: [...(pdf ? [{ nome: `${base}.pdf`, conteudo: pdf, tipo: "application/pdf" }] : []), ...(xml ? [{ nome: `${base}.xml`, conteudo: xml, tipo: "application/xml" }] : [])],
+  };
+}
+
+/** A nota tem trava propria (28/12/2026): liberar a nota ao cliente nao liga junto o aviso automatico de postagem do frete. */
+const travasDaNota = () => ({ ...config.travas, emailEnvio: config.travas.emailEnvio || config.travas.emailDaNota });
 
 const gravar = (id, dados) => prisma.conferenciaDeVenda.update({ where: { id }, data: dados });
 const resposta = (resultado, extra = {}) => ({ ok: resultado === "ENVIADO" || resultado === "TRAVA" || resultado === "SEM_EMAIL", resultado, ...extra });
@@ -108,7 +122,7 @@ const resposta = (resultado, extra = {}) => ({ ok: resultado === "ENVIADO" || re
  * nao repetem sozinhos; FALHA repete pela agenda). `transporte`, `baixar` e `travas` so o teste passa.
  * @returns {Promise<{ ok: boolean, resultado: string|null, erro?: string, jaTratado?: true }>}
  */
-export async function enviarEmailDaNota(conferenciaId, { reenviar = false, transporte = undefined, baixar = baixarDeVerdade, travas = config.travas, agora = undefined, relogio = undefined } = {}) {
+export async function enviarEmailDaNota(conferenciaId, { reenviar = false, transporte = undefined, baixar = baixarArquivoDaNota, travas = travasDaNota(), agora = undefined, relogio = undefined } = {}) {
   // O relogio e lido NA HORA de cada marca (reserva, falha, resultado): numa passada longa a reserva de uma venda do fim nao pode
   // nascer com a hora do comeco, ja vencida. `agora` fixo so o teste passa.
   const hora = relogio ?? (agora !== undefined ? () => new Date(agora) : () => new Date());
@@ -156,13 +170,9 @@ export async function enviarEmailDaNota(conferenciaId, { reenviar = false, trans
     const para = destinatariosDaNota(pedido);
     if (para.length === 0) return await registrar("SEM_EMAIL");
 
-    const { pdf, xml } = await juntarArquivos(conferencia, pedido, baixar);
-    if (!pdf && !xml) return await falhou("a nota ainda não tem PDF nem XML para anexar");
-    const numero = pedido.nf?.numero ?? "";
-    const base = `NF-${String(numero || pedido.nf?.chave || "nota").replace(/[^\w.-]/g, "")}`;
-    const anexos = [...(pdf ? [{ nome: `${base}.pdf`, conteudo: pdf, tipo: "application/pdf" }] : []), ...(xml ? [{ nome: `${base}.xml`, conteudo: xml, tipo: "application/xml" }] : [])];
-    const texto = textoDoEmailDaNota({ nome: pedido.nomeDoComprador, numero, numeroDaVenda: pedido.numeroDaVenda, anexos: { pdf: Boolean(pdf), xml: Boolean(xml) } });
-    const enviado = await enviarEmail({ para: para.join(", "), assunto: ASSUNTO_DA_NOTA(pedido.numeroDaVenda), texto, anexos }, { transporte, travas });
+    const mensagem = await montarEmailDaNota(conferencia, pedido, { baixar });
+    if (!mensagem) return await falhou("a nota ainda não tem PDF nem XML para anexar");
+    const enviado = await enviarEmail({ para: para.join(", "), ...mensagem }, { transporte, travas });
     if (enviado.trava) return await registrar("TRAVA");
     if (!enviado.ok) return await falhou(enviado.erro);
     console.info(`[conferencia] e-mail da nota da venda ${pedido.numeroDaVenda} enviado`);

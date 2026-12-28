@@ -1,9 +1,9 @@
 import { obterAccessToken } from "@/lib/integracoes/mercadolivre";
 
 /**
- * Baixar a NF (PDF) e o XML de um pedido (fase 2 dos Pedidos de venda, spec 5.8). Nada fica gravado: o Rise busca na
- * hora. O ML exige o token do vendedor (os caminhos gravados sao da API dele), entao o Rise faz de intermediario; a LI e
- * o Bling dao um link direto, e o navegador e mandado para ele.
+ * Baixar a NF (PDF) e o XML de um pedido (fase 2 dos Pedidos de venda, spec 5.8). O ML exige o token do vendedor (os
+ * caminhos gravados sao da API dele), entao o Rise faz de intermediario; a LI da um link direto, e o navegador e mandado
+ * para ele. A do Bling fica guardada no Rise (`notaGuardada.js`): o link do PDF dele pede o CNPJ do cliente.
  */
 
 const SEM_ARQUIVO = "Este canal não deu o arquivo.";
@@ -11,11 +11,15 @@ const SEM_ARQUIVO = "Este canal não deu o arquivo.";
 /**
  * Para onde vai o "Baixar NF" ou o "Baixar XML". Pura. `tipo` = "pdf" | "xml".
  * ML: so caminho da API (comeca com "/"), nunca URL absoluta: o token do vendedor iria junto para onde ela apontar.
- * LI e Bling: so https.
+ * Bling com o XML: "rise", com o link do Bling em `reserva` para quando o XML falhar. LI, e Bling sem o XML: so https.
  */
 export function destinoDaNF(nf, tipo) {
   if (!nf) return { erro: SEM_ARQUIVO };
   const xml = tipo === "xml";
+  if (nf.origem === "BLING" && /^(https:\/\/|<)/i.test(String(nf.urlXml || nf.xml || "").trim())) {
+    const doBling = String((xml ? nf.urlXml || nf.xml : nf.urlPdf) ?? "").trim();
+    return { tipo: "rise", reserva: /^https:\/\//i.test(doBling) ? doBling : null };
+  }
   // O Bling guarda o link do XML no campo `xml` (urlXml fica null).
   const endereco = xml ? (nf.urlXml ?? (/^https?:\/\//i.test(String(nf.xml ?? "")) ? nf.xml : null)) : nf.urlPdf;
   if (!endereco) return { erro: SEM_ARQUIVO };

@@ -775,7 +775,7 @@ export async function marcarNotaImpressa(conferenciaId, { login = null } = {}) {
   // A nota informada pelo XML nao tem link no canal: o PDF que a pessoa anexou sai pela rota dos arquivos da nota.
   const dosArquivos = destino.erro && arquivosDaNota(lido.conferencia, lido.pedido)?.pdf ? `/pedidos/conferencia/${lido.conferencia.id}/nota?tipo=pdf` : null;
   if (destino.erro && !dosArquivos) return recusar(lido, destino.erro);
-  const url = dosArquivos ?? (destino.tipo === "redirecionar" ? destino.url : `/api/pedidos/${lido.pedido.id}/nf?tipo=pdf`);
+  const url = dosArquivos ?? (destino.tipo === "rise" ? `/pedidos/conferencia/${lido.conferencia.id}/nota?tipo=pdf` : destino.tipo === "redirecionar" ? destino.url : `/api/pedidos/${lido.pedido.id}/nf?tipo=pdf`);
   // O updateMany condicional e a trava: dois cliques ao mesmo tempo gravam um quem/quando so.
   await prisma.conferenciaDeVenda.updateMany({ where: { id: lido.conferencia.id, notaImpressaEm: null }, data: { notaImpressaPor: login, notaImpressaEm: new Date() } });
   return { ...(await responder({ pedidoId: lido.pedido.id })), url };

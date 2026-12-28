@@ -1347,7 +1347,16 @@ try {
         destinoDaNF({ origem: "BLING", urlXml: null, xml: "https://bling.test/nf.xml" }, "xml"),
         destinoDaNF({ origem: "BLING", urlPdf: null }, "pdf").erro,
       ],
-      [{ tipo: "redirecionar", url: "https://li.test/nf.xml" }, "Endereço da NF inválido.", { tipo: "redirecionar", url: "https://bling.test/nf.xml" }, "Este canal não deu o arquivo."],
+      [{ tipo: "redirecionar", url: "https://li.test/nf.xml" }, "Endereço da NF inválido.", { tipo: "rise", reserva: "https://bling.test/nf.xml" }, "Este canal não deu o arquivo."],
+    );
+    conferir(
+      "nf: o PDF do Bling sai do XML guardado no Rise, com o link dele so de reserva; sem XML, o link",
+      [
+        destinoDaNF({ origem: "BLING", urlPdf: "https://bling.test/doc", xml: "https://bling.test/nf.xml" }, "pdf"),
+        destinoDaNF({ origem: "BLING", urlPdf: null, xml: "https://bling.test/nf.xml" }, "pdf"),
+        destinoDaNF({ origem: "BLING", urlPdf: "https://bling.test/doc", xml: null }, "pdf"),
+      ],
+      [{ tipo: "rise", reserva: "https://bling.test/doc" }, { tipo: "rise", reserva: null }, { tipo: "redirecionar", url: "https://bling.test/doc" }],
     );
     let pedidoFeito = null;
     const baixado = await baixarDoML(caminhoPdf, {

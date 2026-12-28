@@ -6,7 +6,8 @@ import { arquivosDaNota } from "@/lib/conferencia/banco";
 import { comoVaiSugerido } from "@/lib/conferencia/passos";
 import { cancelarEtiquetaDaConferencia, estadoDaEtiquetaDaConferencia } from "@/lib/etiquetas/fila";
 import { passosDaConferencia } from "@/lib/conferencia/dosPassos";
-import { baixarDoML } from "@/lib/pedidos/nf";
+import { baixarDoML, destinoDaNF } from "@/lib/pedidos/nf";
+import { arquivoDaNotaDoBling } from "@/lib/pedidos/notaGuardada";
 import { dadosDaEtiquetaDoRise, pdfDaEtiquetaDoRise } from "@/lib/conferencia/etiquetaDoRise";
 import { consumirInsumo, insumoDoTipo } from "@/lib/insumos/consumo";
 
@@ -38,7 +39,7 @@ export async function etiquetaDoRiseDaConferencia(conferenciaId, { consumir = co
 }
 
 /**
- * Um dos arquivos (XML ou PDF) da nota informada a mao, ou null. O arquivo e SEMPRE derivado da conferencia (e so vale com a
+ * Um dos arquivos (XML ou PDF) da nota informada a mao ou da nota do Bling, ou null. O arquivo e SEMPRE derivado da conferencia (e so vale com a
  * chave igual a da nota atual da venda: `arquivosDaNota`); nunca de um caminho ou chave vindo de fora. O caminho gravado
  * ainda tem de cair dentro de `dados/notas`.
  * @param {"pdf"|"xml"} tipo
@@ -49,7 +50,17 @@ export async function arquivoDaNotaDaConferencia(conferenciaId, tipo) {
   if (!conferencia) return null;
   const arquivos = arquivosDaNota(conferencia, conferencia.pedido);
   const relativo = tipo === "xml" ? arquivos?.xml : arquivos?.pdf;
-  if (!relativo) return null;
+  if (!relativo) {
+    // A nota do Bling sai do XML guardado no Rise. Por aqui (e nao pela rota da venda) porque quem confere pode nao ter o
+    // acesso "Baixar NF e XML".
+    const { nf } = conferencia.pedido;
+    if (destinoDaNF(nf, tipo).tipo !== "rise") return null;
+    const bytes = await arquivoDaNotaDoBling(nf, tipo).catch((erro) => {
+      console.error("[conferencia] arquivo da nota do Bling", erro?.message ?? erro);
+      return null;
+    });
+    return bytes ? { bytes, numero: String(nf.numero ?? "") } : null;
+  }
   const completo = path.resolve(process.cwd(), relativo);
   if (!completo.startsWith(PASTA_DAS_NOTAS + path.sep)) return null;
   try {

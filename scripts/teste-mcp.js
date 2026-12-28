@@ -1840,10 +1840,11 @@ try {
     conferir("toda que grava tem o confirmo no esquema", DIA_A_DIA_ESCRITA.filter((nome) => !lista.find((f) => f.name === nome)?.inputSchema?.properties?.confirmo), []);
 
     // ---- Clientes
-    const CPF = "294.814.008-08";
+    // Ficticio: o de antes era o de um cliente de verdade, que esta no banco do PC e fazia o cadastro ser recusado.
+    const CPF = "700.112.233-59";
     const semPessoal = quem((recurso) => recurso !== "dado.pessoalDoCliente");
     conferir("cadastrarCliente sem o dado pessoal e recusado", erroDe(await chamar("cadastrarCliente", { nome: "ZZ-MCP Andrelina", documento: CPF }, semPessoal))?.includes("dados pessoais"), true);
-    const previaCliente = lerJson(await chamar("cadastrarCliente", { nome: "ZZ-MCP Andrelina", documento: "29481400808", telefone: "54 98899-0008" }));
+    const previaCliente = lerJson(await chamar("cadastrarCliente", { nome: "ZZ-MCP Andrelina", documento: "70011223359", telefone: "54 98899-0008" }));
     conferir(
       "cadastrarCliente sem confirmo: so a previa, nada gravado",
       [previaCliente.previa, previaCliente.vaiCadastrar?.documento, previaCliente.vaiCadastrar?.telefone, await prisma.cliente.count({ where: { nome: "ZZ-MCP Andrelina" } })],
@@ -1851,7 +1852,7 @@ try {
     );
     conferir("cadastrarCliente com telefone invalido e recusado", erroDe(await chamar("cadastrarCliente", { nome: "ZZ-MCP X", documento: CPF, telefone: "123" }))?.includes("Telefone inválido"), true);
     conferir("a previa do cadastrarCliente nao vira atividade", await prisma.atividade.count({ where: { login: "zz-mcp-dia", acao: "mcp.cadastrarCliente" } }), 0);
-    const criado = lerJson(await chamar("cadastrarCliente", { nome: "ZZ-MCP Andrelina", documento: "29481400808", confirmo: true }));
+    const criado = lerJson(await chamar("cadastrarCliente", { nome: "ZZ-MCP Andrelina", documento: "70011223359", confirmo: true }));
     const atividadeDoCadastro = await prisma.atividade.findFirst({ where: { login: "zz-mcp-dia", acao: "mcp.cadastrarCliente" } });
     conferir(
       "cadastrarCliente com confirmo vira atividade do MCP com o login",

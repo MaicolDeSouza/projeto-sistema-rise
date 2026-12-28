@@ -12,7 +12,10 @@ export function estadoDaNota(nf) {
   return "emitida";
 }
 
-export const temArquivo = (nf, tipo) => (tipo === "pdf" ? Boolean(nf?.urlPdf) : Boolean(nf?.urlXml) || /^https?:\/\//i.test(String(nf?.xml ?? "")));
+const temXml = (nf) => Boolean(nf?.urlXml) || /^(https?:\/\/|<)/i.test(String(nf?.xml ?? ""));
+
+/** A mesma regra de `destinoDaNF` (lib/pedidos/nf.js): na nota do Bling o PDF e montado do XML. */
+export const temArquivo = (nf, tipo) => (tipo === "pdf" ? Boolean(nf?.urlPdf) || (nf?.origem === "BLING" && temXml(nf)) : temXml(nf));
 
 export const motivoDeNaoBaixar = (nf, tipo, pode) => (!pode.baixarNF ? "Sem permissão para baixar NF e XML." : !temArquivo(nf, tipo) ? "Este canal não deu o arquivo." : null);
 

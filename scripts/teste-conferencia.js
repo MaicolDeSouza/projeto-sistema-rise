@@ -1395,7 +1395,7 @@ try {
             const b = baixador(LINKS);
             const http = await vendaComNota({ nf: { urlPdf: "http://exemplo.test/nf.pdf" } });
             const rh = await enviarEmailDaNota(http.conferenciaId, { transporte: t, baixar: b, travas: ABERTA });
-            conferir("link http:// vira FALHA sem baixar", [rh.resultado, /https/.test(rh.erro ?? ""), b.urls.length, t.chamadas.length], ["FALHA", true, 0, 0]);
+            conferir("link http:// vira FALHA sem baixar o PDF", [rh.resultado, /https/.test(rh.erro ?? ""), b.urls, t.chamadas.length], ["FALHA", true, ["https://exemplo.test/nf.xml"], 0]);
             const interno = await vendaComNota({ nf: { urlPdf: "https://127.0.0.1/nf.pdf", urlXml: "https://192.168.0.10/nf.xml" } });
             const ri = await enviarEmailDaNota(interno.conferenciaId, { transporte: t, travas: ABERTA });
             conferir("link de IP interno vira FALHA e nada sai", [ri.resultado, t.chamadas.length, (await confDe(interno)).emailDaNotaTentativas], ["FALHA", 0, 1]);
@@ -1410,6 +1410,60 @@ try {
             const t3 = falsoDeEmail();
             await enviarEmailDaNota(nfXml.conferenciaId, { transporte: t3, baixar: baixador(LINKS), travas: ABERTA });
             conferir("XML que veio no próprio campo do pedido é anexado", t3.chamadas[0]?.attachments.map((a) => [a.filename, a.content.toString()]), [["NF-4182.pdf", PDF_B.toString()], ["NF-4182.xml", "<nfeProc>no pedido</nfeProc>"]]);
+          }
+
+          // A nota do Bling guardada no Rise (28/12/2026): o link do PDF do Bling e uma pagina que pede o CNPJ
+          {
+            const { arquivoDaNotaDoBling, guardarNotasDoBling, xmlDaNotaDoBling } = await import("../src/lib/pedidos/notaGuardada.js");
+            const { existsSync: existe, mkdtempSync, readdirSync } = await import("node:fs");
+            const { tmpdir } = await import("node:os");
+            const pasta = mkdtempSync(`${tmpdir()}/zz-notas-`);
+            const LINK = "https://exemplo.test/nf.xml";
+            const xmlDe = (chave, protocolo = true) =>
+              Buffer.from(`<nfeProc><NFe><infNFe Id="NFe${chave}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>4182</nNF><dhEmi>2026-12-28T10:00:00-03:00</dhEmi></ide><emit><CNPJ>11222333000181</CNPJ><xNome>ZZ LOJA</xNome></emit><det nItem="1"><prod><cProd>P1</cProd><xProd>ZZ Item</xProd><uCom>UN</uCom><qCom>1.0000</qCom><vUnCom>10</vUnCom><vProd>10.00</vProd></prod></det><total><ICMSTot><vNF>10.00</vNF></ICMSTot></total></infNFe></NFe>${protocolo ? `<protNFe><infProt><chNFe>${chave}</chNFe><nProt>143260000000001</nProt></infProt></protNFe>` : ""}</nfeProc>`);
+            const PAGINA = Buffer.from("<!DOCTYPE html><html>Informe o CNPJ</html>");
+            try {
+              const chave = chaveDe(9101);
+              const nf = { origem: "BLING", chave, status: "autorizada", urlPdf: "https://exemplo.test/nf.pdf", urlXml: null, xml: LINK };
+              const b = baixador({ [LINK]: xmlDe(chave), "https://exemplo.test/nf.pdf": PAGINA });
+              const pdf = await arquivoDaNotaDoBling(nf, "pdf", { baixar: b, pasta });
+              const xml = await arquivoDaNotaDoBling(nf, "xml", { baixar: b, pasta });
+              conferir("nota guardada: PDF de verdade, XML igual e um só download, o do XML", [pdf.subarray(0, 4).toString(), xml.equals(xmlDe(chave)), b.urls, readdirSync(pasta)], ["%PDF", true, [LINK], [`${chave}.xml`]]);
+              const semRede = await arquivoDaNotaDoBling({ ...nf, status: "cancelada" }, "pdf", { baixar: baixador({}), pasta });
+              conferir("nota guardada: abre com o Bling fora do ar, e a cancelada sai diferente (com o aviso)", [semRede.subarray(0, 4).toString(), semRede.length > pdf.length], ["%PDF", true]);
+
+              const falhaDe = (nota, mapa) => xmlDaNotaDoBling(nota, { baixar: baixador(mapa), pasta }).then(() => null, (erro) => erro.message);
+              const outra = { ...nf, chave: chaveDe(9102) };
+              conferir("nota guardada: página de site e XML de outra nota são recusados e nada é guardado", [await falhaDe(outra, { [LINK]: PAGINA }), await falhaDe(outra, { [LINK]: xmlDe(chave) }), existe(`${pasta}/${outra.chave}.xml`)], ["o Bling não devolveu o XML da nota", "o XML do Bling é de outra nota", false]);
+              await xmlDaNotaDoBling(outra, { baixar: baixador({ [LINK]: xmlDe(outra.chave, false) }), pasta });
+              conferir("nota guardada: sem o protocolo da Sefaz não fica guardada", existe(`${pasta}/${outra.chave}.xml`), false);
+              await xmlDaNotaDoBling({ ...nf, chave: "../../fora" }, { baixar: baixador({ [LINK]: xmlDe(chave) }), pasta });
+              conferir("nota guardada: chave que não é chave nunca vira nome de arquivo", readdirSync(pasta), [`${chave}.xml`]);
+
+              // O e-mail: com o XML da nota, o PDF anexado e o montado, nunca a pagina do link
+              const daVenda = chaveDe(9103);
+              arquivosDeTeste.push(`dados/notas/${daVenda}.xml`);
+              const v = await vendaComNota({ nf: { chave: daVenda } });
+              const t = falsoDeEmail();
+              await enviarEmailDaNota(v.conferenciaId, { transporte: t, baixar: baixador({ [LINK]: xmlDe(daVenda), "https://exemplo.test/nf.pdf": PAGINA }), travas: ABERTA });
+              conferir("e-mail da nota do Bling: PDF montado e o XML", t.chamadas[0]?.attachments.map((a) => [a.filename, a.content.subarray(0, 4).toString()]), [["NF-4182.pdf", "%PDF"], ["NF-4182.xml", "<nfe"]]);
+              const semNfe = await vendaComNota();
+              const t2 = falsoDeEmail();
+              await enviarEmailDaNota(semNfe.conferenciaId, { transporte: t2, baixar: baixador({ [LINK]: XML_B, "https://exemplo.test/nf.pdf": PAGINA }), travas: ABERTA });
+              conferir("e-mail: página de site nunca vai como PDF", [t2.chamadas[0]?.attachments.map((a) => a.filename), /PDF/.test(t2.chamadas[0]?.text ?? "")], [["NF-4182.xml"], false]);
+
+              // A passada do worker guarda a autorizada e pula a que ja esta na pasta
+              const daPassada = chaveDe(9104);
+              const w = await vendaComNota({ nf: { chave: daPassada } });
+              await prisma.pedidoDeVenda.update({ where: { id: w.pedidoId }, data: { dataDaVenda: new Date() } });
+              const mapa = { [LINK]: xmlDe(daPassada) };
+              await guardarNotasDoBling({ limite: 500, baixar: baixador(mapa), pasta });
+              const segunda = baixador(mapa);
+              await guardarNotasDoBling({ limite: 500, baixar: segunda, pasta });
+              conferir("passada: guarda a nota e não deixa arquivo pela metade", [existe(`${pasta}/${daPassada}.xml`), readdirSync(pasta).filter((nome) => nome.endsWith(".tmp")).length], [true, 0]);
+            } finally {
+              rmSync(pasta, { recursive: true, force: true });
+            }
           }
 
           // Falha: agenda 10 min, 1 h, e na 3a encerra com o aviso no Telegram; a 4a nao acontece
@@ -1710,11 +1764,11 @@ try {
           const v = await venda();
           const a = await marcarNotaImpressa(v.conferenciaId, { login: "ana" });
           const c1 = await confDe(v);
-          conferir("imprimir: 1ª vez grava quem e quando e devolve o link da nota", [a.ok, a.url, c1.notaImpressaPor, c1.notaImpressaEm !== null, passo(a, "imprimirNF")?.estado], [true, "https://exemplo.test/nf.pdf", "ana", true, "feito"]);
+          conferir("imprimir: 1ª vez grava quem e quando e devolve a nota do Rise", [a.ok, a.url, c1.notaImpressaPor, c1.notaImpressaEm !== null, passo(a, "imprimirNF")?.estado], [true, `/pedidos/conferencia/${v.conferenciaId}/nota?tipo=pdf`, "ana", true, "feito"]);
           await new Promise((r) => setTimeout(r, 15));
           const b = await marcarNotaImpressa(v.conferenciaId, { login: "beto" });
           const c2 = await confDe(v);
-          conferir("imprimir de novo: só devolve o link, quem e quando não mudam", [b.ok, b.url, c2.notaImpressaPor, c2.notaImpressaEm.getTime() === c1.notaImpressaEm.getTime()], [true, "https://exemplo.test/nf.pdf", "ana", true]);
+          conferir("imprimir de novo: só devolve o link, quem e quando não mudam", [b.ok, b.url, c2.notaImpressaPor, c2.notaImpressaEm.getTime() === c1.notaImpressaEm.getTime()], [true, a.url, "ana", true]);
         }
         {
           const ml = await venda({ origem: "MERCADO_LIVRE", nf: { ...NF_OK, origem: "MERCADO_LIVRE", urlPdf: "/orders/1/invoice" } });
@@ -1722,7 +1776,7 @@ try {
           conferir("imprimir no ML: recusado (o ML não tem esse passo)", [r.ok, typeof r.erro, (await confDe(ml)).notaImpressaEm], [false, "string", null]);
           const li = await venda({ origem: "LOJA_INTEGRADA", nf: { ...NF_OK, origem: "LOJA_INTEGRADA" } });
           conferir("imprimir na LI: funciona", [(await marcarNotaImpressa(li.conferenciaId, { login: "ana" })).ok, (await confDe(li)).notaImpressaPor], [true, "ana"]);
-          const semLink = await venda({ nf: { ...NF_OK, urlPdf: null } });
+          const semLink = await venda({ nf: { ...NF_OK, urlPdf: null, urlXml: null } });
           const sl = await marcarNotaImpressa(semLink.conferenciaId, { login: "ana" });
           conferir("nota sem arquivo para imprimir: recusa e não marca", [sl.ok, (await confDe(semLink)).notaImpressaEm], [false, null]);
           conferir("conferência inexistente", (await marcarNotaImpressa("nao-existe", {})).ok, false);
