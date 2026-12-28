@@ -814,6 +814,10 @@ nota e os links em nova janela (`15968e3b`); "Conferir venda", janela do comprov
 respostas de fora, o chat da loja e os 6 contêineres. As menções a "SEM deploy" para esses itens estão obsoletas. A tela não foi vista na
 VPS (pede login).
 
+**Deploy 28.12.2026.216 (commit `ec4ecffd`, a `main`, 28/12/2026):** "Pode subir" do dono; 165 s, sem migration. Levou o Salvar que fica na
+venda e o nome do passo do Status do envio clicável. Conferido: o chat da loja respondendo e os 6 contêineres de pé. A menção a "SEM deploy"
+desses itens está obsoleta. A tela não foi vista na VPS (pede login), e este Salvar ainda não foi visto contra o Bling real.
+
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
 não quer releitura ("apenas atualize os custos atuais, mas não faria a releitura das lista ou site"). Agora o Salvar do fornecedor
