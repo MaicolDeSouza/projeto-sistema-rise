@@ -131,7 +131,14 @@ conferir("pedido longe da nota (mais de 45 dias) nao e sugerido", sugerir(daFili
   const curtaComTexto = await danfeEmPdf(cheia({}, { complementar: `${"palavra ".repeat(620)}ULTIMA` }));
   conferir("um item e texto longo: o texto continua noutra folha", [curtaComTexto.folhas, (await lerPdf(curtaComTexto.bytes)).texto.includes("ULTIMA")], [2, true]);
   conferir("nota cancelada sai com o aviso; a outra nao", [(await lerPdf((await danfeEmPdf(cheia(), { cancelada: true })).bytes)).texto.includes("NOTA CANCELADA"), lidoDoPdf.texto.includes("CANCELADA")], [true, false]);
-  conferir("sem protocolo, o PDF diz", (await lerPdf((await danfeEmPdf(notaXml({ numero: 7, valor: "1" }))).bytes)).texto.includes("sem o protocolo"), true);
+  const { default: sharp } = await import("sharp");
+  const logo = await sharp({ create: { width: 160, height: 86, channels: 3, background: "#000000" } }).png().toBuffer();
+  const imagensDe = (danfe) => (danfe.bytes.toString("latin1").match(/\/Subtype \/Image/g) ?? []).length;
+  const comLogo = await danfeEmPdf(cheia({ itens: muitos }), { logo });
+  conferir("logo: uma imagem so, mesmo em varias folhas; sem logo ou com logo ilegivel a nota sai igual", [comLogo.folhas > 1, imagensDe(comLogo), imagensDe(uma), (await danfeEmPdf(cheia(), { logo: Buffer.from("nada") })).folhas], [true, 1, 0, 1]);
+  const textoComLogo = (await lerPdf(comLogo.bytes)).texto;
+  conferir("com logo, o nome, a chave e os itens continuam na nota", [chaveDe(7).replace(/(.{4})(?=.)/g, "$1 "), "ZZ Item 150 fim", `FOLHA 1/${comLogo.folhas}`].filter((parte) => !textoComLogo.includes(parte)), []);
+  conferir("sem protocolo, o PDF diz",(await lerPdf((await danfeEmPdf(notaXml({ numero: 7, valor: "1" }))).bytes)).texto.includes("sem o protocolo"), true);
   const emGrupos = chaveDe(7).replace(/(.{4})(?=.)/g, "$1 ");
   conferir("a chave sai do PDF", [await chaveNoPdf(uma.bytes), await chaveNoPdf(longa.bytes)], [chaveDe(7), chaveDe(7)]);
   conferir("chave colada no telefone; duas chaves, digito errado e PDF quebrado nao", [chaveNoTexto(`(11) 3333-4444\n${emGrupos}\n12`), chaveNoTexto(`${chaveDe(7)} ref ${chaveDe(8)}`), chaveNoTexto(chaveDe(7).slice(0, 43) + ((Number(chaveDe(7)[43]) + 1) % 10)), await chaveNoPdf(Buffer.from("%PDF-1.4 x"))], [chaveDe(7), null, null, null]);

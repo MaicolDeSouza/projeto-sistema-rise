@@ -1,7 +1,10 @@
 import { mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
+import sharp from "sharp";
+
 import { obter } from "@/lib/coleta/http";
+import { logoDaEmpresa } from "@/lib/compras/dadosDoPdf";
 import { danfeEmPdf } from "@/lib/compras/danfe/pdf";
 import { lerXmlDaNfe, pareceXml, tag } from "@/lib/compras/notaFiscalXml";
 import { NOTA_AUTORIZADA } from "@/lib/conferencia/passos";
@@ -81,9 +84,22 @@ export async function xmlDaNotaDoBling(nf, { baixar = baixarArquivoDaNota, pasta
   return bytes;
 }
 
-/** O PDF (DANFE) montado do XML; null quando o XML nao e de NF-e modelo 55. O XML nao muda no cancelamento: quem diz e a venda. */
+/** O logo de Dados da empresa, reduzido: o original (1600 px) deixaria cada nota do e-mail 20 vezes maior. Sem ele, null. */
+async function logoDaNota() {
+  try {
+    const logo = await logoDaEmpresa();
+    return logo ? await sharp(logo).resize(500, 500, { fit: "inside", withoutEnlargement: true }).png({ palette: true }).toBuffer() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * O PDF (DANFE) montado do XML, com o logo da 4hobby (pedido do dono em 28/12/2026); null quando o XML nao e de NF-e modelo 55.
+ * O XML nao muda no cancelamento: quem diz e a venda.
+ */
 export async function pdfDoXmlDaNota(nf, xml) {
-  const danfe = await danfeEmPdf(Buffer.from(xml).toString("utf8"), { cancelada: /cancel/i.test(String(nf?.status ?? "")) });
+  const danfe = await danfeEmPdf(Buffer.from(xml).toString("utf8"), { cancelada: /cancel/i.test(String(nf?.status ?? "")), logo: await logoDaNota() });
   return danfe ? Buffer.from(danfe.bytes) : null;
 }
 

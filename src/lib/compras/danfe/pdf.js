@@ -9,7 +9,7 @@ import { lerDanfe } from "./ler";
 
 /**
  * O DANFE (o PDF da nota) montado do XML da NF-e, no desenho do manual da SEFAZ, A4 em pe. Sem o logotipo do fornecedor, que
- * o XML nao traz. Nada usa o cursor do pdfkit: a margem do documento e zero e toda posicao e explicita, para a biblioteca
+ * o XML nao traz; a nota da 4hobby leva o dela (`logo`). Nada usa o cursor do pdfkit: a margem do documento e zero e toda posicao e explicita, para a biblioteca
  * nunca abrir pagina sozinha. O "FOLHA 1/3" entra no fim, quando se sabe o total.
  */
 
@@ -24,6 +24,7 @@ const CORPO_DO_ITEM = 6;
 const LINHA_DO_ITEM = 7;
 const CORPO_DOS_DADOS = 6.5;
 const LINHA_DOS_DADOS = 7.6;
+const LARGURA_DO_LOGO = 80;
 const LARGURA_DO_FISCO = 170;
 const LARGURA_DOS_DADOS = LARGURA - LARGURA_DO_FISCO;
 
@@ -168,24 +169,27 @@ function canhoto(doc, nota) {
 }
 
 /** O topo que se repete em toda folha. Devolve o y de baixo e onde o "FOLHA" sera escrito. */
-function cabecalho(doc, nota, y) {
+function cabecalho(doc, nota, y, logo) {
   const { emitente } = nota;
   const altura = 84;
   const [doEmitente, doMeio] = [230, 90];
   const daChave = LARGURA - doEmitente - doMeio;
 
   caixa(doc, MARGEM, y, doEmitente, altura);
+  if (logo) doc.image(logo, MARGEM + 6, y + 6, { fit: [LARGURA_DO_LOGO, altura - 12], align: "center", valign: "center" });
+  const doLogo = logo ? LARGURA_DO_LOGO + 6 : 0;
+  const [xDoTexto, doTexto] = [MARGEM + 6 + doLogo, doEmitente - 12 - doLogo];
   doc.font(NEGRITO).fontSize(11);
-  const nome = quebrar(doc, emitente.nome, doEmitente - 12).slice(0, 3);
+  const nome = quebrar(doc, emitente.nome, doTexto).slice(0, 3);
   let linha = y + 10;
   for (const parte of nome) {
-    escreverQueCabe(doc, parte, MARGEM + 6, linha, doEmitente - 12, { alinhar: "center", corpo: 11, fonte: NEGRITO });
+    escreverQueCabe(doc, parte, xDoTexto, linha, doTexto, { alinhar: "center", corpo: 11, fonte: NEGRITO });
     linha += 13;
   }
   linha += 2;
   const contato = [emitente.logradouro, [emitente.bairro, [emitente.municipio, emitente.uf].filter(Boolean).join("/")].filter(Boolean).join(" - "), [emitente.cep && `CEP ${formatarCep(emitente.cep)}`, emitente.telefone && `Fone ${formatarTelefone(emitente.telefone)}`].filter(Boolean).join(" - ")];
   for (const parte of contato.filter(Boolean)) {
-    escreverQueCabe(doc, parte, MARGEM + 6, linha, doEmitente - 12, { alinhar: "center", corpo: 7.5 });
+    escreverQueCabe(doc, parte, xDoTexto, linha, doTexto, { alinhar: "center", corpo: 7.5 });
     linha += 10;
   }
 
@@ -311,10 +315,11 @@ function carimbo(doc, aviso) {
 
 /**
  * @param {string} xml O XML da NF-e.
- * @param {{ cancelada?: boolean }} [opcoes] `cancelada` vem do Rise: o XML da nota nao muda quando ela e cancelada.
+ * @param {{ cancelada?: boolean, logo?: Buffer|null }} [opcoes] `cancelada` vem do Rise: o XML da nota nao muda quando ela e
+ *   cancelada. `logo` (PNG ou JPEG) e o do EMITENTE: so a nota que a 4hobby emitiu o recebe.
  * @returns {Promise<{ numero: string, bytes: Buffer, folhas: number } | null>} null quando nao e uma NF-e modelo 55.
  */
-export async function danfeEmPdf(xml, { cancelada = false } = {}) {
+export async function danfeEmPdf(xml, { cancelada = false, logo = null } = {}) {
   const nota = lerDanfe(xml);
   if (!nota) return null;
   const doc = new PDFDocument({ size: "A4", margin: 0, bufferPages: true, info: { Title: paraFonteDoPdf(`DANFE NF ${nota.numero} - ${nota.emitente.nome ?? ""}`) } });
@@ -325,9 +330,17 @@ export async function danfeEmPdf(xml, { cancelada = false } = {}) {
     doc.on("error", reject);
   });
 
+  // Aberto uma vez so: passar os bytes a cada folha repetiria a imagem no arquivo. Logo ilegivel nao derruba a nota.
+  let imagemDoLogo = null;
+  try {
+    if (logo) imagemDoLogo = doc.openImage(logo);
+  } catch {
+    imagemDoLogo = null;
+  }
+
   const lugares = [];
   const novaFolha = (y) => {
-    const topo = cabecalho(doc, nota, y);
+    const topo = cabecalho(doc, nota, y, imagemDoLogo);
     lugares.push(topo.folha);
     return topo.y;
   };
