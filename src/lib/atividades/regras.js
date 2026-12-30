@@ -137,6 +137,8 @@ export const ROTULOS_DAS_ACOES = {
   "contaAPagar.config": "Configuração de Contas a pagar",
   "contaAPagar.cartao": "Cartão de crédito",
   "contaAPagar.site": "Padrão de pagamento do site",
+  "contaAPagar.contaFixa": "Conta fixa",
+  "contaAPagar.situacaoDaContaFixa": "Pausar, reativar ou encerrar conta fixa",
   "pedidoDeVenda.pagamento": "Pagamento alterado",
   "pedidoDeVenda.desfazerPagamento": "Desfazer pagamento alterado",
   "pedidoDeVenda.frete": "Frete alterado",

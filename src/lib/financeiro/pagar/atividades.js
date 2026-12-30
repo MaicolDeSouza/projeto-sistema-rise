@@ -6,6 +6,7 @@ import { diaDe } from "@/lib/financeiro/regras";
 
 import { lerConfigDoAPagar } from "./banco.js";
 import { SITES, lerPadroesDosSites } from "./cartoes.js";
+import { lerModelo } from "./modelos.js";
 import { numeroDaContaAPagar } from "./regras.js";
 
 /**
@@ -159,6 +160,42 @@ export function descritorDoCartao(dados) {
         resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} o cartão ${gravado?.nome ?? antes?.nome ?? ""}`.trim(),
         antes: diferenca?.antes ?? null,
         depois: diferenca?.depois ?? (antes || !gravado ? null : Object.fromEntries(campos.map((campo) => [campo, gravado[campo]]))),
+      };
+    },
+  };
+}
+
+const CAMPOS_DA_CONTA_FIXA = ["nome", "credor", "categoria", "dia", "valor", "valorFixo", "forma", "cartao", "status"];
+const paraORegistroDaContaFixa = (modelo) => modelo && { ...modelo, credor: modelo.nomeDoCredor };
+const lerContaFixa = async (id) => (id ? paraORegistroDaContaFixa(await lerModelo(id)) : null);
+
+export function descritorDaContaFixa(dados) {
+  return {
+    ler: () => lerContaFixa(dados?.id),
+    linha: (resultado, antes) => {
+      const gravado = paraORegistroDaContaFixa(resultado?.modelo ?? null);
+      const diferenca = antes && gravado ? mudancas(antes, gravado, CAMPOS_DA_CONTA_FIXA) : null;
+      return {
+        resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} a conta fixa ${gravado?.nome ?? antes?.nome ?? ""}`.trim(),
+        antes: diferenca?.antes ?? null,
+        depois: diferenca?.depois ?? (antes || !gravado ? null : Object.fromEntries(CAMPOS_DA_CONTA_FIXA.map((campo) => [campo, gravado[campo] ?? null]))),
+      };
+    },
+  };
+}
+
+const VERBO_DA_SITUACAO = { ATIVO: ["Reativou", "reativar"], PAUSADO: ["Pausou", "pausar"], ENCERRADO: ["Encerrou", "encerrar"] };
+
+export function descritorDaSituacaoDaContaFixa(id, situacao) {
+  const [feito, verbo] = VERBO_DA_SITUACAO[situacao] ?? ["Mudou", "mudar"];
+  return {
+    ler: () => lerContaFixa(id),
+    linha: (resultado, antes) => {
+      const { canceladas = 0, criadas = 0, modelo } = resultado ?? {};
+      const contas = [canceladas && quantas(canceladas, "conta cancelada", "contas canceladas"), criadas && quantas(criadas, "conta criada", "contas criadas")].filter(Boolean).join(", ");
+      return {
+        resumo: recusou(resultado) ? `Tentou ${verbo} a conta fixa ${antes?.nome ?? ""}`.trim() : `${feito} a conta fixa ${modelo.nome}${contas && ` (${contas})`}`,
+        ...(modelo && mudancas(antes, modelo, ["status"])),
       };
     },
   };

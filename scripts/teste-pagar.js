@@ -2399,6 +2399,17 @@ try {
       await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: antes.desde } });
     }
   }
+
+      // --- A hora da rotina das contas fixas (o worker pergunta a cada volta) ---
+      const { diaDaRotina } = await import("../src/lib/financeiro/pagar/modelosRegras.js");
+      conferir("rotina: antes das 6h de São Paulo espera", diaDaRotina(new Date("2027-01-10T08:59:00Z"), null), null);
+      conferir("rotina: às 6h roda pelo dia", diaDaRotina(new Date("2027-01-10T09:00:00Z"), "2027-01-09"), "2027-01-10");
+      conferir("rotina: uma vez por dia", diaDaRotina(new Date("2027-01-10T20:00:00Z"), "2027-01-10"), null);
+      conferir("rotina: à noite o dia ainda é o de São Paulo", diaDaRotina(new Date("2027-01-11T01:00:00Z"), "2027-01-10"), null);
+      const descritores = await import("../src/lib/financeiro/pagar/atividades.js");
+      const descritor = descritores.descritorDaContaFixa({ nome: "ZZ PAG X" });
+      conferir("atividades: a conta fixa nova tem nome no registro", descritor.linha({ ok: true, modelo: { nome: "ZZ PAG X", dia: 5, valor: 10, status: "ATIVO" } }, null).resumo, "Salvou a conta fixa ZZ PAG X");
+      conferir("atividades: pausar diz quantas contas saíram", descritores.descritorDaSituacaoDaContaFixa("x", "PAUSADO").linha({ ok: true, canceladas: 3, criadas: 0, modelo: { nome: "ZZ PAG X", status: "PAUSADO" } }, { nome: "ZZ PAG X", status: "ATIVO" }).resumo, "Pausou a conta fixa ZZ PAG X (3 contas canceladas)");
 } finally {
   await limpar();
   if (MANTER) await deixarContasParaATela();

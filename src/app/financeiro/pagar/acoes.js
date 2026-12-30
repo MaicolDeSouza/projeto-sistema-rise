@@ -11,6 +11,8 @@ import {
   DESCRITOR_DE_CRIAR_A_PAGAR,
   descritorDaCategoria,
   descritorDaContaAPagar,
+  descritorDaContaFixa,
+  descritorDaSituacaoDaContaFixa,
   descritorDoAnexoAPagarExcluido,
   descritorDoCartao,
   descritorDoDesfazerAPagar,
@@ -21,6 +23,7 @@ import {
 import { buscarFornecedores, buscarPedidosDeCompra, cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
 import { salvarCartao, salvarPadraoDoSite } from "@/lib/financeiro/pagar/cartoes";
 import { impostoDoMes } from "@/lib/financeiro/pagar/imposto";
+import { mudarSituacaoDoModelo, salvarModelo } from "@/lib/financeiro/pagar/modelos";
 import { MAXIMO_DO_LOTE, desfazerPagamento, pagarConta, pagarContas } from "@/lib/financeiro/pagar/pagamento";
 
 /**
@@ -186,4 +189,15 @@ export async function salvarCartaoAcao(dados) {
 /** `padrao` nulo apaga: as compras do site deixam de virar conta sozinhas. */
 export async function salvarPadraoDoSiteAcao(site, padrao) {
   return concluir(() => comAtividade("contaAPagar.site", descritorDoPadraoDoSite(comoId(site)), async () => (await negarSemAcessos(...EDITAR)) ?? salvarPadraoDoSite(comoId(site), padrao)));
+}
+
+/** Cria (sem `id`) ou muda uma conta fixa, com as contas dela. */
+export async function salvarModeloAcao(dados) {
+  return concluir(() => comAtividade("contaAPagar.contaFixa", descritorDaContaFixa(dados), async () => (await negarSemAcessos(...EDITAR)) ?? salvarModelo(dados ?? {}, await quemFez())));
+}
+
+/** Pausar, encerrar ou reativar uma conta fixa. */
+export async function mudarSituacaoDoModeloAcao(id, situacao) {
+  const descritor = descritorDaSituacaoDaContaFixa(comoId(id), comoId(situacao));
+  return concluir(() => comAtividade("contaAPagar.situacaoDaContaFixa", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? mudarSituacaoDoModelo(comoId(id), comoId(situacao), await quemFez())));
 }

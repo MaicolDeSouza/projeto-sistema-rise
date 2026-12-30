@@ -129,6 +129,7 @@ conferir("geral: atencao sem falha", regras.estadoGeral([{ estado: "ok" }, { est
 conferir("resumo do cartao: tudo certo", regras.resumoDaSaude([{ estado: "ok" }, { estado: "aguardando" }]), "Tudo certo");
 conferir("resumo do cartao: a pior primeiro", regras.resumoDaSaude([{ estado: "atencao" }, { estado: "falha" }, { estado: "falha" }]), "2 em vermelho · 1 em amarelo");
 conferir("todas as rotinas tem rotulo", regras.ROTINAS_DO_WORKER.every((rotina) => rotina.id && rotina.rotulo), true);
+conferir("as contas fixas estao entre as rotinas", regras.ROTINAS_DO_WORKER.find(({ id }) => id === "contasFixas")?.rotulo, "Contas fixas do mês");
 
 // --- aviso do Telegram ----------------------------------------------------------------------------------------------------
 conferir("o aviso da saude e um tipo do Telegram", TIPOS_DE_AVISO.includes("saudeDoRise") && typeof ROTULO_DO_AVISO.saudeDoRise === "string", true);

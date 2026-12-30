@@ -49,6 +49,11 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
     texto: "Soma as notas de venda do mês, desconta as notas de retorno e mostra quanto dá de imposto. Dali você já cria a conta a pagar.",
   },
   {
+    alvo: "contas-fixas",
+    titulo: "Contas fixas",
+    texto: "Para o que se paga todo mês, como aluguel e internet. Cadastre uma vez, e o Rise cria as contas dos próximos meses.",
+  },
+  {
     alvo: "nova-conta",
     pularSemAlvo: true,
     titulo: "Nova conta",

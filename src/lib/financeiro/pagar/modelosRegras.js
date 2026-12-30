@@ -1,3 +1,4 @@
+import { hojeEmSaoPaulo } from "../../propostas/regras.js";
 import { erroDoValor, errosDeTamanho } from "../regras.js";
 import { diaNoMes, mesSeguinte } from "./faturaRegras.js";
 
@@ -17,6 +18,15 @@ export function mesesDoModelo(hoje, quantos = MESES_A_FRENTE) {
 }
 
 export const vencimentoDoModelo = (mes, dia) => diaNoMes(...mes.split("-").map(Number), dia);
+
+const SEIS_HORAS = 6 * 60 * 60 * 1000;
+
+/** O dia em que a rotina do worker deve rodar agora, ou null: uma vez por dia, a partir das 6h de Sao Paulo. */
+export function diaDaRotina(agora, ultimoDia) {
+  // Seis horas atras ja era hoje = passou das 6h.
+  const hoje = hojeEmSaoPaulo(agora);
+  return hoje !== ultimoDia && hojeEmSaoPaulo(new Date(agora.getTime() - SEIS_HORAS)) === hoje ? hoje : null;
+}
 
 export function validarModelo(dados) {
   const erros = {};
