@@ -48,7 +48,7 @@ const REFERENCIAS = ["marcarReferencias"];
 // As da proposta de anuncio (plano 2026-10-23): tambem sem o lembrete.
 const PROPOSTA_DE_ANUNCIO = ["situacaoDoProduto", "lerParaPropostaML", "lerCategoriaML", "reaproveitarAnuncioML", "gravarPropostaML"];
 // As que gravam pedido de compra (26/10/2026): escrita pedida pelo dono, sem o lembrete.
-const COMPRAS_ESCRITA = ["montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra"];
+const COMPRAS_ESCRITA = ["definirPagamentoDoPedidoDeCompra", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra"];
 // O roteiro da analise de lista de fornecedor (07/11/2026): trabalho do dono, como o roteiro da proposta, sem o lembrete.
 const ANALISE_FORNECEDOR = ["roteiroDaAnaliseDeFornecedor"];
 // O estudo de viabilidade (12/11/2026): trabalho do dono, sem o lembrete de anotar.
@@ -112,7 +112,7 @@ const FINANCEIRO_ESCRITA = ["criarContaAReceber", "editarContaAReceber", "recebe
 const NOTAS_DE_COMPRA_ESCRITA = ["ligarNotaAoPedido", "desfazerLigacaoDaNota", "marcarNotaSemPedido"];
 const NOTAS_DE_COMPRA = ["listarNotasDeCompra", "lerNotaDeCompra", ...NOTAS_DE_COMPRA_ESCRITA];
 const A_PAGAR_LEITURA = ["impostoDoMes", "resumoDasContasAPagar", "listarContasAPagar", "lerContaAPagar", "lerConfiguracaoDoAPagar"];
-const A_PAGAR_ESCRITA = ["criarContaAPagar", "editarContaAPagar", "pagarConta", "pagarContas", "desfazerPagamento", "cancelarContaAPagar", "reabrirContaAPagar", "configurarContasAPagar"];
+const A_PAGAR_ESCRITA = ["criarContaAPagar", "editarContaAPagar", "pagarConta", "pagarContas", "desfazerPagamento", "cancelarContaAPagar", "reabrirContaAPagar", "configurarContasAPagar", "salvarContaFixa", "ajustarFatura"];
 
 async function lerRespostaMcp(resposta) {
   const texto = await resposta.text();
@@ -160,7 +160,9 @@ async function limpar() {
   // As contas a pagar antes do pedido, da categoria e do fornecedor delas (os pagamentos e anexos saem junto).
   const doFornecedor = { fornecedor: { nome: { startsWith: "ZZ-MCP" } } };
   await prisma.contaAPagar.deleteMany({ where: { OR: [{ criadoPor: { startsWith: "zz-mcp-" } }, { nomeDoCredor: { startsWith: "ZZ-MCP" } }] } });
+  await prisma.modeloDeContaMensal.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
   await prisma.pedidoDeCompra.deleteMany({ where: doFornecedor });
+  await prisma.cartaoDeCredito.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
   await prisma.categoriaDeDespesa.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
   // Depois das contas: a baixa segura a conta bancaria (Restrict).
   await prisma.contaBancaria.deleteMany({ where: { nome: { startsWith: "ZZ-MCP" } } });
@@ -831,7 +833,7 @@ try {
         descoberta?.instructions === INSTRUCOES && INSTRUCOES.includes("anotarDuvida"),
       ],
       [
-        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "filtrarProdutos", "folhaDeContato", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, ...FINANCEIRO_LEITURA, ...FINANCEIRO_ESCRITA, ...A_PAGAR_LEITURA, ...A_PAGAR_ESCRITA, ...NOTAS_DE_COMPRA, "consultarAtividades"].sort(),
+        ["anotarDuvida", "anunciosDoProduto", "baixarCandidatas", "buscarConhecimento", "buscarNoMercado", "buscarProdutos", "buscarProdutosSimilares", "calcularEstudoDeViabilidade", "compararProdutos", "comprasACaminhoDoProduto", "consultarEstoque", "consultarPreco", "consultarProduto", "criarKit", "criarProduto", "filtrarProdutos", "folhaDeContato", "gravarEstudoDeViabilidade", "gravarPropostaML", "gravarSecao", "historicoDePreco", "lerCategoriaML", "lerParaEstudoDeViabilidade", "lerParaProposta", "lerParaPropostaML", "lerPedidoDeCompra", "lerPedidoDeVenda", "lerProposta", "lerPropostaParaCliente", "listarClientes", "listarConcorrentes", "listarEstudosDeViabilidade", "listarFornecedores", "listarMarcas", "listarPedidosDeCompra", "listarPedidosDeVenda", "listarPropostasParaCliente", "listarTransportadoras", "marcarReferencias", "definirPagamentoDoPedidoDeCompra", "montarPedidoDeCompra", "mudarSituacaoDoPedidoDeCompra", "produtosAbaixoDoMinimo", "reaproveitarAnuncioML", "relatorioDeVendas", "roteiroDaAnaliseDeFornecedor", "roteiroDaProposta", "roteiroDoEstudoDeViabilidade", "sincronizarComBling", "sincronizarComLojaIntegrada", "situacaoDoProduto", ...ESTOQUE, ...FRETE, ...ATENDIMENTO_ML, ...DIA_A_DIA_ESCRITA, ...DIA_A_DIA_LEITURA, ...INSUMOS, ...LOJA_INTEGRADA_MARKETING, ...FERIAS, ...FINANCEIRO_LEITURA, ...FINANCEIRO_ESCRITA, ...A_PAGAR_LEITURA, ...A_PAGAR_ESCRITA, ...NOTAS_DE_COMPRA, "consultarAtividades"].sort(),
         // +2 de leitura da escrita do dia a dia (licencas e ordens de producao), 26/11/2026.
         // +4 de leitura do Mapa do estoque (roteiro, mapa, caixinha e sugerir), 15/11/2026.
         // +5 de leitura do frete (cotar, cotar o pedido, ler, listar e imprimir), 20/11/2026.
@@ -2609,7 +2611,7 @@ try {
     const lista = (await lerRespostaMcp(await responderMcp(pedidoMcp("tools/list", {}, { id: id++ }), tudo)))?.result?.tools ?? [];
     const daLista = (nome) => lista.find((ferramenta) => ferramenta.name === nome);
     conferir("a pagar: as 5 leituras sao so leitura", A_PAGAR_LEITURA.map((nome) => daLista(nome)?.annotations?.readOnlyHint), [true, true, true, true, true]);
-    conferir("a pagar: as 8 que gravam tem confirmo e nao sao so leitura", A_PAGAR_ESCRITA.filter((nome) => daLista(nome)?.annotations?.readOnlyHint !== false || !daLista(nome)?.inputSchema?.properties?.confirmo), []);
+    conferir("a pagar: as 10 que gravam tem confirmo e nao sao so leitura", A_PAGAR_ESCRITA.filter((nome) => daLista(nome)?.annotations?.readOnlyHint !== false || !daLista(nome)?.inputSchema?.properties?.confirmo), []);
     conferir("a pagar: pagar diz que so registra, na descricao e nas instrucoes", [...["pagarConta", "pagarContas"].map((nome) => /só registra/.test(daLista(nome)?.description ?? "")), /Contas a pagar[^"]*só registra/.test(INSTRUCOES)], [true, true, true]);
 
     const todasAsChamadas = [
@@ -2626,14 +2628,16 @@ try {
       ["cancelarContaAPagar", { conta: "CP-0001", motivo: "teste" }],
       ["reabrirContaAPagar", { conta: "CP-0001" }],
       ["configurarContasAPagar", { desde: "2026-12-01" }],
+      ["salvarContaFixa", { nome: "ZZ-MCP X", credor: "ZZ-MCP X", categoria: "Outras", dia: 5, valor: 1 }],
+      ["ajustarFatura", { acao: "tirar", conta: "CP-0001" }],
     ];
     const quePassam = async (autenticacao) => {
       const passaram = [];
       for (const [nome, argumentos] of todasAsChamadas) if (!NAO_PODE.test(await recusaDe(nome, argumentos, autenticacao))) passaram.push(nome);
       return passaram;
     };
-    conferir("a pagar: sem dado.financeiro as 13 recusam", await quePassam(sem("dado.financeiro")), []);
-    conferir("a pagar: sem a tela as 13 recusam", await quePassam(sem("tela.financeiro.pagar")), []);
+    conferir("a pagar: sem dado.financeiro as 15 recusam", await quePassam(sem("dado.financeiro")), []);
+    conferir("a pagar: sem a tela as 15 recusam", await quePassam(sem("tela.financeiro.pagar")), []);
     const DO_RECEBER = ["dado.financeiro", "tela.financeiro.receber", "acao.financeiro.baixar", "tela.compras.pedidos", "dado.custo"];
     conferir("a pagar: os acessos do receber nao dao nenhuma", await quePassam(quem((recurso) => DO_RECEBER.includes(recurso))), []);
     conferir("a pagar: so ver abre as 5 leituras", await quePassam(quem((recurso, nivel) => nivel === "ver" && recurso !== "acao.financeiro.pagar")), A_PAGAR_LEITURA);
@@ -2960,6 +2964,136 @@ try {
       const desde = configDeAntes?.desde ?? null;
       await prisma.configDeContasAPagar.updateMany({ where: { id: "pagar" }, data: { desde } });
     }
+    // ---- Cartoes, sites, fatura e contas fixas (entrega 2)
+    const configAntesDosCartoes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
+    try {
+      await prisma.configDeContasAPagar.upsert({ where: { id: "pagar" }, create: { id: "pagar" }, update: { desde: null, padraoAliExpress: Prisma.DbNull, padraoMercadoLivre: Prisma.DbNull } });
+      const lerConfig = () => pedir("lerConfiguracaoDoAPagar", {});
+      const doisPassos = async (nome, argumentos) => [await pedir(nome, argumentos), await pedir(nome, { ...argumentos, confirmo: true })];
+      const daFatura = () => prisma.contaAPagar.findFirst({ where: { origem: "FATURA", nomeDoCredor: "ZZ-MCP Cartao" }, orderBy: { numero: "desc" } });
+
+      // Cartoes e o padrao dos sites
+      const cartaoNovo = { cartoes: [{ nome: "ZZ-MCP Cartao", diaDoFechamento: 25, diaDoVencimento: 5 }] };
+      const previaDoCartao = await pedir("configurarContasAPagar", cartaoNovo);
+      conferir("cartao: a previa nao grava", [previaDoCartao.previa, previaDoCartao.depois?.cartoes, await prisma.cartaoDeCredito.count({ where: { nome: "ZZ-MCP Cartao" } })], [true, [{ nome: "ZZ-MCP Cartao", diaDoFechamento: 25, diaDoVencimento: 5, ativo: true }], 0]);
+      await pedir("configurarContasAPagar", { ...cartaoNovo, confirmo: true });
+      const padraoAliExpress = { forma: "CARTAO", cartao: "zz-mcp cartao" };
+      const [previaDoSite] = await doisPassos("configurarContasAPagar", { padraoAliExpress });
+      const comCartao = await lerConfig();
+      conferir("cartao e padrao do site: gravados e lidos", [previaDoSite.antes, comCartao.cartoes?.find(({ nome }) => nome === "ZZ-MCP Cartao"), comCartao.padraoDosSites], [{ padraoAliExpress: null }, { nome: "ZZ-MCP Cartao", diaDoFechamento: 25, diaDoVencimento: 5, ativo: true }, { aliexpress: { forma: "Cartão", cartao: "ZZ-MCP Cartao", contaBancaria: null }, mercadoLivre: null }]);
+      conferir(
+        "cartao: recusas na previa",
+        [
+          /padrão do AliExpress/.test(await recusaDe("configurarContasAPagar", { cartoes: [{ cartao: "ZZ-MCP Cartao", ativo: false }] })),
+          /Cartão "nada" não encontrado/.test(await recusaDe("configurarContasAPagar", { padraoMercadoLivre: { forma: "CARTAO", cartao: "nada" } })),
+          /conta bancária/.test(await recusaDe("configurarContasAPagar", { padraoMercadoLivre: { forma: "PIX_OU_SALDO" } })),
+          /Nada a mudar/.test(await recusaDe("configurarContasAPagar", { padraoAliExpress })),
+        ],
+        [true, true, true, true],
+      );
+
+      // Conta no cartao e a fatura dela
+      const noCartao = { nome: "ZZ-MCP Curso", categoria: "Outras", valor: 80, primeiroVencimento: "2027-03-10", cartao: "ZZ-MCP Cartao" };
+      const [previaNoCartao, noCartaoGravada] = await doisPassos("criarContaAPagar", noCartao);
+      const compra = noCartaoGravada.codigos?.[0];
+      const fatura = cp(await daFatura());
+      conferir("criarContaAPagar no cartao: a previa diz a fatura e a conta entra nela", [previaNoCartao.cartao, previaNoCartao.parcelas?.map((p) => p.fatura), noCartaoGravada.contas?.map((c) => [c.situacao, c.cartao, c.mesDaFatura])], ["ZZ-MCP Cartao", ["2027-04"], [["Na fatura", "ZZ-MCP Cartao", "2027-04"]]]);
+      const deDentro = await pedir("lerContaAPagar", { conta: compra });
+      const lidaFatura = await pedir("lerContaAPagar", { conta: fatura });
+      conferir("lerContaAPagar: a de dentro diz a fatura; a fatura traz as compras", [deDentro.fatura, "comprasDaFatura" in deDentro, lidaFatura.comprasDaFatura?.map((c) => [c.conta, c.credor, c.valor, c.ajuste])], [fatura, false, [[compra, "ZZ-MCP Curso", 80, false]]]);
+      conferir("fatura com compras: cancelar recusa ja na previa", /Esvazie a fatura/.test(await recusaDe("cancelarContaAPagar", { conta: fatura, motivo: "engano" })), true);
+      conferir("fatura com compras: a listagem por situacao traz a de dentro", (await pedir("listarContasAPagar", { situacao: "naFatura", busca: "ZZ-MCP Curso" })).contas?.map((c) => [c.conta, c.mesDaFatura]), [[compra, "2027-04"]]);
+
+      const valorDaFatura = async () => Number((await daFatura()).valor);
+      const estorno = { acao: "ajuste", conta: fatura, descricao: "ZZ estorno", valor: -30 };
+      const previaDoAjuste = await pedir("ajustarFatura", estorno);
+      conferir("ajustarFatura: a previa diz o valor novo e nao grava", [previaDoAjuste.previa, previaDoAjuste.faturaDepois?.valor, await valorDaFatura(), /só registra/.test(previaDoAjuste.registro ?? "")], [true, 50, 80, true]);
+      const ajustada = await pedir("ajustarFatura", { ...estorno, confirmo: true });
+      conferir("ajustarFatura: o estorno abate", [ajustada.gravado, ajustada.faturaDepois?.valor, await valorDaFatura()], [true, 50, 50]);
+      const ajuste = (await pedir("lerContaAPagar", { conta: fatura })).comprasDaFatura?.find((c) => c.ajuste)?.conta;
+      const [previaDaExclusao] = await doisPassos("ajustarFatura", { acao: "excluirAjuste", conta: ajuste });
+      conferir("ajustarFatura: excluirAjuste devolve o valor", [previaDaExclusao.faturaDepois?.valor, await valorDaFatura()], [80, 80]);
+      const [, tirada] = await doisPassos("ajustarFatura", { acao: "tirar", conta: compra });
+      conferir("ajustarFatura: tirar deixa a compra por conta propria", [tirada.conta, tirada.situacao, (await pedir("lerContaAPagar", { conta: compra })).fatura], [compra, "A vencer", null]);
+      const [, devolvida] = await doisPassos("ajustarFatura", { acao: "devolver", conta: compra });
+      conferir("ajustarFatura: devolver volta a fatura", [devolvida.situacao, await valorDaFatura()], ["Na fatura", 80]);
+      conferir("ajustarFatura: so o que gravou vira atividade, com a conta e a fatura", (await atividadesDe("ajustarFatura")).map((linha) => linha.relacionados), [[`conta:${fatura}`], [`conta:${fatura}`], [`conta:${compra}`, `conta:${fatura}`], [`conta:${compra}`, `conta:${devolvida.faturaDepois?.conta}`]]);
+      conferir(
+        "ajustarFatura: recusas",
+        [
+          /não é uma fatura/.test(await recusaDe("ajustarFatura", { ...estorno, conta: compra })),
+          /diferente de zero/.test(await recusaDe("ajustarFatura", { ...estorno, valor: 0 })),
+          /Só o ajuste/.test(await recusaDe("ajustarFatura", { acao: "excluirAjuste", conta: compra })),
+          /dado escondido/.test(await recusaDe("ajustarFatura", { ...estorno, descricao: mascarado })),
+          NAO_PODE.test(await recusaDe("ajustarFatura", estorno, semNivel("tela.financeiro.pagar", "editar"))),
+        ],
+        [true, true, true, true, true],
+      );
+
+      // Contas fixas
+      await pedir("configurarContasAPagar", { desde: hoje, confirmo: true });
+      const fixa = { nome: "ZZ-MCP Internet", credor: "ZZ-MCP Provedor", categoria: "Outras", dia: 31, valor: 99.9 };
+      const daFixa = (where = {}) => prisma.contaAPagar.count({ where: { modelo: { nome: "ZZ-MCP Internet" }, status: { not: "CANCELADA" }, ...where } });
+      const previaFixa = await pedir("salvarContaFixa", fixa);
+      conferir("salvarContaFixa: a previa diz as contas que nascem e nao grava", [previaFixa.previa, previaFixa.contasQueNascem?.length, await prisma.modeloDeContaMensal.count({ where: { nome: "ZZ-MCP Internet" } })], [true, 3, 0]);
+      const criadaFixa = await pedir("salvarContaFixa", { ...fixa, confirmo: true });
+      conferir("salvarContaFixa: cria a conta fixa e as contas", [criadaFixa.gravado, criadaFixa.contasCriadas, await daFixa()], [true, 3, 3]);
+      const [previaDaMudanca] = await doisPassos("salvarContaFixa", { contaFixa: "zz-mcp internet", valor: 120, cartao: "ZZ-MCP Cartao" });
+      conferir("salvarContaFixa: muda so o que veio, e as abertas acompanham", [previaDaMudanca.antes, previaDaMudanca.depois, await daFixa({ valor: 120, status: "NA_FATURA" })], [{ valor: 99.9, forma: null, cartao: null }, { valor: 120, forma: "Cartão", cartao: "ZZ-MCP Cartao" }, 3]);
+      await pedir("salvarContaFixa", { contaFixa: "ZZ-MCP Internet", cartao: null, confirmo: true });
+      conferir("salvarContaFixa: cartao nulo tira do cartao", [await daFixa({ status: "ABERTA", cartaoId: null }), (await lerConfig()).contasFixas?.find(({ nome }) => nome === "ZZ-MCP Internet")?.forma], [3, null]);
+      const pausar = { contaFixa: "ZZ-MCP Internet", situacao: "pausada" };
+      const previaDaPausa = await pedir("salvarContaFixa", pausar);
+      const futuras = previaDaPausa.contasQueSaem;
+      conferir("salvarContaFixa: a previa da pausa diz quantas saem", [futuras >= 2, await daFixa()], [true, 3]);
+      await pedir("salvarContaFixa", { ...pausar, confirmo: true });
+      conferir("salvarContaFixa: pausada, as futuras saem", [await daFixa(), (await lerConfig()).contasFixas?.find(({ nome }) => nome === "ZZ-MCP Internet")?.situacao], [3 - futuras, "Pausada"]);
+      await pedir("salvarContaFixa", { ...pausar, situacao: "ativa", confirmo: true });
+      conferir("salvarContaFixa: reativada, voltam", await daFixa(), 3);
+      conferir(
+        "salvarContaFixa: recusas",
+        [
+          /não encontrada/.test(await recusaDe("salvarContaFixa", { contaFixa: "ZZ nada", valor: 1 })),
+          /Nada a mudar/.test(await recusaDe("salvarContaFixa", { contaFixa: "ZZ-MCP Internet", valor: 120 })),
+          /já está ativa/i.test(await recusaDe("salvarContaFixa", { ...pausar, situacao: "ativa" })),
+          /separado/.test(await recusaDe("salvarContaFixa", { ...pausar, valor: 5 })),
+          /de 1 a 31/.test(await recusaDe("salvarContaFixa", { ...fixa, nome: "ZZ-MCP X", dia: 40 })),
+          NAO_PODE.test(await recusaDe("salvarContaFixa", fixa, semNivel("tela.financeiro.pagar", "editar"))),
+        ],
+        [true, true, true, true, true, true],
+      );
+
+      // O cartao da parcela e o "Como foi paga" da compra de site
+      const outro = await prisma.fornecedor.create({ data: { nome: "ZZ-MCP Fornecedor Cartao" } });
+      const comParcelas = (mais) => pedir("montarPedidoDeCompra", { fornecedor: outro.nome, itens: [{ sku: "ZZ-MCP-PAGAR", quantidade: 1, precoUnitario: 90 }], ...mais });
+      const noPedido = await comParcelas({ formaPagamento: "CARTAO", parcelas: [{ dias: 0, cartao: "ZZ-MCP Cartao" }] });
+      conferir("montarPedidoDeCompra: a parcela leva o cartao", [noPedido.pedido?.parcelas?.map((p) => p.cartao), noPedido.pedido?.comoFoiPaga], [["ZZ-MCP Cartao"], null]);
+      conferir("montarPedidoDeCompra: cartao sem a forma Cartão avisa", (await comParcelas({ formaPagamento: "BOLETO", parcelas: [{ dias: 0, cartao: "ZZ-MCP Cartao" }] })).avisos?.some((a) => /forma Cartão/.test(a)), true);
+      const doSite = await prisma.pedidoDeCompra.create({ data: { numero: ((await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } }))._max.numero ?? 0) + 1, fornecedorId: outro.id, origem: "ALIEXPRESS", status: "ENVIADO", enviadoEm: new Date() } });
+      const codigoDoSite = `PC-${String(doSite.numero).padStart(4, "0")}`;
+      const pagaNoCartao = { pedido: codigoDoSite, forma: "CARTAO", cartao: "ZZ-MCP Cartao" };
+      const linhaDoSite = async () => (await prisma.parcelaDoPedidoDeCompra.findFirst({ where: { pedidoId: doSite.id } }))?.formaDoSite ?? null;
+      const previaDoPagamento = await pedir("definirPagamentoDoPedidoDeCompra", pagaNoCartao);
+      conferir("definirPagamentoDoPedidoDeCompra: a previa nao grava", [previaDoPagamento.previa, previaDoPagamento.depois, await linhaDoSite()], [true, { forma: "Cartão", cartao: "ZZ-MCP Cartao", contaBancaria: null }, null]);
+      const definida = await pedir("definirPagamentoDoPedidoDeCompra", { ...pagaNoCartao, confirmo: true });
+      conferir("definirPagamentoDoPedidoDeCompra grava e o pedido mostra", [definida.gravado, await linhaDoSite(), (await pedir("lerPedidoDeCompra", { pedido: codigoDoSite })).comoFoiPaga], [true, "CARTAO", { forma: "Cartão", cartao: "ZZ-MCP Cartao", contaBancaria: null }]);
+      await pedir("definirPagamentoDoPedidoDeCompra", { pedido: codigoDoSite, forma: "PADRAO", confirmo: true });
+      conferir(
+        "definirPagamentoDoPedidoDeCompra: volta ao padrao, e as recusas",
+        [
+          await linhaDoSite(),
+          (await atividadesDe("definirPagamentoDoPedidoDeCompra")).map((linha) => linha.relacionados),
+          /Só as compras/.test(await recusaDe("definirPagamentoDoPedidoDeCompra", { ...pagaNoCartao, pedido: noPedido.pedido?.codigo })),
+          NAO_PODE.test(await recusaDe("definirPagamentoDoPedidoDeCompra", pagaNoCartao, sem("dado.custo"))),
+          NAO_PODE.test(await recusaDe("definirPagamentoDoPedidoDeCompra", pagaNoCartao, semNivel("tela.compras.pedidos", "editar"))),
+        ],
+        [null, [[`pedidoDeCompra:${codigoDoSite}`], [`pedidoDeCompra:${codigoDoSite}`]], true, true, true],
+      );
+    } finally {
+      const { desde = null, padraoAliExpress, padraoMercadoLivre } = configAntesDosCartoes ?? {};
+      await prisma.configDeContasAPagar.updateMany({ where: { id: "pagar" }, data: { desde, padraoAliExpress: padraoAliExpress ?? Prisma.DbNull, padraoMercadoLivre: padraoMercadoLivre ?? Prisma.DbNull } });
+    }
+
     conferir("a pagar: resumo na Revisao do dia", [resumoDaChamada("pagarConta", { conta: "CP-0001", confirmo: true }), resumoDaChamada("criarContaAPagar", { nome: "ZZ" }), A_PAGAR_LEITURA.concat(A_PAGAR_ESCRITA).filter((nome) => resumoDaChamada(nome, {}) === nome)], ["contas a pagar: pagamento da CP-0001 (gravou)", "contas a pagar: nova conta de ZZ (prévia)", []]);
   }
 

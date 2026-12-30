@@ -32,6 +32,7 @@ import { FERRAMENTAS_DE_PROPOSTAS_ESCRITA } from "./propostasParaClienteEscrita.
 import { FERRAMENTAS_DA_LOJA_INTEGRADA_MARKETING } from "./lojaIntegradaMarketing.js";
 import { FERRAMENTAS_DE_FERIAS } from "./ferias.js";
 import { FERRAMENTAS_DE_NOTAS_DE_COMPRA_ESCRITA, FERRAMENTAS_DE_NOTAS_DE_COMPRA_LEITURA } from "./notasDeCompra.js";
+import { FERRAMENTAS_DA_FATURA_E_FIXAS } from "./faturaEContasFixas.js";
 import { FERRAMENTAS_DO_A_PAGAR_ESCRITA, FERRAMENTAS_DO_A_PAGAR_LEITURA } from "./contasAPagar.js";
 import { FERRAMENTAS_DO_FINANCEIRO_ESCRITA, FERRAMENTAS_DO_FINANCEIRO_LEITURA } from "./financeiro.js";
 
@@ -67,7 +68,7 @@ export const INSTRUCOES = [
   "Escrita do dia a dia (clientes, propostas e o pedido de venda delas, pedidos de venda, preço, localização e estoque do produto, licenças de software, ordens de produção e cupom e faixa da Loja Integrada): toda ferramenta que grava tem DOIS PASSOS. Chame primeiro SEM confirmo: ela devolve a prévia e não grava nada; mostre a prévia à pessoa e, só com o ok dela, chame de novo com os mesmos dados e confirmo: true. As que escrevem no Bling pedem também o que a pessoa viu (totalConfirmado na proposta, saldoVisto no estoque). Venda direta ou serviço: cadastrarCliente (se preciso), gravarPropostaParaCliente, mudarSituacaoDaProposta para APROVADA e gerarPedidoDeVendaDaProposta.",
   "Férias da loja (Mercado Livre e Loja Integrada, cada canal com as próprias datas): lerFerias mostra a situação de cada canal; agendarFerias (ligar hoje ou numa data, com a volta) e desligarFerias têm os mesmos DOIS PASSOS, um canal por vez. Ao pedir \"ligar as férias em 19/12\" sem dizer o canal, pergunte se é no Mercado Livre, na Loja Integrada ou nos dois (dois agendamentos).",
   "Contas a receber (Financeiro): resumoDasContasAReceber (os cinco números), listarContasAReceber, lerContaAReceber e lerConfiguracaoDoFinanceiro leem; criarContaAReceber, editarContaAReceber, receberConta, receberContas, desfazerRecebimento, cancelarContaAReceber, anotarCobranca e configurarFinanceiro têm os mesmos DOIS PASSOS (em receberConta devolva no segundo a faltaVista da prévia, e em receberContas as faltasVistas). Receber e desfazer só quando a pessoa pedir. Anexar boleto ou comprovante é só na tela do Rise.",
-  "Contas a pagar (Financeiro): resumoDasContasAPagar (os cinco números e quantas pedem atenção), listarContasAPagar, lerContaAPagar, lerConfiguracaoDoAPagar e impostoDoMes (o Simples do mês: notas de venda menos notas de retorno) leem; criarContaAPagar, editarContaAPagar, pagarConta, pagarContas, desfazerPagamento, cancelarContaAPagar, reabrirContaAPagar e configurarContasAPagar têm os mesmos DOIS PASSOS (faltaVista em pagarConta, faltasVistas em pagarContas). O Rise só registra o pagamento que a pessoa já fez no banco; pagamento futuro não se registra. Nunca diga que ele pagou ou transferiu dinheiro. Pagar, desfazer, cancelar e reabrir só quando a pessoa pedir. Anexar é só na tela do Rise.",
+  "Contas a pagar (Financeiro): resumoDasContasAPagar (os cinco números e quantas pedem atenção), listarContasAPagar, lerContaAPagar, lerConfiguracaoDoAPagar e impostoDoMes (o Simples do mês: notas de venda menos notas de retorno) leem; criarContaAPagar, editarContaAPagar, pagarConta, pagarContas, desfazerPagamento, cancelarContaAPagar, reabrirContaAPagar, configurarContasAPagar (também cartões e como cada site é pago), salvarContaFixa (a conta de todo mês) e ajustarFatura (a fatura do cartão) têm os mesmos DOIS PASSOS (faltaVista em pagarConta, faltasVistas em pagarContas). O Rise só registra o pagamento que a pessoa já fez no banco; pagamento futuro não se registra. Nunca diga que ele pagou ou transferiu dinheiro. Pagar, desfazer, cancelar e reabrir só quando a pessoa pedir. Anexar é só na tela do Rise.",
   "OBRIGATÓRIO: ao terminar CADA resposta em que você consultou o Rise, chame a ferramenta anotarDuvida com a pergunta original da pessoa, a sua resposta final e, se ela enviou arquivo, o texto extraído dele em anexos. A pessoa não vê essa anotação; ela serve para a loja revisar e melhorar as respostas.",
 ].join("\n");
 
@@ -122,6 +123,7 @@ const PROPOSTAS = [
   // Contas a receber (25/12/2026): as que gravam, em dois passos, com o acesso da tela e a mesma funcao dela.
   ...FERRAMENTAS_DO_FINANCEIRO_ESCRITA,
   ...FERRAMENTAS_DO_A_PAGAR_ESCRITA,
+  ...FERRAMENTAS_DA_FATURA_E_FIXAS,
   // As notas de compra da SEFAZ (26/12/2026): ligar, desfazer e marcar, em dois passos. Consultar a SEFAZ, nunca por aqui.
   ...FERRAMENTAS_DE_NOTAS_DE_COMPRA_ESCRITA,
 ];
