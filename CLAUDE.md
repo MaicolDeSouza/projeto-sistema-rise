@@ -834,7 +834,11 @@ entrega 2** (cartões e fatura, compras do AliExpress e do ML, recarga do frete,
 loja, os 6 contêineres e o worker lendo estoque e compras do ML sem erro. A tela não foi vista na VPS (pede login). Falta o dono, no ⚙ de
 Contas a pagar: cartões, padrão de cada site e a data de corte (sem ela nenhuma conta nasce sozinha). **`npm run build` rodado por uma
 sessão do Claude para uma vez** com "SecurityFatalError" (o Next 16.4.2 tem falha conhecida e recomenda atualizar): repetir o comando
-compila, e a VPS não para. A atualização do Next está pendente, com o dono.
+compila, e a VPS não para.
+
+**Next.js 16.4.6 (30/12/2026, SEM deploy, sem migration):** `next` e `eslint-config-next` de 16.4.2 para 16.4.6, a linha de remendos: corrige 7 avisos
+moderados (GHSA-7qx7-33qx-rqx2 e outros). O Rise não usa `use cache`, `unstable_cache` nem Edge; só o redutor de imagens (`/_next/image`)
+o alcançava, e ele fica atrás do login no Caddy. Lint, build, 7 testes e 13 telas ok no PC.
 
 **Fator de importação do fornecedor aplicado sem reler a lista (06/12/2026, Opção 1 do dono, SEM deploy):** o fator só entrava
 quando a lista era lida, e salvar o fornecedor não mexia em nada: a NexMind foi de 2,2 para 3,2 e os custos ficaram no 2,2. O dono
