@@ -24,6 +24,8 @@ import PopupLancarTodos from "./PopupLancarTodos";
 export default function EditorDoPedidoCompleto({
   pedidoInicial,
   transportadoras,
+  cartoes,
+  contasBancarias,
   podeEditar,
   podeLancar,
   podeCasar = false,
@@ -170,7 +172,7 @@ export default function EditorDoPedidoCompleto({
     ),
   };
 
-  return <EditorPedido pedidoInicial={pedidoInicial} transportadoras={transportadoras} podeEditar={podeEditar} podeCasar={podeCasar} podeIniciarEstudo={podeIniciarEstudo} extras={extras} />;
+  return <EditorPedido pedidoInicial={pedidoInicial} transportadoras={transportadoras} cartoes={cartoes} contasBancarias={contasBancarias} podeEditar={podeEditar} podeCasar={podeCasar} podeIniciarEstudo={podeIniciarEstudo} extras={extras} />;
 }
 
 /** Todos os itens chegaram: pergunta se finaliza (nunca finaliza sozinho: pode haver segunda remessa). */

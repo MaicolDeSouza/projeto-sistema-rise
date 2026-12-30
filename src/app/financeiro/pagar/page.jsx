@@ -15,6 +15,7 @@ import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { lerConfigFinanceira, listarContasBancarias } from "@/lib/financeiro/banco";
 import { lerConfigDoAPagar, listarCategorias, listarContasAPagar, resumoDasContasAPagar } from "@/lib/financeiro/pagar/banco";
 import { CAMINHO_DA_LISTA_A_PAGAR, ORIGEM_PADRAO, ORIGENS_DA_LISTA, SITUACAO_PADRAO, SITUACOES_DA_LISTA } from "@/lib/financeiro/pagar/lista";
+import { listarModelos } from "@/lib/financeiro/pagar/modelos";
 import { diaDe } from "@/lib/financeiro/regras";
 import { porPaginaDaUrl } from "@/lib/porPagina";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
@@ -58,7 +59,7 @@ export default async function ContasAPagarPage({ searchParams }) {
   try {
     const filtro = { origem, situacao, busca, de, ate, ordenar, direcao, porPagina };
     const verBancos = acesso.pode("tela.financeiro.receber", "ver");
-    const [topo, lista, categorias, config, contasBancarias, financeira] = await Promise.all([
+    const [topo, lista, categorias, config, contasBancarias, financeira, contasFixas] = await Promise.all([
       resumoDasContasAPagar({ origem }, { hoje }),
       listarContasAPagar({ ...filtro, pagina: paginaPedida }, { hoje }),
       listarCategorias(),
@@ -66,9 +67,10 @@ export default async function ContasAPagarPage({ searchParams }) {
       listarContasBancarias(),
       // A configuracao de Contas a receber: so para quem ve aquela tela.
       verBancos ? lerConfigFinanceira() : null,
+      listarModelos({ hoje }),
     ]);
     [resumo, lidas] = [topo, lista];
-    ajustes = { categorias, config, contasBancarias, financeira };
+    ajustes = { categorias, config, contasBancarias, financeira, contasFixas };
     // Pagina alem do fim (link antigo, ou a ultima conta da pagina paga): mostra a ultima que existe.
     const ultima = Math.max(1, Math.ceil(lidas.total / porPagina));
     if (paginaPedida > ultima) lidas = await listarContasAPagar({ ...filtro, pagina: ultima }, { hoje });

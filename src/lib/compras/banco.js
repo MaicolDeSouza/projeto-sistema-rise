@@ -42,6 +42,7 @@ import { rastreioParaTela } from "@/lib/compras/rastreioJT/banco";
 import { alertaDoRastreio, codigoDaJT, faseDoRastreio } from "@/lib/compras/rastreioJT/regras";
 import { colunaDate } from "@/lib/financeiro/banco";
 import { sincronizarContasDoPedidoDeCompra } from "@/lib/financeiro/pagar/doPedidoDeCompra";
+import { sincronizarContaDoSite } from "@/lib/financeiro/pagar/doSite";
 import { erroDasParcelasDoPedido, linhasPelosPrazos } from "@/lib/financeiro/pagar/parcelasDoPedido";
 import { situacaoDaContaAPagar } from "@/lib/financeiro/pagar/regras";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
@@ -441,7 +442,13 @@ export async function colocarItensNoRascunho(fornecedorId, itens) {
 
 /** As linhas do pagamento como a tela as le e o Salvar as recebe; o numero da parcela e a posicao. */
 const linhasDoPagamento = (linhas) =>
-  (linhas ?? []).map((linha) => ({ parcela: linha.parcela, dias: linha.dias, vencimento: diaDe(linha.vencimento), valor: numero(linha.valor) }));
+  (linhas ?? []).map((linha) => ({ parcela: linha.parcela, dias: linha.dias, vencimento: diaDe(linha.vencimento), valor: numero(linha.valor), ...(linha.cartaoId && { cartaoId: linha.cartaoId }) }));
+
+/** Como o dono disse que a compra de site foi paga; `forma` nula = o padrao do site. */
+const comoFoiPagaDo = ({ parcelasDoPagamento }) => {
+  const linha = parcelasDoPagamento?.find(({ parcela }) => parcela === 1);
+  return { forma: linha?.formaDoSite ?? null, cartaoId: linha?.cartaoId ?? null, contaBancariaId: linha?.contaBancariaId ?? null };
+};
 
 /** O pedido com os numeros como numero (o Prisma devolve Decimal), pronto para a tela e o PDF. */
 function pedidoParaTela(pedido) {
@@ -491,6 +498,7 @@ function pedidoParaTela(pedido) {
     formaPagamento: pedido.formaPagamento,
     parcelas: pedido.parcelas,
     parcelasDoPagamento: linhasDoPagamento(pedido.parcelasDoPagamento),
+    comoFoiPaga: pedido.origem === "RISE" ? null : comoFoiPagaDo(pedido),
     // Cancelado nao tem mais o que acertar.
     erroDasParcelas: pedido.status === "CANCELADO" ? null : erroDasParcelasDoPedido(pedido),
     // As contas a pagar que nasceram do pedido; as canceladas ficam so no Financeiro.
@@ -733,7 +741,7 @@ const INCLUIR_NO_PEDIDO = {
   rastreioJT: true,
   parcelasDoPagamento: { orderBy: { parcela: "asc" } },
   contasAPagar: {
-    where: { origem: "COMPRA", status: { not: "CANCELADA" } },
+    where: { origem: { in: ["COMPRA", "SITE"] }, status: { not: "CANCELADA" } },
     orderBy: { parcela: "asc" },
     select: { id: true, numero: true, parcela: true, valor: true, valorPago: true, vencimento: true, status: true, valorAConfirmar: true, aviso: true },
   },
@@ -1072,13 +1080,22 @@ const PARA_CONFERIR_O_PAGAMENTO = {
  * dono mudar o pagamento. A quantidade dela e ignorada, e o Pix (que as soltaria) recusa.
  */
 function pagamentoNovo(dados, atual, veCusto) {
+  // Na compra de site a linha guarda como ela foi paga, e quem a muda e o "Como foi paga" (Contas a pagar).
+  if (atual.origem !== "RISE") return { linhas: null, parcelas: dados.parcelas === undefined ? undefined : (dados.parcelas ?? 1) };
   const gravadas = linhasDoPagamento(atual.parcelasDoPagamento);
   if (!veCusto && gravadas.length > 0) {
     if (dados.formaPagamento === "PIX" && atual.formaPagamento !== "PIX") return { erro: SO_QUEM_VE_CUSTO_POE_PIX };
     return { linhas: null, parcelas: gravadas.length };
   }
   let linhas = null;
-  if (dados.parcelasDoPagamento) linhas = dados.parcelasDoPagamento.map((linha, i) => ({ parcela: i + 1, ...linha }));
+  if (dados.parcelasDoPagamento) {
+    const forma = dados.formaPagamento === undefined ? atual.formaPagamento : dados.formaPagamento;
+    linhas = dados.parcelasDoPagamento.map(({ cartaoId, ...linha }, i) => {
+      // Quem nao manda o cartao nao o conhece: vale o que a mesma parcela ja tinha. Fora do cartao a escolha nao serve.
+      const cartao = cartaoId === undefined ? gravadas[i]?.cartaoId : cartaoId;
+      return { parcela: i + 1, ...linha, ...(forma === "CARTAO" && cartao && { cartaoId: cartao }) };
+    });
+  }
   else if (gravadas.length > 0) {
     const outraQuantidade = dados.parcelas !== undefined && (dados.parcelas ?? 1) !== atual.parcelas;
     const virouPix = dados.formaPagamento === "PIX" && atual.formaPagamento !== "PIX";
@@ -1133,11 +1150,15 @@ export async function salvarPedido(id, entrada, { veCusto = true } = {}) {
       const rascunho = linha.status === "RASCUNHO";
       const atual = await tx.pedidoDeCompra.findUnique({
         where: { id: pedidoId },
-        select: { entrada: true, formaPagamento: true, parcelas: true, parcelasDoPagamento: { orderBy: { parcela: "asc" } } },
+        select: { origem: true, entrada: true, formaPagamento: true, parcelas: true, parcelasDoPagamento: { orderBy: { parcela: "asc" } } },
       });
 
       const { linhas, parcelas, erro: recusa } = pagamentoNovo(dados, atual, veCusto);
       if (recusa) return { ok: false, erro: recusa };
+      const cartoes = [...new Set((linhas ?? []).map((nova) => nova.cartaoId).filter(Boolean))];
+      if (cartoes.length > 0 && (await tx.cartaoDeCredito.count({ where: { id: { in: cartoes } } })) < cartoes.length) {
+        return { ok: false, erro: "Cartão não encontrado." };
+      }
 
       const pedido = {};
       if (propostaNova || removerProposta) {
@@ -1279,6 +1300,12 @@ export async function excluirPedido(id) {
   }
 }
 
+/** Cada uma so mexe no pedido que e dela: a do fornecedor nao toca na compra de site, e vice-versa. */
+async function sincronizarContas(pedidoId, tx) {
+  await sincronizarContasDoPedidoDeCompra(pedidoId, tx);
+  await sincronizarContaDoSite(pedidoId, tx);
+}
+
 /** As mudancas de situacao que o dono faz pela tela. PARCIAL <-> ENVIADO e so pelo lancamento (lancamento.js). */
 const PELO_DONO = { RASCUNHO: ["ENVIADO", "CANCELADO"], ENVIADO: ["RASCUNHO", "FINALIZADO", "CANCELADO"], PARCIAL: ["FINALIZADO"] };
 
@@ -1320,7 +1347,7 @@ export async function mudarStatus(id, para) {
       } else {
         await tx.pedidoDeCompra.update({ where: { id }, data: { status: "FINALIZADO", finalizadoEm: agora } });
       }
-      await sincronizarContasDoPedidoDeCompra(id, tx);
+      await sincronizarContas(id, tx);
       return { ok: true };
     });
   } catch (erro) {
@@ -1343,7 +1370,7 @@ export async function reabrirPedido(id) {
       const vivos = await tx.lancamentoDoItemDeCompra.count({ where: { item: { pedidoId: id }, desfeitoEm: null } });
       const status = vivos ? "PARCIAL" : "ENVIADO";
       await tx.pedidoDeCompra.update({ where: { id }, data: { status, finalizadoEm: null } });
-      await sincronizarContasDoPedidoDeCompra(id, tx);
+      await sincronizarContas(id, tx);
       return { ok: true, status };
     });
   } catch (erro) {

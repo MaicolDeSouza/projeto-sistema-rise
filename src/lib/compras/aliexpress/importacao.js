@@ -1,6 +1,7 @@
 import { clienteBling } from "@/lib/blingSync/cliente";
 import { proximoNumero } from "@/lib/compras/banco";
 import { prisma } from "@/lib/db";
+import { tentarSincronizarContasDoSite } from "@/lib/financeiro/pagar/doSite";
 import { lerConexao, registrarTeste } from "@/lib/integracoes/conexoes";
 
 import { atualizarCustoDosVinculos, casarLinha, entradaDaLinhaNoVirtual, oQueEstaNoVirtual, saidaDaLinhaDoVirtual } from "./casamento";
@@ -211,6 +212,7 @@ export async function importarLista({ pedidos = [], lidoEm } = {}, { cliente = c
     return { ok: false, erro: mensagem };
   }
 
+  await tentarSincronizarContasDoSite(pedidosTocados.map(({ pedidoId }) => pedidoId));
   // Depois do commit: o Bling. A recusa fica na linha (virtualErro) e a importacao continua valendo.
   for (const { linhaId, dados } of paraSair) await saidaDaLinhaDoVirtual(linhaId, dados, { cliente });
   const abertos = pedidosTocados.filter((pedido) => ABERTOS.includes(pedido.status)).map((pedido) => pedido.id);
@@ -272,6 +274,7 @@ export async function importarDetalhes({ detalhes = [], rastreios = [] } = {}) {
     ]);
     // Com frete e imposto conhecidos, o custo dos vinculos do Ali passa a incluir os dois.
     await atualizarCustoDosVinculos(prisma, ali.pedidoId);
+    await tentarSincronizarContasDoSite([ali.pedidoId]);
     resumo.detalhados++;
   }
 

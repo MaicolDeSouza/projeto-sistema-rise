@@ -2,6 +2,7 @@ import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 
 import { lerDadosDaEmpresa } from "@/lib/compras/empresa";
 import { prisma } from "@/lib/db";
+import { contaDaRecarga } from "@/lib/financeiro/pagar/doFrete";
 
 import { obterProvedor, PROVEDOR_PADRAO } from "./provedores/registro";
 
@@ -109,7 +110,7 @@ function paraTela(recarga) {
  * Gera a recarga: confere a senha, o valor e a forma, pede a cobranca ao provedor e guarda o pedido (com a resposta
  * inteira). Nunca lanca. `{ ok: true, recarga }` ou `{ ok: false, erro, erros? }`.
  */
-export async function gerarRecarga({ valor, forma, senha, login, provedor = obterProvedor(PROVEDOR_PADRAO), urlDeVolta = null }) {
+export async function gerarRecarga({ valor, forma, senha, login, provedor = obterProvedor(PROVEDOR_PADRAO), urlDeVolta = null, criarConta = contaDaRecarga }) {
   const erros = {};
   const quanto = lerValorDaRecarga(valor);
   if (quanto === null || quanto < VALOR_MINIMO || quanto > VALOR_MAXIMO) erros.valor = `Valor de R$${VALOR_MINIMO},00 a R$${VALOR_MAXIMO.toLocaleString("pt-BR")},00.`;
@@ -133,6 +134,10 @@ export async function gerarRecarga({ valor, forma, senha, login, provedor = obte
       },
     });
     if (!temLink) return { ok: false, erro: "O Melhor Envio aceitou o pedido mas não devolveu o link do pagamento: confira a carteira no painel do Melhor Envio.", recarga: paraTela(recarga) };
+    // A cobranca ja existe no Melhor Envio: o erro da conta a pagar nao pode parecer que a recarga falhou.
+    await Promise.resolve()
+      .then(() => criarConta(recarga))
+      .catch((erro) => console.error("[financeiro] conta da recarga:", erro?.message ?? erro));
     return { ok: true, recarga: paraTela(recarga) };
   } catch (erro) {
     const mensagem = erro?.message ?? String(erro);

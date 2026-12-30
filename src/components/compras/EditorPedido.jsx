@@ -14,6 +14,7 @@ import { ehDaJT } from "@/lib/compras/rastreioJT/regras";
 import { lerListaDaTela, pedirVoltaNaRolagem } from "@/lib/ultimaListaDaTela";
 import { AvisosAliExpress, ResumoAliExpress } from "./AliExpressDoPedido";
 import BlocoItens from "./BlocoItens";
+import ComoFoiPaga from "./ComoFoiPaga";
 import ComprovantesDePagamento from "./ComprovantesDePagamento";
 import NotasFiscais from "./NotasFiscais";
 import RastreioDaJT from "./RastreioDaJT";
@@ -32,7 +33,7 @@ import TrilhaDoStatus from "./TrilhaDoStatus";
  * `extras` deixa as tarefas seguintes acrescentarem a coluna de chegada (lancar estoque), o arquivo da proposta e o
  * link do PDF sem reescrever este componente.
  */
-export default function EditorPedido({ pedidoInicial, transportadoras, podeEditar, podeCasar = false, podeIniciarEstudo = false, extras = {} }) {
+export default function EditorPedido({ pedidoInicial, transportadoras, cartoes = [], contasBancarias = [], podeEditar, podeCasar = false, podeIniciarEstudo = false, extras = {} }) {
   const router = useRouter();
   // A lista de pedidos como estava (100 por pagina, busca, pagina): ver src/lib/ultimaListaDaTela.js.
   const irParaALista = () => {
@@ -481,6 +482,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
                   erroGravado={pedido.erroDasParcelas}
                   enviadoEm={pedido.enviadoEm}
                   contas={pedido.contas}
+                  cartoes={formulario.formaPagamento === "CARTAO" ? cartoes : null}
                   editar={editarPagamento}
                   porQueNaoMuda={porQueNaoMudaParcela}
                   erros={erros}
@@ -490,6 +492,18 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
               )
             }
           >
+            {pedido.comoFoiPaga && (
+              <ComoFoiPaga
+                pedidoId={pedido.id}
+                atual={pedido.comoFoiPaga}
+                contas={pedido.contas}
+                cartoes={cartoes}
+                contasBancarias={contasBancarias}
+                editar={podeEditar}
+                // So o que esta escolha muda: o que foi digitado e nao salvo no resto do pedido fica.
+                aoMudar={(novo) => setPedido((antes) => ({ ...antes, comoFoiPaga: novo.comoFoiPaga, contas: novo.contas }))}
+              />
+            )}
             {soPagamento && (
               <div className="mt-2 flex flex-wrap items-center gap-3">
                 <button

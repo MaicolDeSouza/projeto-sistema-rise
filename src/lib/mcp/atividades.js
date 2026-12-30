@@ -62,7 +62,7 @@ const numeroDepoisDe = (letras, texto) => Number(new RegExp(`^(?:${letras})?[\\s
 
 /** A conta a pagar, no mesmo molde: da resposta e, na recusa, do que a pessoa digitou. O pedido de compra dela entra junto. */
 function contasAPagar(nome, argumentos, resultado) {
-  if (!/Conta(s)?APagar|^pagarContas?$|^desfazerPagamento$/.test(nome)) return [];
+  if (!/Conta(s)?APagar|^pagarContas?$|^desfazerPagamento$|^ajustarFatura$/.test(nome)) return [];
   const dados = resultado?.resultado;
   const digitados = (letras, numeroDe, ...textos) => textos.flat().map((texto) => numeroDepoisDe(letras, texto)).filter(Boolean).map(numeroDe);
   const codigos = dados ? [dados.codigos ?? dados.conta].flat() : digitados("cp", numeroDaContaAPagar, argumentos?.conta, argumentos?.contas ?? []);

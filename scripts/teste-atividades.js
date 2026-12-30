@@ -572,7 +572,8 @@ const ACOES_QUE_REGISTRAM = {
   "src/app/produtos/acoes-bling.js": ["sincronizarComBling", "cadastrarProdutoNoBling", "enviarEstoqueAoBling"],
   "src/app/produtos/acoes-li.js": ["sincronizarComLI", "cadastrarProdutoNaLI", "completarCadastroNaLI"],
   "src/app/financeiro/receber/acoes.js": ["receberContaAcao", "receberContasAcao", "desfazerBaixaAcao", "criarContasAcao", "editarContaAcao", "cancelarContaAcao", "anotarCobrancaAcao", "anexarAcao", "excluirAnexoAcao", "salvarContaBancariaAcao", "salvarConfigFinanceiraAcao"],
-  "src/app/financeiro/pagar/acoes.js": ["pagarContaAcao", "pagarContasAcao", "desfazerPagamentoAcao", "criarContasAPagarAcao", "editarContaAPagarAcao", "cancelarContaAPagarAcao", "reabrirContaAPagarAcao", "anexarNaContaAPagarAcao", "excluirAnexoDaContaAPagarAcao", "salvarCategoriaAcao", "salvarConfigDoAPagarAcao"],
+  "src/app/financeiro/pagar/acoes.js": ["tirarDaFaturaAcao", "devolverAFaturaAcao", "ajustarFaturaAcao", "excluirAjusteAcao", "pagarContaAcao", "pagarContasAcao", "desfazerPagamentoAcao", "criarContasAPagarAcao", "editarContaAPagarAcao", "cancelarContaAPagarAcao", "reabrirContaAPagarAcao", "anexarNaContaAPagarAcao", "excluirAnexoDaContaAPagarAcao", "salvarCategoriaAcao", "salvarConfigDoAPagarAcao", "salvarCartaoAcao", "salvarPadraoDoSiteAcao", "salvarModeloAcao", "mudarSituacaoDoModeloAcao"],
+  "src/app/compras/acoes.js": ["definirComoFoiPagaAcao"],
   "src/app/integracoes/acoes.js": ["salvarChavesAction", "desconectarAction"],
 };
 const semRegistro = [];

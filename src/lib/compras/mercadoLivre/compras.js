@@ -4,6 +4,7 @@ import { atualizarCustoDosVinculos, casarLinha, entradaDaLinhaNoVirtual, oQueEst
 import { descontoImplicito, statusNoRise } from "@/lib/compras/aliexpress/regras";
 import { proximoNumero } from "@/lib/compras/banco";
 import { prisma } from "@/lib/db";
+import { tentarSincronizarContasDoSite } from "@/lib/financeiro/pagar/doSite";
 
 import { agruparPorPacote, codigoDoEnvio, dadosDoPacote, entradaDaCompra, enviosDoGrupo, grupoNasceu, linhasDoGrupo, situacaoDoGrupo, totaisDoGrupo } from "./regras";
 
@@ -196,6 +197,7 @@ export async function lerComprasDoML({ ml = clienteML(), cliente = clienteBling(
     return { ok: false, motivo: "erro", erro: mensagem };
   }
 
+  await tentarSincronizarContasDoSite(tocados.map(({ pedidoId }) => pedidoId));
   // Depois do commit: o Bling. A recusa fica na linha (virtualErro) e a leitura continua valendo.
   for (const { linhaId, dados } of paraSair) await saidaDaLinhaDoVirtual(linhaId, dados, { cliente });
   const abertos = tocados.filter((pedido) => ABERTOS.includes(pedido.status)).map((pedido) => pedido.id);
@@ -368,5 +370,5 @@ async function gravarGrupo(tx, { grupo, envios, anuncios, fornecedor, agora, res
     }
   }
   if (totais.pago > 0) await atualizarCustoDosVinculos(tx, ali.pedidoId);
-  return { id: ali.id, status };
+  return { id: ali.id, pedidoId: ali.pedidoId, status };
 }

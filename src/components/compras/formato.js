@@ -55,6 +55,7 @@ export function formularioDoPedido(pedido) {
       dias: linha.dias === null || linha.dias === undefined ? "" : String(linha.dias),
       vencimento: linha.vencimento ?? "",
       valor: paraTexto(linha.valor),
+      cartaoId: linha.cartaoId ?? "",
     })),
     // A compra de site (AliExpress, Mercado Livre) nao tem parcelas aqui: o Salvar nem as manda.
     doSite: pedido.origem !== "RISE",
@@ -71,7 +72,7 @@ export function formularioDoPedido(pedido) {
   };
 }
 
-const linhasParaSalvar = (linhas) => linhas.map(({ dias, vencimento, valor }) => ({ dias, vencimento, valor }));
+const linhasParaSalvar = (linhas) => linhas.map(({ dias, vencimento, valor, cartaoId }) => ({ dias, vencimento, valor, cartaoId: cartaoId || null }));
 
 /** So o pagamento: e o que ainda muda no pedido finalizado, e o servidor recusa qualquer outro campo junto. */
 export const pagamentoDoFormulario = ({ formaPagamento, entrada, parcelas, parcelasDoPagamento }) => ({
@@ -95,6 +96,11 @@ export function trocarPrazoOuData(linha, base) {
   if (!linha.porData) return { ...linha, porData: true, dias: "", vencimento: somarDias(base, Number(linha.dias) || 0) };
   const dias = linha.vencimento ? String(Math.max(0, diasEntre(base, linha.vencimento))) : "";
   return { ...linha, porData: false, dias, vencimento: "" };
+}
+
+/** O cartao de uma parcela. O primeiro escolhido preenche as que estao em branco: a compra quase sempre e num cartao so. */
+export function comCartaoNaLinha(linhas, indice, cartaoId) {
+  return linhas.map((linha, i) => (i === indice || (cartaoId && !linha.cartaoId) ? { ...linha, cartaoId } : linha));
 }
 
 /** As parcelas enquanto se digita, pela MESMA conta do servidor. */

@@ -16,7 +16,7 @@ const AVISOS = {
   semPrazo: "Complete a forma e o vencimento.",
   semForma: "Complete a forma de pagamento.",
   dolarEstimado: "Fornecedor em dólar: valor em reais estimado pelo pedido.",
-  cartaoSemFatura: "Compra no cartão: confira o vencimento pela fatura.",
+  cartaoSemFatura: "Compra no cartão: escolha o cartão no pedido.",
 };
 
 // O envio e um instante: perto da meia-noite o dia em UTC ja e o seguinte ao da loja.
@@ -72,6 +72,7 @@ export function parcelasDoPedido({ total, entrada, linhas = [], enviadoEm }) {
       parcela: linha.parcela,
       valor: valorDe(linha) / 100,
       vencimento: vencimentoDaLinha(linha, envio),
+      ...(linha.cartaoId && { cartaoId: linha.cartaoId }),
     })),
   };
 }
@@ -122,11 +123,12 @@ export function contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config, ac
     (semLinhas && (!pedido.formaPagamento || pedido.formaPagamento === "BOLETO") && "semPrazo") ||
     (!pedido.formaPagamento && "semForma") ||
     (fornecedor?.moedaLista === "USD" && "dolarEstimado") ||
-    (pedido.formaPagamento === "CARTAO" && "cartaoSemFatura") ||
     null;
 
   const numero = numeroDoPedido(pedido.numero);
-  const conta = ({ parcela, valor, vencimento }, mais) => ({
+  const noCartao = pedido.formaPagamento === "CARTAO";
+  const avisoDe = (chave) => (chave ? { tipo: chave === "semForma" ? "semPrazo" : chave, texto: AVISOS[chave] } : null);
+  const conta = ({ parcela, valor, vencimento, cartaoId }, mais) => ({
     parcela,
     parcelas: Math.max(1, parcelas.length),
     valor,
@@ -136,14 +138,16 @@ export function contasEsperadasDoPedidoDeCompra(pedido, { fornecedor, config, ac
     categoriaId: fornecedor?.categoriaDeDespesaId ?? "mercadoria",
     quitar: null,
     // Faltar so a forma e o mesmo aviso, com o texto do que falta.
-    aviso: chave ? { tipo: chave === "semForma" ? "semPrazo" : chave, texto: AVISOS[chave] } : null,
+    aviso: avisoDe(chave ?? (noCartao && !cartaoId ? "cartaoSemFatura" : null)),
+    // A fatura sai do dia da compra e do numero da parcela, como no cartao; o vencimento da linha nao decide.
+    cartao: noCartao && cartaoId ? { cartaoId, dia: envio, mesesAFrente: parcela - 1 } : null,
     ...mais,
   });
 
   // A entrada ja foi paga ao fazer o pedido: nasce quitada e sem nada a resolver.
   const daEntrada =
     entrada > 0
-      ? [conta({ parcela: 0, valor: entrada / 100, vencimento: envio }, { descricao: `${numero} · Entrada`, quitar: { data: envio }, aviso: null })]
+      ? [conta({ parcela: 0, valor: entrada / 100, vencimento: envio }, { descricao: `${numero} · Entrada`, quitar: { data: envio }, aviso: null, cartao: null })]
       : [];
   return resposta([...daEntrada, ...parcelas.map((p) => conta(p))]);
 }

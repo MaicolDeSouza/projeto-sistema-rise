@@ -33,7 +33,12 @@ export async function avisoDasContasAPagar({ agora = Date.now() } = {}) {
   const hoje = hojeEmSaoPaulo(new Date(agora));
   // NA_FATURA fica de fora pelo status: quem se paga e a fatura.
   const abertas = await prisma.contaAPagar.findMany({
-    where: { status: { in: ["ABERTA", "PARCIAL"] }, vencimento: { lte: colunaDate(somarDias(hoje, DIAS_A_FRENTE)) } },
+    where: {
+      status: { in: ["ABERTA", "PARCIAL"] },
+      vencimento: { lte: colunaDate(somarDias(hoje, DIAS_A_FRENTE)) },
+      // Fatura zerada por um credito nao se paga nem se cancela: sairia como atrasada todo dia, para sempre.
+      NOT: { origem: "FATURA", valor: { lte: 0 } },
+    },
     // Pelo vencimento ja saem as atrasadas, depois as de hoje, depois as proximas.
     orderBy: [{ vencimento: "asc" }, { numero: "asc" }],
     select: { nomeDoCredor: true, status: true, moeda: true, valor: true, valorPago: true, valorAConfirmar: true, vencimento: true, aviso: true },

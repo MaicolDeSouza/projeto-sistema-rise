@@ -11,13 +11,20 @@ import {
   DESCRITOR_DE_CRIAR_A_PAGAR,
   descritorDaCategoria,
   descritorDaContaAPagar,
+  descritorDaContaFixa,
+  descritorDaSituacaoDaContaFixa,
   descritorDoAnexoAPagarExcluido,
+  descritorDoCartao,
   descritorDoDesfazerAPagar,
   descritorDoLoteAPagar,
+  descritorDoPadraoDoSite,
   descritorDoPagamento,
 } from "@/lib/financeiro/pagar/atividades";
 import { buscarFornecedores, buscarPedidosDeCompra, cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
+import { salvarCartao, salvarPadraoDoSite } from "@/lib/financeiro/pagar/cartoes";
 import { impostoDoMes } from "@/lib/financeiro/pagar/imposto";
+import { ajustarFatura, devolverContaAFatura, excluirAjusteDaFatura, tirarContaDaFatura } from "@/lib/financeiro/pagar/faturaAcoes";
+import { mudarSituacaoDoModelo, salvarModelo } from "@/lib/financeiro/pagar/modelos";
 import { MAXIMO_DO_LOTE, desfazerPagamento, pagarConta, pagarContas } from "@/lib/financeiro/pagar/pagamento";
 
 /**
@@ -142,6 +149,29 @@ export async function cancelarContaAPagarAcao(id, motivo) {
   return concluir(() => comAtividade("contaAPagar.cancelar", descritor, async () => (await negarSemAcessos(...EXCLUIR)) ?? cancelarContaAPagar(comoId(id), motivo, await quemFez())));
 }
 
+/** Tira a compra da fatura do cartao: ela passa a ser paga sozinha. O Desfazer e o `devolverAFaturaAcao`. */
+export async function tirarDaFaturaAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Tirou" : "Tentou tirar"} a conta ${conta} da fatura`);
+  return concluir(() => comAtividade("contaAPagar.tirarDaFatura", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? tirarContaDaFatura(comoId(id))));
+}
+
+export async function devolverAFaturaAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Devolveu" : "Tentou devolver"} a conta ${conta} à fatura`);
+  return concluir(() => comAtividade("contaAPagar.devolverAFatura", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? devolverContaAFatura(comoId(id))));
+}
+
+/** Anuidade, IOF, estorno: uma linha digitada na fatura. Negativo abate. */
+export async function ajustarFaturaAcao(id, dados) {
+  const { descricao, valor, categoriaId } = dados ?? {};
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Lançou" : "Tentou lançar"} o ajuste "${curto(descricao)}" na fatura ${conta}`, () => ({ ajuste: { descricao: curto(descricao), valor } }));
+  return concluir(() => comAtividade("contaAPagar.ajusteDaFatura", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? ajustarFatura(comoId(id), { descricao, valor, categoriaId }, await quemFez())));
+}
+
+export async function excluirAjusteAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Excluiu" : "Tentou excluir"} o ajuste ${conta} da fatura`);
+  return concluir(() => comAtividade("contaAPagar.excluirAjuste", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? excluirAjusteDaFatura(comoId(id))));
+}
+
 export async function reabrirContaAPagarAcao(id) {
   const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Reabriu" : "Tentou reabrir"} a conta ${conta}`);
   return concluir(() => comAtividade("contaAPagar.reabrir", descritor, async () => (await negarSemAcessos(...EXCLUIR)) ?? reabrirContaAPagar(comoId(id), await quemFez())));
@@ -173,4 +203,25 @@ export async function salvarCategoriaAcao(dados) {
 
 export async function salvarConfigDoAPagarAcao(dados) {
   return concluir(() => comAtividade("contaAPagar.config", DESCRITOR_DA_CONFIG_DO_A_PAGAR, async () => (await negarSemAcessos(...EDITAR)) ?? salvarConfigDoAPagar(dados ?? {})));
+}
+
+/** Sem `id`, cria. */
+export async function salvarCartaoAcao(dados) {
+  return concluir(() => comAtividade("contaAPagar.cartao", descritorDoCartao(dados), async () => (await negarSemAcessos(...EDITAR)) ?? salvarCartao(dados ?? {})));
+}
+
+/** `padrao` nulo apaga: a conta das proximas compras do site fica em aberto, perguntando como foi paga. */
+export async function salvarPadraoDoSiteAcao(site, padrao) {
+  return concluir(() => comAtividade("contaAPagar.site", descritorDoPadraoDoSite(comoId(site)), async () => (await negarSemAcessos(...EDITAR)) ?? salvarPadraoDoSite(comoId(site), padrao)));
+}
+
+/** Cria (sem `id`) ou muda uma conta fixa, com as contas dela. */
+export async function salvarModeloAcao(dados) {
+  return concluir(() => comAtividade("contaAPagar.contaFixa", descritorDaContaFixa(dados), async () => (await negarSemAcessos(...EDITAR)) ?? salvarModelo(dados ?? {}, await quemFez())));
+}
+
+/** Pausar, encerrar ou reativar uma conta fixa. */
+export async function mudarSituacaoDoModeloAcao(id, situacao) {
+  const descritor = descritorDaSituacaoDaContaFixa(comoId(id), comoId(situacao));
+  return concluir(() => comAtividade("contaAPagar.situacaoDaContaFixa", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? mudarSituacaoDoModelo(comoId(id), comoId(situacao), await quemFez())));
 }

@@ -7,6 +7,9 @@ import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { acompanharOPedido, comContaAPagarTravada, comPedidoEContaTravados, contaGravada, gravarComStatus } from "./banco.js";
+import { sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { sincronizarContaDoSite } from "./doSite.js";
+import { refazerFatura } from "./fatura.js";
 import { faltaAPagar, pagamentoAPagarParaTela, porQueNaoEntraNoLote, saiDoBanco, validarPagamento } from "./regras.js";
 
 /**
@@ -17,7 +20,10 @@ import { faltaAPagar, pagamentoAPagarParaTela, porQueNaoEntraNoLote, saiDoBanco,
 /** `valorPago` e sempre a soma dos pagamentos vivos, refeita na mesma transacao: nunca "o de antes mais este". */
 async function refazerASoma(tx, conta, dados = {}) {
   const { _sum } = await tx.pagamentoDeContaAPagar.aggregate({ where: { contaId: conta.id, desfeitoEm: null }, _sum: { valor: true } });
-  await gravarComStatus(tx, conta, { ...dados, valorPago: _sum.valor ?? 0 });
+  const valorPago = _sum.valor ?? 0;
+  if (conta.origem !== "FATURA") return gravarComStatus(tx, conta, { ...dados, valorPago });
+  await tx.contaAPagar.update({ where: { id: conta.id }, data: { valorPago } });
+  await refazerFatura(tx, conta.id);
 }
 
 /** Grava o pagamento numa conta ja travada e conferida. */
@@ -129,6 +135,29 @@ export async function pagarContas(ids, { data, forma, contaBancariaId, observaca
   return { ok: true, pagas, recusadas, total };
 }
 
+/** Os avisos que a compra ganhou por a fatura dela estar paga: reaberta a fatura, o pedido volta a mandar na conta. */
+const ESPERAVAM_A_FATURA = ["pedidoMudou", "conferirReembolso", "parcelaSobrou"];
+
+/**
+ * A fatura reaberta solta as compras que mudaram enquanto ela estava paga. Fora da transacao da fatura: a sincronizacao
+ * trava o pedido antes do cartao, e aqui o cartao ja estaria travado.
+ */
+async function acompanharOsPedidosDaFatura(faturaId) {
+  const compras = await prisma.contaAPagar.findMany({
+    where: { faturaId, origem: { in: ["COMPRA", "SITE"] }, status: "NA_FATURA", pedidoDeCompraId: { not: null }, OR: ESPERAVAM_A_FATURA.map((tipo) => ({ aviso: { path: ["tipo"], equals: tipo } })) },
+    select: { pedidoDeCompraId: true, origem: true },
+    distinct: ["pedidoDeCompraId"],
+  });
+  for (const { pedidoDeCompraId, origem } of compras) {
+    try {
+      await (origem === "SITE" ? sincronizarContaDoSite : sincronizarContasDoPedidoDeCompra)(pedidoDeCompraId);
+    } catch (falhou) {
+      // O pagamento ja foi desfeito: a compra fica com o aviso ate o proximo Salvar do pedido dela.
+      console.error(`[financeiro] acompanhar o pedido ${pedidoDeCompraId} da fatura:`, falhou?.message ?? falhou);
+    }
+  }
+}
+
 /** Por que o pagamento nao pode ser desfeito; null = pode. */
 export function erroDoDesfazerAPagar(conta, pagamento) {
   if (pagamento.desfeitoEm) return "Este pagamento já foi desfeito.";
@@ -153,7 +182,8 @@ export async function desfazerPagamento(pagamentoId, quem, { hoje = hojeEmSaoPau
     await tx.pagamentoDeContaAPagar.update({ where: { id: pagamentoId }, data: { desfeitoEm: new Date(), desfeitoPor: quem } });
     await refazerASoma(tx, conta);
     await acompanharOPedido(tx, conta);
-    return { ok: true };
+    return { ok: true, daFatura: conta.origem === "FATURA" };
   });
+  if (resultado.daFatura) await acompanharOsPedidosDaFatura(contaId);
   return resultado.ok ? { ok: true, conta: await contaGravada(contaId, hoje) } : resultado;
 }

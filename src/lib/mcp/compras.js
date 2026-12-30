@@ -14,9 +14,14 @@ import { conferirPedido } from "@/lib/compras/esquema";
 import { erroSemValores, semContasAPagar, semPrecos } from "@/lib/compras/projecao";
 import { faltaLancar, numeroDoPedido, quantidadeSugerida, unidadesNoRise } from "@/lib/compras/regras";
 import { formatarCnpj } from "@/lib/documentos";
+import { listarCartoes } from "@/lib/financeiro/pagar/cartoes";
+import { conferirComoFoiPaga, definirComoFoiPaga } from "@/lib/financeiro/pagar/comoFoiPaga";
 import { faltaAPagar, numeroDaContaAPagar } from "@/lib/financeiro/pagar/regras";
 import { RESTRITO } from "@/lib/riseAi/busca";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
+
+import { CARTAO, COMO_FOI_PAGA, acharCartao, escolhaDoSite, escolhaPorExtenso } from "./cartoes.js";
+import { CONFIRMO, previa } from "./doisPassos.js";
 
 /**
  * Compras pelo MCP (pedido do dono em 26/10/2026: "falar para a LLM criar um pedido de compra baseado em dados que irei
@@ -29,6 +34,7 @@ import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
  *   na tela (decisao do dono).
  */
 
+const SO_REGISTRA = "O Rise só registra: nenhum dinheiro é pago nem transferido daqui.";
 const SITUACOES = ["RASCUNHO", "ENVIADO", "PARCIAL", "FINALIZADO", "CANCELADO"];
 const TEXTO_DA_SITUACAO = { RASCUNHO: "Rascunho", ENVIADO: "Enviado", PARCIAL: "Entrega parcial", FINALIZADO: "Finalizado", CANCELADO: "Cancelado" };
 const LEITURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
@@ -182,10 +188,11 @@ const contaParaConversa = (conta, linhas) => ({
   aviso: conta.aviso?.texto ?? null,
 });
 
-function pedidoParaConversa(pedido, pode) {
+async function pedidoParaConversa(pedido, pode) {
   const veCusto = pode("dado.custo", "ver");
   const lido = veContas(pode) ? pedido : semContasAPagar(pedido);
   const visto = veCusto ? lido : semPrecos(lido);
+  const nomeDoCartao = visto.parcelasDoPagamento.some(({ cartaoId }) => cartaoId) ? new Map((await listarCartoes()).map(({ id, nome }) => [id, nome])) : new Map();
   return {
     codigo: visto.codigo,
     situacao: visto.status,
@@ -212,7 +219,9 @@ function pedidoParaConversa(pedido, pode) {
       : RESTRITO,
     pagamento: { forma: visto.formaPagamento, parcelas: visto.parcelas },
     // Vazia: o pedido vence inteiro no envio. Sem `valor`, a parcela divide por igual o que falta.
-    parcelas: visto.parcelasDoPagamento.map(({ parcela, dias, vencimento, valor }) => ({ parcela, dias, vencimento, valor: veCusto ? valor : RESTRITO })),
+    parcelas: visto.parcelasDoPagamento.map(({ parcela, dias, vencimento, valor, cartaoId }) => ({ parcela, dias, vencimento, valor: veCusto ? valor : RESTRITO, ...(cartaoId && { cartao: nomeDoCartao.get(cartaoId) ?? null }) })),
+    // So a compra de site: null = o padrao do site (ou nem e de site).
+    comoFoiPaga: veCusto ? await escolhaPorExtenso(visto.comoFoiPaga) : RESTRITO,
     // Sem o custo, "nenhuma conta" seria mentira: ha contas, e o valor delas e que nao se mostra.
     ...(veContas(pode) && { contas: veCusto ? visto.contas.map((conta) => contaParaConversa(conta, visto.parcelasDoPagamento.length)) : RESTRITO }),
     frete: {
@@ -364,7 +373,7 @@ export async function comprasACaminhoDoProduto({ produto, limite = 10 }, { pode 
 export async function lerPedidoDeCompra({ pedido }, { pode }) {
   exigir(pode, "tela.compras.pedidos", "ver", "ver os pedidos de compra");
   const lido = await lerPedido(await acharPedido(pedido));
-  return pedidoParaConversa(lido, pode);
+  return await pedidoParaConversa(lido, pode);
 }
 
 // ---------------------------------------------------------------------------
@@ -401,7 +410,14 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
   for (const campo of ["icmsSt", "frete", "desconto", "entrada", "formaPagamento", "fretePorConta", "transportadoraNome", "propostaNumero", "observacoes"]) {
     if (argumentos[campo] !== undefined) cabecalho[campo] = argumentos[campo];
   }
-  if (argumentos.parcelas !== undefined) cabecalho[linhas ? "parcelasDoPagamento" : "parcelas"] = argumentos.parcelas;
+  const parcelas = [];
+  for (const { cartao, ...linha } of linhas ?? []) {
+    const escolhido = await acharCartao(cartao);
+    if (escolhido && !escolhido.ativo) throw new ErroDeFerramenta(`O cartão ${escolhido.nome} está desativado.`);
+    // Sem o campo, o Salvar mantem o cartao da linha; nulo tira.
+    parcelas.push({ ...linha, ...(cartao !== undefined && { cartaoId: escolhido?.id ?? null }) });
+  }
+  if (argumentos.parcelas !== undefined) cabecalho[linhas ? "parcelasDoPagamento" : "parcelas"] = linhas ? parcelas : argumentos.parcelas;
   const conferido = conferirPedido(cabecalho);
   if (!conferido.ok) throw new ErroDeFerramenta(`Nada foi gravado. ${Object.entries(conferido.erros).map(([campo, msg]) => `${campo}: ${msg}`).join("; ")}`);
 
@@ -428,6 +444,7 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
   // O item novo muda o total e as parcelas com valor param de fechar: so o envio recusaria, e a tela mostra na hora.
   const naoFecha = veCusto ? lido.erroDasParcelas : erroSemValores(lido.erroDasParcelas);
   if (naoFecha && !avisos.some((aviso) => aviso.includes(naoFecha))) avisos.push(naoFecha);
+  if (lido.formaPagamento !== "CARTAO" && linhas?.some(({ cartao }) => cartao)) avisos.push("O cartão das parcelas ficou de fora: ele só vale com a forma Cartão (formaPagamento CARTAO).");
   const semPreco = lido.itens.filter((item) => item.precoUnitario === null).map((item) => item.sku);
   if (semPreco.length) avisos.push(`Sem preço: ${semPreco.join(", ")}. O pedido só pode ser enviado com o preço de todos os itens.`);
   const acaoDe = new Map(gravado.itens.map((item) => [item.produtoId, item.acao]));
@@ -436,7 +453,7 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
     mensagem: gravado.criado ? `Rascunho ${numeroDoPedido(gravado.numero)} criado.` : `Itens postos no rascunho ${numeroDoPedido(gravado.numero)}, que já estava aberto para ${fornecedor.nome}.`,
     itensDestaVez: itens.map((item) => ({ sku: item.sku, nome: item.nome, quantidade: item.quantidade, acao: acaoDe.get(item.produtoId), semVinculoComOFornecedor: !item.vinculoId })),
     avisos,
-    pedido: pedidoParaConversa(lido, pode),
+    pedido: await pedidoParaConversa(lido, pode),
   };
 }
 
@@ -447,7 +464,25 @@ export async function mudarSituacaoDoPedidoDeCompra({ pedido, para }, { pode }) 
   const mudado = await mudarStatus(id, para);
   if (!mudado.ok) throw new ErroDeFerramenta(veCusto ? mudado.erro : erroSemValores(mudado.erro));
   const lido = await lerPedido(id);
-  return { mensagem: `${lido.codigo} agora está ${TEXTO_DA_SITUACAO[lido.status].toLowerCase()}.`, pedido: pedidoParaConversa(lido, pode) };
+  return { mensagem: `${lido.codigo} agora está ${TEXTO_DA_SITUACAO[lido.status].toLowerCase()}.`, pedido: await pedidoParaConversa(lido, pode) };
+}
+
+/** "Como foi paga" da compra de site: a mesma escolha do pedido na tela, em dois passos. */
+export async function definirPagamentoDoPedidoDeCompra({ pedido, confirmo, ...pagamento }, { pode }) {
+  exigir(pode, "tela.compras.pedidos", "editar", "dizer como a compra foi paga (precisa editar Compras › Pedidos de compra)");
+  exigir(pode, "dado.custo", "ver", "dizer como a compra foi paga (precisa ver o preço de compra)");
+  const id = await acharPedido(pedido);
+  const escolha = await escolhaDoSite(pagamento);
+  const conferida = await conferirComoFoiPaga(id, escolha);
+  if (!conferida.ok) throw new ErroDeFerramenta(conferida.erro);
+  const antes = await lerPedido(id);
+  const depois = await escolhaPorExtenso(conferida.padrao);
+  const resumo = { pedido: antes.codigo, fornecedor: antes.fornecedor.nome, antes: (await escolhaPorExtenso(antes.comoFoiPaga)) ?? "o padrão do site", depois: depois ?? "o padrão do site", registro: SO_REGISTRA };
+  if (!confirmo) return previa(resumo);
+  const definida = await definirComoFoiPaga(id, escolha);
+  if (!definida.ok) throw new ErroDeFerramenta(definida.erro);
+  const lido = await lerPedido(id);
+  return { gravado: true, ...resumo, ...(veContas(pode) && { contas: lido.contas.map((conta) => contaParaConversa(conta, lido.parcelasDoPagamento.length)) }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -542,6 +577,7 @@ export const FERRAMENTAS_DE_COMPRAS_ESCRITA = [
                 dias: z.number().int().min(0).max(3650).optional().describe("Dias depois do envio do pedido"),
                 vencimento: z.string().trim().max(10).optional().describe("Data fixa, AAAA-MM-DD (vale no lugar dos dias)"),
                 valor: z.number().min(0.01).max(99_999_999).optional().describe("Em reais; sem valor, divide por igual o que falta"),
+                cartao: CARTAO.nullable().optional().describe("Com formaPagamento CARTAO: o cartão da parcela, pelo nome. Sem o campo, fica o que a parcela já tinha; null tira"),
               }),
             )
             .max(24),
@@ -555,6 +591,13 @@ export const FERRAMENTAS_DE_COMPRAS_ESCRITA = [
     }),
     anotacoes: ESCRITA,
     executar: montarPedidoDeCompra,
+  },
+  {
+    nome: "definirPagamentoDoPedidoDeCompra",
+    descricao: "Diz como UMA compra do AliExpress ou do Mercado Livre foi paga, quando não foi pelo padrão do site: no cartão (entra na fatura do mês) ou no Pix ou saldo (a conta a pagar já fica paga). O Rise só registra: nenhum dinheiro é pago nem transferido daqui. Dois passos: sem confirmo devolve a prévia; com confirmo: true grava.",
+    esquema: z.object({ pedido: PEDIDO, ...COMO_FOI_PAGA, confirmo: CONFIRMO }),
+    anotacoes: ESCRITA,
+    executar: definirPagamentoDoPedidoDeCompra,
   },
   {
     nome: "mudarSituacaoDoPedidoDeCompra",

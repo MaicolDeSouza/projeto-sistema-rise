@@ -23,8 +23,13 @@ import {
   salvarCategoria,
   salvarConfigDoAPagar,
 } from "@/lib/financeiro/pagar/banco";
+import { SITES, conferirCartao, conferirPadraoDoSite, lerPadroesDosSites, listarCartoes, salvarCartao, salvarPadraoDoSite } from "@/lib/financeiro/pagar/cartoes";
+import { DENTRO_DA_FATURA } from "@/lib/financeiro/pagar/fatura";
+import { faturaDaData } from "@/lib/financeiro/pagar/faturaRegras";
 import { ORIGENS_DA_LISTA, SITUACOES_DA_LISTA } from "@/lib/financeiro/pagar/lista";
 import { impostoDoMes as calcularImpostoDoMes } from "@/lib/financeiro/pagar/imposto";
+import { listarModelos } from "@/lib/financeiro/pagar/modelos";
+import { SITUACOES_DO_MODELO } from "@/lib/financeiro/pagar/modelosRegras";
 import { MAXIMO_DO_LOTE, desfazerPagamento as desfazer, erroDoDesfazerAPagar, pagarConta as pagar, pagarContas as pagarLote } from "@/lib/financeiro/pagar/pagamento";
 import { contaAPagarParaTela, efeitoDoDesfazer, faltaAPagar, juntarAlertas, numeroDaContaAPagar, porQueNaoEntraNoLote, saiDoBanco, statusPeloPago, validarContaManual, validarPagamento } from "@/lib/financeiro/pagar/regras";
 import { centavos, diaDe, erroDoValor, parcelasManuais } from "@/lib/financeiro/regras";
@@ -32,6 +37,7 @@ import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 import { ErroDeFerramenta } from "@/lib/riseAi/ferramentas/erro";
 import { mascararDadosPessoais, temDadoEscondido } from "@/lib/riseAi/mascarar";
 
+import { CARTAO, PADRAO_DO_SITE, acharCartao, acharContaBancaria, chave, escolhaDoSite, escolhaPorExtenso, naoAchou } from "./cartoes.js";
 import { acharFornecedor, acharPedido } from "./compras.js";
 import { CONFIRMO, ESCRITA, LEITURA, exigir, exigirOk, previa } from "./doisPassos.js";
 
@@ -46,19 +52,19 @@ import { CONFIRMO, ESCRITA, LEITURA, exigir, exigirOk, previa } from "./doisPass
  * ninguem acharia o boleto.
  */
 
-const TEXTO = (maximo) => z.string().trim().max(maximo);
-const livre = (texto) => (texto ? mascararDadosPessoais(texto).texto : (texto ?? null));
+export const TEXTO = (maximo) => z.string().trim().max(maximo);
+export const livre = (texto) => (texto ? mascararDadosPessoais(texto).texto : (texto ?? null));
 /** O assistente le a anotacao mascarada; regravada, ela apagaria o telefone de verdade. */
-function recusarEscondido(...textos) {
+export function recusarEscondido(...textos) {
   if (textos.some(temDadoEscondido)) throw new ErroDeFerramenta("O texto traz um dado escondido (telefone, e-mail ou CPF). Escreva o texto completo ou edite na tela do Rise.");
 }
-const falhar = (erro) => {
+export const falhar = (erro) => {
   throw new ErroDeFerramenta(erro);
 };
 /** O que se diz junto de "a conta mudou": sem isso o assistente so refaz a previa e confirma por cima. */
 const MUDOU = " Peça a prévia de novo. Confira os pagamentos com lerContaAPagar e mostre a nova prévia à pessoa antes de confirmar.";
-const CONTA = TEXTO(40).min(1).describe("A conta: CP-0012, 12 ou o id");
-const SO_REGISTRA = "O Rise só registra: nenhum dinheiro é pago nem transferido daqui.";
+export const CONTA = TEXTO(40).min(1).describe("A conta: CP-0012, 12 ou o id");
+export const SO_REGISTRA = "O Rise só registra: nenhum dinheiro é pago nem transferido daqui.";
 
 const ORDENS = ["vencimento", "credor", "descricao", "categoria", "parcela", "valor", "falta", "situacao"];
 
@@ -69,7 +75,7 @@ function exigirVer(pode) {
   exigir(pode, "tela.financeiro.pagar", "ver", "ver as contas a pagar");
 }
 
-function exigirNivel(pode, nivel, motivo) {
+export function exigirNivel(pode, nivel, motivo) {
   exigirVer(pode);
   exigir(pode, "tela.financeiro.pagar", nivel, motivo);
 }
@@ -80,7 +86,7 @@ function exigirPagar(pode) {
 }
 
 /** O CNPJ e do cadastro: aceita-lo de quem nao o ve la diria de quem ele e. */
-async function fornecedorDaConta(referencia, pode) {
+export async function fornecedorDaConta(referencia, pode) {
   const soDigitos = referencia.replace(/\D/g, "").length === 14 && /^[\d./\-\s]+$/.test(referencia);
   if (soDigitos && !pode("tela.cadastros.fornecedores", "ver")) falhar("Informe o fornecedor pelo nome.");
   return acharFornecedor(referencia);
@@ -96,11 +102,13 @@ const nomeDaReferencia = (texto) => (numeroDigitado(texto) ? numeroDaContaAPagar
 const INCLUDE = {
   categoria: { select: { nome: true } },
   pedidoDeCompra: { select: { id: true, numero: true } },
+  cartao: { select: { nome: true } },
+  fatura: { select: { id: true, numero: true } },
   pagamentos: { where: { desfeitoEm: null }, select: { automatico: true, desfeitoEm: true } },
-  _count: { select: { anexos: true } },
+  _count: { select: { anexos: true, contasDaFatura: { where: DENTRO_DA_FATURA } } },
 };
 
-async function acharConta(referencia) {
+export async function acharConta(referencia) {
   const texto = String(referencia ?? "").trim();
   const numero = numeroDigitado(texto);
   const conta = await prisma.contaAPagar.findUnique({ where: numero ? { numero } : { id: texto }, include: INCLUDE });
@@ -108,10 +116,10 @@ async function acharConta(referencia) {
 }
 
 /** Dinheiro como numero (para somar) e como a tela o escreve. */
-const dinheiro = (nome, valor, moeda = "BRL") => ({ [nome]: valor, [`${nome}Texto`]: emDinheiro(valor, { currency: moeda }) });
+export const dinheiro = (nome, valor, moeda = "BRL") => ({ [nome]: valor, [`${nome}Texto`]: emDinheiro(valor, { currency: moeda }) });
 
 /** Quem e a conta, no comeco de toda resposta. `conta` e `pedido` tambem marcam a linha do registro de atividades. */
-const identificacao = (c) => ({ conta: c.codigo, pedido: c.pedido ? numeroDoPedido(c.pedido.numero) : null, credor: livre(c.credor) });
+export const identificacao = (c) => ({ conta: c.codigo, pedido: c.pedido ? numeroDoPedido(c.pedido.numero) : null, credor: livre(c.credor) });
 
 /** `c` e a conta de `contaAPagarParaTela`. */
 const contaParaMostrar = (c) => ({
@@ -129,28 +137,23 @@ const contaParaMostrar = (c) => ({
   situacao: c.situacao.texto,
   ...(c.situacao.chave === "ATRASADA" && { diasDeAtraso: c.situacao.dias }),
   forma: livre(c.forma),
+  cartao: c.cartao,
+  mesDaFatura: c.mesDaFatura,
   numeroDoDocumento: c.documento,
   temAnexo: c.temAnexo,
   aviso: c.aviso?.texto ?? null,
 });
 
-const chave = (nome) => String(nome ?? "").trim().toLocaleLowerCase("pt-BR");
-const listaDeNomes = (itens) => itens.map(({ nome }) => nome).join(", ");
-const naoAchou = (oQue, nome, opcoes) => falhar(`${oQue} "${nome}" não encontrada. As que existem: ${listaDeNomes(opcoes)}.`);
-
 /** A categoria pelo nome, sem diferenca de maiusculas. Desativada, serve para filtrar e nao para conta nova. */
-async function acharCategoria(nome, { paraConta = false } = {}) {
+export async function acharCategoria(nome, { paraConta = false } = {}) {
   const todas = await listarCategorias();
   const achada = todas.find((categoria) => chave(categoria.nome) === chave(nome)) ?? naoAchou("Categoria", nome, todas.filter(({ ativa }) => ativa));
   if (paraConta && !achada.ativa) falhar(`A categoria ${achada.nome} está desativada.`);
   return achada;
 }
 
-async function acharContaBancaria(nome) {
-  if (!nome) return null;
-  const ativas = await listarContasBancarias({ soAtivas: true });
-  return ativas.find((banco) => chave(banco.nome) === chave(nome)) ?? naoAchou("Conta bancária", nome, ativas);
-}
+const cartaoParaMostrar = ({ nome, diaDoFechamento, diaDoVencimento, ativo }) => ({ nome, diaDoFechamento, diaDoVencimento, ativo });
+export const contaFixaParaMostrar = (m) => ({ nome: livre(m.nome), credor: livre(m.nomeDoCredor), categoria: m.categoria, dia: m.dia, valor: m.valor, valorFixo: m.valorFixo, forma: livre(m.forma), cartao: m.cartao });
 
 // ---- Leitura ----
 
@@ -184,6 +187,21 @@ export async function lerContaAPagar({ conta }, { pode }) {
   const doPedido = c.pedido && pode("tela.compras.pedidos", "ver") ? await anexosDoPedidoDeCompra(c.pedido.id) : null;
   return {
     ...contaParaMostrar(c),
+    // A de dentro se paga pela fatura; a fatura traz o que tem dentro.
+    fatura: c.fatura?.codigo ?? null,
+    ...(c.comprasDaFatura && {
+      comprasDaFatura: c.comprasDaFatura.map((compra) => ({
+        conta: numeroDaContaAPagar(compra.numero),
+        pedido: compra.pedido ? numeroDoPedido(compra.pedido.numero) : null,
+        credor: livre(compra.credor),
+        descricao: livre(compra.descricao),
+        categoria: compra.categoria,
+        parcela: compra.parcela,
+        ...dinheiro("valor", compra.valor),
+        ajuste: compra.ajuste,
+        aviso: compra.aviso?.texto ?? null,
+      })),
+    }),
     vencimentoOriginal: c.vencimentoOriginal,
     observacoes: livre(c.observacoes),
     editadaAMao: c.editadaAMao,
@@ -215,14 +233,23 @@ export async function lerContaAPagar({ conta }, { pode }) {
 
 export async function lerConfiguracaoDoAPagar(_, { pode }) {
   exigirVer(pode);
-  const [{ desde }, categorias, bancos] = await Promise.all([lerConfigDoAPagar(), listarCategorias(), listarContasBancarias()]);
+  const [{ desde }, categorias, bancos, cartoes, padroes, modelos] = await Promise.all([lerConfigDoAPagar(), listarCategorias(), listarContasBancarias(), listarCartoes(), lerPadroesDosSites(), listarModelos()]);
   const nomeEAtiva = ({ nome, ativa }) => ({ nome, ativa });
-  return { desde, categorias: categorias.map(nomeEAtiva), contasBancarias: bancos.map(nomeEAtiva) };
+  const padraoDosSites = {};
+  for (const [site, { coluna }] of Object.entries(SITES)) padraoDosSites[site] = await escolhaPorExtenso(padroes[coluna]);
+  return {
+    desde,
+    categorias: categorias.map(nomeEAtiva),
+    contasBancarias: bancos.map(nomeEAtiva),
+    cartoes: cartoes.map(cartaoParaMostrar),
+    padraoDosSites,
+    contasFixas: modelos.map((modelo) => ({ id: modelo.id, ...contaFixaParaMostrar(modelo), situacao: SITUACOES_DO_MODELO[modelo.status], contasFuturas: modelo.contasFuturas })),
+  };
 }
 
 // ---- Escrita ----
 
-export async function criarContaAPagar({ fornecedor, nome, categoria, pedido, confirmo, ...dados }, { pode, usuario }) {
+export async function criarContaAPagar({ fornecedor, nome, categoria, pedido, cartao, confirmo, ...dados }, { pode, usuario }) {
   exigirNivel(pode, "editar", "criar contas a pagar");
   recusarEscondido(nome, dados.descricao, dados.forma, dados.observacoes);
   if (fornecedor && nome) falhar("Informe o fornecedor cadastrado ou o nome, não os dois.");
@@ -231,7 +258,9 @@ export async function criarContaAPagar({ fornecedor, nome, categoria, pedido, co
   const daCategoria = await acharCategoria(categoria, { paraConta: true });
   const pedidoDeCompraId = pedido ? await acharPedido(pedido) : undefined;
   const doPedido = pedidoDeCompraId ? await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoDeCompraId }, select: { numero: true } }) : null;
-  const conta = { ...dados, nome, fornecedorId: cadastrado?.id, categoriaId: daCategoria.id, pedidoDeCompraId };
+  const noCartao = await acharCartao(cartao);
+  if (noCartao && !noCartao.ativo) falhar(`O cartão ${noCartao.nome} está desativado.`);
+  const conta = { ...dados, nome, fornecedorId: cadastrado?.id, categoriaId: daCategoria.id, pedidoDeCompraId, cartaoId: noCartao?.id };
   const { ok, erros } = validarContaManual(conta);
   if (!ok) falhar(Object.values(erros)[0]);
   const resumo = {
@@ -239,7 +268,8 @@ export async function criarContaAPagar({ fornecedor, nome, categoria, pedido, co
     pedido: doPedido ? numeroDoPedido(doPedido.numero) : null,
     categoria: daCategoria.nome,
     descricao: livre(dados.descricao),
-    forma: livre(dados.forma),
+    forma: livre(dados.forma) || (noCartao ? "Cartão" : null),
+    ...(noCartao && { cartao: noCartao.nome }),
     numeroDoDocumento: dados.documento || null,
     observacoes: livre(dados.observacoes),
     ...dinheiro("total", centavos(dados.valor) / 100),
@@ -249,13 +279,18 @@ export async function criarContaAPagar({ fornecedor, nome, categoria, pedido, co
     return previa({
       ...resumo,
       ...(!cadastrado && { aviso: "Nome digitado: a conta não fica ligada a um fornecedor do cadastro." }),
-      parcelas: parcelas.map((p) => ({ parcela: `${p.parcela}/${parcelas.length}`, ...dinheiro("valor", p.valor), vencimento: p.vencimento })),
+      parcelas: parcelas.map((p) => ({ parcela: `${p.parcela}/${parcelas.length}`, ...dinheiro("valor", p.valor), vencimento: p.vencimento, ...(noCartao && { fatura: faturaDaData(p.vencimento, noCartao).mesDaFatura }) })),
     });
   }
   const { contas } = exigirOk(await criarContasAPagarManuais(conta, usuario));
   return { gravado: true, ...resumo, codigos: contas.map((c) => c.codigo), contas: contas.map(contaParaMostrar) };
 }
 
+const DEIXA_DE_ACOMPANHAR = {
+  COMPRA: "A conta deixa de acompanhar o valor e o vencimento do pedido de compra.",
+  SITE: "A conta deixa de acompanhar o valor e a data da compra no site.",
+  MODELO: "A conta deixa de acompanhar as mudanças da conta fixa.",
+};
 const NOME_NA_EDICAO = { documento: "numeroDoDocumento", categoriaId: "categoria" };
 const DIGITADOS = new Set(["descricao", "forma", "observacoes"]);
 const EDITAVEIS = ["descricao", "categoriaId", "valor", "vencimento", "forma", "documento", "observacoes"];
@@ -289,7 +324,7 @@ export async function editarContaAPagar({ conta, categoria, confirmo, ...dados }
   const { efeito, ...situacao } = efeitoDoValor(atual, mudar, hoje);
   const avisos = [
     efeito,
-    mudar.editadaAMao && !atual.editadaAMao && "A conta deixa de acompanhar o valor e o vencimento do pedido de compra.",
+    mudar.editadaAMao && !atual.editadaAMao && DEIXA_DE_ACOMPANHAR[atual.origem],
     "valor" in mudar && atual.valorAConfirmar && "O valor deixa de ser uma estimativa.",
   ].filter(Boolean);
   const resumo = { ...identificacao(antes), antes: lado(antes), depois: lado(depois), ...situacao, ...(avisos.length && { aviso: avisos.join(" ") }) };
@@ -463,7 +498,7 @@ export async function cancelarContaAPagar({ conta, motivo, confirmo }, { pode, u
   exigirNivel(pode, "excluir", "cancelar contas a pagar");
   recusarEscondido(motivo);
   const atual = await acharConta(conta);
-  const erro = erroDoCancelamentoAPagar(atual, atual.pagamentos.length, motivo);
+  const erro = erroDoCancelamentoAPagar({ ...atual, compras: atual._count.contasDaFatura }, atual.pagamentos.length, motivo);
   if (erro) falhar(erro);
   const resumo = { ...resumoDaConta(contaAPagarParaTela(atual, hojeEmSaoPaulo())), motivo: livre(motivo) };
   if (!confirmo) return previa(resumo);
@@ -526,11 +561,41 @@ async function conferirCategorias(mudancas) {
   return conferidas;
 }
 
+/** Os cartoes ja conferidos, no molde das categorias. */
+async function conferirCartoes(mudancas) {
+  const conferidos = [];
+  const vistos = new Set();
+  for (const { cartao, ...dados } of mudancas ?? []) {
+    const atual = await acharCartao(cartao);
+    const pedido = { id: atual?.id, ...dados };
+    const { dados: depois } = exigirOk(await conferirCartao(pedido));
+    // Duas vezes o mesmo cartao ou o mesmo nome no mesmo pedido so falharia no meio da gravacao.
+    if (vistos.has(atual?.id) || vistos.has(chave(depois.nome))) falhar(`O cartão ${depois.nome} aparece duas vezes.`);
+    vistos.add(atual?.id ?? chave(depois.nome)).add(chave(depois.nome));
+    const antes = atual ? cartaoParaMostrar(atual) : null;
+    if (JSON.stringify(antes) !== JSON.stringify(cartaoParaMostrar(depois))) conferidos.push({ pedido, antes, depois: cartaoParaMostrar(depois) });
+  }
+  return conferidos;
+}
+
+/** O padrao de cada site que mudou: `{ site, coluna, nome, padrao, antes, depois }`. */
+async function conferirSites(pedidos) {
+  const gravados = await lerPadroesDosSites();
+  const conferidos = [];
+  for (const [site, { coluna, nome }] of Object.entries(SITES)) {
+    if (pedidos[coluna] === undefined) continue;
+    const { padrao } = exigirOk(await conferirPadraoDoSite(site, pedidos[coluna] && (await escolhaDoSite(pedidos[coluna]))));
+    const [antes, depois] = [await escolhaPorExtenso(gravados[coluna]), await escolhaPorExtenso(padrao)];
+    if (JSON.stringify(antes) !== JSON.stringify(depois)) conferidos.push({ site, coluna, nome, padrao, antes, depois });
+  }
+  return conferidos;
+}
+
 /*
  * O corte e cada categoria sao gravacoes separadas, ja conferidas: so uma corrida para no meio, e entao a recusa diz o que
  * entrou, senao o assistente diria que nada foi salvo.
  */
-async function gravarConfiguracao(corte, categorias) {
+async function gravarConfiguracao(corte, categorias, cartoes, sites) {
   const salvos = [];
   try {
     if (corte) {
@@ -541,6 +606,14 @@ async function gravarConfiguracao(corte, categorias) {
       exigirOk(await salvarCategoria(pedido));
       salvos.push(`a categoria ${depois.nome}`);
     }
+    for (const { pedido, depois } of cartoes) {
+      exigirOk(await salvarCartao(pedido));
+      salvos.push(`o cartão ${depois.nome}`);
+    }
+    for (const { site, nome, padrao } of sites) {
+      exigirOk(await salvarPadraoDoSite(site, padrao));
+      salvos.push(`o padrão do ${nome}`);
+    }
   } catch (erro) {
     if (!salvos.length) throw erro;
     if (erro?.name !== "ErroDeFerramenta") console.error("[mcp] configurarContasAPagar parou no meio:", erro);
@@ -549,22 +622,34 @@ async function gravarConfiguracao(corte, categorias) {
   }
 }
 
-export async function configurarContasAPagar({ desde, categorias, confirmo }, { pode }) {
+export async function configurarContasAPagar({ desde, categorias, cartoes, confirmo, ...sites }, { pode }) {
   exigirNivel(pode, "editar", "configurar as contas a pagar");
   const config = await lerConfigDoAPagar();
   const dia = diaDe(desde);
   if (desde && !dia) falhar("Informe uma data válida.");
   const corte = desde !== undefined && dia !== config.desde ? { desde: dia } : null;
   const conferidas = await conferirCategorias(categorias);
-  if (!corte && !conferidas.length) falhar("Nada a mudar: informe a data de corte ou uma categoria.");
-  const lado = (qual) => ({ ...(corte && { desde: qual === "antes" ? config.desde : dia }), ...(conferidas.length && { categorias: conferidas.map((c) => c[qual]) }) });
+  const dosCartoes = await conferirCartoes(cartoes);
+  const dosSites = await conferirSites(sites);
+  if (!corte && !conferidas.length && !dosCartoes.length && !dosSites.length) falhar("Nada a mudar: informe a data de corte, uma categoria, um cartão ou o padrão de um site.");
+  const lado = (qual) => ({
+    ...(corte && { desde: qual === "antes" ? config.desde : dia }),
+    ...(conferidas.length && { categorias: conferidas.map((c) => c[qual]) }),
+    ...(dosCartoes.length && { cartoes: dosCartoes.map((c) => c[qual]) }),
+    ...Object.fromEntries(dosSites.map((site) => [site.coluna, site[qual]])),
+  });
+  const avisos = [
+    corte && `${dia ? `O pedido de compra enviado a partir de ${dia} passa a gerar conta sozinho. As compras do AliExpress e do Mercado Livre desde essa data e as contas fixas viram conta agora.` : "Nenhuma conta nasce mais sozinha: nem de pedido, nem de site, nem de conta fixa."} As contas que já existem não são apagadas.`,
+    dosCartoes.some(({ antes }) => antes) && "Os dias novos do cartão valem para as próximas faturas: a que já existe fica com a data dela.",
+    dosSites.length > 0 && "O padrão do site vale para as compras novas e as que esperavam por ele; as que já têm forma não mudam.",
+  ].filter(Boolean);
   const resumo = {
     antes: lado("antes"),
     depois: lado("depois"),
-    ...(corte && { aviso: `${dia ? `O pedido de compra enviado a partir de ${dia} passa a gerar conta sozinho.` : "Pedido de compra enviado deixa de gerar conta nova."} Mudar a data não cria nem apaga o que já existe.` }),
+    ...(avisos.length && { aviso: avisos.join(" ") }),
   };
   if (!confirmo) return previa(resumo);
-  await gravarConfiguracao(corte, conferidas);
+  await gravarConfiguracao(corte, conferidas, dosCartoes, dosSites);
   return { gravado: true, ...resumo };
 }
 
@@ -607,7 +692,7 @@ export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
   },
   {
     nome: "listarContasAPagar",
-    descricao: "As contas a pagar, com o total. Sem filtro: as em aberto de todas as origens, por vencimento. Com pedido: todas as contas dele. valorAConfirmar = o valor ainda é uma estimativa.",
+    descricao: "As contas a pagar, com o total. Sem filtro: as em aberto de todas as origens, por vencimento. Com pedido: todas as contas dele. valorAConfirmar = o valor ainda é uma estimativa. Conta no cartão traz cartao e mesDaFatura (situacao naFatura = as que estão dentro de uma fatura; a fatura é uma conta à parte).",
     esquema: z.object({
       origem: z.enum(Object.keys(ORIGENS_DA_LISTA)).optional().describe("Padrão todas; fornecedores = as que nasceram de pedido de compra"),
       situacao: z.enum(Object.keys(SITUACOES_DA_LISTA)).optional().describe("Padrão abertas; hoje = vence hoje; seteDias = de amanhã a 7 dias; pedemAtencao = as em aberto com aviso e as pagas cujo pedido mudou, foi cancelado ou perdeu a parcela"),
@@ -627,14 +712,14 @@ export const FERRAMENTAS_DO_A_PAGAR_LEITURA = [
   },
   {
     nome: "lerContaAPagar",
-    descricao: "Uma conta a pagar inteira: dados, pagamentos (com o id, para desfazerPagamento), o que desfazer causa quando ela segue um pedido de compra (seDesfizer) e a lista dos anexos (só tipo, nome e data).",
+    descricao: "Uma conta a pagar inteira: dados, pagamentos (com o id, para desfazerPagamento), o que desfazer causa quando ela segue um pedido de compra (seDesfizer) e a lista dos anexos (só tipo, nome e data). A compra que está numa fatura de cartão traz fatura (o código dela), e a fatura traz comprasDaFatura.",
     esquema: z.object({ conta: CONTA }),
     anotacoes: LEITURA,
     executar: lerContaAPagar,
   },
   {
     nome: "lerConfiguracaoDoAPagar",
-    descricao: "A configuração de Contas a pagar: desde quando o pedido de compra enviado gera conta sozinho (vazio = desligado), as categorias de despesa e as contas bancárias (nome e se está ativa).",
+    descricao: "A configuração de Contas a pagar: desde quando o pedido de compra enviado gera conta sozinho (vazio = desligado), as categorias de despesa e as contas bancárias (nome e se está ativa), os cartões de crédito com os dias, como as compras do AliExpress e do Mercado Livre são pagas (padraoDosSites) e as contas fixas de todo mês.",
     esquema: z.object({}),
     anotacoes: LEITURA,
     executar: lerConfiguracaoDoAPagar,
@@ -656,6 +741,7 @@ export const FERRAMENTAS_DO_A_PAGAR_ESCRITA = [
       forma: TEXTO(100).optional().describe("Ex.: Boleto, Pix"),
       documento: TEXTO(200).optional().describe("Número do boleto ou do documento"),
       observacoes: TEXTO(3000).optional(),
+      cartao: CARTAO.optional().describe("Paga no cartão, pelo nome: cada parcela entra na fatura do mês dela"),
       pedido: TEXTO(40).optional().describe("Pedido de compra a que a conta se refere: PC-0073 (o valor não passa a seguir o pedido)"),
       confirmo: CONFIRMO,
     }),
@@ -736,7 +822,7 @@ export const FERRAMENTAS_DO_A_PAGAR_ESCRITA = [
   },
   {
     nome: "configurarContasAPagar",
-    descricao: "Muda a configuração de Contas a pagar: desde quando o pedido de compra enviado gera conta sozinho e as categorias de despesa (criar, renomear, ativar ou desativar). Só o que for informado muda. Dois passos: sem confirmo devolve antes e depois; com confirmo: true grava.",
+    descricao: "Muda a configuração de Contas a pagar: desde quando o pedido de compra enviado gera conta sozinho, as categorias de despesa e os cartões de crédito (criar, renomear, ativar ou desativar) e como as compras de cada site são pagas. O Rise só registra: nenhum dinheiro é pago nem transferido daqui. Só o que for informado muda. Dois passos: sem confirmo devolve antes e depois; com confirmo: true grava.",
     esquema: z.object({
       desde: TEXTO(10).nullable().optional().describe("AAAA-MM-DD; null desliga as contas automáticas novas"),
       categorias: z
@@ -749,6 +835,20 @@ export const FERRAMENTAS_DO_A_PAGAR_ESCRITA = [
         )
         .max(20)
         .optional(),
+      cartoes: z
+        .array(
+          z.object({
+            cartao: TEXTO(100).optional().describe("O nome atual do cartão a mudar; vazio = criar um"),
+            nome: TEXTO(100).optional().describe("O nome (novo). Nunca o número do cartão"),
+            diaDoFechamento: z.number().int().optional().describe("1 a 31"),
+            diaDoVencimento: z.number().int().optional().describe("1 a 31"),
+            ativo: z.boolean().optional(),
+          }),
+        )
+        .max(10)
+        .optional(),
+      padraoAliExpress: PADRAO_DO_SITE.nullable().optional().describe("Como as compras do AliExpress são pagas; null = sem padrão. Cartão novo: cadastre antes, em outra chamada"),
+      padraoMercadoLivre: PADRAO_DO_SITE.nullable().optional().describe("Como as compras do Mercado Livre são pagas; null = sem padrão"),
       confirmo: CONFIRMO,
     }),
     anotacoes: ESCRITA,

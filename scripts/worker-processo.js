@@ -70,6 +70,8 @@ const { guardarNotasDoBling } = await import("../src/lib/pedidos/notaGuardada.js
 const { recalcularPecasDosPedidosAbertos } = await import("../src/lib/pedidos/banco.js");
 const { lerComprasDoML } = await import("../src/lib/compras/mercadoLivre/compras.js");
 const { deveLerAgora: deveLerNotas, lerNotasDaSefaz } = await import("../src/lib/compras/sefaz/leitura.js");
+const { rodarContasFixas } = await import("../src/lib/financeiro/pagar/modelos.js");
+const { diaDaRotina } = await import("../src/lib/financeiro/pagar/modelosRegras.js");
 const { ligarSozinhas: ligarNotasDeCompra } = await import("../src/lib/compras/sefaz/banco.js");
 const { rodarRastreioDasCompras } = await import("../src/lib/compras/rastreioJT/banco.js");
 const { lerReclamacoesML } = await import("../src/lib/pedidos/reclamacoesML.js");
@@ -160,6 +162,10 @@ const CONFERIR_NOTAS_MS = 10 * 60 * 1000;
 const LER_NOTAS_MS = 24 * 60 * 60 * 1000;
 let notasConferidasEm = 0;
 let notasEmCurso = false;
+/// As contas fixas do Contas a pagar: uma vez por dia, a partir das 6h de Sao Paulo. SEM `await`, como o monitorLI. So o worker normal.
+const CONTAS_FIXAS_MS = 24 * 60 * 60 * 1000;
+let contasFixasDoDia = null;
+let contasFixasEmCurso = false;
 /// O espelho das promocoes do ML (Central de promocoes): ~1 GET por anuncio Conferido, minutos por rodada. SEM `await` e uma por vez,
 /// como o monitorLI (deploy 168: rotina que leva minutos nao entra com `await` no laco).
 const ESPELHO_PROMOCOES_MS = INTERVALO_DOS_CANAIS_MS;
@@ -789,6 +795,20 @@ async function laco() {
           .catch((erro) => logErro(`notas de compra: ${mensagem(erro)}`))
           .finally(() => {
             notasEmCurso = false;
+          });
+      }
+      // As contas fixas. `rodarContasFixas` nunca lanca, e repetir no mesmo dia (worker reiniciado) nao cria nada.
+      const diaDasFixas = FONTES || SO_NO_PC || encerrando || contasFixasEmCurso ? null : diaDaRotina(new Date(), contasFixasDoDia);
+      if (diaDasFixas) {
+        contasFixasDoDia = diaDasFixas;
+        contasFixasEmCurso = true;
+        rodarRotina("contasFixas", CONTAS_FIXAS_MS, () => rodarContasFixas())
+          .then(({ criadas, falhas }) => {
+            if (criadas || falhas) log(`contas fixas: ${criadas} conta(s) criada(s), ${falhas} falha(s)`);
+          })
+          .catch((erro) => logErro(`contas fixas: ${mensagem(erro)}`))
+          .finally(() => {
+            contasFixasEmCurso = false;
           });
       }
       // A Loja Integrada x Rise x Bling (fora do `coletaPausada`). `relerMonitorLI` nunca lanca.

@@ -5,6 +5,8 @@ import { emDinheiro } from "@/lib/dinheiro";
 import { diaDe } from "@/lib/financeiro/regras";
 
 import { lerConfigDoAPagar } from "./banco.js";
+import { SITES, lerPadroesDosSites } from "./cartoes.js";
+import { lerModelo } from "./modelos.js";
 import { numeroDaContaAPagar } from "./regras.js";
 
 /**
@@ -145,3 +147,96 @@ export const DESCRITOR_DA_CONFIG_DO_A_PAGAR = {
     return { resumo: recusou(resultado) ? "Tentou salvar a configuração de Contas a pagar" : "Salvou a configuração de Contas a pagar", ...diferenca };
   },
 };
+
+export function descritorDoCartao(dados) {
+  const campos = ["nome", "diaDoFechamento", "diaDoVencimento", "ativo"];
+  const select = Object.fromEntries(campos.map((campo) => [campo, true]));
+  return {
+    ler: () => (dados?.id ? prisma.cartaoDeCredito.findUnique({ where: { id: String(dados.id) }, select }) : null),
+    linha: (resultado, antes) => {
+      const gravado = resultado?.cartao ?? null;
+      const diferenca = antes && gravado ? mudancas(antes, gravado, campos) : null;
+      return {
+        resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} o cartão ${gravado?.nome ?? antes?.nome ?? ""}`.trim(),
+        antes: diferenca?.antes ?? null,
+        depois: diferenca?.depois ?? (antes || !gravado ? null : Object.fromEntries(campos.map((campo) => [campo, gravado[campo]]))),
+      };
+    },
+  };
+}
+
+const CAMPOS_DA_CONTA_FIXA = ["nome", "credor", "categoria", "dia", "valor", "valorFixo", "forma", "cartao", "status"];
+const paraORegistroDaContaFixa = (modelo) => modelo && { ...modelo, credor: modelo.nomeDoCredor };
+const lerContaFixa = async (id) => (id ? paraORegistroDaContaFixa(await lerModelo(id)) : null);
+
+export function descritorDaContaFixa(dados) {
+  return {
+    ler: () => lerContaFixa(dados?.id),
+    linha: (resultado, antes) => {
+      const gravado = paraORegistroDaContaFixa(resultado?.modelo ?? null);
+      const diferenca = antes && gravado ? mudancas(antes, gravado, CAMPOS_DA_CONTA_FIXA) : null;
+      return {
+        resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} a conta fixa ${gravado?.nome ?? antes?.nome ?? ""}`.trim(),
+        antes: diferenca?.antes ?? null,
+        depois: diferenca?.depois ?? (antes || !gravado ? null : Object.fromEntries(CAMPOS_DA_CONTA_FIXA.map((campo) => [campo, gravado[campo] ?? null]))),
+      };
+    },
+  };
+}
+
+const VERBO_DA_SITUACAO = { ATIVO: ["Reativou", "reativar"], PAUSADO: ["Pausou", "pausar"], ENCERRADO: ["Encerrou", "encerrar"] };
+
+export function descritorDaSituacaoDaContaFixa(id, situacao) {
+  const [feito, verbo] = VERBO_DA_SITUACAO[situacao] ?? ["Mudou", "mudar"];
+  return {
+    ler: () => lerContaFixa(id),
+    linha: (resultado, antes) => {
+      const { canceladas = 0, criadas = 0, modelo } = resultado ?? {};
+      const contas = [canceladas && quantas(canceladas, "conta cancelada", "contas canceladas"), criadas && quantas(criadas, "conta criada", "contas criadas")].filter(Boolean).join(", ");
+      return {
+        resumo: recusou(resultado) ? `Tentou ${verbo} a conta fixa ${antes?.nome ?? ""}`.trim() : `${feito} a conta fixa ${modelo.nome}${contas && ` (${contas})`}`,
+        ...(modelo && mudancas(antes, modelo, ["status"])),
+      };
+    },
+  };
+}
+
+const formaPorExtenso = async (padrao, semPadrao = "sem padrão") => {
+  if (!padrao?.forma) return semPadrao;
+  const cartao = padrao.cartaoId ? await prisma.cartaoDeCredito.findUnique({ where: { id: padrao.cartaoId }, select: { nome: true } }) : null;
+  const banco = padrao.contaBancariaId ? await prisma.contaBancaria.findUnique({ where: { id: padrao.contaBancariaId }, select: { nome: true } }) : null;
+  return padrao.forma === "CARTAO" ? `Cartão ${cartao?.nome ?? "?"}` : `Pix ou saldo (${banco?.nome ?? "?"})`;
+};
+
+/** A escolha de "Como foi paga" num pedido de compra de site. */
+export function descritorDoComoFoiPaga(pedidoId) {
+  const ler = async () => {
+    const pedido = await prisma.pedidoDeCompra.findUnique({ where: { id: String(pedidoId ?? "") }, select: { id: true, numero: true, parcelasDoPagamento: { where: { parcela: 1 } } } });
+    if (!pedido) return null;
+    const [linha] = pedido.parcelasDoPagamento;
+    return { id: pedido.id, codigo: numeroDoPedido(pedido.numero), comoFoiPaga: await formaPorExtenso(linha && { ...linha, forma: linha.formaDoSite }, "padrão do site") };
+  };
+  return {
+    ler,
+    linha: async (resultado, antes) => {
+      const agora = await ler();
+      return {
+        alvo: agora ? { tipo: "pedidoDeCompra", id: agora.id, codigo: agora.codigo } : null,
+        resumo: recusou(resultado) ? `Tentou trocar como foi paga a compra ${agora?.codigo ?? "—"}` : `Compra ${agora.codigo}: paga com ${agora.comoFoiPaga}`,
+        ...mudancas(antes, agora, ["comoFoiPaga"]),
+      };
+    },
+  };
+}
+
+/** O padrao de pagamento de um site, com o nome do cartao ou do banco no lugar do id. */
+export function descritorDoPadraoDoSite(site) {
+  const alvo = Object.hasOwn(SITES, site) ? SITES[site] : null;
+  return {
+    ler: async () => (alvo ? { padrao: await formaPorExtenso((await lerPadroesDosSites())[alvo.coluna]) } : null),
+    linha: async (resultado, antes) => ({
+      resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} o padrão de pagamento do ${alvo?.nome ?? "site"}`,
+      ...(resultado?.config && mudancas(antes, { padrao: await formaPorExtenso(resultado.config[alvo.coluna]) }, ["padrao"])),
+    }),
+  };
+}

@@ -31,6 +31,12 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
     texto: "Clique em qualquer lugar da linha para abrir a conta; o número do pedido abre o pedido em outra aba. Na conta ficam o vencimento, os pagamentos já feitos, com o Desfazer, e o boleto, a nota e o comprovante.",
   },
   {
+    alvo: "compras-da-fatura",
+    pularSemAlvo: true,
+    titulo: "Compras da fatura",
+    texto: "Tudo o que entrou neste cartão no mês. Tire a compra que não é desta fatura e use o Ajuste para a anuidade, o IOF ou um estorno.",
+  },
+  {
     alvo: "pagar",
     pularSemAlvo: true,
     titulo: "Pagar",
@@ -49,6 +55,11 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
     texto: "Soma as notas de venda do mês, desconta as notas de retorno e mostra quanto dá de imposto. Dali você já cria a conta a pagar.",
   },
   {
+    alvo: "contas-fixas",
+    titulo: "Contas fixas",
+    texto: "Para o que se paga todo mês, como aluguel e internet. Cadastre uma vez, e o Rise cria as contas dos próximos meses.",
+  },
+  {
     alvo: "nova-conta",
     pularSemAlvo: true,
     titulo: "Nova conta",
@@ -58,7 +69,7 @@ export const PASSOS_DAS_CONTAS_A_PAGAR = [
     alvo: "ajustes",
     pularSemAlvo: true,
     titulo: "Categorias e ajustes",
-    texto: "Aqui ficam as categorias de despesa, os bancos e a data a partir da qual os pedidos de compra viram conta sozinhos.",
+    texto: "Aqui ficam as categorias de despesa, os cartões de crédito, como cada site é pago, os bancos e a data a partir da qual os pedidos de compra viram conta sozinhos.",
   },
   { alvo: "ajuda", titulo: "Pronto!", texto: "Para ver este passo a passo de novo, clique neste botão \"?\"." },
 ];

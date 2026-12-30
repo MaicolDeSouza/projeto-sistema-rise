@@ -51,8 +51,10 @@ const EsquemaDaParcela = z
     dias: numero("Prazo em dias inteiros.", { maximo: 3650, inteiro: true }).optional(),
     vencimento: textoOpcional(10).refine((dia) => dia === null || diaDe(dia) !== null, "Informe uma data válida.").optional(),
     valor: numero("O valor da parcela é de no mínimo R$0,01.", { minimo: 0.01, maximo: 99_999_999 }).optional(),
+    cartaoId: textoOpcional(40).optional(),
   })
-  .transform(({ dias, vencimento, valor }) => ({ dias: vencimento ? null : (dias ?? null), vencimento: vencimento ?? null, valor: valor ?? null }));
+  // O cartao ausente continua ausente: quem nao o conhece (uma tela antiga, o MCP) nao pode apagar o gravado.
+  .transform(({ dias, vencimento, valor, cartaoId }) => ({ dias: vencimento ? null : (dias ?? null), vencimento: vencimento ?? null, valor: valor ?? null, cartaoId }));
 
 export const EsquemaDoPedido = z.object({
   itens: z.array(EsquemaDoItem).max(500).optional(),
