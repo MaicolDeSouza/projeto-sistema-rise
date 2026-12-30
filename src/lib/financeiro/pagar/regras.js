@@ -18,9 +18,12 @@ const AVISOS_QUE_ENCERRAM = new Set(["pedirDevolucao", "parcelaSobrou"]);
 
 export const contaEncerrada = (conta) => AVISOS_QUE_ENCERRAM.has(conta.aviso?.tipo);
 
+/** O dinheiro dela saiu no pagamento da fatura: a conta de dentro nao tem pagamento proprio. */
+export const pagaPelaFatura = (conta) => conta.status === "QUITADA" && Boolean(conta.faturaId);
+
 // A cancelada tambem nao deve nada, como no receber.
 const faltaEmCentavos = (conta) =>
-  conta.status === "CANCELADA" || contaEncerrada(conta) ? 0 : Math.max(0, centavos(conta.valor) - centavos(conta.valorPago));
+  conta.status === "CANCELADA" || contaEncerrada(conta) || pagaPelaFatura(conta) ? 0 : Math.max(0, centavos(conta.valor) - centavos(conta.valorPago));
 
 export const faltaAPagar = (conta) => faltaEmCentavos(conta) / 100;
 
@@ -28,8 +31,10 @@ export const faltaAPagar = (conta) => faltaEmCentavos(conta) / 100;
  * O status pelo que ja foi pago. A encerrada fica paga enquanto houver pagamento e cancelada quando o ultimo se desfaz:
  * nunca volta a ser devida. Cancelada a mao e na fatura sao decididas por quem chama, nao passam por aqui.
  */
-export function statusPeloPago({ valor, valorPago, aviso = null }) {
+export function statusPeloPago({ origem, valor, valorPago, aviso = null }) {
   const pago = centavos(valorPago);
+  // Zerada por um credito, a fatura continua recebendo compra: ninguem a pagou.
+  if (origem === "FATURA" && pago === 0) return "ABERTA";
   if (contaEncerrada({ aviso })) return pago > 0 ? "QUITADA" : "CANCELADA";
   if (pago >= centavos(valor)) return "QUITADA";
   return pago > 0 ? "PARCIAL" : "ABERTA";
@@ -46,6 +51,7 @@ export function porQueNaoEntraNoLote(conta) {
 /** Por que o valor e o vencimento desta conta (com `pagamentos`) nao mudam a mao; null = mudam. */
 export function porQueOValorNaoMuda(conta) {
   if (contaEncerrada(conta)) return "A conta está encerrada: não há mais nada a pagar dela.";
+  if (pagaPelaFatura(conta)) return "A fatura desta compra já está paga.";
   // A entrada que o pedido pagou sozinho: solta dele, o pagamento automatico ficaria preso, porque nao se desfaz a mao.
   const daEntrada = conta.parcela === 0 || conta.parcela === "Entrada";
   const automatica = daEntrada && conta.pagamentos?.some((pagamento) => pagamento.automatico && !pagamento.desfeitoEm);
@@ -167,7 +173,15 @@ export function contaAPagarParaTela(conta, hoje) {
     pedido: conta.pedidoDeCompra ? { id: conta.pedidoDeCompra.id, numero: conta.pedidoDeCompra.numero } : null,
     descricao: conta.descricao,
     categoriaId: conta.categoriaId,
-    categoria: conta.categoria?.nome ?? null,
+    // As categorias de verdade estao nas compras de dentro.
+    categoria: conta.origem === "FATURA" ? "(várias)" : conta.categoria?.nome ?? null,
+    cartaoId: conta.cartaoId,
+    // A cancelada guarda o `faturaId` so para poder voltar.
+    faturaId: conta.status === "CANCELADA" ? null : conta.faturaId,
+    mesDaFatura: conta.mesDaFatura,
+    fatura: conta.fatura && conta.status !== "CANCELADA" ? { id: conta.fatura.id, codigo: numeroDaContaAPagar(conta.fatura.numero) } : null,
+    /** Quantas linhas a fatura tem dentro; nulo nas outras contas. */
+    compras: conta.origem === "FATURA" ? conta._count?.contasDaFatura ?? 0 : null,
     // A entrada do pedido e a parcela 0, fora da contagem das parcelas.
     parcela: conta.parcela === 0 ? "Entrada" : `${conta.parcela}/${conta.parcelas}`,
     moeda: conta.moeda,

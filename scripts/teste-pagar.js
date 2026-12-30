@@ -52,7 +52,9 @@ async function limpar() {
   for (const { id } of await prisma.contaAPagar.findMany({ where: contas, select: { id: true } })) {
     await rm(path.join(PASTA_DOS_ANEXOS, id), { recursive: true, force: true });
   }
-  await prisma.contaAPagar.deleteMany({ where: contas });
+  // A conta segura o cartao e o modelo (Restrict); a fatura tem o nome do cartao por credor.
+  await prisma.contaAPagar.deleteMany({ where: { OR: [...contas.OR, { cartao: { nome: { startsWith: "ZZ PAG" } } }, { modelo: { nome: { startsWith: "ZZ PAG" } } }] } });
+  await prisma.modeloDeContaMensal.deleteMany({ where: { nome: { startsWith: "ZZ PAG" } } });
   // So sai vazia: anexo que nao e do teste segura a pasta.
   await rmdir(PASTA_DOS_ANEXOS).catch(() => {});
   // O pedido segura o fornecedor (Restrict).
@@ -61,6 +63,8 @@ async function limpar() {
   await prisma.produto.deleteMany({ where: { sku: { startsWith: "ZZ-PAG-" } } });
   await prisma.fornecedor.deleteMany({ where: fornecedores });
   await prisma.categoriaDeDespesa.deleteMany({ where: { nome: { startsWith: "ZZ PAG" } } });
+  // Por ultimo: a parcela do pedido tambem segura o cartao.
+  await prisma.cartaoDeCredito.deleteMany({ where: { nome: { startsWith: "ZZ PAG" } } });
 }
 
 try {
@@ -234,7 +238,7 @@ try {
     conferir("conta como vai para a tela", contaAPagarParaTela(lida, hoje), {
       id: "c1", numero: 31, codigo: "CP-0031", origem: "COMPRA", status: "PARCIAL", credor: "ZZ PAG Credor", fornecedorId: "f1",
       pedido: { id: "p1", numero: 73 }, descricao: "PC-0073", categoriaId: "mercadoria", categoria: "Mercadoria para revenda",
-      parcela: "1/3", moeda: "BRL", valor: 100, valorPago: 40, falta: 60, valorAConfirmar: false,
+      fatura: null, compras: null, parcela: "1/3", moeda: "BRL", valor: 100, valorPago: 40, falta: 60, valorAConfirmar: false,
       vencimento: "2026-12-24", vencimentoOriginal: "2026-12-20", forma: "Boleto", documento: null, observacoes: null,
       editadaAMao: true, canceladaAMao: false, motivoDoCancelamento: null, quitadaEm: null,
       situacao: { chave: "ATRASADA", texto: "Atrasada", tom: "vermelho", dias: 1 }, temAnexo: true, aviso: null,
@@ -1754,6 +1758,145 @@ try {
     const concorrente = await salvar("concorrentes", null, { ...cheio, prazosDePagamento: "abc" });
     conferir("concorrente: os três são ignorados", concorrente.ok, true);
     await prisma.concorrente.deleteMany({ where: { nome: "ZZ Pag Cadastro" } });
+  }
+
+  // -------------------------------------------------------------------------
+  // Fatura: banco
+  // -------------------------------------------------------------------------
+  {
+    const { porNaFatura } = await import("../src/lib/financeiro/pagar/fatura.js");
+    const { tirarContaDaFatura, devolverContaAFatura, ajustarFatura, excluirAjusteDaFatura, comprasDaFatura } = await import("../src/lib/financeiro/pagar/faturaAcoes.js");
+    const { cancelarContaAPagar, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, resumoDasContasAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { pagarConta, pagarContas, desfazerPagamento } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const { avisoDasContasAPagar } = await import("../src/lib/financeiro/pagar/avisos.js");
+    const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+
+    const hoje = hojeEmSaoPaulo();
+    const cartao = await prisma.cartaoDeCredito.create({ data: { nome: "ZZ PAG Azul", diaDoFechamento: 25, diaDoVencimento: 5, ordem: 900 } });
+    const ler = (id) => prisma.contaAPagar.findUniqueOrThrow({ where: { id } });
+    const compra = (valor, nome = "ZZ PAG Compra") => {
+      const vencimento = new Date("2031-03-10T00:00:00Z");
+      return prisma.contaAPagar.create({ data: { origem: "MANUAL", nomeDoCredor: nome, categoriaId: "mercadoria", valor, vencimento, vencimentoOriginal: vencimento } });
+    };
+    const por = (conta, dia = "2031-03-10") => prisma.$transaction((tx) => porNaFatura(tx, conta.id, { cartaoId: cartao.id, dia }));
+    const pagar = (conta, valor) => pagarConta(conta.id, { valor, data: hoje }, "teste");
+    const faturas = () => prisma.contaAPagar.findMany({ where: { cartaoId: cartao.id, origem: "FATURA", status: { not: "CANCELADA" } }, orderBy: { mesDaFatura: "asc" } });
+
+    const resumoAntes = await resumoDasContasAPagar();
+    const tres = [await compra(100), await compra(50.1), await compra(20.2)];
+    for (const conta of tres) await por(conta);
+    let [fatura, outra] = await faturas();
+    conferir(
+      "fatura: tres compras, uma fatura com a soma",
+      [outra, fatura.nomeDoCredor, Number(fatura.valor), fatura.descricao, fatura.status, fatura.categoriaId, fatura.mesDaFatura, fatura.vencimento.toISOString().slice(0, 10)],
+      [undefined, "ZZ PAG Azul", 170.3, "Fatura abr/2031 · 3 compras", "ABERTA", "outras", "2031-04", "2031-04-05"],
+    );
+    conferir("fatura: as compras ficam nela", (await Promise.all(tres.map(({ id }) => ler(id)))).map((c) => [c.status, c.faturaId === fatura.id, c.mesDaFatura]), Array(3).fill(["NA_FATURA", true, "2031-04"]));
+    const resumo = await resumoDasContasAPagar();
+    conferir(
+      "fatura: o topo soma uma conta so, sem dobrar",
+      [resumo.aPagar.n - resumoAntes.aPagar.n, Math.round((resumo.aPagar.valor - resumoAntes.aPagar.valor) * 100)],
+      [1, 17030],
+    );
+    const aviso = await avisoDasContasAPagar({ agora: Date.parse("2031-04-05T20:00:00Z") });
+    conferir("fatura: o Telegram avisa a fatura e nao as compras", aviso.contas.filter(({ nome }) => ["ZZ PAG Azul", "ZZ PAG Compra"].includes(nome)).map(({ nome, valor }) => [nome, valor]), [["ZZ PAG Azul", 170.3]]);
+
+    conferir("fatura: a compra de dentro nao se paga sozinha", (await pagar(tres[0], 100)).erro, "Esta conta é paga pela fatura do cartão.");
+    conferir("fatura: nem no lote", (await pagarContas([tres[0].id], { data: hoje }, "teste")).erro, "Esta conta é paga pela fatura do cartão.");
+    conferir("fatura: com compra dentro nao se cancela", (await cancelarContaAPagar(fatura.id, "teste do ZZ", "teste")).erro, "Esvazie a fatura antes de cancelar.");
+    conferir("fatura: o valor dela nao se digita", (await editarContaAPagar(fatura.id, { valor: 5 }, "teste")).erro, "O valor da fatura é a soma das compras.");
+    await editarContaAPagar(tres[1].id, { valor: 60.1 }, "teste");
+    conferir("fatura: mudar o valor da compra refaz a soma", Number((await ler(fatura.id)).valor), 180.3);
+
+    const parcial = await pagar(fatura, 80.3);
+    conferir("fatura: paga em parte, as compras seguem nela", [parcial.conta.status, (await ler(tres[0].id)).status], ["PARCIAL", "NA_FATURA"]);
+    const quarta = await compra(19.7);
+    await por(quarta);
+    fatura = await ler(fatura.id);
+    conferir("fatura: paga em parte ainda recebe compra", [Number(fatura.valor), fatura.status, fatura.descricao], [200, "PARCIAL", "Fatura abr/2031 · 4 compras"]);
+    const resto = await pagar(fatura, 119.7);
+    fatura = await ler(fatura.id);
+    const dentro = await Promise.all([...tres, quarta].map(({ id }) => ler(id)));
+    conferir("fatura: paga inteira paga as compras, no mesmo instante", [fatura.status, dentro.map((c) => [c.status, c.quitadaEm?.getTime() === fatura.quitadaEm.getTime()])], ["QUITADA", Array(4).fill(["QUITADA", true])]);
+    conferir("fatura: a compra paga por ela nao mostra falta", (await lerContaAPagar(tres[0].id)).falta, 0);
+    await editarContaAPagar(tres[0].id, { observacoes: "nota" }, "teste");
+    conferir("fatura: anotar na compra paga nao a reabre", (await ler(tres[0].id)).status, "QUITADA");
+    conferir("fatura: o valor da compra paga por ela nao muda", (await editarContaAPagar(tres[0].id, { valor: 1 }, "teste")).erro, "A fatura desta compra já está paga.");
+    conferir("fatura: nem ela se cancela", (await cancelarContaAPagar(tres[0].id, "teste do ZZ", "teste")).erro, "A fatura já está paga.");
+    conferir("fatura: nem sai dela", (await tirarContaDaFatura(tres[0].id)).erro, "A fatura já está paga.");
+
+    const quinta = await compra(33);
+    const naSeguinte = await por(quinta);
+    const texto = "A fatura de abr/2031 já estava paga: entrou na de mai/2031.";
+    conferir("fatura: a paga nao recebe, a compra vai para a seguinte", [naSeguinte.mesDaFatura, naSeguinte.aviso?.tipo, naSeguinte.aviso?.texto, (await ler(quinta.id)).aviso?.tipo], ["2031-05", "faturaJaPaga", texto, "faturaJaPaga"]);
+    conferir("fatura: a paga fica com o valor que tinha", [(await faturas()).map((f) => [f.mesDaFatura, Number(f.valor), f.status])], [[["2031-04", 200, "QUITADA"], ["2031-05", 33, "ABERTA"]]]);
+
+    await desfazerPagamento(resto.pagamento.id, "teste");
+    conferir("fatura: desfazer devolve as compras a ela", (await Promise.all([fatura, ...tres].map(({ id }) => ler(id)))).map((c) => [c.status, c.quitadaEm]), [["PARCIAL", null], ...Array(3).fill(["NA_FATURA", null])]);
+
+    // Tirar e devolver
+    const tirada = await tirarContaDaFatura(quinta.id);
+    const vazia = await ler(naSeguinte.faturaId);
+    conferir("fatura: tirar a ultima compra cancela a fatura", [tirada.conta.status, tirada.conta.vencimento, vazia.status, vazia.canceladaAMao], ["ABERTA", "2031-03-10", "CANCELADA", false]);
+    conferir("fatura: devolver poe na do mesmo mes, numa fatura nova", [(await devolverContaAFatura(quinta.id)).ok, (await ler(quinta.id)).mesDaFatura, (await ler(quinta.id)).faturaId !== vazia.id], [true, "2031-05", true]);
+    conferir("fatura: devolver quem ja esta nela", (await devolverContaAFatura(quinta.id)).erro, "A conta não foi tirada de uma fatura.");
+    await tirarContaDaFatura(quarta.id);
+    conferir("fatura: tirar uma refaz a soma", [Number((await ler(fatura.id)).valor), (await ler(fatura.id)).descricao], [180.3, "Fatura abr/2031 · 3 compras"]);
+
+    // Cancelar e reabrir uma compra de dentro
+    await cancelarContaAPagar(tres[2].id, "compra desfeita", "teste");
+    conferir("fatura: a compra cancelada sai dela", [(await lerContaAPagar(tres[2].id)).status, (await lerContaAPagar(tres[2].id)).fatura, Number((await ler(fatura.id)).valor)], ["CANCELADA", null, 160.1]);
+    await reabrirContaAPagar(tres[2].id, "teste");
+    conferir("fatura: reaberta, volta para ela", [(await ler(tres[2].id)).status, Number((await ler(fatura.id)).valor)], ["NA_FATURA", 180.3]);
+
+    // Ajuste
+    conferir("ajuste: sem descricao e recusado", (await ajustarFatura(fatura.id, { descricao: "", valor: 1 }, "teste")).ok, false);
+    const ajuste = await ajustarFatura(fatura.id, { descricao: "Estorno", valor: -10 }, "teste");
+    conferir("ajuste: o negativo abate e nao conta como compra", [Number((await ler(fatura.id)).valor), (await ler(fatura.id)).descricao, (await ler(ajuste.ajusteId)).categoriaId], [170.3, "Fatura abr/2031 · 3 compras", "taxas"]);
+    conferir("ajuste: nao se tira nem se cancela, exclui-se", [(await tirarContaDaFatura(ajuste.ajusteId)).erro, (await cancelarContaAPagar(ajuste.ajusteId, "teste do ZZ", "teste")).erro], Array(2).fill("Ajuste não sai da fatura: exclua o ajuste."));
+    conferir("fatura: a lista das compras dela", (await comprasDaFatura(fatura.id)).map((c) => [c.descricao, c.valor, c.ajuste]), [[null, 100, false], [null, 60.1, false], [null, 20.2, false], ["Estorno", -10, true]]);
+    await excluirAjusteDaFatura(ajuste.ajusteId);
+    conferir("ajuste: excluir devolve a soma", [Number((await ler(fatura.id)).valor), await prisma.contaAPagar.count({ where: { id: ajuste.ajusteId } })], [180.3, 0]);
+    conferir("ajuste: excluir so vale para ajuste", (await excluirAjusteDaFatura(tres[0].id)).erro, "Só o ajuste pode ser excluído.");
+
+    // Credito do tamanho da compra: nada foi pago, entao ela segue aberta para as proximas.
+    const [, maio] = await faturas();
+    const credito = await ajustarFatura(maio.id, { descricao: "Credito", valor: -33 }, "teste");
+    conferir("fatura zerada por credito nao vira paga", [(await ler(maio.id)).status, (await ler(quinta.id)).status], ["ABERTA", "NA_FATURA"]);
+    await excluirAjusteDaFatura(credito.ajusteId);
+
+    // Pago mais do que sobrou nela
+    await tirarContaDaFatura(tres[1].id);
+    await tirarContaDaFatura(tres[0].id);
+    fatura = await ler(fatura.id);
+    conferir("fatura: paga alem do que sobrou avisa", [fatura.status, fatura.aviso?.tipo, (await ler(tres[2].id)).status], ["QUITADA", "faturaPagaAMais", "QUITADA"]);
+    await desfazerPagamento(parcial.pagamento.id, "teste");
+    fatura = await ler(fatura.id);
+    conferir("fatura: desfeito o pagamento, o aviso sai", [fatura.status, fatura.aviso], ["ABERTA", null]);
+    const vinte = await pagar(fatura, 5);
+    await tirarContaDaFatura(tres[2].id);
+    fatura = await ler(fatura.id);
+    conferir("fatura: sem compra e com pagamento fica, com aviso", [fatura.status !== "CANCELADA", fatura.aviso?.tipo], [true, "faturaVazia"]);
+    await desfazerPagamento(vinte.pagamento.id, "teste");
+    conferir("fatura: sem compra e sem pagamento, some", (await ler(fatura.id)).status, "CANCELADA");
+
+    // Duas compras ao mesmo tempo
+    const juntas = [await compra(1.1), await compra(2.2), await compra(3.3)];
+    await Promise.all(juntas.map((conta) => por(conta, "2032-01-10")));
+    const doMes = (await faturas()).filter((f) => f.mesDaFatura === "2032-02");
+    conferir("fatura: entradas ao mesmo tempo, uma fatura e a soma certa", doMes.map((f) => [Number(f.valor), f.descricao]), [[6.6, "Fatura fev/2032 · 3 compras"]]);
+    // Pagar a fatura enquanto outra compra entra: ou ela entra antes (e a fatura fica devendo) ou vai para a seguinte.
+    const atrasada = await compra(9);
+    await Promise.all([pagar(doMes[0], 6.6), por(atrasada, "2032-01-10")]);
+    const [doPagamento, daAtrasada] = [await ler(doMes[0].id), await ler(atrasada.id)];
+    conferir(
+      "fatura: pagar e receber compra ao mesmo tempo fecha a conta",
+      daAtrasada.faturaId === doPagamento.id ? [Number(doPagamento.valor), doPagamento.status] : [Number(doPagamento.valor), doPagamento.status, daAtrasada.mesDaFatura],
+      daAtrasada.faturaId === doPagamento.id ? [15.6, "PARCIAL"] : [6.6, "QUITADA", "2032-03"],
+    );
+    const comPagamento = await compra(10);
+    await pagar(comPagamento, 4);
+    conferir("fatura: conta ja paga em parte nao entra", (await por(comPagamento)).erro, "A conta já tem pagamento: desfaça antes de pôr na fatura.");
   }
 } finally {
   await limpar();

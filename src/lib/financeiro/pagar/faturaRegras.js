@@ -42,9 +42,14 @@ export function faturaDaData(dia, { diaDoFechamento, diaDoVencimento }, mesesAFr
   };
 }
 
-export function descricaoDaFatura(mesDaFatura, quantas) {
+/** "2027-01" -> "jan/2027". */
+export function mesPorExtenso(mesDaFatura) {
   const [ano, mes] = partesDoMes(mesDaFatura);
-  return `Fatura ${MESES[mes - 1]}/${ano} · ${quantas} ${quantas === 1 ? "compra" : "compras"}`;
+  return `${MESES[mes - 1]}/${ano}`;
+}
+
+export function descricaoDaFatura(mesDaFatura, quantas) {
+  return `Fatura ${mesPorExtenso(mesDaFatura)} · ${quantas} ${quantas === 1 ? "compra" : "compras"}`;
 }
 
 const resultado = (erros) => ({ ok: Object.keys(erros).length === 0, erros });

@@ -7,6 +7,7 @@ import { texto } from "@/lib/pedidos/normalizado";
 import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { acompanharOPedido, comContaAPagarTravada, comPedidoEContaTravados, contaGravada, gravarComStatus } from "./banco.js";
+import { refazerFatura } from "./fatura.js";
 import { faltaAPagar, pagamentoAPagarParaTela, porQueNaoEntraNoLote, saiDoBanco, validarPagamento } from "./regras.js";
 
 /**
@@ -17,7 +18,10 @@ import { faltaAPagar, pagamentoAPagarParaTela, porQueNaoEntraNoLote, saiDoBanco,
 /** `valorPago` e sempre a soma dos pagamentos vivos, refeita na mesma transacao: nunca "o de antes mais este". */
 async function refazerASoma(tx, conta, dados = {}) {
   const { _sum } = await tx.pagamentoDeContaAPagar.aggregate({ where: { contaId: conta.id, desfeitoEm: null }, _sum: { valor: true } });
-  await gravarComStatus(tx, conta, { ...dados, valorPago: _sum.valor ?? 0 });
+  const valorPago = _sum.valor ?? 0;
+  if (conta.origem !== "FATURA") return gravarComStatus(tx, conta, { ...dados, valorPago });
+  await tx.contaAPagar.update({ where: { id: conta.id }, data: { valorPago } });
+  await refazerFatura(tx, conta.id);
 }
 
 /** Grava o pagamento numa conta ja travada e conferida. */

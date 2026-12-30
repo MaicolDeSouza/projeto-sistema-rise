@@ -8,6 +8,8 @@ import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 import { escaparLike } from "@/lib/texto";
 
 import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, refazerFatura, travarCartao } from "./fatura.js";
+import { porQueNaoSaiDaFatura } from "./faturaRegras.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
 import {
   alertaDoPedidoQueMudou,
@@ -16,6 +18,7 @@ import {
   faltaAPagar,
   pagamentoAPagarParaTela,
   porQueACategoriaNaoDesativa,
+  pagaPelaFatura,
   porQueOValorNaoMuda,
   situacaoDaContaAPagar,
   statusPeloPago,
@@ -35,7 +38,8 @@ import {
 const INCLUDE_DA_CONTA = Object.freeze({
   categoria: { select: { nome: true } },
   pedidoDeCompra: { select: { id: true, numero: true } },
-  _count: { select: { anexos: true } },
+  fatura: { select: { id: true, numero: true } },
+  _count: { select: { anexos: true, contasDaFatura: { where: DENTRO_DA_FATURA } } },
 });
 
 /** Fechada quando nao ha o que pagar: nela o alerta nao diria nada. */
@@ -70,29 +74,37 @@ export async function contaGravada(id, hoje) {
   return conta;
 }
 
-async function travar(tx, contaId, corpo) {
+async function travar(tx, contaId, corpo, antes) {
+  // O cartao antes da conta, como em `fatura.js`.
+  if (antes?.cartaoId) await travarCartao(tx, antes.cartaoId);
   await tx.$queryRaw`SELECT id FROM "ContaAPagar" WHERE id = ${contaId} FOR UPDATE`;
   const conta = await tx.contaAPagar.findUnique({ where: { id: contaId } });
-  return conta ? corpo(tx, conta) : recusa("Conta não encontrada.");
+  if (!conta) return recusa("Conta não encontrada.");
+  // Entrou num cartao (ou trocou) enquanto esperava: o cartao certo nao esta travado.
+  if (conta.cartaoId && conta.cartaoId !== antes?.cartaoId) return recusa("A conta mudou agora mesmo. Tente de novo.");
+  return corpo(tx, conta);
 }
 
 /**
  * Roda `corpo(tx, conta)` com a conta travada. A leitura vem DEPOIS da trava: no clique duplo, o segundo espera o
  * primeiro e decide pelo que ele deixou.
  */
-export const comContaAPagarTravada = (contaId, corpo) => prisma.$transaction((tx) => travar(tx, contaId, corpo));
+export async function comContaAPagarTravada(contaId, corpo) {
+  const antes = await prisma.contaAPagar.findUnique({ where: { id: contaId }, select: { cartaoId: true } });
+  return prisma.$transaction((tx) => travar(tx, contaId, corpo, antes));
+}
 
 /**
  * O mesmo, para quem pode chamar a sincronizacao do pedido: trava o pedido ANTES da conta, como ela faz. Na ordem
  * contraria, um Salvar do pedido no mesmo instante travaria os dois para sempre.
  */
 export async function comPedidoEContaTravados(contaId, corpo) {
-  const antes = await prisma.contaAPagar.findUnique({ where: { id: contaId }, select: { origem: true, pedidoDeCompraId: true } });
+  const antes = await prisma.contaAPagar.findUnique({ where: { id: contaId }, select: { origem: true, pedidoDeCompraId: true, cartaoId: true } });
   return prisma.$transaction(async (tx) => {
     if (antes?.origem === "COMPRA" && antes.pedidoDeCompraId) {
       await tx.$queryRaw`SELECT id FROM "PedidoDeCompra" WHERE id = ${antes.pedidoDeCompraId} FOR UPDATE`;
     }
-    return travar(tx, contaId, corpo);
+    return travar(tx, contaId, corpo, antes);
   });
 }
 
@@ -104,7 +116,7 @@ export async function acompanharOPedido(tx, conta) {
 }
 
 // Dentro da fatura quem decide o status e ela.
-const statusCom = (conta, dados) => (conta.status === "NA_FATURA" ? conta.status : statusPeloPago({ ...conta, ...dados }));
+const statusCom = (conta, dados) => (conta.status === "NA_FATURA" || pagaPelaFatura(conta) ? conta.status : statusPeloPago({ ...conta, ...dados }));
 
 /** Regrava a conta travada com o status do que ja foi pago nela. */
 export async function gravarComStatus(tx, conta, dados) {
@@ -120,7 +132,7 @@ export async function gravarComStatus(tx, conta, dados) {
 const ABERTAS = { status: { in: ["ABERTA", "PARCIAL"] } };
 
 /** Na conta paga, so estes avisos ainda pedem algo de alguem: a diferenca deles nao esta em nenhum total. */
-const AVISOS_QUE_FICAM_NA_PAGA = ["pedidoMudou", "pedirDevolucao", "parcelaSobrou"];
+const AVISOS_QUE_FICAM_NA_PAGA = ["pedidoMudou", "pedirDevolucao", "parcelaSobrou", "faturaVazia", "faturaPagaAMais"];
 
 /**
  * A conta que pede atencao: em aberto, com qualquer aviso; paga, so com os de cima (R35). O "dolar estimado" de um pedido ja
@@ -397,10 +409,13 @@ export function mudancasDaEdicaoAPagar(conta, dados) {
     if (!dados.categoriaId) return recusa("Escolha a categoria.");
     mudar.categoriaId = dados.categoriaId;
   }
-  if (dados.valor !== undefined) {
+  // O formulario manda o valor mesmo sem mudar, e o do ajuste ou o da fatura pode ser negativo.
+  if (dados.valor !== undefined && centavos(dados.valor) !== centavos(conta.valor)) {
+    if (conta.origem === "FATURA") return recusa("O valor da fatura é a soma das compras.");
+    if (conta.origem === "AJUSTE") return recusa("Para mudar o ajuste, exclua e lance de novo.");
     const erroNoValor = erroDoValor(dados.valor);
     if (erroNoValor) return recusa(erroNoValor);
-    if (centavos(dados.valor) !== centavos(conta.valor)) Object.assign(mudar, { valor: centavos(dados.valor) / 100, valorAConfirmar: false });
+    Object.assign(mudar, { valor: centavos(dados.valor) / 100, valorAConfirmar: false });
   }
   if (dados.vencimento !== undefined) {
     const dia = diaDe(dados.vencimento);
@@ -447,6 +462,7 @@ export async function editarContaAPagar(id, dados, quem, { hoje = hojeEmSaoPaulo
       // mudanca do pedido passaria calada.
       await tx.contaAPagar.updateMany({ where: { id, valorDaOrigem: null }, data: { valorDaOrigem: conta.valorDaOrigem } });
     }
+    if (conta.status === "NA_FATURA" && "valor" in edicao.mudar) await refazerFatura(tx, conta.faturaId);
     return { ok: true };
   });
   return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
@@ -455,9 +471,13 @@ export async function editarContaAPagar(id, dados, quem, { hoje = hojeEmSaoPaulo
 const MOTIVO_MINIMO = 3;
 const MOTIVO_MAXIMO = 300;
 
-/** Por que a conta nao pode ser cancelada (`vivos` = pagamentos nao desfeitos); null = pode. */
+/** Por que a conta nao pode ser cancelada (`vivos` = pagamentos nao desfeitos; na fatura, `compras` = o que ha dentro); null = pode. */
 export function erroDoCancelamentoAPagar(conta, vivos, motivo) {
   if (conta.status === "CANCELADA") return "A conta já está cancelada.";
+  if (conta.origem === "FATURA" && conta.compras > 0) return "Esvazie a fatura antes de cancelar.";
+  // A de dentro tem o status da fatura.
+  const naFatura = conta.faturaId ? porQueNaoSaiDaFatura(conta, conta) : null;
+  if (naFatura) return naFatura;
   if (vivos > 0) return "Desfaça os pagamentos antes de cancelar.";
   const porque = texto(motivo) ?? "";
   if (porque.length < MOTIVO_MINIMO) return "Diga o motivo do cancelamento.";
@@ -468,9 +488,12 @@ export function erroDoCancelamentoAPagar(conta, vivos, motivo) {
 export async function cancelarContaAPagar(id, motivo, quem, { hoje = hojeEmSaoPaulo() } = {}) {
   const resultado = await comContaAPagarTravada(id, async (tx, conta) => {
     const vivos = await tx.pagamentoDeContaAPagar.count({ where: { contaId: id, desfeitoEm: null } });
-    const erro = erroDoCancelamentoAPagar(conta, vivos, motivo);
+    const compras = await tx.contaAPagar.count({ where: { faturaId: id, ...DENTRO_DA_FATURA } });
+    const erro = erroDoCancelamentoAPagar({ ...conta, compras }, vivos, motivo);
     if (erro) return recusa(erro);
     await tx.contaAPagar.update({ where: { id }, data: { status: "CANCELADA", canceladaAMao: true, motivoDoCancelamento: texto(motivo), aviso: Prisma.DbNull } });
+    // Fica com o `faturaId` para voltar a ela se for reaberta.
+    if (conta.status === "NA_FATURA") await refazerFatura(tx, conta.faturaId);
     return { ok: true };
   });
   return resultado.ok ? { ok: true, conta: await contaGravada(id, hoje) } : resultado;
@@ -527,6 +550,14 @@ export async function reabrirContaAPagar(id, quem, { hoje = hojeEmSaoPaulo(), si
       }
       const antes = await contasDoPedido(tx, conta);
       await gravarComStatus(tx, conta, { canceladaAMao: false, motivoDoCancelamento: null });
+      if (conta.faturaId) {
+        const cartao = await tx.cartaoDeCredito.findUniqueOrThrow({ where: { id: conta.cartaoId } });
+        const { erro: naFatura } = await entrarNaFaturaDoMes(tx, id, cartao, conta.mesDaFatura);
+        if (naFatura) {
+          motivo = naFatura;
+          throw new Error(motivo);
+        }
+      }
       motivo = doPedido ? await erroDoPedidoAoReabrir(tx, conta) : null;
       // So o erro lancado desfaz o que a transacao ja escreveu; uma recusa devolvida gravaria a conta pela metade.
       if (motivo) throw new Error(motivo);
