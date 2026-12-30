@@ -244,6 +244,49 @@ try {
   }
 
   // -------------------------------------------------------------------------
+  // Fatura: regras
+  // -------------------------------------------------------------------------
+  {
+    const {
+      faturaDaData, mesSeguinte, ultimoDiaDoMes, diaNoMes, descricaoDaFatura, validarCartao, validarAjuste, porQueNaoSaiDaFatura,
+    } = await import("../src/lib/financeiro/pagar/faturaRegras.js");
+    const cai = (dia, fecha, vence, meses) => {
+      const f = faturaDaData(dia, { diaDoFechamento: fecha, diaDoVencimento: vence }, meses);
+      return [f.mesDaFatura, f.fechamento, f.vencimento];
+    };
+    conferir("fatura: compra antes do fechamento, virando o ano", cai("2026-12-10", 25, 5), ["2027-01", "2026-12-25", "2027-01-05"]);
+    conferir("fatura: compra no dia do fechamento ainda entra", cai("2026-12-25", 25, 5), ["2027-01", "2026-12-25", "2027-01-05"]);
+    conferir("fatura: compra depois do fechamento vai para a seguinte", cai("2026-12-26", 25, 5), ["2027-02", "2027-01-25", "2027-02-05"]);
+    conferir("fatura: vence no mesmo mes do fechamento", cai("2027-01-02", 3, 10), ["2027-01", "2027-01-03", "2027-01-10"]);
+    conferir("fatura: mesmo mes, depois do fechamento", cai("2027-01-04", 3, 10), ["2027-02", "2027-02-03", "2027-02-10"]);
+    conferir("fatura: fechamento 31 em fevereiro", cai("2027-02-15", 31, 10), ["2027-03", "2027-02-28", "2027-03-10"]);
+    conferir("fatura: a compra no ultimo dia do mes curto entra no fechamento 31", cai("2027-02-28", 31, 10)[1], "2027-02-28");
+    conferir("fatura: vencimento 31 em fevereiro", cai("2027-02-10", 20, 31), ["2027-02", "2027-02-20", "2027-02-28"]);
+    conferir("fatura: vencimento 31 em ano bissexto", cai("2028-02-10", 20, 31)[2], "2028-02-29");
+    conferir("fatura: parcela dois meses a frente", cai("2026-12-10", 25, 5, 2), ["2027-03", "2027-02-25", "2027-03-05"]);
+    conferir("fatura: contas de mes", [mesSeguinte("2026-12"), mesSeguinte("2027-01"), ultimoDiaDoMes(2100, 2), diaNoMes(2027, 4, 31)], ["2027-01", "2027-02", 28, "2027-04-30"]);
+    conferir("fatura: descricao", [descricaoDaFatura("2027-01", 6), descricaoDaFatura("2027-12", 1)], ["Fatura jan/2027 · 6 compras", "Fatura dez/2027 · 1 compra"]);
+    conferir("cartao valido", validarCartao({ nome: "ZZ PAG Azul", diaDoFechamento: 25, diaDoVencimento: 5 }), { ok: true, erros: {} });
+    conferir(
+      "cartao sem nome e com dias fora do mes",
+      Object.keys(validarCartao({ nome: " ", diaDoFechamento: 0, diaDoVencimento: 32 }).erros),
+      ["nome", "diaDoFechamento", "diaDoVencimento"],
+    );
+    conferir("cartao: nome longo e dia quebrado", Object.keys(validarCartao({ nome: "a".repeat(41), diaDoFechamento: 2.5, diaDoVencimento: "" }).erros), ["nome", "diaDoFechamento", "diaDoVencimento"]);
+    conferir("ajuste negativo vale", validarAjuste({ descricao: "Estorno", valor: -12.5, categoriaId: "outras" }), { ok: true, erros: {} });
+    conferir("ajuste vazio", Object.keys(validarAjuste({ descricao: "", valor: 0, categoriaId: "" }).erros), ["descricao", "valor", "categoriaId"]);
+    conferir(
+      "por que nao sai da fatura",
+      [
+        porQueNaoSaiDaFatura({ origem: "COMPRA" }, { status: "ABERTA", valorPago: 0 }),
+        porQueNaoSaiDaFatura({ origem: "COMPRA" }, { status: "QUITADA", valorPago: 10 }),
+        porQueNaoSaiDaFatura({ origem: "AJUSTE" }, { status: "ABERTA", valorPago: 0 }),
+      ],
+      [null, "A fatura já está paga.", "Ajuste não sai da fatura: exclua o ajuste."],
+    );
+  }
+
+  // -------------------------------------------------------------------------
   // Prazos do fornecedor, escritos em texto
   // -------------------------------------------------------------------------
   {
