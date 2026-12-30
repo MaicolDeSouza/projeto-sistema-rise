@@ -32,7 +32,7 @@ import TrilhaDoStatus from "./TrilhaDoStatus";
  * `extras` deixa as tarefas seguintes acrescentarem a coluna de chegada (lancar estoque), o arquivo da proposta e o
  * link do PDF sem reescrever este componente.
  */
-export default function EditorPedido({ pedidoInicial, transportadoras, podeEditar, podeCasar = false, podeIniciarEstudo = false, extras = {} }) {
+export default function EditorPedido({ pedidoInicial, transportadoras, cartoes = [], podeEditar, podeCasar = false, podeIniciarEstudo = false, extras = {} }) {
   const router = useRouter();
   // A lista de pedidos como estava (100 por pagina, busca, pagina): ver src/lib/ultimaListaDaTela.js.
   const irParaALista = () => {
@@ -481,6 +481,7 @@ export default function EditorPedido({ pedidoInicial, transportadoras, podeEdita
                   erroGravado={pedido.erroDasParcelas}
                   enviadoEm={pedido.enviadoEm}
                   contas={pedido.contas}
+                  cartoes={formulario.formaPagamento === "CARTAO" ? cartoes : null}
                   editar={editarPagamento}
                   porQueNaoMuda={porQueNaoMudaParcela}
                   erros={erros}

@@ -93,7 +93,7 @@ export async function comprasDaFatura(faturaId) {
         select: {
           id: true,
           numero: true,
-          itens: { orderBy: { ordem: "asc" }, take: 1, select: { produto: { select: { sku: true, arquivos: { where: { tipo: "IMAGEM" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } } } } },
+          itens: { orderBy: { ordem: "asc" }, take: 1, select: { produto: { select: { sku: true, arquivos: { where: { tipo: "IMAGEM", papel: "FOTO" }, orderBy: { ordem: "asc" }, take: 1, select: { arquivo: true } } } } } },
           aliexpress: { select: { linhas: { where: { urlDaFoto: { not: null } }, take: 1, select: { urlDaFoto: true } } } },
         },
       },

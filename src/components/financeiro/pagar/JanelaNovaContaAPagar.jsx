@@ -22,13 +22,13 @@ import CampoDeBusca from "./CampoDeBusca";
 const FORMAS = FORMAS_DE_PAGAMENTO.map((nome) => ({ id: nome, nome }));
 const CONFIRA = "Confira a lista antes de criar de novo.";
 // `pedido` e o texto do campo; o resto tem o nome que `validarContaManual` e a criacao leem.
-const VAZIA = { nome: "", fornecedorId: null, pedido: "", pedidoDeCompraId: null, descricao: "", categoriaId: "", valor: "", primeiroVencimento: "", parcelas: "1", forma: "", documento: "", observacoes: "" };
+const VAZIA = { nome: "", fornecedorId: null, pedido: "", pedidoDeCompraId: null, descricao: "", categoriaId: "", valor: "", primeiroVencimento: "", parcelas: "1", forma: "", cartaoId: "", documento: "", observacoes: "" };
 
 const doFornecedor = ({ nome, documento }) => ({ nome, detalhe: documento });
 const doPedido = ({ numero, fornecedor }) => ({ nome: numeroDoPedido(numero), detalhe: fornecedor });
 
 /** Conta digitada (contador, luz, frete de uma compra): N parcelas mensais, mostradas antes de criar. `inicial` = ja preenchida (o imposto do mes). */
-export default function JanelaNovaContaAPagar({ categorias, verPedido, inicial = null, aoFechar }) {
+export default function JanelaNovaContaAPagar({ categorias, cartoes, verPedido, inicial = null, aoFechar }) {
   const [campos, setCampos] = useState(() => ({ ...VAZIA, primeiroVencimento: hojeEmSaoPaulo(), ...inicial, valor: valorParaCampo(inicial?.valor) }));
   const [mexeu, setMexeu] = useState(false);
   const [erros, setErros] = useState({});
@@ -53,6 +53,10 @@ export default function JanelaNovaContaAPagar({ categorias, verPedido, inicial =
     setCampos((atuais) => ({ ...atuais, ...novos }));
   };
   const texto = (campo) => ({ value: campos[campo], onChange: (evento) => mudar({ [campo]: evento.target.value }), "aria-invalid": Boolean(erros[campo]) });
+
+  // Sem cartao cadastrado o campo nao existe; com ele, as quatro caixas dividem a linha em duas.
+  const ativos = cartoes.filter(({ ativo }) => ativo);
+  const largura = verPedido && ativos.length === 0 ? "sm:col-span-2" : "sm:col-span-3";
 
   const { pedido, ...resto } = campos;
   const dados = { ...resto, valor: valorDoCampo(campos.valor) };
@@ -170,7 +174,7 @@ export default function JanelaNovaContaAPagar({ categorias, verPedido, inicial =
             </ol>
           )}
 
-          <Campo rotulo="Forma" erro={erros.forma} solto className={`col-span-6 ${verPedido ? "sm:col-span-2" : "sm:col-span-3"}`}>
+          <Campo rotulo="Forma" erro={erros.forma} solto className={`col-span-6 ${largura}`}>
             <CampoComLista
               opcoes={FORMAS}
               id={campos.forma}
@@ -181,7 +185,24 @@ export default function JanelaNovaContaAPagar({ categorias, verPedido, inicial =
               className={CAMPO}
             />
           </Campo>
-          <Campo rotulo="Documento" ajuda="O número da nota, do boleto ou o que ajudar a achar o pagamento no banco." erro={erros.documento} className={`col-span-6 ${verPedido ? "sm:col-span-2" : "sm:col-span-3"}`}>
+          {ativos.length > 0 && (
+            <Campo rotulo="Cartão" ajuda="A conta entra na fatura do cartão, pela data do vencimento." erro={erros.cartao} className={`col-span-6 ${largura}`}>
+              <select
+                value={campos.cartaoId}
+                onChange={(evento) => mudar({ cartaoId: evento.target.value, ...(evento.target.value && { forma: "Cartão" }) })}
+                aria-invalid={Boolean(erros.cartao)}
+                className={CAMPO}
+              >
+                <option value="">Nenhum</option>
+                {ativos.map(({ id, nome }) => (
+                  <option key={id} value={id}>
+                    {nome}
+                  </option>
+                ))}
+              </select>
+            </Campo>
+          )}
+          <Campo rotulo="Documento" ajuda="O número da nota, do boleto ou o que ajudar a achar o pagamento no banco." erro={erros.documento} className={`col-span-6 ${largura}`}>
             <input maxLength={120} {...texto("documento")} className={CAMPO} />
           </Campo>
           {verPedido && (
@@ -189,7 +210,7 @@ export default function JanelaNovaContaAPagar({ categorias, verPedido, inicial =
               rotulo="Pedido de compra"
               ajuda="Opcional: liga a conta a uma compra, como o frete ou o imposto dela. O pedido não muda."
               erro={erros.pedido}
-              className="col-span-6 sm:col-span-2"
+              className={`col-span-6 ${largura}`}
             >
               <CampoDeBusca
                 texto={pedido}

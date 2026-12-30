@@ -397,7 +397,7 @@ try {
       contas: [
         {
           parcela: 1, parcelas: 1, valor: 1000, vencimento: "2026-12-10", forma: "Boleto", descricao: "PC-0073",
-          categoriaId: "mercadoria", quitar: null, aviso: { tipo: "semPrazo", texto: "Complete a forma e o vencimento." },
+          categoriaId: "mercadoria", quitar: null, aviso: { tipo: "semPrazo", texto: "Complete a forma e o vencimento." }, cartao: null,
         },
       ],
     });
@@ -405,15 +405,15 @@ try {
     conferir("entrada quitada mais as duas parcelas", comEntrada.contas, [
       {
         parcela: 0, parcelas: 2, valor: 100, vencimento: "2026-12-10", forma: "Boleto", descricao: "PC-0073 · Entrada",
-        categoriaId: "mercadoria", quitar: { data: "2026-12-10" }, aviso: null,
+        categoriaId: "mercadoria", quitar: { data: "2026-12-10" }, aviso: null, cartao: null,
       },
       {
         parcela: 1, parcelas: 2, valor: 500, vencimento: "2027-01-09", forma: "Boleto", descricao: "PC-0073",
-        categoriaId: "mercadoria", quitar: null, aviso: null,
+        categoriaId: "mercadoria", quitar: null, aviso: null, cartao: null,
       },
       {
         parcela: 2, parcelas: 2, valor: 400, vencimento: "2027-02-08", forma: "Boleto", descricao: "PC-0073",
-        categoriaId: "mercadoria", quitar: null, aviso: null,
+        categoriaId: "mercadoria", quitar: null, aviso: null, cartao: null,
       },
     ]);
     conferir(
@@ -440,7 +440,7 @@ try {
       [avisos(esperadas({}, emDolar)), avisos(esperadas({ formaPagamento: "CARTAO" }, emDolar))],
       [["semPrazo"], ["dolarEstimado"]],
     );
-    conferir("texto do aviso de cartao", esperadas({ formaPagamento: "CARTAO" }).contas[0].aviso.texto, "Compra no cartão: confira o vencimento pela fatura.");
+    conferir("texto do aviso de cartao", esperadas({ formaPagamento: "CARTAO" }).contas[0].aviso.texto, "Compra no cartão: escolha o cartão no pedido.");
     conferir(
       "categoria do fornecedor vale para todas",
       esperadas({ entrada: 100, parcelasDoPagamento: duasLinhas }, { fornecedor: { categoriaDeDespesaId: "insumos" } }).contas.map((c) => c.categoriaId),
@@ -861,13 +861,13 @@ try {
         const v = await enviado();
         const formulario = await formularioDe(v.id);
         const linhasV = formulario.parcelasDoPagamento;
-        conferir("formulário: uma linha por prazo", linhasV, [28, 35, 42].map((dias) => ({ porData: false, dias: String(dias), vencimento: "", valor: "" })));
+        conferir("formulário: uma linha por prazo", linhasV, [28, 35, 42].map((dias) => ({ porData: false, dias: String(dias), vencimento: "", valor: "", cartaoId: "" })));
         const mudado = comLinhas(formulario, [{ ...linhasV[0], valor: "1.000,50" }]);
-        conferir("formulário: a quantidade segue as linhas", [mudado.parcelas, comLinhas(formulario, []).parcelas, entradaDoFormulario(mudado).parcelasDoPagamento], ["1", "1", [{ dias: "28", vencimento: "", valor: "1.000,50" }]]);
+        conferir("formulário: a quantidade segue as linhas", [mudado.parcelas, comLinhas(formulario, []).parcelas, entradaDoFormulario(mudado).parcelasDoPagamento], ["1", "1", [{ dias: "28", vencimento: "", valor: "1.000,50", cartaoId: null }]]);
         conferir("formulário: sem mudança as linhas voltam iguais", [await compras.salvarPedido(v.id, entradaDoFormulario(formulario)), (await compras.lerPedido(v.id)).parcelasDoPagamento], [{ ok: true }, tresPrazos]);
 
         const comData = trocarPrazoOuData(linhasV[0], "2026-12-10");
-        conferir("dias viram data pelo envio, e voltam", [comData, trocarPrazoOuData(comData, "2026-12-10")], [{ porData: true, dias: "", vencimento: "2027-01-07", valor: "" }, linhasV[0]]);
+        conferir("dias viram data pelo envio, e voltam", [comData, trocarPrazoOuData(comData, "2026-12-10")], [{ porData: true, dias: "", vencimento: "2027-01-07", valor: "", cartaoId: "" }, linhasV[0]]);
         conferir("data antes do envio vira 0 dias", trocarPrazoOuData({ ...comData, vencimento: "2026-12-01" }, "2026-12-10").dias, "0");
         conferir("data em branco vira prazo em branco", trocarPrazoOuData({ ...comData, vencimento: "" }, "2026-12-10").dias, "");
 
@@ -1940,6 +1940,131 @@ try {
     } finally {
       await salvarPadraoDoSite("aliexpress", antes.padraoAliExpress);
       await salvarPadraoDoSite("mercadoLivre", antes.padraoMercadoLivre);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Pedido no cartão e conta digitada no cartão
+  // -------------------------------------------------------------------------
+  {
+    const compras = await import("../src/lib/compras/banco.js");
+    const { sincronizarContasDoPedidoDeCompra } = await import("../src/lib/financeiro/pagar/doPedidoDeCompra.js");
+    const { contasEsperadasDoPedidoDeCompra } = await import("../src/lib/financeiro/pagar/parcelasDoPedido.js");
+    const { tirarContaDaFatura } = await import("../src/lib/financeiro/pagar/faturaAcoes.js");
+    const { criarContasAPagarManuais } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { pagarConta, desfazerPagamento } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+    const hoje = hojeEmSaoPaulo();
+    const antes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
+    const novoCartao = (nome, diaDoFechamento = 25, ordem = 910) => prisma.cartaoDeCredito.create({ data: { nome, diaDoFechamento, diaDoVencimento: 5, ordem } });
+    const [verde, preto] = [await novoCartao("ZZ PAG Verde"), await novoCartao("ZZ PAG Preto")];
+    const produto = await prisma.produto.create({ data: { sku: "ZZ-PAG-CARTAO", tituloBase: "ZZ PAG Produto do cartão" } });
+
+    const linhas = (...cartoes) => cartoes.map((cartaoId, i) => ({ dias: 30 * (i + 1), cartaoId }));
+    let quantos = 0;
+    const pedidoNoCartao = async (parcelas, { total = 300, enviadoEm = "2026-12-10T15:00:00Z", moedaLista } = {}) => {
+      quantos += 1;
+      const fornecedor = await prisma.fornecedor.create({ data: { nome: `ZZ Pag Cartao ${quantos}`, formaDePagamentoPadrao: "CARTAO", ...(moedaLista && { moedaLista }) } });
+      const { pedidoId } = await compras.criarPedido(fornecedor.id);
+      const item = await prisma.itemDoPedidoDeCompra.create({ data: { pedidoId, produtoId: produto.id, quantidade: 1, precoUnitario: total } });
+      const salvo = await compras.salvarPedido(pedidoId, { parcelasDoPagamento: parcelas });
+      if (!salvo.ok) throw new Error(salvo.erro);
+      const enviar = async (dia = enviadoEm) => {
+        await prisma.pedidoDeCompra.update({ where: { id: pedidoId }, data: { status: "ENVIADO", enviadoEm: new Date(dia) } });
+        return sincronizarContasDoPedidoDeCompra(pedidoId);
+      };
+      return { id: pedidoId, item, enviar, feito: await enviar() };
+    };
+    const contasDe = (pedidoDeCompraId) => prisma.contaAPagar.findMany({ where: { pedidoDeCompraId, status: { not: "CANCELADA" } }, orderBy: { parcela: "asc" }, include: { cartao: true } });
+    const resumo = async (id) => (await contasDe(id)).map((c) => [c.parcela, Number(c.valor), c.status, c.faturaId ? c.cartao.nome.slice(7) : null, c.faturaId ? c.mesDaFatura : null, c.aviso?.tipo ?? null]);
+    const faturas = async (cartao) => (await prisma.contaAPagar.findMany({ where: { cartaoId: cartao.id, origem: "FATURA", status: { not: "CANCELADA" } }, orderBy: { mesDaFatura: "asc" } })).map((f) => [f.mesDaFatura, Number(f.valor), f.status]);
+    const retrato = async () => JSON.stringify((await prisma.contaAPagar.findMany({ where: { cartaoId: { in: [verde.id, preto.id] } }, orderBy: { id: "asc" }, select: { id: true, atualizadoEm: true } })));
+    const mudarTotal = async (pedido, precoUnitario) => {
+      await prisma.itemDoPedidoDeCompra.update({ where: { id: pedido.item.id }, data: { precoUnitario } });
+      return sincronizarContasDoPedidoDeCompra(pedido.id);
+    };
+
+    try {
+      await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: new Date("2026-12-01T00:00:00Z") } });
+
+      const base = { origem: "RISE", status: "ENVIADO", numero: 1, enviadoEm: new Date("2026-12-10T15:00:00Z"), formaPagamento: "CARTAO", entrada: 50, itens: [{ quantidade: 1, precoUnitario: 350, ipiPercentual: 0 }] };
+      const esperadas = (mais) => contasEsperadasDoPedidoDeCompra({ ...base, ...mais }, { fornecedor: {}, config: { desde: new Date("2026-12-01T00:00:00Z") } }).contas.map((c) => [c.parcela, c.cartao, c.aviso?.texto ?? null]);
+      const semCartao = "Compra no cartão: escolha o cartão no pedido.";
+      conferir(
+        "cartão: cada linha leva o cartão e o mês dela; a entrada nunca; a linha sem cartão avisa",
+        esperadas({ parcelasDoPagamento: [{ parcela: 1, dias: 30, cartaoId: "a" }, { parcela: 2, dias: 60, cartaoId: "b" }, { parcela: 3, dias: 90 }] }),
+        [[0, null, null], [1, { cartaoId: "a", dia: "2026-12-10", mesesAFrente: 0 }, null], [2, { cartaoId: "b", dia: "2026-12-10", mesesAFrente: 1 }, null], [3, null, semCartao]],
+      );
+      conferir("cartão: sem linhas, uma parcela com o aviso", esperadas({ entrada: 0, parcelasDoPagamento: [] }), [[1, null, semCartao]]);
+      conferir("cartão: noutra forma o cartão da linha não vale", esperadas({ entrada: 0, formaPagamento: "BOLETO", parcelasDoPagamento: [{ parcela: 1, dias: 30, cartaoId: "a" }] }), [[1, null, null]]);
+
+      const { comCartaoNaLinha, formularioDoPedido, pagamentoDoFormulario } = await import("../src/components/compras/formato.js");
+      const tela = [{ cartaoId: "" }, { cartaoId: "b" }, { cartaoId: "" }];
+      conferir("tela: o primeiro cartão preenche as linhas em branco", comCartaoNaLinha(tela, 0, "a").map((l) => l.cartaoId), ["a", "b", "a"]);
+      conferir("tela: tirar o cartão mexe só na linha", comCartaoNaLinha([{ cartaoId: "a" }, { cartaoId: "" }], 0, "").map((l) => l.cartaoId), ["", ""]);
+      const doPedido = formularioDoPedido({ itens: [], parcelasDoPagamento: [{ dias: 30, cartaoId: "a" }, { dias: 60 }] });
+      conferir("tela: o cartão vai e volta no Salvar", pagamentoDoFormulario(doPedido).parcelasDoPagamento.map((l) => l.cartaoId), ["a", null]);
+
+      const p = await pedidoNoCartao(linhas(verde.id, verde.id, verde.id));
+      conferir("pedido no cartão: o salvo volta com o cartão", (await compras.lerPedido(p.id)).parcelasDoPagamento.map((l) => l.cartaoId === verde.id), [true, true, true]);
+      conferir("pedido no cartão: 3 parcelas em 3 faturas", await resumo(p.id), [[1, 100, "NA_FATURA", "Verde", "2027-01", null], [2, 100, "NA_FATURA", "Verde", "2027-02", null], [3, 100, "NA_FATURA", "Verde", "2027-03", null]]);
+      conferir("pedido no cartão: criadas", p.feito.criadas, 3);
+      const parado = await retrato();
+      conferir("pedido no cartão: repetir não escreve nada", [await sincronizarContasDoPedidoDeCompra(p.id), (await retrato()) === parado], [{ criadas: 0, atualizadas: 0, canceladas: 0, encerradas: 0, avisos: 0 }, true]);
+
+      await compras.salvarPedido(p.id, { parcelasDoPagamento: linhas(verde.id, preto.id, verde.id) });
+      conferir("troca de cartão: sai de uma e entra na outra", [await faturas(verde), await faturas(preto)], [[["2027-01", 100, "ABERTA"], ["2027-03", 100, "ABERTA"]], [["2027-02", 100, "ABERTA"]]]);
+      await compras.salvarPedido(p.id, { parcelasDoPagamento: [{ dias: 30 }, { dias: 60 }, { dias: 95 }] });
+      conferir("quem não conhece o cartão não o apaga", (await resumo(p.id)).map((c) => c[3]), ["Verde", "Preto", "Verde"]);
+      conferir("cartão que não existe", await compras.salvarPedido(p.id, { parcelasDoPagamento: linhas("zz", null, null) }), { ok: false, erro: "Cartão não encontrado." });
+
+      conferir("volta a rascunho", await compras.mudarStatus(p.id, "RASCUNHO"), { ok: true });
+      conferir("rascunho: contas e faturas saem", [await resumo(p.id), await faturas(verde), await faturas(preto)], [[], [], []]);
+      await p.enviar();
+      conferir("reenvio: renascem", (await resumo(p.id)).map((c) => c.slice(2, 5)), [["NA_FATURA", "Verde", "2027-01"], ["NA_FATURA", "Preto", "2027-02"], ["NA_FATURA", "Verde", "2027-03"]]);
+
+      // O dono tirou a 3ª da fatura: o Salvar do pedido não a põe de volta; outro cartão, sim.
+      const terceira = (await contasDe(p.id))[2];
+      await tirarContaDaFatura(terceira.id);
+      await sincronizarContasDoPedidoDeCompra(p.id);
+      conferir("tirada à mão fica fora", (await resumo(p.id))[2], [3, 100, "ABERTA", null, null, null]);
+      await compras.salvarPedido(p.id, { parcelasDoPagamento: linhas(verde.id, preto.id, null) });
+      conferir("sem cartão: conta comum com aviso", (await resumo(p.id))[2], [3, 100, "ABERTA", null, null, "cartaoSemFatura"]);
+      await compras.salvarPedido(p.id, { parcelasDoPagamento: linhas(verde.id, preto.id, verde.id) });
+      conferir("ganhou cartão: entra, sem o aviso", (await resumo(p.id))[2], [3, 100, "NA_FATURA", "Verde", "2027-03", null]);
+
+      // Fatura de janeiro paga
+      const janeiro = await prisma.contaAPagar.findFirst({ where: { cartaoId: verde.id, origem: "FATURA", mesDaFatura: "2027-01", status: "ABERTA" } });
+      const pago = await pagarConta(janeiro.id, { valor: 100, data: hoje }, "teste");
+      await mudarTotal(p, 360);
+      conferir("fatura paga: a paga avisa e as outras seguem o pedido", await resumo(p.id), [[1, 100, "QUITADA", "Verde", "2027-01", "pedidoMudou"], [2, 120, "NA_FATURA", "Preto", "2027-02", null], [3, 120, "NA_FATURA", "Verde", "2027-03", null]]);
+      conferir("valor novo refaz a fatura", [await faturas(verde), await faturas(preto)], [[["2027-01", 100, "QUITADA"], ["2027-03", 120, "ABERTA"]], [["2027-02", 120, "ABERTA"]]]);
+      const outro = await pedidoNoCartao(linhas(verde.id), { total: 40 });
+      conferir("compra que cairia na fatura paga vai para a seguinte", await resumo(outro.id), [[1, 40, "NA_FATURA", "Verde", "2027-02", "faturaJaPaga"]]);
+      const parado2 = await retrato();
+      await sincronizarContasDoPedidoDeCompra(outro.id);
+      await sincronizarContasDoPedidoDeCompra(p.id);
+      conferir("e repetir não escreve nada", (await retrato()) === parado2, true);
+
+      await compras.mudarStatus(p.id, "CANCELADO");
+      const [paga] = await contasDe(p.id);
+      conferir("cancelado com a fatura paga: confira o estorno", [await resumo(p.id), paga.aviso.texto], [[[1, 100, "QUITADA", "Verde", "2027-01", "conferirReembolso"]], "Compra cancelada depois de paga na fatura: confira o estorno."]);
+      await desfazerPagamento(pago.pagamento.id, "teste");
+      conferir("desfeito o pagamento da fatura, a compra cancelada sai dela", [await resumo(p.id), await faturas(verde)], [[], [["2027-02", 40, "ABERTA"]]]);
+
+      const dolar = await pedidoNoCartao(linhas(preto.id), { total: 70, moedaLista: "USD" });
+      conferir("fornecedor em dólar no cartão entra com a estimativa", await resumo(dolar.id), [[1, 70, "NA_FATURA", "Preto", "2027-01", "dolarEstimado"]]);
+      await compras.salvarPedido(dolar.id, { formaPagamento: "BOLETO", parcelasDoPagamento: linhas(preto.id) });
+      conferir("mudou para boleto: sai da fatura", await resumo(dolar.id), [[1, 70, "ABERTA", null, null, "dolarEstimado"]]);
+
+      const digitada = { nome: "ZZ PAG Digitada", categoriaId: "outras", valor: 90, parcelas: 2, primeiroVencimento: "2027-05-10", cartaoId: preto.id };
+      const manual = await criarContasAPagarManuais(digitada, "zz");
+      conferir("digitada no cartão: uma fatura por parcela", [manual.contas?.map((c) => [c.valor, c.status, c.forma]), await faturas(preto)], [[[45, "NA_FATURA", "Cartão"], [45, "NA_FATURA", "Cartão"]], [["2027-06", 45, "ABERTA"], ["2027-07", 45, "ABERTA"]]]);
+      conferir("digitada: cartão que não existe", (await criarContasAPagarManuais({ ...digitada, cartaoId: "zz" }, "zz")).erros, { cartao: "Cartão não encontrado." });
+      await prisma.cartaoDeCredito.update({ where: { id: preto.id }, data: { ativo: false } });
+      conferir("digitada: cartão desativado", (await criarContasAPagarManuais(digitada, "zz")).erros, { cartao: "O cartão ZZ PAG Preto está desativado." });
+    } finally {
+      await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: antes.desde } });
     }
   }
 } finally {

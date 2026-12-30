@@ -441,7 +441,7 @@ export async function colocarItensNoRascunho(fornecedorId, itens) {
 
 /** As linhas do pagamento como a tela as le e o Salvar as recebe; o numero da parcela e a posicao. */
 const linhasDoPagamento = (linhas) =>
-  (linhas ?? []).map((linha) => ({ parcela: linha.parcela, dias: linha.dias, vencimento: diaDe(linha.vencimento), valor: numero(linha.valor) }));
+  (linhas ?? []).map((linha) => ({ parcela: linha.parcela, dias: linha.dias, vencimento: diaDe(linha.vencimento), valor: numero(linha.valor), ...(linha.cartaoId && { cartaoId: linha.cartaoId }) }));
 
 /** O pedido com os numeros como numero (o Prisma devolve Decimal), pronto para a tela e o PDF. */
 function pedidoParaTela(pedido) {
@@ -1078,7 +1078,14 @@ function pagamentoNovo(dados, atual, veCusto) {
     return { linhas: null, parcelas: gravadas.length };
   }
   let linhas = null;
-  if (dados.parcelasDoPagamento) linhas = dados.parcelasDoPagamento.map((linha, i) => ({ parcela: i + 1, ...linha }));
+  if (dados.parcelasDoPagamento) {
+    const forma = dados.formaPagamento === undefined ? atual.formaPagamento : dados.formaPagamento;
+    linhas = dados.parcelasDoPagamento.map(({ cartaoId, ...linha }, i) => {
+      // Quem nao manda o cartao nao o conhece: vale o que a mesma parcela ja tinha. Fora do cartao a escolha nao serve.
+      const cartao = cartaoId === undefined ? gravadas[i]?.cartaoId : cartaoId;
+      return { parcela: i + 1, ...linha, ...(forma === "CARTAO" && cartao && { cartaoId: cartao }) };
+    });
+  }
   else if (gravadas.length > 0) {
     const outraQuantidade = dados.parcelas !== undefined && (dados.parcelas ?? 1) !== atual.parcelas;
     const virouPix = dados.formaPagamento === "PIX" && atual.formaPagamento !== "PIX";
@@ -1138,6 +1145,10 @@ export async function salvarPedido(id, entrada, { veCusto = true } = {}) {
 
       const { linhas, parcelas, erro: recusa } = pagamentoNovo(dados, atual, veCusto);
       if (recusa) return { ok: false, erro: recusa };
+      const cartoes = [...new Set((linhas ?? []).map((nova) => nova.cartaoId).filter(Boolean))];
+      if (cartoes.length > 0 && (await tx.cartaoDeCredito.count({ where: { id: { in: cartoes } } })) < cartoes.length) {
+        return { ok: false, erro: "Cartão não encontrado." };
+      }
 
       const pedido = {};
       if (propostaNova || removerProposta) {

@@ -4,8 +4,9 @@ import { prisma } from "@/lib/db";
 import { emDinheiro } from "../../dinheiro.js";
 import { colunaDate } from "../banco.js";
 import { centavos, diaDe } from "../regras.js";
+import { porNaFatura, refazerFatura, tirarDaFatura, travarCartao } from "./fatura.js";
 import { DESFAZEM_CONTA, contasEsperadasDoPedidoDeCompra } from "./parcelasDoPedido.js";
-import { contaEncerrada, statusPeloPago } from "./regras.js";
+import { contaEncerrada, pagaPelaFatura, statusPeloPago } from "./regras.js";
 
 /**
  * A sincronizacao das contas a pagar com o pedido de compra (spec 2026-12-25-contas-a-pagar-design.md, secao 6.1):
@@ -16,6 +17,7 @@ const DO_SISTEMA = "sistema";
 const TEXTO_DO_FIM = {
   parcelaSobrou: "O pedido não tem mais esta parcela.",
   pedirDevolucao: "Pedido cancelado: pedir devolução ao fornecedor.",
+  conferirReembolso: "Compra cancelada depois de paga na fatura: confira o estorno.",
 };
 
 const temPagamento = (conta) => conta.pagamentos.length > 0;
@@ -50,6 +52,9 @@ function soOAviso(conta, esperada) {
   // A parcela encerrada voltou a existir no pedido: volta a dever o que falta.
   if (contaEncerrada(conta)) {
     aviso = null;
+  }
+  // O status da conta paga pela fatura e o da fatura: ela nao tem pagamento proprio para refazer a conta.
+  if (contaEncerrada(conta) && !pagaPelaFatura(conta)) {
     dados.status = statusPeloPago({ valor: conta.valor, valorPago: conta.valorPago });
     dados.quitadaEm = dados.status === "QUITADA" ? conta.quitadaEm : null;
   }
@@ -67,20 +72,49 @@ function soOAviso(conta, esperada) {
 }
 
 /**
+ * Para onde vai a conta de um pedido no cartao: `por` numa fatura, `tirar` da que esta, ou null = fica como esta. Com
+ * dinheiro proprio ou fatura paga nada se move.
+ */
+function movimentoNoCartao(conta, { cartao }) {
+  if (temPagamento(conta) || pagaPelaFatura(conta)) return null;
+  if (!cartao) return conta.status === "NA_FATURA" ? { tirar: true } : null;
+  // Fora da fatura e com o mesmo cartao: foi o dono quem tirou, e o Salvar do pedido nao desfaz isso.
+  return conta.status === "NA_FATURA" || conta.cartaoId !== cartao.cartaoId ? { por: cartao } : null;
+}
+
+/** O que o cartao acrescenta aos campos da conta viva. */
+function comOCartao(conta, { cartao }, dados) {
+  const naFatura = conta.status === "NA_FATURA";
+  // Este aviso e da fatura, nao do pedido: tira-lo aqui faria cada leitura escrever de novo.
+  if (naFatura && cartao && conta.aviso?.tipo === "faturaJaPaga" && dados.aviso?.tipo !== "pedidoMudou") return { ...dados, aviso: conta.aviso };
+  // Sem cartao no pedido, esquecer o antigo: se ele voltar a ser escolhido, a conta entra na fatura.
+  return !naFatura && !cartao && !conta.faturaId ? { ...dados, cartaoId: null, mesDaFatura: null } : dados;
+}
+
+/**
  * Decide, sem escrever: `mudancas` leva os campos novos de cada conta viva; `criar`, as que faltam; `desfazer`, os
- * pagamentos do sistema que o pedido desmentiu; `pagar`, a conta (viva ou nova) que ganha o pagamento da entrada.
+ * pagamentos do sistema que o pedido desmentiu; `pagar`, a conta (viva ou nova) que ganha o pagamento da entrada;
+ * `faturas`, as contas (vivas ou novas) que entram, mudam ou saem de uma fatura de cartao.
  */
 function planejar(contas, esperado, agora) {
   const vivas = contas.filter((conta) => conta.status !== "CANCELADA");
-  const plano = { mudancas: new Map(), criar: [], desfazer: [], pagar: new Map() };
-  const cancelar = (conta) => plano.mudancas.set(conta, { status: "CANCELADA", aviso: null });
+  const plano = { mudancas: new Map(), criar: [], desfazer: [], pagar: new Map(), faturas: new Map() };
+  const cancelar = (conta) => {
+    // Na fatura, quem cancela e a saida dela: a soma da fatura precisa ser refeita junto.
+    if (conta.status === "NA_FATURA") plano.faturas.set(conta, { cancelar: true });
+    else plano.mudancas.set(conta, { status: "CANCELADA", aviso: null });
+  };
+  // Paga dentro da fatura: o dinheiro ja saiu e nao ha pagamento proprio; fica paga, so com o aviso.
+  const soAvisar = (conta, tipo) => plano.mudancas.set(conta, { aviso: { tipo, texto: TEXTO_DO_FIM[tipo] } });
   // Acabou com dinheiro ja pago: fica como paga. Aberta, o Rise mandaria pagar o resto do que nao existe mais.
   const encerrar = (conta, tipo) =>
     plano.mudancas.set(conta, { status: "QUITADA", quitadaEm: conta.quitadaEm ?? agora, aviso: { tipo, texto: TEXTO_DO_FIM[tipo] } });
 
   if (esperado.cancelar) {
     for (const conta of vivas) {
-      if (!temPagamento(conta)) cancelar(conta);
+      if (pagaPelaFatura(conta)) {
+        if (esperado.encerrar) soAvisar(conta, "conferirReembolso");
+      } else if (!temPagamento(conta)) cancelar(conta);
       // De volta ao rascunho a paga espera o novo envio como esta.
       else if (esperado.encerrar) encerrar(conta, "pedirDevolucao");
     }
@@ -95,6 +129,7 @@ function planejar(contas, esperado, agora) {
     if (!conta) {
       if (canceladasAMao.has(esperada.parcela)) continue;
       plano.criar.push(esperada);
+      if (esperada.cartao) plano.faturas.set(esperada, { por: esperada.cartao });
       if (esperada.quitar) plano.pagar.set(esperada, { data: esperada.quitar.data, contaBancariaId: null });
       continue;
     }
@@ -107,17 +142,21 @@ function planejar(contas, esperado, agora) {
       plano.mudancas.set(conta, doPedido);
       plano.desfazer.push(...conta.pagamentos.map((pagamento) => pagamento.id));
       plano.pagar.set(conta, { data: diaDe(antigo.data), contaBancariaId: antigo.contaBancariaId });
-    } else if (temPagamento(conta) || conta.editadaAMao) {
+    } else if (temPagamento(conta) || conta.editadaAMao || pagaPelaFatura(conta)) {
       plano.mudancas.set(conta, soOAviso(conta, esperada));
     } else {
       plano.mudancas.set(conta, doPedido);
       if (esperada.quitar) plano.pagar.set(conta, { data: esperada.quitar.data, contaBancariaId: null });
     }
+    plano.mudancas.set(conta, comOCartao(conta, esperada, plano.mudancas.get(conta)));
+    const movimento = movimentoNoCartao(conta, esperada);
+    if (movimento) plano.faturas.set(conta, movimento);
   }
 
   for (const conta of vivas) {
     if (esperadas.has(conta.parcela)) continue;
-    if (!temPagamento(conta)) cancelar(conta);
+    if (pagaPelaFatura(conta)) soAvisar(conta, "parcelaSobrou");
+    else if (!temPagamento(conta)) cancelar(conta);
     else if (soDoSistema(conta)) {
       // O pedido nao tem mais entrada: o pagamento que ele mesmo criou nunca existiu.
       cancelar(conta);
@@ -127,6 +166,9 @@ function planejar(contas, esperado, agora) {
   }
   return plano;
 }
+
+/** As contas ja gravadas do mapa; as que ainda vao nascer nao tem id. */
+const contasVivasEm = (faturas) => [...faturas.keys()].filter(({ id }) => id);
 
 const comOInstante = (aviso, agora) => (aviso ? { ...aviso, em: agora.toISOString() } : Prisma.DbNull);
 const jaPaga = (valor, agora) => ({ status: "QUITADA", valorPago: valor, quitadaEm: agora });
@@ -175,10 +217,31 @@ export async function contaSemPagamento(conta) {
   return { status, valor: Number(valor), motivo: status === "CANCELADA" ? motivo : null };
 }
 
+/** Trava os cartoes do pedido, os de agora e os das contas dele, sempre na mesma ordem: dois pedidos nao se esperam em circulo. */
+async function travarCartoesDoPedido(tx, pedidoId) {
+  const comCartao = { pedidoId, cartaoId: { not: null } };
+  const linhas = await tx.parcelaDoPedidoDeCompra.findMany({ where: comCartao, select: { cartaoId: true } });
+  const contas = await tx.contaAPagar.findMany({ where: { pedidoDeCompraId: pedidoId, cartaoId: { not: null } }, select: { cartaoId: true } });
+  const ids = [...new Set([...linhas, ...contas].map(({ cartaoId }) => cartaoId))].sort();
+  for (const id of ids) await travarCartao(tx, id);
+}
+
+/** Faz um movimento de `plano.faturas`; volta com a fatura em que a conta ficou e o aviso dela. */
+async function moverNaFatura(tx, contaId, { por, cancelar = false }, agora) {
+  if (por) {
+    const { ok, faturaId, aviso } = await porNaFatura(tx, contaId, { ...por, agora });
+    return ok ? { faturaId, aviso } : { faturaId: null, aviso: null };
+  }
+  await tirarDaFatura(tx, contaId, { cancelar, agora });
+  if (!cancelar) await tx.contaAPagar.update({ where: { id: contaId }, data: { cartaoId: null, mesDaFatura: null } });
+  return { faturaId: null, aviso: null };
+}
+
 async function sincronizar(tx, pedidoId, agora) {
   const resultado = { criadas: 0, atualizadas: 0, canceladas: 0, encerradas: 0, avisos: 0 };
   // A trava e o pedido, sempre antes das contas: dois Salvar juntos viram um depois do outro.
   await tx.$queryRaw`SELECT "id" FROM "PedidoDeCompra" WHERE "id" = ${pedidoId} FOR UPDATE`;
+  await travarCartoesDoPedido(tx, pedidoId);
   await tx.$queryRaw`SELECT "id" FROM "ContaAPagar" WHERE "pedidoDeCompraId" = ${pedidoId} ORDER BY "id" FOR UPDATE`;
   const { erro, plano, credor } = await decidir(tx, pedidoId, agora);
   if (erro) return { ...resultado, erro };
@@ -188,11 +251,13 @@ async function sincronizar(tx, pedidoId, agora) {
     await tx.pagamentoDeContaAPagar.updateMany({ where: { id: { in: plano.desfazer } }, data: { desfeitoEm: agora, desfeitoPor: DO_SISTEMA } });
   }
 
+  const mudadas = new Map();
   for (const [conta, dados] of plano.mudancas) {
     const pagamento = plano.pagar.get(conta);
     const mudou = diferencas(conta, pagamento ? { ...dados, ...jaPaga(dados.valor, conta.quitadaEm ?? agora) } : dados);
     const campos = Object.keys(mudou);
     if (campos.length === 0) continue;
+    mudadas.set(conta, mudou);
     if (mudou.status === "CANCELADA") resultado.canceladas += 1;
     else if (mudou.aviso && contaEncerrada(mudou)) resultado.encerradas += 1;
     else if (campos.some((campo) => campo !== "aviso")) resultado.atualizadas += 1;
@@ -209,7 +274,7 @@ async function sincronizar(tx, pedidoId, agora) {
     const { parcela, parcelas, valor, forma, descricao, categoriaId, aviso } = esperada;
     const vencimento = colunaDate(esperada.vencimento);
     const pagamento = plano.pagar.get(esperada);
-    await tx.contaAPagar.create({
+    const criada = await tx.contaAPagar.create({
       data: {
         origem: "COMPRA",
         ...credor,
@@ -229,6 +294,19 @@ async function sincronizar(tx, pedidoId, agora) {
     });
     resultado.criadas += 1;
     if (aviso) resultado.avisos += 1;
+    if (plano.faturas.has(esperada)) {
+      const { aviso: daFatura } = await moverNaFatura(tx, criada.id, plano.faturas.get(esperada), agora);
+      if (daFatura && !aviso) resultado.avisos += 1;
+    }
+  }
+
+  // Depois dos campos: a fatura soma o valor ja corrigido.
+  for (const conta of contasVivasEm(plano.faturas)) {
+    const movimento = plano.faturas.get(conta);
+    const { faturaId } = await moverNaFatura(tx, conta.id, movimento, agora);
+    if (movimento.cancelar) resultado.canceladas += 1;
+    else if (faturaId !== conta.faturaId && !mudadas.has(conta)) resultado.atualizadas += 1;
+    if (faturaId && faturaId === conta.faturaId && "valor" in (mudadas.get(conta) ?? {})) await refazerFatura(tx, faturaId, { agora });
   }
   return resultado;
 }

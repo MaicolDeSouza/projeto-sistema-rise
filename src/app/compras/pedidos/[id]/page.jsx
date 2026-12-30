@@ -5,6 +5,7 @@ import { exigirAcessoNaPagina } from "@/lib/acessos/servidor";
 import { lerPedido } from "@/lib/compras/banco";
 import { semContasAPagar, semPrecos } from "@/lib/compras/projecao";
 import { prisma } from "@/lib/db";
+import { listarCartoes } from "@/lib/financeiro/pagar/cartoes";
 
 export const dynamic = "force-dynamic";
 
@@ -23,17 +24,20 @@ export default async function PedidoPage({ params }) {
   const comContas = veContas ? lido : semContasAPagar(lido);
   const pedido = acesso.pode("dado.custo", "ver") ? comContas : semPrecos(comContas);
 
-  const transportadoras = await prisma.transportadora.findMany({
+  const buscaDasTransportadoras = prisma.transportadora.findMany({
     where: { OR: [{ ativo: true }, ...(pedido.transportadoraId ? [{ id: pedido.transportadoraId }] : [])] },
     orderBy: { nome: "asc" },
     select: { id: true, nome: true, nomeFantasia: true, urlRastreamento: true },
   });
+  const [transportadoras, cartoes] = await Promise.all([buscaDasTransportadoras, listarCartoes()]);
 
   return (
     <EditorDoPedidoCompleto
       key={pedido.id}
       pedidoInicial={JSON.parse(JSON.stringify(pedido))}
       transportadoras={transportadoras}
+      // O desativado vai junto: a parcela que ja o usa precisa mostrar o nome dele.
+      cartoes={cartoes.map(({ id, nome, ativo }) => ({ id, nome, ativo }))}
       podeEditar={acesso.pode("tela.compras.pedidos", "editar")}
       podeLancar={acesso.pode("acao.compras.lancarEstoque", "executar")}
       podeIniciarEstudo={acesso.pode("tela.compras.importacao", "editar") && acesso.pode("dado.custo", "ver")}

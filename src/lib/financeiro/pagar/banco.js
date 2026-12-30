@@ -9,7 +9,7 @@ import { escaparLike } from "@/lib/texto";
 
 import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
 import { ID_DA_CONFIG, listarCartoes } from "./cartoes.js";
-import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, refazerFatura, travarCartao } from "./fatura.js";
+import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, porNaFatura, refazerFatura, travarCartao } from "./fatura.js";
 import { porQueNaoSaiDaFatura } from "./faturaRegras.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
 import {
@@ -133,7 +133,7 @@ export async function gravarComStatus(tx, conta, dados) {
 const ABERTAS = { status: { in: ["ABERTA", "PARCIAL"] } };
 
 /** Na conta paga, so estes avisos ainda pedem algo de alguem: a diferenca deles nao esta em nenhum total. */
-const AVISOS_QUE_FICAM_NA_PAGA = ["pedidoMudou", "pedirDevolucao", "parcelaSobrou", "faturaVazia", "faturaPagaAMais"];
+const AVISOS_QUE_FICAM_NA_PAGA = ["pedidoMudou", "pedirDevolucao", "parcelaSobrou", "faturaVazia", "faturaPagaAMais", "conferirReembolso"];
 
 /**
  * A conta que pede atencao: em aberto, com qualquer aviso; paga, so com os de cima (R35). O "dolar estimado" de um pedido ja
@@ -350,6 +350,9 @@ export async function buscarPedidosDeCompra(digitado) {
   return achados.map(({ fornecedor, ...pedido }) => ({ ...pedido, fornecedor: fornecedor.nome }));
 }
 
+/** Desfaz a transacao inteira quando uma parcela nao cabe em fatura nenhuma. */
+class RecusaDoCartao extends Error {}
+
 /** Conta digitada (aluguel, contador): uma por parcela, mensais. `erros` diz o campo; `erro` e o primeiro deles. */
 export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPaulo() } = {}) {
   const comErros = (erros) => ({ ok: false, erro: Object.values(erros)[0], erros });
@@ -363,9 +366,14 @@ export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPa
   const pedido = pedidoDeCompraId ? await prisma.pedidoDeCompra.findUnique({ where: { id: pedidoDeCompraId }, select: { id: true } }) : null;
   if (pedidoDeCompraId && !pedido) return comErros({ pedido: "Pedido de compra não encontrado." });
 
+  const { cartaoId } = dados;
+  const cartao = cartaoId ? await prisma.cartaoDeCredito.findUnique({ where: { id: cartaoId } }) : null;
+  if (cartaoId && !cartao) return comErros({ cartao: "Cartão não encontrado." });
+  if (cartao && !cartao.ativo) return comErros({ cartao: `O cartão ${cartao.nome} está desativado.` });
+
   const parcelas = parcelasManuais(dados);
   // Um INSERT so: parcelamento pela metade seria pior que nenhum, e os numeros saem em sequencia.
-  const criadas = await prisma.contaAPagar.createManyAndReturn({
+  const criar = (tx) => tx.contaAPagar.createManyAndReturn({
     data: parcelas.map(({ parcela, valor, vencimento }) => ({
       origem: "MANUAL",
       fornecedorId: fornecedor?.id ?? null,
@@ -378,13 +386,28 @@ export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPa
       valor,
       vencimento: colunaDate(vencimento),
       vencimentoOriginal: colunaDate(vencimento),
-      forma: texto(dados.forma),
+      forma: texto(dados.forma) ?? (cartao ? "Cartão" : null),
       documento: texto(dados.documento),
       observacoes: texto(dados.observacoes),
       criadoPor: quem,
     })),
-    select: { id: true },
+    select: { id: true, vencimento: true },
   });
+  let criadas;
+  try {
+    criadas = await prisma.$transaction(async (tx) => {
+      const novas = await criar(tx);
+      // Cada parcela digitada ja tem a data dela: e essa data que diz a fatura, sem contar meses de novo.
+      for (const { id, vencimento } of cartao ? novas : []) {
+        const { ok: entrou, erro } = await porNaFatura(tx, id, { cartaoId, dia: diaDe(vencimento) });
+        if (!entrou) throw new RecusaDoCartao(erro);
+      }
+      return novas;
+    });
+  } catch (erro) {
+    if (erro instanceof RecusaDoCartao) return comErros({ cartao: erro.message });
+    throw erro;
+  }
   const contas = await prisma.contaAPagar.findMany({ where: { id: { in: criadas.map(({ id }) => id) } }, orderBy: { numero: "asc" }, include: INCLUDE_DA_CONTA });
   return { ok: true, contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)) };
 }

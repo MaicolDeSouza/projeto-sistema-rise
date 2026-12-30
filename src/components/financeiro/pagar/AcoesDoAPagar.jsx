@@ -35,7 +35,7 @@ export default function AcoesDoAPagar({ categorias, config, contasBancarias, fin
           Nova conta
         </button>
       )}
-      {aberta === "nova" && <JanelaNovaContaAPagar categorias={categorias} verPedido={acesso.verPedido} inicial={doImposto} aoFechar={fechar} />}
+      {aberta === "nova" && <JanelaNovaContaAPagar categorias={categorias} cartoes={config.cartoes} verPedido={acesso.verPedido} inicial={doImposto} aoFechar={fechar} />}
       {aberta === "imposto" && (
         <JanelaDoImposto
           editar={acesso.editar}

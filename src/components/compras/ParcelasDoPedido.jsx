@@ -7,7 +7,7 @@ import { AlertTriangle, CalendarDays, Hash, Plus, X } from "lucide-react";
 import SituacaoDaContaAPagar from "@/components/financeiro/pagar/SituacaoDaContaAPagar";
 import { numeroDaContaAPagar } from "@/lib/financeiro/pagar/regras";
 import { dataBR, hojeEmSaoPaulo } from "@/lib/propostas/regras";
-import { moeda, soDecimal, soDigitos, trocarPrazoOuData } from "./formato";
+import { comCartaoNaLinha, moeda, soDecimal, soDigitos, trocarPrazoOuData } from "./formato";
 
 const MAXIMO = 24;
 const CENTAVOS = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -43,12 +43,13 @@ function ContaDaParcela({ conta, aoAbrir }) {
 }
 
 /** Uma conta que nao e de nenhuma linha: a entrada, a do pedido sem parcelas e a que sobrou. */
-function LinhaSoDaConta({ conta, editavel, aoAbrir }) {
+function LinhaSoDaConta({ conta, editavel, comCartao, aoAbrir }) {
   return (
     <tr className="border-t border-borda">
       <td className="py-2 pr-2 tabular-nums text-suave">{conta.parcela === 0 ? "" : conta.parcela}</td>
       <td className="py-2 pr-2">{conta.parcela === 0 ? "Entrada" : dataBR(conta.vencimento)}</td>
       <td className="py-2 pr-2 text-right tabular-nums">{moeda.format(conta.valor)}</td>
+      {comCartao && <td />}
       <td className="px-2 py-2">
         <ContaDaParcela conta={conta} aoAbrir={aoAbrir} />
       </td>
@@ -62,9 +63,11 @@ function LinhaSoDaConta({ conta, editavel, aoAbrir }) {
  * falta por igual). `previa` e a conta do servidor feita aqui enquanto se digita (`previaDoPagamento`); nula para quem
  * nao ve o preco de compra, que tambem nao edita (`porQueNaoMuda`): o servidor descartaria as linhas dessa pessoa calado.
  *
+ * `cartoes` so chega com a forma Cartao: cada parcela diz em que cartao caiu, e e ele que leva a conta para a fatura.
+ *
  * `contas` so chega a quem ve o Contas a pagar. Pagar nao e aqui: o numero leva a conta.
  */
-export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasParcelas, erroGravado, enviadoEm, contas = [], editar, porQueNaoMuda = null, erros = {}, aoMudar, aoAbrirConta }) {
+export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasParcelas, erroGravado, enviadoEm, contas = [], cartoes = null, editar, porQueNaoMuda = null, erros = {}, aoMudar, aoAbrirConta }) {
   // So a linha recem-criada recebe o foco: o `autoFocus` vale ao montar.
   const [nova, setNova] = useState(null);
   const travado = !editar || Boolean(porQueNaoMuda);
@@ -87,7 +90,7 @@ export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasPar
   };
   const adicionar = () => {
     setNova(linhas.length);
-    aoMudar([...linhas, { porData: false, dias: "", vencimento: "", valor: "" }]);
+    aoMudar([...linhas, { porData: false, dias: "", vencimento: "", valor: "", cartaoId: linhas.at(-1)?.cartaoId ?? "" }]);
   };
   const porQueNaoAdiciona = porQueNaoMuda ?? (linhas.length >= MAXIMO ? `Até ${MAXIMO} parcelas` : null);
 
@@ -101,12 +104,13 @@ export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasPar
                 <th scope="col" className="w-7 pb-1.5 pr-2 font-medium">Nº</th>
                 <th scope="col" className="pb-1.5 pr-2 font-medium">Prazo (dias) ou vencimento</th>
                 <th scope="col" className="w-28 pb-1.5 pr-2 text-right font-medium">Valor (R$)</th>
+                {cartoes && <th scope="col" className="pb-1.5 pr-2 font-medium">Cartão</th>}
                 {temContas && <th scope="col" className="pb-1.5 pl-2 pr-2 font-medium">Conta</th>}
                 {editar && <th scope="col" className="w-9 pb-1.5"><span className="sr-only">Remover</span></th>}
               </tr>
             </thead>
             <tbody>
-              {daEntrada && <LinhaSoDaConta conta={daEntrada} editavel={editar} aoAbrir={aoAbrirConta} />}
+              {daEntrada && <LinhaSoDaConta conta={daEntrada} editavel={editar} comCartao={Boolean(cartoes)} aoAbrir={aoAbrirConta} />}
               {linhas.map((linha, indice) => {
                 const n = indice + 1;
                 const calculada = previa?.parcelas[indice];
@@ -173,6 +177,27 @@ export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasPar
                         className={`${CAMPO} w-24 text-right`}
                       />
                     </td>
+                    {cartoes && (
+                      <td className="py-2 pr-2">
+                        <select
+                          value={linha.cartaoId}
+                          disabled={travado || (cartoes.length === 0 && !linha.cartaoId)}
+                          title={porQueNaoMuda ?? (cartoes.length === 0 ? "Cadastre o cartão em Contas a pagar, no botão da engrenagem" : undefined)}
+                          aria-label={`Cartão da parcela ${n}`}
+                          onChange={(evento) => aoMudar(comCartaoNaLinha(linhas, indice, evento.target.value))}
+                          className={`${CAMPO} w-32`}
+                        >
+                          <option value="">Escolha…</option>
+                          {cartoes
+                            .filter(({ id, ativo }) => ativo || id === linha.cartaoId)
+                            .map(({ id, nome }) => (
+                              <option key={id} value={id}>
+                                {nome}
+                              </option>
+                            ))}
+                        </select>
+                      </td>
+                    )}
                     {temContas && <td className="px-2 py-2">{conta && <ContaDaParcela conta={conta} aoAbrir={aoAbrirConta} />}</td>}
                     {editar && (
                       <td className="py-2">
@@ -185,7 +210,7 @@ export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasPar
                 );
               })}
               {semLinha.map((conta) => (
-                <LinhaSoDaConta key={conta.id} conta={conta} editavel={editar} aoAbrir={aoAbrirConta} />
+                <LinhaSoDaConta key={conta.id} conta={conta} editavel={editar} comCartao={Boolean(cartoes)} aoAbrir={aoAbrirConta} />
               ))}
             </tbody>
           </table>
