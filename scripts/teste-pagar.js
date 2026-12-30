@@ -238,7 +238,7 @@ try {
     conferir("conta como vai para a tela", contaAPagarParaTela(lida, hoje), {
       id: "c1", numero: 31, codigo: "CP-0031", origem: "COMPRA", status: "PARCIAL", credor: "ZZ PAG Credor", fornecedorId: "f1",
       pedido: { id: "p1", numero: 73 }, descricao: "PC-0073", categoriaId: "mercadoria", categoria: "Mercadoria para revenda",
-      fatura: null, compras: null, parcela: "1/3", moeda: "BRL", valor: 100, valorPago: 40, falta: 60, valorAConfirmar: false,
+      cartao: null, fatura: null, compras: null, parcela: "1/3", moeda: "BRL", valor: 100, valorPago: 40, falta: 60, valorAConfirmar: false,
       vencimento: "2026-12-24", vencimentoOriginal: "2026-12-20", forma: "Boleto", documento: null, observacoes: null,
       editadaAMao: true, canceladaAMao: false, motivoDoCancelamento: null, quitadaEm: null,
       situacao: { chave: "ATRASADA", texto: "Atrasada", tom: "vermelho", dias: 1 }, temAnexo: true, aviso: null,
@@ -1765,7 +1765,8 @@ try {
   // -------------------------------------------------------------------------
   {
     const { porNaFatura } = await import("../src/lib/financeiro/pagar/fatura.js");
-    const { tirarContaDaFatura, devolverContaAFatura, ajustarFatura, excluirAjusteDaFatura, comprasDaFatura } = await import("../src/lib/financeiro/pagar/faturaAcoes.js");
+    const { tirarContaDaFatura, devolverContaAFatura, ajustarFatura, excluirAjusteDaFatura } = await import("../src/lib/financeiro/pagar/faturaAcoes.js");
+    const { comprasDaFatura } = await import("../src/lib/financeiro/pagar/comprasDaFatura.js");
     const { cancelarContaAPagar, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, resumoDasContasAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
     const { pagarConta, pagarContas, desfazerPagamento } = await import("../src/lib/financeiro/pagar/pagamento.js");
     const { avisoDasContasAPagar } = await import("../src/lib/financeiro/pagar/avisos.js");
@@ -2075,9 +2076,10 @@ try {
   {
     const { contaEsperadaDoSite } = await import("../src/lib/financeiro/pagar/doSiteRegras.js");
     const { sincronizarContaDoSite, sincronizarContasDosSites } = await import("../src/lib/financeiro/pagar/doSite.js");
-    const { cancelarContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { definirComoFoiPaga } = await import("../src/lib/financeiro/pagar/comoFoiPaga.js");
+    const { cancelarContaAPagar, lerContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
     const { pagarConta, desfazerPagamento } = await import("../src/lib/financeiro/pagar/pagamento.js");
-    const { salvarPedido, mudarStatus } = await import("../src/lib/compras/banco.js");
+    const { lerPedido, salvarPedido, mudarStatus } = await import("../src/lib/compras/banco.js");
     const { Prisma } = await import("../src/generated/prisma/client.ts");
     const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
     const antes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
@@ -2176,6 +2178,40 @@ try {
       conferir("site: o Salvar do pedido não apaga a forma escolhida", await prisma.parcelaDoPedidoDeCompra.count({ where: { pedidoId: p2.id, formaDoSite: "CARTAO" } }), 1);
       await trocarForma(p2, noPix);
       conferir("site (e): e de volta ao Pix", await resumo(p2.id), [[45, "QUITADA", "Pix ou saldo", null, null, 1]]);
+
+      // Como foi paga: a troca feita na tela do pedido
+      const tela = await compra({ total: 18 });
+      await tela.sincronizar();
+      const naTela = async () => { const p = await lerPedido(tela.id); return [p.comoFoiPaga, p.contas.map((c) => c.status)]; };
+      const trocar = (dados) => definirComoFoiPaga(tela.id, dados);
+      conferir("como foi paga: nasce no padrão do site", [await naTela(), await resumo(tela.id)], [[{ forma: null, cartaoId: null, contaBancariaId: null }, ["QUITADA"]], [[18, "QUITADA", "Pix ou saldo", null, null, 1]]]);
+      conferir("como foi paga: no cartão, entra na fatura", [(await trocar(noCartao)).ok, await naTela(), await resumo(tela.id)], [true, [noCartao, ["NA_FATURA"]], [[18, "NA_FATURA", "Cartão", 93, null, 0]]]);
+      conferir("como foi paga: cartão que não existe é recusado e nada muda", [(await trocar({ forma: "CARTAO", cartaoId: "zz" })).erro, await naTela()], ["Escolha um cartão ativo.", [noCartao, ["NA_FATURA"]]]);
+      const [{ faturaId: daTela }] = await contasDe(tela.id);
+      const pagaATela = await pagarConta(daTela, { valor: 93, data: hojeEmSaoPaulo() }, "zz");
+      conferir("como foi paga: com a fatura paga não troca", [(await trocar(noPix)).erro, await naTela()], ["A fatura desta compra já está paga.", [noCartao, ["QUITADA"]]]);
+      await desfazerPagamento(pagaATela.pagamento.id, "zz");
+      conferir("como foi paga: de volta ao padrão do site", [(await trocar({ forma: null })).ok, await naTela(), await resumo(tela.id), await prisma.parcelaDoPedidoDeCompra.count({ where: { pedidoId: tela.id } })], [true, [{ forma: null, cartaoId: null, contaBancariaId: null }, ["QUITADA"]], [[18, "QUITADA", "Pix ou saldo", null, null, 1]], 0]);
+      await configurar({ padraoAliExpress: null });
+      const semPadrao = await compra({ total: 21 });
+      await semPadrao.sincronizar();
+      for (const [nome, escolha] of [["do cartão", noCartao], ["do Pix", noPix]]) {
+        await definirComoFoiPaga(semPadrao.id, escolha);
+        conferir(`como foi paga: sem padrão no site, volta ${nome} para "diga como foi paga"`, [(await definirComoFoiPaga(semPadrao.id, { forma: null })).ok, await resumo(semPadrao.id)], [true, [[21, "ABERTA", null, null, "semPadrao", 0]]]);
+      }
+      await configurar({ padraoAliExpress: noPix });
+      const doRise = await compra({ origem: "RISE" });
+      conferir("como foi paga: só vale para compra de site", [(await definirComoFoiPaga(doRise.id, noPix)).erro, (await definirComoFoiPaga("zz", noPix)).erro], Array(2).fill("Só as compras do AliExpress e do Mercado Livre têm esta escolha."));
+
+      // A foto da compra na fatura: a do anuncio, sem foto no produto
+      await trocar(noCartao);
+      const cru = await prisma.pedidoAliExpress.findUnique({ where: { pedidoId: tela.id } });
+      await prisma.linhaAliExpress.create({ data: { pedidoAliExpressId: cru.id, externoLinhaId: "ZZ-PAG-LINHA", productId: "1", titulo: "ZZ PAG", urlDaFoto: "https://exemplo.invalid/zz.jpg", quantidadeComprada: 1, precoComprado: 18 } });
+      const naFatura = await lerContaAPagar((await contasDe(tela.id))[0].faturaId);
+      conferir("fatura: a leitura da conta traz as compras com a foto", [naFatura.cartao, naFatura.comprasDaFatura.slice(-1).map((c) => [c.foto, c.valor, c.pedido.id === tela.id, c.ajuste])], [cartao.nome, [["https://exemplo.invalid/zz.jpg", 18, true, false]]]);
+      const daCompra = await lerContaAPagar((await contasDe(tela.id))[0].id);
+      conferir("fatura: a compra sabe em qual está", [daCompra.fatura.id === naFatura.id, daCompra.cartao, daCompra.mesDaFatura === naFatura.mesDaFatura, daCompra.comprasDaFatura], [true, cartao.nome, true, null]);
+      await trocar({ forma: null });
 
       // (f)
       const p3 = await compra({ total: 0 });

@@ -201,20 +201,42 @@ export function descritorDaSituacaoDaContaFixa(id, situacao) {
   };
 }
 
+const formaPorExtenso = async (padrao, semPadrao = "sem padrão") => {
+  if (!padrao?.forma) return semPadrao;
+  const cartao = padrao.cartaoId ? await prisma.cartaoDeCredito.findUnique({ where: { id: padrao.cartaoId }, select: { nome: true } }) : null;
+  const banco = padrao.contaBancariaId ? await prisma.contaBancaria.findUnique({ where: { id: padrao.contaBancariaId }, select: { nome: true } }) : null;
+  return padrao.forma === "CARTAO" ? `Cartão ${cartao?.nome ?? "?"}` : `Pix ou saldo (${banco?.nome ?? "?"})`;
+};
+
+/** A escolha de "Como foi paga" num pedido de compra de site. */
+export function descritorDoComoFoiPaga(pedidoId) {
+  const ler = async () => {
+    const pedido = await prisma.pedidoDeCompra.findUnique({ where: { id: String(pedidoId ?? "") }, select: { id: true, numero: true, parcelasDoPagamento: { where: { parcela: 1 } } } });
+    if (!pedido) return null;
+    const [linha] = pedido.parcelasDoPagamento;
+    return { id: pedido.id, codigo: numeroDoPedido(pedido.numero), comoFoiPaga: await formaPorExtenso(linha && { ...linha, forma: linha.formaDoSite }, "padrão do site") };
+  };
+  return {
+    ler,
+    linha: async (resultado, antes) => {
+      const agora = await ler();
+      return {
+        alvo: agora ? { tipo: "pedidoDeCompra", id: agora.id, codigo: agora.codigo } : null,
+        resumo: recusou(resultado) ? `Tentou trocar como foi paga a compra ${agora?.codigo ?? "—"}` : `Compra ${agora.codigo}: paga com ${agora.comoFoiPaga}`,
+        ...mudancas(antes, agora, ["comoFoiPaga"]),
+      };
+    },
+  };
+}
+
 /** O padrao de pagamento de um site, com o nome do cartao ou do banco no lugar do id. */
 export function descritorDoPadraoDoSite(site) {
   const alvo = Object.hasOwn(SITES, site) ? SITES[site] : null;
-  const legivel = async (padrao) => {
-    if (!padrao) return "sem padrão";
-    const cartao = padrao.cartaoId ? await prisma.cartaoDeCredito.findUnique({ where: { id: padrao.cartaoId }, select: { nome: true } }) : null;
-    const banco = padrao.contaBancariaId ? await prisma.contaBancaria.findUnique({ where: { id: padrao.contaBancariaId }, select: { nome: true } }) : null;
-    return padrao.forma === "CARTAO" ? `Cartão ${cartao?.nome ?? "?"}` : `Pix ou saldo (${banco?.nome ?? "?"})`;
-  };
   return {
-    ler: async () => (alvo ? { padrao: await legivel((await lerPadroesDosSites())[alvo.coluna]) } : null),
+    ler: async () => (alvo ? { padrao: await formaPorExtenso((await lerPadroesDosSites())[alvo.coluna]) } : null),
     linha: async (resultado, antes) => ({
       resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} o padrão de pagamento do ${alvo?.nome ?? "site"}`,
-      ...(resultado?.config && mudancas(antes, { padrao: await legivel(resultado.config[alvo.coluna]) }, ["padrao"])),
+      ...(resultado?.config && mudancas(antes, { padrao: await formaPorExtenso(resultado.config[alvo.coluna]) }, ["padrao"])),
     }),
   };
 }

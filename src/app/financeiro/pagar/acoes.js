@@ -23,6 +23,7 @@ import {
 import { buscarFornecedores, buscarPedidosDeCompra, cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
 import { salvarCartao, salvarPadraoDoSite } from "@/lib/financeiro/pagar/cartoes";
 import { impostoDoMes } from "@/lib/financeiro/pagar/imposto";
+import { ajustarFatura, devolverContaAFatura, excluirAjusteDaFatura, tirarContaDaFatura } from "@/lib/financeiro/pagar/faturaAcoes";
 import { mudarSituacaoDoModelo, salvarModelo } from "@/lib/financeiro/pagar/modelos";
 import { MAXIMO_DO_LOTE, desfazerPagamento, pagarConta, pagarContas } from "@/lib/financeiro/pagar/pagamento";
 
@@ -146,6 +147,29 @@ export async function editarContaAPagarAcao(id, dados) {
 export async function cancelarContaAPagarAcao(id, motivo) {
   const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Cancelou" : "Tentou cancelar"} a conta ${conta}`);
   return concluir(() => comAtividade("contaAPagar.cancelar", descritor, async () => (await negarSemAcessos(...EXCLUIR)) ?? cancelarContaAPagar(comoId(id), motivo, await quemFez())));
+}
+
+/** Tira a compra da fatura do cartao: ela passa a ser paga sozinha. O Desfazer e o `devolverAFaturaAcao`. */
+export async function tirarDaFaturaAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Tirou" : "Tentou tirar"} a conta ${conta} da fatura`);
+  return concluir(() => comAtividade("contaAPagar.tirarDaFatura", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? tirarContaDaFatura(comoId(id))));
+}
+
+export async function devolverAFaturaAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Devolveu" : "Tentou devolver"} a conta ${conta} à fatura`);
+  return concluir(() => comAtividade("contaAPagar.devolverAFatura", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? devolverContaAFatura(comoId(id))));
+}
+
+/** Anuidade, IOF, estorno: uma linha digitada na fatura. Negativo abate. */
+export async function ajustarFaturaAcao(id, dados) {
+  const { descricao, valor, categoriaId } = dados ?? {};
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Lançou" : "Tentou lançar"} o ajuste "${curto(descricao)}" na fatura ${conta}`, () => ({ ajuste: { descricao: curto(descricao), valor } }));
+  return concluir(() => comAtividade("contaAPagar.ajusteDaFatura", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? ajustarFatura(comoId(id), { descricao, valor, categoriaId }, await quemFez())));
+}
+
+export async function excluirAjusteAcao(id) {
+  const descritor = descritorDaContaAPagar(id, (conta, resultado) => `${resultado?.ok ? "Excluiu" : "Tentou excluir"} o ajuste ${conta} da fatura`);
+  return concluir(() => comAtividade("contaAPagar.excluirAjuste", descritor, async () => (await negarSemAcessos(...EDITAR)) ?? excluirAjusteDaFatura(comoId(id))));
 }
 
 export async function reabrirContaAPagarAcao(id) {

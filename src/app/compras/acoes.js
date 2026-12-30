@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { negarSemAcesso, negarSemAcessos, podeAgora, sessaoDeAcessos } from "@/lib/acessos/servidor";
+import { comAtividade } from "@/lib/atividades/banco";
 import { guardarPropostaTemporaria } from "@/lib/compras/arquivos";
 import { casarManual, desfazerCasamento } from "@/lib/compras/aliexpress/casamento";
 import { reenviarAoVirtual } from "@/lib/compras/aliexpress/importacao";
@@ -28,6 +29,8 @@ import { linkPublicoDoPedido } from "@/lib/compras/linkPublico";
 import { atualizarRastreioDaCompra } from "@/lib/compras/rastreioJT/banco";
 import { erroSemValores, semContasAPagar, semPrecos, semPrecosNaEntrada, semValorDasNotas } from "@/lib/compras/projecao";
 import { prisma } from "@/lib/db";
+import { descritorDoComoFoiPaga } from "@/lib/financeiro/pagar/atividades";
+import { definirComoFoiPaga } from "@/lib/financeiro/pagar/comoFoiPaga";
 
 const revalidar = () => revalidatePath("/compras", "layout");
 
@@ -42,6 +45,20 @@ async function pedidoParaQuemVe(id) {
 /** A recusa das parcelas conta o total do pedido, que e preco de compra. */
 async function recusaParaQuemVe(resultado) {
   return (await podeAgora("dado.custo", "ver")) ? resultado : { ...resultado, erro: erroSemValores(resultado.erro) };
+}
+
+/** Como a compra do AliExpress ou do Mercado Livre foi paga: a conta a pagar dela acompanha. Nenhum dinheiro sai daqui. */
+export async function definirComoFoiPagaAcao(id, escolha) {
+  const pedidoId = String(id ?? "");
+  const resultado = await comAtividade(
+    "contaAPagar.comoFoiPaga",
+    descritorDoComoFoiPaga(pedidoId),
+    async () => (await negarSemAcessos(["tela.compras.pedidos", "editar"], ["dado.custo", "ver"])) ?? definirComoFoiPaga(pedidoId, escolha),
+  );
+  if (!resultado.ok) return resultado;
+  revalidar();
+  revalidatePath("/financeiro/pagar");
+  return { ok: true, pedido: await pedidoParaQuemVe(pedidoId) };
 }
 
 /** Novo pedido para um fornecedor (ou o rascunho que ele ja tem). */

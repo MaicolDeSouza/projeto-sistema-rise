@@ -6,6 +6,7 @@ import { lerPedido } from "@/lib/compras/banco";
 import { semContasAPagar, semPrecos } from "@/lib/compras/projecao";
 import { prisma } from "@/lib/db";
 import { listarCartoes } from "@/lib/financeiro/pagar/cartoes";
+import { listarContasBancarias } from "@/lib/financeiro/banco";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ export default async function PedidoPage({ params }) {
     orderBy: { nome: "asc" },
     select: { id: true, nome: true, nomeFantasia: true, urlRastreamento: true },
   });
-  const [transportadoras, cartoes] = await Promise.all([buscaDasTransportadoras, listarCartoes()]);
+  const [transportadoras, cartoes, contasBancarias] = await Promise.all([buscaDasTransportadoras, listarCartoes(), pedido.comoFoiPaga ? listarContasBancarias() : []]);
 
   return (
     <EditorDoPedidoCompleto
@@ -38,6 +39,7 @@ export default async function PedidoPage({ params }) {
       transportadoras={transportadoras}
       // O desativado vai junto: a parcela que ja o usa precisa mostrar o nome dele.
       cartoes={cartoes.map(({ id, nome, ativo }) => ({ id, nome, ativo }))}
+      contasBancarias={contasBancarias.map(({ id, nome, ativa }) => ({ id, nome, ativa }))}
       podeEditar={acesso.pode("tela.compras.pedidos", "editar")}
       podeLancar={acesso.pode("acao.compras.lancarEstoque", "executar")}
       podeIniciarEstudo={acesso.pode("tela.compras.importacao", "editar") && acesso.pode("dado.custo", "ver")}

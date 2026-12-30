@@ -10,6 +10,7 @@ import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
 import EscolhaEntreOpcoes from "@/components/ui/EscolhaEntreOpcoes";
 import { numeroDoPedido } from "@/lib/compras/regras";
 import { emDinheiro } from "@/lib/dinheiro";
+import { mesPorExtenso } from "@/lib/financeiro/pagar/faturaRegras";
 import { porQueOValorNaoMuda } from "@/lib/financeiro/pagar/regras";
 import { FORMAS_DE_PAGAMENTO, dataBR } from "@/lib/propostas/regras";
 
@@ -52,7 +53,10 @@ export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, a
   const doPedido = conta.origem === "COMPRA";
   const linkDoFornecedor = `/cadastros/fornecedores/${conta.fornecedorId}`;
   const linkDoPedido = `/compras/pedidos/${conta.pedido?.id}`;
+  const daFatura = conta.origem === "FATURA";
   const travado = porQueOValorNaoMuda(conta);
+  const valorTravado = daFatura ? "O valor da fatura é a soma das compras." : travado;
+  const formaTravada = conta.origem === "SITE" ? "Troque em “Como foi paga”, no pedido de compra." : doPedido ? "A forma de pagamento desta conta vem do pedido de compra." : conta.cartaoId && !daFatura ? "Esta conta é do cartão." : null;
   const comOriginal = conta.vencimentoOriginal !== campos.vencimento;
   const texto = (campo) => ({ value: campos[campo], onChange: (evento) => aoMudar(campo, evento.target.value) });
 
@@ -78,8 +82,15 @@ export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, a
           )}
         </Dado>
       )}
+      {conta.fatura && (
+        <Dado rotulo="Na fatura" className={METADE}>
+          <Link href={`/financeiro/pagar?conta=${conta.fatura.id}`} target="_blank" rel="noopener noreferrer" className={LINK}>
+            {conta.cartao} · {mesPorExtenso(conta.mesDaFatura)}
+          </Link>
+        </Dado>
+      )}
       {!doPedido &&
-        (editar ? (
+        (editar && !daFatura ? (
           <Campo rotulo="Descrição" className={conta.pedido ? INTEIRA : METADE}>
             <input maxLength={200} {...texto("descricao")} className={CAMPO} />
           </Campo>
@@ -89,7 +100,7 @@ export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, a
           </Dado>
         ))}
 
-      {editar ? (
+      {editar && !daFatura ? (
         <Campo rotulo="Categoria" className={METADE}>
           <select {...texto("categoriaId")} className={CAMPO}>
             {/* A desativada depois continua valendo na conta que ja a tem. */}
@@ -107,22 +118,22 @@ export function AbaDados({ conta, campos, categorias, editar, ocupado, acesso, a
           {conta.categoria}
         </Dado>
       )}
-      {editar && !doPedido ? (
+      {editar && !formaTravada ? (
         <Campo rotulo="Forma" solto className={METADE}>
           <CampoComLista opcoes={FORMAS} id={campos.forma} texto={campos.forma} editar={!ocupado} aoMudar={(escolha) => aoMudar("forma", escolha.texto.slice(0, 60))} rotuloDaSeta="Ver as formas" className={CAMPO} />
         </Campo>
       ) : (
-        <Travado rotulo="Forma" motivo={editar ? "A forma de pagamento desta conta vem do pedido de compra." : null} className={METADE}>
+        <Travado rotulo="Forma" motivo={editar ? formaTravada : null} className={METADE}>
           {conta.forma ?? "—"}
         </Travado>
       )}
 
-      {editar && !travado ? (
+      {editar && !valorTravado ? (
         <Campo rotulo="Valor" nota={conta.valorAConfirmar ? "estimado" : null} className={UM_TERCO}>
           <CampoDeDinheiro valor={campos.valor} aoMudar={(valor) => aoMudar("valor", valor)} />
         </Campo>
       ) : (
-        <Travado rotulo="Valor" motivo={editar ? travado : null} className={UM_TERCO}>
+        <Travado rotulo="Valor" motivo={editar ? valorTravado : null} className={UM_TERCO}>
           {dinheiroDa(conta, conta.valor)}
         </Travado>
       )}

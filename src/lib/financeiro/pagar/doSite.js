@@ -83,8 +83,17 @@ async function porNoCartao(tx, conta, { vencimento, forma }, agora) {
 }
 
 /** Leva a conta ja gravada para a forma decidida. */
-async function aplicarForma(tx, conta, esperada, agora) {
-  if (!esperada.forma) return { mudou: false, aviso: null };
+/** De volta ao padrao de um site que nao tem padrao: a conta espera de novo que digam como foi paga. */
+async function soltarForma(tx, conta, agora) {
+  if (!conta.forma && !conta.cartaoId && conta.pagamentos.length === 0) return false;
+  if (conta.status === "NA_FATURA") await tirarDaFatura(tx, conta.id, { agora });
+  await desfazerOsDoSistema(tx, conta.id, agora);
+  await tx.contaAPagar.update({ where: { id: conta.id }, data: { status: "ABERTA", valorPago: 0, quitadaEm: null, forma: null, cartaoId: null, mesDaFatura: null } });
+  return true;
+}
+
+async function aplicarForma(tx, conta, esperada, { agora, peloPadrao }) {
+  if (!esperada.forma) return { mudou: peloPadrao ? await soltarForma(tx, conta, agora) : false, aviso: null };
   if (esperada.forma.tipo === "CARTAO") return porNoCartao(tx, conta, esperada, agora);
   return { mudou: await pagarNaHora(tx, conta, esperada, agora), aviso: null };
 }
@@ -110,14 +119,14 @@ async function criar(tx, pedido, esperada, agora) {
       aviso: comOInstante(aviso, agora),
     },
   });
-  const { aviso: daFatura } = await aplicarForma(tx, { ...conta, pagamentos: [] }, esperada, agora);
+  const { aviso: daFatura } = await aplicarForma(tx, { ...conta, pagamentos: [] }, esperada, { agora });
   return { ...VAZIO, criadas: 1, avisos: aviso || daFatura ? 1 : 0 };
 }
 
-async function acompanhar(tx, conta, pedido, daRegra, agora) {
+async function acompanhar(tx, conta, pedido, daRegra, { agora, peloPadrao }) {
   // A escolha feita NESTA compra manda. Sem ela, vale a forma com que a conta ja esta: trocar o padrao do site nao pode
-  // mexer nas compras antigas.
-  const forma = formaEscolhida(pedido) ?? formaAtual(conta) ?? daRegra.forma;
+  // mexer nas compras antigas; so quem pede o padrao nesta compra (`peloPadrao`) o recebe.
+  const forma = peloPadrao ? daRegra.forma : (formaEscolhida(pedido) ?? formaAtual(conta) ?? daRegra.forma);
   const esperada = { ...daRegra, forma, aviso: forma ? null : daRegra.aviso };
   const doDono = pagaPorAlguem(conta) || pagaPelaFatura(conta);
 
@@ -136,14 +145,15 @@ async function acompanhar(tx, conta, pedido, daRegra, agora) {
   if (campos.length > 0) await tx.contaAPagar.update({ where: { id: conta.id }, data: paraGravar(mudou, agora) });
   // O valor que o dono editou fica: e ele que o Pix registra.
   const comoFicou = { ...conta, ...mudou };
-  const movimento = doDono ? { mudou: false, aviso: null } : await aplicarForma(tx, comoFicou, { ...esperada, valor: Number(comoFicou.valor) }, agora);
+  const movimento = doDono ? { mudou: false, aviso: null } : await aplicarForma(tx, comoFicou, { ...esperada, valor: Number(comoFicou.valor) }, { agora, peloPadrao });
   if ("valor" in mudou && conta.status === "NA_FATURA" && !movimento.mudou) await refazerFatura(tx, conta.faturaId, { agora });
 
   const atualizada = movimento.mudou || campos.some((campo) => campo !== "aviso");
   return { ...VAZIO, atualizadas: atualizada ? 1 : 0, avisos: mudou.aviso || (movimento.mudou && movimento.aviso) ? 1 : 0 };
 }
 
-async function sincronizar(tx, pedidoId, agora) {
+async function sincronizar(tx, pedidoId, opcoes) {
+  const { agora } = opcoes;
   // Pedido, cartoes, contas: a mesma ordem do pedido a fornecedor.
   await tx.$queryRaw`SELECT "id" FROM "PedidoDeCompra" WHERE "id" = ${pedidoId} FOR UPDATE`;
   const pedido = await tx.pedidoDeCompra.findUnique({
@@ -163,15 +173,16 @@ async function sincronizar(tx, pedidoId, agora) {
   const esperado = contaEsperadaDoSite(pedido, { config, acompanhado: Boolean(viva) });
   if (esperado.cancelar) return viva ? cancelar(tx, viva, agora) : VAZIO;
   if (!esperado.gera) return VAZIO;
-  if (viva) return acompanhar(tx, viva, pedido, esperado.conta, agora);
+  if (viva) return acompanhar(tx, viva, pedido, esperado.conta, opcoes);
   // A que o dono cancelou nao renasce.
   return contas.some(({ canceladaAMao }) => canceladaAMao) ? VAZIO : criar(tx, pedido, esperado.conta, agora);
 }
 
 /** @returns {Promise<{ criadas: number, atualizadas: number, canceladas: number, avisos: number }>} */
-export async function sincronizarContaDoSite(pedidoId, tx = prisma, { agora = new Date() } = {}) {
-  if (tx !== prisma) return sincronizar(tx, pedidoId, agora);
-  return prisma.$transaction((propria) => sincronizar(propria, pedidoId, agora));
+export async function sincronizarContaDoSite(pedidoId, tx = prisma, { agora = new Date(), peloPadrao = false } = {}) {
+  const opcoes = { agora, peloPadrao };
+  if (tx !== prisma) return sincronizar(tx, pedidoId, opcoes);
+  return prisma.$transaction((propria) => sincronizar(propria, pedidoId, opcoes));
 }
 
 /** Para as importacoes, depois de gravar as compras: o erro daqui nunca derruba a leitura do site. */

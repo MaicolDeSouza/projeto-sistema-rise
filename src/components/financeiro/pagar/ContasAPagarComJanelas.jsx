@@ -55,6 +55,7 @@ export default function ContasAPagarComJanelas({ contas, contasBancarias, catego
           contasBancarias={contasBancarias}
           categorias={categorias}
           acesso={acesso}
+          aoAbrir={abrir}
           aoFechar={() => abrir(null)}
         />
       )}

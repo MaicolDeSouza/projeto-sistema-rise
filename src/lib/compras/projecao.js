@@ -30,6 +30,7 @@ export function semPrecos(pedido) {
     totais: { ...pedido.totais, produtos: SEM, ipi: SEM, imposto: SEM, desconto: SEM, total: SEM, entrada: SEM, faltaPagar: SEM },
     parcelasDoPagamento: pedido.parcelasDoPagamento?.map((parcela) => ({ ...parcela, valor: SEM })),
     contas: [],
+    comoFoiPaga: SEM,
     erroDasParcelas: erroSemValores(pedido.erroDasParcelas),
     // Pedido do AliExpress: o preco das linhas sem produto tambem e preco de compra.
     aliexpress: pedido.aliexpress

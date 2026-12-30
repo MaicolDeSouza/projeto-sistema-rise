@@ -11,6 +11,7 @@ import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedido
 import { sincronizarContaDoSite, sincronizarSitesDepois } from "./doSite.js";
 import { rodarContasFixas } from "./modelos.js";
 import { ID_DA_CONFIG, listarCartoes } from "./cartoes.js";
+import { comprasDaFatura } from "./comprasDaFatura.js";
 import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, porNaFatura, refazerFatura, travarCartao } from "./fatura.js";
 import { porQueNaoSaiDaFatura } from "./faturaRegras.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
@@ -41,6 +42,7 @@ import {
 const INCLUDE_DA_CONTA = Object.freeze({
   categoria: { select: { nome: true } },
   pedidoDeCompra: { select: { id: true, numero: true } },
+  cartao: { select: { nome: true } },
   fatura: { select: { id: true, numero: true } },
   _count: { select: { anexos: true, contasDaFatura: { where: DENTRO_DA_FATURA } } },
 });
@@ -318,6 +320,7 @@ export async function lerContaAPagar(id, { hoje = hojeEmSaoPaulo() } = {}) {
     fornecedor: conta.fornecedor,
     pagamentos: conta.pagamentos.map(pagamentoAPagarParaTela),
     seDesfizer: await seDesfizer(conta),
+    comprasDaFatura: conta.origem === "FATURA" ? await comprasDaFatura(id) : null,
     anexos: conta.anexos.map(anexoParaTela),
     criadoPor: conta.criadoPor,
     criadoEm: conta.criadoEm.toISOString(),

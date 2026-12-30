@@ -8,6 +8,8 @@ import { centavos, diaDe } from "../regras.js";
 
 /** Origem do pedido -> a coluna do padrao do site na configuracao. */
 export const PADRAO_DA_ORIGEM = { ALIEXPRESS: "padraoAliExpress", MERCADO_LIVRE: "padraoMercadoLivre" };
+/** Origem do pedido -> a chave do site na tela e nas acoes. */
+export const SITE_DA_ORIGEM = { ALIEXPRESS: "aliexpress", MERCADO_LIVRE: "mercadoLivre" };
 export const FORMA_NA_CONTA = { CARTAO: "Cartão", PIX_OU_SALDO: "Pix ou saldo" };
 
 const GERAM_CONTA = new Set(["ENVIADO", "PARCIAL", "FINALIZADO"]);

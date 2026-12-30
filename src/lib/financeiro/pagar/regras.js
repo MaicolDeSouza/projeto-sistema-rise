@@ -176,6 +176,7 @@ export function contaAPagarParaTela(conta, hoje) {
     // As categorias de verdade estao nas compras de dentro.
     categoria: conta.origem === "FATURA" ? "(várias)" : conta.categoria?.nome ?? null,
     cartaoId: conta.cartaoId,
+    cartao: conta.cartao?.nome ?? null,
     // A cancelada guarda o `faturaId` so para poder voltar.
     faturaId: conta.status === "CANCELADA" ? null : conta.faturaId,
     mesDaFatura: conta.mesDaFatura,

@@ -444,6 +444,12 @@ export async function colocarItensNoRascunho(fornecedorId, itens) {
 const linhasDoPagamento = (linhas) =>
   (linhas ?? []).map((linha) => ({ parcela: linha.parcela, dias: linha.dias, vencimento: diaDe(linha.vencimento), valor: numero(linha.valor), ...(linha.cartaoId && { cartaoId: linha.cartaoId }) }));
 
+/** Como o dono disse que a compra de site foi paga; `forma` nula = o padrao do site. */
+const comoFoiPagaDo = ({ parcelasDoPagamento }) => {
+  const linha = parcelasDoPagamento?.find(({ parcela }) => parcela === 1);
+  return { forma: linha?.formaDoSite ?? null, cartaoId: linha?.cartaoId ?? null, contaBancariaId: linha?.contaBancariaId ?? null };
+};
+
 /** O pedido com os numeros como numero (o Prisma devolve Decimal), pronto para a tela e o PDF. */
 function pedidoParaTela(pedido) {
   const itens = pedido.itens.map((item) => ({
@@ -492,6 +498,7 @@ function pedidoParaTela(pedido) {
     formaPagamento: pedido.formaPagamento,
     parcelas: pedido.parcelas,
     parcelasDoPagamento: linhasDoPagamento(pedido.parcelasDoPagamento),
+    comoFoiPaga: pedido.origem === "RISE" ? null : comoFoiPagaDo(pedido),
     // Cancelado nao tem mais o que acertar.
     erroDasParcelas: pedido.status === "CANCELADO" ? null : erroDasParcelasDoPedido(pedido),
     // As contas a pagar que nasceram do pedido; as canceladas ficam so no Financeiro.
@@ -734,7 +741,7 @@ const INCLUIR_NO_PEDIDO = {
   rastreioJT: true,
   parcelasDoPagamento: { orderBy: { parcela: "asc" } },
   contasAPagar: {
-    where: { origem: "COMPRA", status: { not: "CANCELADA" } },
+    where: { origem: { in: ["COMPRA", "SITE"] }, status: { not: "CANCELADA" } },
     orderBy: { parcela: "asc" },
     select: { id: true, numero: true, parcela: true, valor: true, valorPago: true, vencimento: true, status: true, valorAConfirmar: true, aviso: true },
   },
