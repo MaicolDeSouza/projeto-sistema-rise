@@ -8,6 +8,7 @@ import { hojeEmSaoPaulo } from "@/lib/propostas/regras";
 
 import { acompanharOPedido, comContaAPagarTravada, comPedidoEContaTravados, contaGravada, gravarComStatus } from "./banco.js";
 import { sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { sincronizarContaDoSite } from "./doSite.js";
 import { refazerFatura } from "./fatura.js";
 import { faltaAPagar, pagamentoAPagarParaTela, porQueNaoEntraNoLote, saiDoBanco, validarPagamento } from "./regras.js";
 
@@ -143,13 +144,13 @@ const ESPERAVAM_A_FATURA = ["pedidoMudou", "conferirReembolso", "parcelaSobrou"]
  */
 async function acompanharOsPedidosDaFatura(faturaId) {
   const compras = await prisma.contaAPagar.findMany({
-    where: { faturaId, origem: "COMPRA", status: "NA_FATURA", pedidoDeCompraId: { not: null }, OR: ESPERAVAM_A_FATURA.map((tipo) => ({ aviso: { path: ["tipo"], equals: tipo } })) },
-    select: { pedidoDeCompraId: true },
+    where: { faturaId, origem: { in: ["COMPRA", "SITE"] }, status: "NA_FATURA", pedidoDeCompraId: { not: null }, OR: ESPERAVAM_A_FATURA.map((tipo) => ({ aviso: { path: ["tipo"], equals: tipo } })) },
+    select: { pedidoDeCompraId: true, origem: true },
     distinct: ["pedidoDeCompraId"],
   });
-  for (const { pedidoDeCompraId } of compras) {
+  for (const { pedidoDeCompraId, origem } of compras) {
     try {
-      await sincronizarContasDoPedidoDeCompra(pedidoDeCompraId);
+      await (origem === "SITE" ? sincronizarContaDoSite : sincronizarContasDoPedidoDeCompra)(pedidoDeCompraId);
     } catch (falhou) {
       // O pagamento ja foi desfeito: a compra fica com o aviso ate o proximo Salvar do pedido dela.
       console.error(`[financeiro] acompanhar o pedido ${pedidoDeCompraId} da fatura:`, falhou?.message ?? falhou);

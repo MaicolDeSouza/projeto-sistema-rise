@@ -2067,6 +2067,173 @@ try {
       await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: antes.desde } });
     }
   }
+
+
+  // -------------------------------------------------------------------------
+  // Sites: compras do AliExpress e do Mercado Livre
+  // -------------------------------------------------------------------------
+  {
+    const { contaEsperadaDoSite } = await import("../src/lib/financeiro/pagar/doSiteRegras.js");
+    const { sincronizarContaDoSite, sincronizarContasDosSites } = await import("../src/lib/financeiro/pagar/doSite.js");
+    const { cancelarContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { pagarConta, desfazerPagamento } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const { salvarPedido, mudarStatus } = await import("../src/lib/compras/banco.js");
+    const { Prisma } = await import("../src/generated/prisma/client.ts");
+    const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+    const antes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
+    const cartao = await prisma.cartaoDeCredito.create({ data: { nome: "ZZ PAG Site", diaDoFechamento: 25, diaDoVencimento: 5, ordem: 920 } });
+    const outroCartao = await prisma.cartaoDeCredito.create({ data: { nome: "ZZ PAG Site 2", diaDoFechamento: 25, diaDoVencimento: 5, ordem: 921 } });
+    const banco = await prisma.contaBancaria.create({ data: { nome: "ZZ PAG Banco do site", ordem: 920 } });
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: "ZZ Pag Site" } });
+    const produto = await prisma.produto.create({ data: { sku: "ZZ-PAG-SITE", tituloBase: "ZZ PAG Produto do site" } });
+    const noCartao = { forma: "CARTAO", cartaoId: cartao.id, contaBancariaId: null };
+    const noPix = { forma: "PIX_OU_SALDO", cartaoId: null, contaBancariaId: banco.id };
+    const configurar = (dados) => prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: Object.fromEntries(Object.entries(dados).map(([campo, valor]) => [campo, valor ?? (campo === "desde" ? null : Prisma.DbNull)])) });
+    let numero = 990000;
+    const compra = async ({ origem = "ALIEXPRESS", total = 80, data = "2026-12-20T15:00:00Z", status = "ENVIADO" } = {}) => {
+      numero += 1;
+      const pedido = await prisma.pedidoDeCompra.create({
+        data: {
+          fornecedorId: fornecedor.id, numero, status, origem, enviadoEm: new Date(data),
+          itens: { create: { produtoId: produto.id, quantidade: 1, precoUnitario: 70 } },
+          aliexpress: { create: { externoId: `ZZ-PAG-${numero}`, loja: "Loja ZZ", statusTexto: "Enviado", dataDoPedido: new Date(data), totalInformado: total, moeda: "BRL" } },
+        },
+      });
+      return { id: pedido.id, sincronizar: () => sincronizarContaDoSite(pedido.id), site: (dados) => prisma.pedidoAliExpress.update({ where: { pedidoId: pedido.id }, data: dados }) };
+    };
+    const contasDe = (pedidoDeCompraId) => prisma.contaAPagar.findMany({ where: { pedidoDeCompraId, status: { not: "CANCELADA" } }, include: { pagamentos: { where: { desfeitoEm: null } }, fatura: true } });
+    const resumo = async (id) => (await contasDe(id)).map((c) => [Number(c.valor), c.status, c.forma, c.fatura ? Number(c.fatura.valor) : null, c.aviso?.tipo ?? null, c.pagamentos.length]);
+    const trocarForma = async (pedido, { forma, cartaoId, contaBancariaId }) => {
+      await prisma.parcelaDoPedidoDeCompra.deleteMany({ where: { pedidoId: pedido.id } });
+      await prisma.parcelaDoPedidoDeCompra.create({ data: { pedidoId: pedido.id, parcela: 1, formaDoSite: forma, cartaoId, contaBancariaId } });
+      return pedido.sincronizar();
+    };
+    const zerado = { criadas: 0, atualizadas: 0, canceladas: 0, avisos: 0 };
+    const escritas = async (vezes, id) => {
+      const retrato = async () => JSON.stringify(await prisma.contaAPagar.findMany({ where: { OR: [{ pedidoDeCompraId: id }, { cartaoId: cartao.id }] }, orderBy: { id: "asc" }, select: { id: true, atualizadoEm: true } }));
+      const era = await retrato();
+      const resultados = [];
+      for (let i = 0; i < vezes; i += 1) resultados.push(await sincronizarContaDoSite(id));
+      return [resultados.every((r) => JSON.stringify(r) === JSON.stringify(zerado)), (await retrato()) === era];
+    };
+
+    try {
+      // Regra pura
+      const puro = { origem: "ALIEXPRESS", status: "ENVIADO", numero: 1, parcelasDoPagamento: [], fornecedor: {}, aliexpress: { dataDoPedido: new Date("2026-12-21T01:00:00Z"), totalInformado: "80", loja: "Loja ZZ", externoId: "123", canceladoNoAliExpressEm: null } };
+      const corte = { desde: new Date("2026-12-01T00:00:00Z") };
+      conferir("site: a conta esperada, no dia de São Paulo", contaEsperadaDoSite(puro, { config: corte, acompanhado: false }), {
+        gera: true, cancelar: false,
+        conta: { valor: 80, vencimento: "2026-12-20", descricao: "Loja ZZ · 123", categoriaId: "mercadoria", forma: null, aviso: { tipo: "semPadrao", texto: "Diga como esta compra foi paga." } },
+      });
+      const formaDe = (mais, config = {}) => contaEsperadaDoSite({ ...puro, ...mais }, { config: { ...corte, ...config }, acompanhado: false }).conta?.forma;
+      conferir("site: a linha do pedido vale antes do padrão", formaDe({ parcelasDoPagamento: [{ parcela: 1, formaDoSite: "PIX_OU_SALDO", contaBancariaId: "b" }] }, { padraoAliExpress: noCartao }), { tipo: "PIX_OU_SALDO", contaBancariaId: "b" });
+      conferir("site: cada site com o seu padrão", [formaDe({}, { padraoMercadoLivre: noCartao }), formaDe({ origem: "MERCADO_LIVRE" }, { padraoMercadoLivre: noCartao })], [null, { tipo: "CARTAO", cartaoId: cartao.id }]);
+      const gera = (mais, opcoes) => { const r = contaEsperadaDoSite({ ...puro, ...mais }, { config: corte, acompanhado: false, ...opcoes }); return [r.gera, r.cancelar]; };
+      conferir("site: rascunho, cancelado, zerado, antes do corte, acompanhado e fornecedor", [
+        gera({ status: "RASCUNHO" }), gera({ status: "CANCELADO" }), gera({ aliexpress: { ...puro.aliexpress, totalInformado: 0 } }),
+        gera({ aliexpress: { ...puro.aliexpress, dataDoPedido: new Date("2026-11-30T15:00:00Z") } }),
+        gera({ aliexpress: { ...puro.aliexpress, dataDoPedido: new Date("2026-11-30T15:00:00Z") } }, { acompanhado: true }), gera({ origem: "RISE" }),
+      ], [[false, false], [false, true], [false, false], [false, false], [true, false], [false, false]]);
+
+      // (a) (b) (i)
+      await configurar({ desde: null, padraoAliExpress: null, padraoMercadoLivre: null });
+      const p1 = await compra();
+      conferir("site (a): sem corte, nada", [await p1.sincronizar(), await resumo(p1.id)], [zerado, []]);
+      await configurar({ desde: new Date("2026-12-01T00:00:00Z") });
+      conferir("site (b): sem padrão, em aberto com o aviso; o valor é o do site", [await p1.sincronizar(), await resumo(p1.id)], [{ ...zerado, criadas: 1, avisos: 1 }, [[80, "ABERTA", null, null, "semPadrao", 0]]]);
+      const antiga = await compra({ data: "2026-11-30T15:00:00Z" });
+      await antiga.sincronizar();
+      conferir("site (i): antes do corte, nada", await resumo(antiga.id), []);
+
+      // (c): o padrao preenchido depois resolve a que esperava
+      await configurar({ padraoAliExpress: noCartao });
+      await sincronizarContasDosSites();
+      conferir("site (c): padrão cartão põe na fatura a que esperava", await resumo(p1.id), [[80, "NA_FATURA", "Cartão", 80, null, 0]]);
+      conferir("site (k): 3 vezes, 0 escritas", await escritas(3, p1.id), [true, true]);
+      conferir("site: o padrão novo não muda a compra antiga", await (async () => { await configurar({ padraoAliExpress: noPix }); await p1.sincronizar(); return resumo(p1.id); })(), [[80, "NA_FATURA", "Cartão", 80, null, 0]]);
+
+      // (g)
+      await p1.site({ totalInformado: 75 });
+      await p1.sincronizar();
+      conferir("site (g): o total muda, conta e fatura seguem", await resumo(p1.id), [[75, "NA_FATURA", "Cartão", 75, null, 0]]);
+
+      // (d) (e)
+      const p2 = await compra({ total: 40 });
+      await p2.sincronizar();
+      const [quitada] = await contasDe(p2.id);
+      conferir("site (d): Pix ou saldo já nasce paga", await resumo(p2.id), [[40, "QUITADA", "Pix ou saldo", null, null, 1]]);
+      conferir("site (d): o pagamento é do sistema, no dia da compra", quitada.pagamentos.map((g) => [g.data.toISOString().slice(0, 10), Number(g.valor), g.automatico, g.criadoPor, g.contaBancariaId === banco.id]), [["2026-12-20", 40, true, "sistema", true]]);
+      conferir("site (d): não se desfaz à mão", (await desfazerPagamento(quitada.pagamentos[0].id, "zz")).ok, false);
+      conferir("site (k): Pix, 3 vezes, 0 escritas", await escritas(3, p2.id), [true, true]);
+      await p2.site({ totalInformado: 45 });
+      await p2.sincronizar();
+      conferir("site (g): no Pix o pagamento segue o total", [await resumo(p2.id), (await contasDe(p2.id))[0].pagamentos.map((g) => Number(g.valor))], [[[45, "QUITADA", "Pix ou saldo", null, null, 1]], [45]]);
+      await trocarForma(p2, noCartao);
+      conferir("site (e): de Pix para cartão, só esta conta", [await resumo(p2.id), await prisma.pagamentoDeContaAPagar.count({ where: { contaId: quitada.id, desfeitoPor: "sistema" } })], [[[45, "NA_FATURA", "Cartão", 120, null, 0]], 2]);
+      await trocarForma(p2, { ...noCartao, cartaoId: outroCartao.id });
+      conferir("site (e): de um cartão para outro", [await resumo(p2.id), await resumo(p1.id)], [[[45, "NA_FATURA", "Cartão", 45, null, 0]], [[75, "NA_FATURA", "Cartão", 75, null, 0]]]);
+      await salvarPedido(p2.id, { formaPagamento: "PIX", parcelas: 1 });
+      conferir("site: o Salvar do pedido não apaga a forma escolhida", await prisma.parcelaDoPedidoDeCompra.count({ where: { pedidoId: p2.id, formaDoSite: "CARTAO" } }), 1);
+      await trocarForma(p2, noPix);
+      conferir("site (e): e de volta ao Pix", await resumo(p2.id), [[45, "QUITADA", "Pix ou saldo", null, null, 1]]);
+
+      // (f)
+      const p3 = await compra({ total: 0 });
+      await p3.sincronizar();
+      const semTotal = await resumo(p3.id);
+      await p3.site({ totalInformado: 12.5 });
+      await p3.sincronizar();
+      conferir("site (f): sem total nada; com ele, nasce", [semTotal, (await resumo(p3.id)).length], [[], 1]);
+
+      // (h)
+      await p1.site({ canceladoNoAliExpressEm: new Date() });
+      conferir("site (h): cancelada com a fatura aberta sai dela", [await p1.sincronizar(), await resumo(p1.id), await prisma.contaAPagar.count({ where: { origem: "FATURA", cartaoId: cartao.id, status: { not: "CANCELADA" } } })], [{ ...zerado, canceladas: 1 }, [], 0]);
+      const p4 = await compra({ total: 30 });
+      await trocarForma(p4, noCartao);
+      const [{ faturaId }] = await contasDe(p4.id);
+      const pago = await pagarConta(faturaId, { valor: 30, data: hojeEmSaoPaulo() }, "zz");
+      await p4.site({ canceladoNoAliExpressEm: new Date() });
+      await p4.sincronizar();
+      conferir("site (h): cancelada com a fatura paga pede o reembolso", [await resumo(p4.id), (await contasDe(p4.id))[0].aviso.texto], [[[30, "QUITADA", "Cartão", 30, "conferirReembolso", 0]], "Compra cancelada no site depois de paga: confira o reembolso."]);
+      conferir("site (k): cancelada e paga, 3 vezes, 0 escritas", await escritas(3, p4.id), [true, true]);
+      await desfazerPagamento(pago.pagamento.id, "zz");
+      conferir("site: desfeito o pagamento da fatura, a cancelada sai", await resumo(p4.id), []);
+      conferir("site (h): pedido cancelado no Rise com Pix pede o reembolso", [await mudarStatus(p2.id, "CANCELADO"), await resumo(p2.id)], [{ ok: true }, [[45, "QUITADA", "Pix ou saldo", null, "conferirReembolso", 1]]]);
+
+      // (j)
+      await configurar({ padraoMercadoLivre: noCartao, padraoAliExpress: null });
+      const ml = await compra({ origem: "MERCADO_LIVRE", total: 22 });
+      await sincronizarContasDosSites();
+      conferir("site (j): Mercado Livre pelo padrão dele", await resumo(ml.id), [[22, "NA_FATURA", "Cartão", 22, null, 0]]);
+
+      // (k): a pessoa mexeu
+      const p5 = await compra({ total: 60 });
+      await p5.sincronizar();
+      const [emAberto] = await contasDe(p5.id);
+      const parte = await pagarConta(emAberto.id, { valor: 20, data: hojeEmSaoPaulo() }, "zz");
+      await p5.site({ totalInformado: 66 });
+      await p5.sincronizar();
+      conferir("site: com pagamento de pessoa o valor fica e avisa", await resumo(p5.id), [[60, "PARCIAL", null, null, "pedidoMudou", 1]]);
+      conferir("site (k): com dinheiro, 3 vezes, 0 escritas", await escritas(3, p5.id), [true, true]);
+      await desfazerPagamento(parte.pagamento.id, "zz");
+      conferir("site: desfeito o pagamento, volta a seguir o site", await resumo(p5.id), [[66, "ABERTA", null, null, "semPadrao", 0]]);
+      await pagarConta(emAberto.id, { valor: 20, data: hojeEmSaoPaulo() }, "zz");
+      await p5.site({ canceladoNoAliExpressEm: new Date() });
+      await p5.sincronizar();
+      conferir("site (h): paga em parte e cancelada não deve mais o resto", await resumo(p5.id), [[66, "QUITADA", null, null, "conferirReembolso", 1]]);
+      const p6 = await compra({ total: 15 });
+      await p6.sincronizar();
+      await cancelarContaAPagar((await contasDe(p6.id))[0].id, "não é da loja", "zz");
+      await p6.sincronizar();
+      await sincronizarContasDosSites();
+      conferir("site (k): cancelada à mão não renasce", await resumo(p6.id), []);
+    } finally {
+      await configurar({ desde: antes.desde, padraoAliExpress: antes.padraoAliExpress, padraoMercadoLivre: antes.padraoMercadoLivre });
+      await prisma.contaAPagar.deleteMany({ where: { pedidoDeCompra: { fornecedorId: fornecedor.id } } });
+      await prisma.pedidoDeCompra.deleteMany({ where: { fornecedorId: fornecedor.id } });
+      await prisma.contaBancaria.delete({ where: { id: banco.id } });
+    }
+  }
 } finally {
   await limpar();
   if (MANTER) await deixarContasParaATela();

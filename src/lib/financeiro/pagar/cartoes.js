@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { escaparLike } from "@/lib/texto";
 import { recusa } from "@/lib/financeiro/banco";
 
+import { sincronizarSitesDepois } from "./doSite.js";
 import { validarCartao } from "./faturaRegras.js";
 
 /**
@@ -83,6 +84,8 @@ export async function salvarPadraoDoSite(site, padrao) {
   if (!conferido.ok) return conferido;
   const dados = { [SITES[site].coluna]: conferido.padrao ?? Prisma.DbNull };
   await prisma.configDeContasAPagar.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, ...dados }, update: dados });
+  // As compras que esperavam o padrao.
+  if (conferido.padrao) sincronizarSitesDepois();
   return { ok: true, config: await lerPadroesDosSites() };
 }
 

@@ -8,6 +8,7 @@ import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 import { escaparLike } from "@/lib/texto";
 
 import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { sincronizarContaDoSite, sincronizarSitesDepois } from "./doSite.js";
 import { ID_DA_CONFIG, listarCartoes } from "./cartoes.js";
 import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, porNaFatura, refazerFatura, travarCartao } from "./fatura.js";
 import { porQueNaoSaiDaFatura } from "./faturaRegras.js";
@@ -95,6 +96,8 @@ export async function comContaAPagarTravada(contaId, corpo) {
   return prisma.$transaction((tx) => travar(tx, contaId, corpo, antes));
 }
 
+const NASCEM_DO_PEDIDO = new Set(["COMPRA", "SITE"]);
+
 /**
  * O mesmo, para quem pode chamar a sincronizacao do pedido: trava o pedido ANTES da conta, como ela faz. Na ordem
  * contraria, um Salvar do pedido no mesmo instante travaria os dois para sempre.
@@ -102,7 +105,7 @@ export async function comContaAPagarTravada(contaId, corpo) {
 export async function comPedidoEContaTravados(contaId, corpo) {
   const antes = await prisma.contaAPagar.findUnique({ where: { id: contaId }, select: { origem: true, pedidoDeCompraId: true, cartaoId: true } });
   return prisma.$transaction(async (tx) => {
-    if (antes?.origem === "COMPRA" && antes.pedidoDeCompraId) {
+    if (NASCEM_DO_PEDIDO.has(antes?.origem) && antes.pedidoDeCompraId) {
       await tx.$queryRaw`SELECT id FROM "PedidoDeCompra" WHERE id = ${antes.pedidoDeCompraId} FOR UPDATE`;
     }
     return travar(tx, contaId, corpo, antes);
@@ -114,6 +117,7 @@ const acompanha = (conta) => conta.origem === "COMPRA" && Boolean(conta.pedidoDe
 
 export async function acompanharOPedido(tx, conta) {
   if (acompanha(conta)) await sincronizarContasDoPedidoDeCompra(conta.pedidoDeCompraId, tx);
+  else if (conta.origem === "SITE" && conta.pedidoDeCompraId) await sincronizarContaDoSite(conta.pedidoDeCompraId, tx);
 }
 
 // Dentro da fatura quem decide o status e ela.
@@ -657,5 +661,6 @@ export async function salvarConfigDoAPagar({ desde } = {}) {
   if (desde && !dia) return recusa("Informe uma data válida.");
   const dados = desde === undefined ? {} : { desde: colunaDate(dia) };
   const config = await prisma.configDeContasAPagar.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, ...dados }, update: dados });
+  if (dados.desde) sincronizarSitesDepois();
   return { ok: true, config: await configParaTela(config) };
 }

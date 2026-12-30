@@ -13,7 +13,7 @@ import { contaEncerrada, pagaPelaFatura, statusPeloPago } from "./regras.js";
  * compara as que ele deveria ter (`parcelasDoPedido.js`) com as gravadas e escreve a diferenca.
  */
 
-const DO_SISTEMA = "sistema";
+export const DO_SISTEMA = "sistema";
 const TEXTO_DO_FIM = {
   parcelaSobrou: "O pedido não tem mais esta parcela.",
   pedirDevolucao: "Pedido cancelado: pedir devolução ao fornecedor.",
@@ -36,7 +36,7 @@ const COMPARAR = {
 };
 
 /** So os campos que mudam de verdade: sem diferenca nao ha `update`, e o `atualizadoEm` nao sobe a cada leitura. */
-function diferencas(conta, dados) {
+export function diferencas(conta, dados) {
   return Object.fromEntries(
     Object.entries(dados).filter(([campo, novo]) => {
       const como = COMPARAR[campo] ?? ((valor) => valor ?? null);
@@ -46,7 +46,7 @@ function diferencas(conta, dados) {
 }
 
 /** A conta que o dono pagou ou editou: o valor e o vencimento ficam, e o pedido so mexe no aviso e na base dele. */
-function soOAviso(conta, esperada) {
+export function soOAviso(conta, esperada) {
   const dados = { parcelas: esperada.parcelas };
   let aviso = conta.aviso;
   // A parcela encerrada voltou a existir no pedido: volta a dever o que falta.
@@ -170,7 +170,7 @@ function planejar(contas, esperado, agora) {
 /** As contas ja gravadas do mapa; as que ainda vao nascer nao tem id. */
 const contasVivasEm = (faturas) => [...faturas.keys()].filter(({ id }) => id);
 
-const comOInstante = (aviso, agora) => (aviso ? { ...aviso, em: agora.toISOString() } : Prisma.DbNull);
+export const comOInstante = (aviso, agora) => (aviso ? { ...aviso, em: agora.toISOString() } : Prisma.DbNull);
 const jaPaga = (valor, agora) => ({ status: "QUITADA", valorPago: valor, quitadaEm: agora });
 const pagamentoDaEntrada = ({ valor, forma }, { data, contaBancariaId }) => ({
   create: { valor, valorEmReais: valor, data: colunaDate(data), forma, contaBancariaId, automatico: true, criadoPor: DO_SISTEMA },
@@ -218,11 +218,11 @@ export async function contaSemPagamento(conta) {
 }
 
 /** Trava os cartoes do pedido, os de agora e os das contas dele, sempre na mesma ordem: dois pedidos nao se esperam em circulo. */
-async function travarCartoesDoPedido(tx, pedidoId) {
+export async function travarCartoesDoPedido(tx, pedidoId, outros = []) {
   const comCartao = { pedidoId, cartaoId: { not: null } };
   const linhas = await tx.parcelaDoPedidoDeCompra.findMany({ where: comCartao, select: { cartaoId: true } });
   const contas = await tx.contaAPagar.findMany({ where: { pedidoDeCompraId: pedidoId, cartaoId: { not: null } }, select: { cartaoId: true } });
-  const ids = [...new Set([...linhas, ...contas].map(({ cartaoId }) => cartaoId))].sort();
+  const ids = [...new Set([...linhas, ...contas].map(({ cartaoId }) => cartaoId).concat(outros.filter(Boolean)))].sort();
   for (const id of ids) await travarCartao(tx, id);
 }
 

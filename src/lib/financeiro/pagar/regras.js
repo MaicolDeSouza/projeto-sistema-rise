@@ -14,7 +14,7 @@ import { centavos, diaDe, erroDoValor, errosDeTamanho, numeroDaConta } from "../
 export const numeroDaContaAPagar = (numero) => numeroDaConta(numero, "PAGAR");
 
 // A compra acabou (ou a parcela deixou de existir) com dinheiro ja pago: o que se cobra e do fornecedor, nao da loja.
-const AVISOS_QUE_ENCERRAM = new Set(["pedirDevolucao", "parcelaSobrou"]);
+const AVISOS_QUE_ENCERRAM = new Set(["pedirDevolucao", "parcelaSobrou", "conferirReembolso"]);
 
 export const contaEncerrada = (conta) => AVISOS_QUE_ENCERRAM.has(conta.aviso?.tipo);
 
