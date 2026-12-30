@@ -1625,11 +1625,11 @@ try {
     // Configuração
     const corteDeAntes = (await lerConfigDoAPagar()).desde;
     try {
-      conferir("gravar o corte", [await salvarConfigDoAPagar({ desde: "2026-12-01" }), await lerConfigDoAPagar()], [{ ok: true, config: { desde: "2026-12-01" } }, { desde: "2026-12-01" }]);
+      conferir("gravar o corte", [(await salvarConfigDoAPagar({ desde: "2026-12-01" })).config.desde, (await lerConfigDoAPagar()).desde], ["2026-12-01", "2026-12-01"]);
       conferir("corte inválido", [await salvarConfigDoAPagar({ desde: "2026-02-30" }), (await lerConfigDoAPagar()).desde], [{ ok: false, erro: "Informe uma data válida." }, "2026-12-01"]);
       await salvarConfigDoAPagar({});
       conferir("campo ausente não limpa", (await lerConfigDoAPagar()).desde, "2026-12-01");
-      conferir("limpar o corte", [await salvarConfigDoAPagar({ desde: null }), await lerConfigDoAPagar()], [{ ok: true, config: { desde: null } }, { desde: null }]);
+      conferir("limpar o corte", [(await salvarConfigDoAPagar({ desde: null })).config.desde, (await lerConfigDoAPagar()).desde], [null, null]);
     } finally {
       await salvarConfigDoAPagar({ desde: corteDeAntes });
     }
@@ -1897,6 +1897,50 @@ try {
     const comPagamento = await compra(10);
     await pagar(comPagamento, 4);
     conferir("fatura: conta ja paga em parte nao entra", (await por(comPagamento)).erro, "A conta já tem pagamento: desfaça antes de pôr na fatura.");
+  }
+
+  // -------------------------------------------------------------------------
+  // Cartões e padrão dos sites
+  // -------------------------------------------------------------------------
+  {
+    const { listarCartoes, salvarCartao, salvarPadraoDoSite } = await import("../src/lib/financeiro/pagar/cartoes.js");
+    const { lerConfigDoAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { prisma: banco } = await import("../src/lib/db.js");
+    const antes = await lerConfigDoAPagar();
+    const novo = { nome: " ZZ PAG Roxo ", diaDoFechamento: 28, diaDoVencimento: 5 };
+
+    const { cartao } = await salvarCartao(novo);
+    conferir("cartão: criar", { ...cartao, id: null, ordem: null }, { id: null, nome: "ZZ PAG Roxo", diaDoFechamento: 28, diaDoVencimento: 5, ativo: true, ordem: null });
+    conferir("cartão: nome repetido, com outra caixa", (await salvarCartao({ ...novo, nome: "zz pag roxo" })).erros, { nome: "Já existe um cartão com este nome." });
+    conferir("cartão: sem nome", (await salvarCartao({ ...novo, nome: " " })).erro, "Informe o nome do cartão.");
+    const comDias = await salvarCartao({ nome: "ZZ PAG Dias", diaDoFechamento: 0, diaDoVencimento: 32 });
+    conferir("cartão: dia 0 e dia 32", [comDias.ok, Object.keys(comDias.erros)], [false, ["diaDoFechamento", "diaDoVencimento"]]);
+    conferir("cartão: o que não existe", (await salvarCartao({ id: "zz-nada", ...novo, nome: "ZZ PAG Nada" })).erro, "Cartão não encontrado.");
+    conferir("cartão: mudar só um campo", [(await salvarCartao({ id: cartao.id, diaDoFechamento: 20 })).cartao.diaDoFechamento, (await listarCartoes()).find((c) => c.id === cartao.id).nome], [20, "ZZ PAG Roxo"]);
+
+    const dia = new Date("2031-03-05T00:00:00Z");
+    const fatura = await banco.contaAPagar.create({ data: { origem: "FATURA", nomeDoCredor: "ZZ PAG Roxo", categoriaId: "outras", cartaoId: cartao.id, mesDaFatura: "2031-03", valor: 0, vencimento: dia, vencimentoOriginal: dia } });
+    await salvarCartao({ id: cartao.id, diaDoVencimento: 12 });
+    conferir("cartão: mudar o dia não mexe na fatura que existe", (await banco.contaAPagar.findUniqueOrThrow({ where: { id: fatura.id } })).vencimento.toISOString().slice(0, 10), "2031-03-05");
+
+    try {
+      const salvo = await salvarPadraoDoSite("aliexpress", { forma: "CARTAO", cartaoId: cartao.id, contaBancariaId: "nubank" });
+      conferir("site: padrão no cartão", [salvo.ok, salvo.config.padraoAliExpress], [true, { forma: "CARTAO", cartaoId: cartao.id, contaBancariaId: null }]);
+      conferir("cartão: com padrão de site não desativa", (await salvarCartao({ id: cartao.id, ativo: false })).erro, "Este cartão é o padrão do AliExpress. Troque o padrão na aba Sites antes de desativar.");
+      const noPix = await salvarPadraoDoSite("mercadoLivre", { forma: "PIX_OU_SALDO", contaBancariaId: "nubank" });
+      conferir("site: pix ou saldo", noPix.config.padraoMercadoLivre, { forma: "PIX_OU_SALDO", cartaoId: null, contaBancariaId: "nubank" });
+      conferir("site: a configuração traz os dois", [(await lerConfigDoAPagar()).padraoAliExpress.cartaoId === cartao.id, (await lerConfigDoAPagar()).cartoes.some((c) => c.id === cartao.id)], [true, true]);
+      conferir("site: pix sem banco", (await salvarPadraoDoSite("mercadoLivre", { forma: "PIX_OU_SALDO" })).erro, "Escolha a conta bancária.");
+      conferir("site: forma desconhecida", (await salvarPadraoDoSite("mercadoLivre", { forma: "FIADO" })).erro, "Escolha Cartão ou Pix ou saldo.");
+      conferir("site: que não existe", (await salvarPadraoDoSite("shopee", null)).erro, "Site desconhecido.");
+      conferir("site: nulo apaga", (await salvarPadraoDoSite("aliexpress", null)).config.padraoAliExpress, null);
+      conferir("cartão: sem padrão desativa, mesmo com fatura aberta", (await salvarCartao({ id: cartao.id, ativo: false })).cartao.ativo, false);
+      conferir("cartão: desativado sai das escolhas", [(await listarCartoes({ soAtivos: true })).some((c) => c.id === cartao.id), (await listarCartoes()).some((c) => c.id === cartao.id)], [false, true]);
+      conferir("site: cartão desativado não vira padrão", (await salvarPadraoDoSite("aliexpress", { forma: "CARTAO", cartaoId: cartao.id })).erro, "Escolha um cartão ativo.");
+    } finally {
+      await salvarPadraoDoSite("aliexpress", antes.padraoAliExpress);
+      await salvarPadraoDoSite("mercadoLivre", antes.padraoMercadoLivre);
+    }
   }
 } finally {
   await limpar();

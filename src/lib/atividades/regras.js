@@ -135,6 +135,8 @@ export const ROTULOS_DAS_ACOES = {
   "contaAPagar.excluirAnexo": "Excluir anexo da conta a pagar",
   "contaAPagar.categoria": "Categoria de despesa",
   "contaAPagar.config": "Configuração de Contas a pagar",
+  "contaAPagar.cartao": "Cartão de crédito",
+  "contaAPagar.site": "Padrão de pagamento do site",
   "pedidoDeVenda.pagamento": "Pagamento alterado",
   "pedidoDeVenda.desfazerPagamento": "Desfazer pagamento alterado",
   "pedidoDeVenda.frete": "Frete alterado",

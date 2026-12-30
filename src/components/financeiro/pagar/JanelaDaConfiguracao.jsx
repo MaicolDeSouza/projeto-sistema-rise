@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Landmark, Plus } from "lucide-react";
 
 import SeloSomenteLeitura from "@/components/acessos/SeloSomenteLeitura";
-import { salvarCategoriaAcao, salvarConfigDoAPagarAcao } from "@/app/financeiro/pagar/acoes";
+import { salvarCartaoAcao, salvarCategoriaAcao, salvarConfigDoAPagarAcao, salvarPadraoDoSiteAcao } from "@/app/financeiro/pagar/acoes";
 import Janela from "@/components/ferramentas/licencas/Janela";
 import { CLASSE_BOTAO, CLASSE_PRINCIPAL } from "@/components/ferramentas/licencas/formato";
 import BolhaDeAjuda from "@/components/ui/BolhaDeAjuda";
@@ -14,17 +14,25 @@ import { porQueACategoriaNaoDesativa } from "@/lib/financeiro/pagar/regras";
 import { CAMPO, Campo } from "../Campos";
 import JanelaContasBancarias from "../JanelaContasBancarias";
 import { chamar } from "../formato";
+import AbaDosCartoes from "./AbaDosCartoes";
+import AbaDosSites, { SITES_DE_COMPRA } from "./AbaDosSites";
 
 const ABAS = [
   { id: "categorias", rotulo: "Categorias" },
+  { id: "cartoes", rotulo: "Cartões" },
+  { id: "sites", rotulo: "Sites" },
   { id: "geral", rotulo: "Geral" },
 ];
 const AJUDA_DO_CORTE =
   "O pedido de compra enviado ao fornecedor nesta data ou depois vira conta sozinho, uma por parcela. Vale daqui em diante: mudar a data não cria nem apaga o que já existe. Em branco, nenhum pedido novo vira conta.";
+const linhaDoCartao = (cartao) => ({ ...cartao, chave: cartao.id, diaDoFechamento: String(cartao.diaDoFechamento), diaDoVencimento: String(cartao.diaDoVencimento) });
+const semPadrao = { forma: "", cartaoId: null, contaBancariaId: null };
+const padroesDa = (config) => Object.fromEntries(SITES_DE_COMPRA.map(({ id, coluna }) => [id, { ...semPadrao, ...config[coluna] }]));
+const mesmoPadrao = (a, b) => ["forma", "cartaoId", "contaBancariaId"].every((campo) => (a[campo] || null) === (b[campo] || null));
 const NAO_VE_BANCOS = "As contas bancárias são de Contas a receber, e você não tem acesso a essa tela.";
 
 /**
- * A engrenagem de Contas a pagar: as categorias de despesa, a data em que os pedidos de compra passam a virar conta e o
+ * A engrenagem de Contas a pagar: as categorias de despesa, os cartoes, como cada site e pago, a data em que os pedidos de compra passam a virar conta e o
  * atalho para as contas bancarias, que sao as mesmas de Contas a receber. Um Salvar so, que manda apenas o que mudou.
  *
  * `financeira` (a configuracao de Contas a receber) nula = a pessoa nao ve aquela tela.
@@ -35,6 +43,10 @@ export default function JanelaDaConfiguracao({ categorias, config: inicial, cont
   const [linhas, setLinhas] = useState(() => categorias.map((categoria) => ({ ...categoria, chave: categoria.id })));
   const [gravado, setGravado] = useState(inicial.desde ?? "");
   const [desde, setDesde] = useState(gravado);
+  const [cartoesGravados, setCartoesGravados] = useState(inicial.cartoes);
+  const [cartoes, setCartoes] = useState(() => inicial.cartoes.map(linhaDoCartao));
+  const [padroesGravados, setPadroesGravados] = useState(() => padroesDa(inicial));
+  const [padroes, setPadroes] = useState(padroesGravados);
   const [nosBancos, setNosBancos] = useState(false);
   const [erros, setErros] = useState({});
   const [salvo, setSalvo] = useState(false);
@@ -47,7 +59,14 @@ export default function JanelaDaConfiguracao({ categorias, config: inicial, cont
     return antes ? antes.nome !== linha.nome.trim() || antes.ativa !== linha.ativa : linha.nome.trim() !== "";
   });
   const outraData = desde !== gravado;
-  const alterado = mudadas.length > 0 || outraData;
+  const cartoesMudados = cartoes.filter((linha) => {
+    const antes = cartoesGravados.find(({ id }) => id === linha.id);
+    if (!antes) return linha.nome.trim() !== "" || linha.diaDoFechamento !== "" || linha.diaDoVencimento !== "";
+    const { nome, diaDoFechamento, diaDoVencimento, ativo } = linhaDoCartao(antes);
+    return nome !== linha.nome.trim() || diaDoFechamento !== linha.diaDoFechamento || diaDoVencimento !== linha.diaDoVencimento || ativo !== linha.ativo;
+  });
+  const sitesMudados = SITES_DE_COMPRA.filter(({ id }) => !mesmoPadrao(padroes[id], padroesGravados[id]));
+  const alterado = mudadas.length > 0 || outraData || cartoesMudados.length > 0 || sitesMudados.length > 0;
 
   const mexer = (mudar) => {
     setSalvo(false);
@@ -73,6 +92,32 @@ export default function JanelaDaConfiguracao({ categorias, config: inicial, cont
       setGravadas((atuais) => [...atuais.filter((antiga) => antiga.id !== categoria.id), categoria]);
     }
     const nasCategorias = Object.keys(achados).length > 0;
+    // Os sites antes dos cartoes: trocar o padrao e desativar o cartao antigo cabem no mesmo Salvar.
+    let nosSites = false;
+    for (const { id, coluna } of sitesMudados) {
+      const { forma, cartaoId, contaBancariaId } = padroes[id];
+      const resposta = await chamar(() => salvarPadraoDoSiteAcao(id, forma ? { forma, cartaoId, contaBancariaId } : null));
+      if (resposta.ok) {
+        const gravadoAgora = { ...semPadrao, ...resposta.config[coluna] };
+        setPadroes((atuais) => ({ ...atuais, [id]: gravadoAgora }));
+        setPadroesGravados((atuais) => ({ ...atuais, [id]: gravadoAgora }));
+      } else {
+        achados[`site-${id}`] = resposta.erro;
+        nosSites = true;
+      }
+    }
+    let nosCartoes = false;
+    for (const { chave, id, nome, diaDoFechamento, diaDoVencimento, ativo } of cartoesMudados) {
+      const resposta = await chamar(() => salvarCartaoAcao({ id, nome, diaDoFechamento, diaDoVencimento, ativo }));
+      if (!resposta.ok) {
+        achados[`cartao-${chave}`] = { campos: Object.keys(resposta.erros ?? {}), texto: Object.values(resposta.erros ?? { geral: resposta.erro }).join(" ") };
+        nosCartoes = true;
+        continue;
+      }
+      const { cartao } = resposta;
+      setCartoes((atuais) => atuais.map((linha) => (linha.chave === chave ? { ...linhaDoCartao(cartao), chave } : linha)));
+      setCartoesGravados((atuais) => [...atuais.filter((antigo) => antigo.id !== cartao.id), cartao]);
+    }
     if (outraData) {
       const resposta = await chamar(() => salvarConfigDoAPagarAcao({ desde }));
       if (resposta.ok) {
@@ -82,6 +127,8 @@ export default function JanelaDaConfiguracao({ categorias, config: inicial, cont
     }
     // O erro numa aba escondida pareceria um Salvar que nao faz nada.
     if (nasCategorias) setAba("categorias");
+    else if (nosCartoes) setAba("cartoes");
+    else if (nosSites) setAba("sites");
     else if (achados.desde) setAba("geral");
     setErros(achados);
     setSalvo(Object.keys(achados).length === 0);
@@ -177,6 +224,22 @@ export default function JanelaDaConfiguracao({ categorias, config: inicial, cont
               </button>
             )}
           </fieldset>
+        </div>
+
+        <div role="tabpanel" id="painel-ajuste-cartoes" aria-labelledby="aba-ajuste-cartoes" hidden={aba !== "cartoes"}>
+          <AbaDosCartoes
+            linhas={cartoes}
+            erros={erros}
+            editar={editar}
+            ocupado={ocupado}
+            aoMudar={(chave, novos) => mexer(() => setCartoes((atuais) => atuais.map((linha) => (linha.chave === chave ? { ...linha, ...novos } : linha))))}
+            aoAdicionar={() => mexer(() => setCartoes((atuais) => [...atuais, { chave: `novo-${atuais.length}`, id: undefined, nome: "", diaDoFechamento: "", diaDoVencimento: "", ativo: true, nova: true }]))}
+            aoOrdenar={(comparar) => setCartoes((atuais) => [...atuais].sort(comparar))}
+          />
+        </div>
+
+        <div role="tabpanel" id="painel-ajuste-sites" aria-labelledby="aba-ajuste-sites" hidden={aba !== "sites"}>
+          <AbaDosSites padroes={padroes} cartoes={cartoesGravados} contasBancarias={contasBancarias} erros={erros} desligado={!editar || ocupado} aoMudar={(site, padrao) => mexer(() => setPadroes((atuais) => ({ ...atuais, [site]: padrao })))} />
         </div>
 
         <div role="tabpanel" id="painel-ajuste-geral" aria-labelledby="aba-ajuste-geral" hidden={aba !== "geral"} className="space-y-6">

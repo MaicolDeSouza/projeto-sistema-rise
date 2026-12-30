@@ -8,6 +8,7 @@ import { hojeEmSaoPaulo, somarDias } from "@/lib/propostas/regras";
 import { escaparLike } from "@/lib/texto";
 
 import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
+import { ID_DA_CONFIG, listarCartoes } from "./cartoes.js";
 import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, refazerFatura, travarCartao } from "./fatura.js";
 import { porQueNaoSaiDaFatura } from "./faturaRegras.js";
 import { ORIGENS_DA_LISTA } from "./lista.js";
@@ -619,8 +620,9 @@ export async function salvarCategoria({ id, nome, ativa } = {}) {
   }
 }
 
-const ID_DA_CONFIG = "pagar";
-const configParaTela = (config) => ({ desde: diaDe(config?.desde) });
+async function configParaTela(config) {
+  return { desde: diaDe(config?.desde), cartoes: await listarCartoes(), padraoAliExpress: config?.padraoAliExpress ?? null, padraoMercadoLivre: config?.padraoMercadoLivre ?? null };
+}
 
 export async function lerConfigDoAPagar() {
   return configParaTela(await prisma.configDeContasAPagar.findUnique({ where: { id: ID_DA_CONFIG } }));
@@ -632,5 +634,5 @@ export async function salvarConfigDoAPagar({ desde } = {}) {
   if (desde && !dia) return recusa("Informe uma data válida.");
   const dados = desde === undefined ? {} : { desde: colunaDate(dia) };
   const config = await prisma.configDeContasAPagar.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, ...dados }, update: dados });
-  return { ok: true, config: configParaTela(config) };
+  return { ok: true, config: await configParaTela(config) };
 }

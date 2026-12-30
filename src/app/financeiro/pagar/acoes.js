@@ -12,11 +12,14 @@ import {
   descritorDaCategoria,
   descritorDaContaAPagar,
   descritorDoAnexoAPagarExcluido,
+  descritorDoCartao,
   descritorDoDesfazerAPagar,
   descritorDoLoteAPagar,
+  descritorDoPadraoDoSite,
   descritorDoPagamento,
 } from "@/lib/financeiro/pagar/atividades";
 import { buscarFornecedores, buscarPedidosDeCompra, cancelarContaAPagar, criarContasAPagarManuais, editarContaAPagar, lerContaAPagar, reabrirContaAPagar, salvarCategoria, salvarConfigDoAPagar } from "@/lib/financeiro/pagar/banco";
+import { salvarCartao, salvarPadraoDoSite } from "@/lib/financeiro/pagar/cartoes";
 import { impostoDoMes } from "@/lib/financeiro/pagar/imposto";
 import { MAXIMO_DO_LOTE, desfazerPagamento, pagarConta, pagarContas } from "@/lib/financeiro/pagar/pagamento";
 
@@ -173,4 +176,14 @@ export async function salvarCategoriaAcao(dados) {
 
 export async function salvarConfigDoAPagarAcao(dados) {
   return concluir(() => comAtividade("contaAPagar.config", DESCRITOR_DA_CONFIG_DO_A_PAGAR, async () => (await negarSemAcessos(...EDITAR)) ?? salvarConfigDoAPagar(dados ?? {})));
+}
+
+/** Sem `id`, cria. */
+export async function salvarCartaoAcao(dados) {
+  return concluir(() => comAtividade("contaAPagar.cartao", descritorDoCartao(dados), async () => (await negarSemAcessos(...EDITAR)) ?? salvarCartao(dados ?? {})));
+}
+
+/** `padrao` nulo apaga: as compras do site deixam de virar conta sozinhas. */
+export async function salvarPadraoDoSiteAcao(site, padrao) {
+  return concluir(() => comAtividade("contaAPagar.site", descritorDoPadraoDoSite(comoId(site)), async () => (await negarSemAcessos(...EDITAR)) ?? salvarPadraoDoSite(comoId(site), padrao)));
 }

@@ -5,6 +5,7 @@ import { emDinheiro } from "@/lib/dinheiro";
 import { diaDe } from "@/lib/financeiro/regras";
 
 import { lerConfigDoAPagar } from "./banco.js";
+import { SITES, lerPadroesDosSites } from "./cartoes.js";
 import { numeroDaContaAPagar } from "./regras.js";
 
 /**
@@ -145,3 +146,38 @@ export const DESCRITOR_DA_CONFIG_DO_A_PAGAR = {
     return { resumo: recusou(resultado) ? "Tentou salvar a configuração de Contas a pagar" : "Salvou a configuração de Contas a pagar", ...diferenca };
   },
 };
+
+export function descritorDoCartao(dados) {
+  const campos = ["nome", "diaDoFechamento", "diaDoVencimento", "ativo"];
+  const select = Object.fromEntries(campos.map((campo) => [campo, true]));
+  return {
+    ler: () => (dados?.id ? prisma.cartaoDeCredito.findUnique({ where: { id: String(dados.id) }, select }) : null),
+    linha: (resultado, antes) => {
+      const gravado = resultado?.cartao ?? null;
+      const diferenca = antes && gravado ? mudancas(antes, gravado, campos) : null;
+      return {
+        resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} o cartão ${gravado?.nome ?? antes?.nome ?? ""}`.trim(),
+        antes: diferenca?.antes ?? null,
+        depois: diferenca?.depois ?? (antes || !gravado ? null : Object.fromEntries(campos.map((campo) => [campo, gravado[campo]]))),
+      };
+    },
+  };
+}
+
+/** O padrao de pagamento de um site, com o nome do cartao ou do banco no lugar do id. */
+export function descritorDoPadraoDoSite(site) {
+  const alvo = Object.hasOwn(SITES, site) ? SITES[site] : null;
+  const legivel = async (padrao) => {
+    if (!padrao) return "sem padrão";
+    const cartao = padrao.cartaoId ? await prisma.cartaoDeCredito.findUnique({ where: { id: padrao.cartaoId }, select: { nome: true } }) : null;
+    const banco = padrao.contaBancariaId ? await prisma.contaBancaria.findUnique({ where: { id: padrao.contaBancariaId }, select: { nome: true } }) : null;
+    return padrao.forma === "CARTAO" ? `Cartão ${cartao?.nome ?? "?"}` : `Pix ou saldo (${banco?.nome ?? "?"})`;
+  };
+  return {
+    ler: async () => (alvo ? { padrao: await legivel((await lerPadroesDosSites())[alvo.coluna]) } : null),
+    linha: async (resultado, antes) => ({
+      resumo: `${recusou(resultado) ? "Tentou salvar" : "Salvou"} o padrão de pagamento do ${alvo?.nome ?? "site"}`,
+      ...(resultado?.config && mudancas(antes, { padrao: await legivel(resultado.config[alvo.coluna]) }, ["padrao"])),
+    }),
+  };
+}
