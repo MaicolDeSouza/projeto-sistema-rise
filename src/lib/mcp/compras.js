@@ -411,7 +411,12 @@ export async function montarPedidoDeCompra(argumentos, { pode }) {
     if (argumentos[campo] !== undefined) cabecalho[campo] = argumentos[campo];
   }
   const parcelas = [];
-  for (const { cartao, ...linha } of linhas ?? []) parcelas.push({ ...linha, ...(cartao && { cartaoId: (await acharCartao(cartao)).id }) });
+  for (const { cartao, ...linha } of linhas ?? []) {
+    const escolhido = await acharCartao(cartao);
+    if (escolhido && !escolhido.ativo) throw new ErroDeFerramenta(`O cartão ${escolhido.nome} está desativado.`);
+    // Sem o campo, o Salvar mantem o cartao da linha; nulo tira.
+    parcelas.push({ ...linha, ...(cartao !== undefined && { cartaoId: escolhido?.id ?? null }) });
+  }
   if (argumentos.parcelas !== undefined) cabecalho[linhas ? "parcelasDoPagamento" : "parcelas"] = linhas ? parcelas : argumentos.parcelas;
   const conferido = conferirPedido(cabecalho);
   if (!conferido.ok) throw new ErroDeFerramenta(`Nada foi gravado. ${Object.entries(conferido.erros).map(([campo, msg]) => `${campo}: ${msg}`).join("; ")}`);
@@ -572,7 +577,7 @@ export const FERRAMENTAS_DE_COMPRAS_ESCRITA = [
                 dias: z.number().int().min(0).max(3650).optional().describe("Dias depois do envio do pedido"),
                 vencimento: z.string().trim().max(10).optional().describe("Data fixa, AAAA-MM-DD (vale no lugar dos dias)"),
                 valor: z.number().min(0.01).max(99_999_999).optional().describe("Em reais; sem valor, divide por igual o que falta"),
-                cartao: CARTAO.optional().describe("Com formaPagamento CARTAO: o cartão da parcela, pelo nome"),
+                cartao: CARTAO.nullable().optional().describe("Com formaPagamento CARTAO: o cartão da parcela, pelo nome. Sem o campo, fica o que a parcela já tinha; null tira"),
               }),
             )
             .max(24),

@@ -3068,6 +3068,7 @@ try {
       const comParcelas = (mais) => pedir("montarPedidoDeCompra", { fornecedor: outro.nome, itens: [{ sku: "ZZ-MCP-PAGAR", quantidade: 1, precoUnitario: 90 }], ...mais });
       const noPedido = await comParcelas({ formaPagamento: "CARTAO", parcelas: [{ dias: 0, cartao: "ZZ-MCP Cartao" }] });
       conferir("montarPedidoDeCompra: a parcela leva o cartao", [noPedido.pedido?.parcelas?.map((p) => p.cartao), noPedido.pedido?.comoFoiPaga], [["ZZ-MCP Cartao"], null]);
+      conferir("montarPedidoDeCompra: sem o campo mantem o cartao; nulo tira", [(await comParcelas({ parcelas: [{ dias: 0 }] })).pedido?.parcelas?.map((p) => p.cartao ?? null), (await comParcelas({ parcelas: [{ dias: 0, cartao: null }] })).pedido?.parcelas?.map((p) => p.cartao ?? null)], [["ZZ-MCP Cartao"], [null]]);
       conferir("montarPedidoDeCompra: cartao sem a forma Cartão avisa", (await comParcelas({ formaPagamento: "BOLETO", parcelas: [{ dias: 0, cartao: "ZZ-MCP Cartao" }] })).avisos?.some((a) => /forma Cartão/.test(a)), true);
       const doSite = await prisma.pedidoDeCompra.create({ data: { numero: ((await prisma.pedidoDeCompra.aggregate({ _max: { numero: true } }))._max.numero ?? 0) + 1, fornecedorId: outro.id, origem: "ALIEXPRESS", status: "ENVIADO", enviadoEm: new Date() } });
       const codigoDoSite = `PC-${String(doSite.numero).padStart(4, "0")}`;

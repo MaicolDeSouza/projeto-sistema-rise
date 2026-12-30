@@ -185,7 +185,7 @@ export default function ParcelasDoPedido({ linhas, gravadas, previa, totalDasPar
                           title={porQueNaoMuda ?? (cartoes.length === 0 ? "Cadastre o cartão em Contas a pagar, no botão da engrenagem" : undefined)}
                           aria-label={`Cartão da parcela ${n}`}
                           onChange={(evento) => aoMudar(comCartaoNaLinha(linhas, indice, evento.target.value))}
-                          className={`${CAMPO} w-32`}
+                          className={`${CAMPO} w-28`}
                         >
                           <option value="">Escolha…</option>
                           {cartoes
