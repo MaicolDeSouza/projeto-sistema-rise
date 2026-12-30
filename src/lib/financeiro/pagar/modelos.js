@@ -56,8 +56,8 @@ const doModelo = (modelo, mes) => {
   };
 };
 
-async function exigirNaFatura(tx, contaId, cartaoId, vencimento, agora) {
-  const resultado = await porNaFatura(tx, contaId, { cartaoId, dia: diaDe(vencimento), agora });
+async function exigirNaFatura(tx, contaId, cartaoId, vencimento, agora, anterior = null) {
+  const resultado = await porNaFatura(tx, contaId, { cartaoId, dia: diaDe(vencimento), diaAnterior: anterior && diaDe(anterior), agora });
   // O erro desfaz a transacao: uma conta de cartao fora da fatura seria paga duas vezes.
   if (!resultado.ok) throw new Error(resultado.erro);
   return resultado;
@@ -80,7 +80,7 @@ async function acertarConta(tx, conta, modelo, agora, { voltou = false } = {}) {
   }
   // Fora da fatura e com o mesmo cartao: foi o dono quem tirou.
   if (!voltou && !conta.faturaId && conta.cartaoId === modelo.cartaoId) return;
-  const { faturaId } = await exigirNaFatura(tx, conta.id, modelo.cartaoId, dados.vencimento, agora);
+  const { faturaId } = await exigirNaFatura(tx, conta.id, modelo.cartaoId, dados.vencimento, agora, conta.vencimento);
   // Na mesma fatura o `porNaFatura` nao escreve nada, e o valor pode ter mudado.
   if (faturaId === conta.faturaId) await refazerFatura(tx, faturaId, { agora });
 }

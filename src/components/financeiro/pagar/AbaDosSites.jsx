@@ -15,7 +15,7 @@ const FORMAS = [
   { valor: "PIX_OU_SALDO", rotulo: "Pix ou saldo" },
 ];
 const AJUDA =
-  "Como você costuma pagar as compras de cada site. No cartão, a compra entra na fatura do mês. No Pix ou saldo, nasce paga, com a data da compra. Sem padrão, a compra não vira conta. Numa compra diferente, troque em \"Como foi paga\", no pedido.";
+  "Como você costuma pagar as compras de cada site. No cartão, a compra entra na fatura do mês. No Pix ou saldo, nasce paga, com a data da compra. Sem padrão, a conta fica em aberto, com o aviso para dizer como foi paga. Numa compra diferente, troque em \"Como foi paga\", no pedido.";
 
 /** Como cada site e pago. So entram na lista os ativos e o que ja estava escolhido. */
 export default function AbaDosSites({ padroes, cartoes, contasBancarias, erros, desligado, aoMudar }) {

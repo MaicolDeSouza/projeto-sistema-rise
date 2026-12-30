@@ -7569,7 +7569,7 @@ as ferramentas do MCP no `teste:mcp`.
   paga fica com o "!" de conferir o reembolso. O Rise não sabe o parcelamento feito no site.
 - **Recarga do Melhor Envio:** a recarga gerada vira conta (origem `FRETE`); falha da conta não derruba a recarga.
 - **Contas fixas** (`modelos.js`, janela `Contas fixas`): o modelo cria as contas dos próximos 3 meses (rotina do worker uma vez por dia depois das 06:00 e ao
-  salvar). Pausar ou encerrar tira só as futuras sem pagamento e sem edição à mão; reativar devolve AS MESMAS. "Muda todo mês" nasce com
+  salvar). Pausar ou encerrar tira as futuras sem pagamento, também as editadas à mão; reativar devolve AS MESMAS. "Muda todo mês" nasce com
   o valor a confirmar.
 - **Nada nasce sem a data de corte** (⚙ › Geral), como na entrega 1.
 - **Ordem das travas:** modelo, pedido, cartão, conta.

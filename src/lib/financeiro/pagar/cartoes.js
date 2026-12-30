@@ -65,7 +65,7 @@ export async function salvarCartao(pedido = {}) {
   }
 }
 
-/** O padrao de um site como se grava, ou a recusa. `null` = sem padrao: a compra do site nao vira conta sozinha. */
+/** O padrao de um site como se grava, ou a recusa. `null` = sem padrao: a conta da compra fica em aberto, perguntando como foi paga. */
 export async function conferirPadraoDoSite(site, padrao) {
   if (!Object.hasOwn(SITES, site)) return recusa("Site desconhecido.");
   if (!padrao?.forma) return { ok: true, padrao: null };

@@ -210,7 +210,7 @@ export async function salvarCartaoAcao(dados) {
   return concluir(() => comAtividade("contaAPagar.cartao", descritorDoCartao(dados), async () => (await negarSemAcessos(...EDITAR)) ?? salvarCartao(dados ?? {})));
 }
 
-/** `padrao` nulo apaga: as compras do site deixam de virar conta sozinhas. */
+/** `padrao` nulo apaga: a conta das proximas compras do site fica em aberto, perguntando como foi paga. */
 export async function salvarPadraoDoSiteAcao(site, padrao) {
   return concluir(() => comAtividade("contaAPagar.site", descritorDoPadraoDoSite(comoId(site)), async () => (await negarSemAcessos(...EDITAR)) ?? salvarPadraoDoSite(comoId(site), padrao)));
 }

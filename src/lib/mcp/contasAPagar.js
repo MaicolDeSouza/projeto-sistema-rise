@@ -639,7 +639,7 @@ export async function configurarContasAPagar({ desde, categorias, cartoes, confi
     ...Object.fromEntries(dosSites.map((site) => [site.coluna, site[qual]])),
   });
   const avisos = [
-    corte && `${dia ? `O pedido de compra enviado a partir de ${dia} passa a gerar conta sozinho.` : "Pedido de compra enviado deixa de gerar conta nova."} Mudar a data não cria nem apaga o que já existe.`,
+    corte && `${dia ? `O pedido de compra enviado a partir de ${dia} passa a gerar conta sozinho. As compras do AliExpress e do Mercado Livre desde essa data e as contas fixas viram conta agora.` : "Nenhuma conta nasce mais sozinha: nem de pedido, nem de site, nem de conta fixa."} As contas que já existem não são apagadas.`,
     dosCartoes.some(({ antes }) => antes) && "Os dias novos do cartão valem para as próximas faturas: a que já existe fica com a data dela.",
     dosSites.length > 0 && "O padrão do site vale para as compras novas e as que esperavam por ele; as que já têm forma não mudam.",
   ].filter(Boolean);

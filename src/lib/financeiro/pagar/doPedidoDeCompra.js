@@ -79,7 +79,8 @@ function movimentoNoCartao(conta, { cartao }) {
   if (temPagamento(conta) || pagaPelaFatura(conta)) return null;
   if (!cartao) return conta.status === "NA_FATURA" ? { tirar: true } : null;
   // Fora da fatura e com o mesmo cartao: foi o dono quem tirou, e o Salvar do pedido nao desfaz isso.
-  return conta.status === "NA_FATURA" || conta.cartaoId !== cartao.cartaoId ? { por: cartao } : null;
+  // `diaAnterior`: a data do envio so muda passando pelo rascunho, que cancela as contas.
+  return conta.status === "NA_FATURA" || conta.cartaoId !== cartao.cartaoId ? { por: { ...cartao, diaAnterior: cartao.dia } } : null;
 }
 
 /** O que o cartao acrescenta aos campos da conta viva. */

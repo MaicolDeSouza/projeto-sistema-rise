@@ -24,7 +24,7 @@ const ABAS = [
   { id: "geral", rotulo: "Geral" },
 ];
 const AJUDA_DO_CORTE =
-  "O pedido de compra enviado ao fornecedor nesta data ou depois vira conta sozinho, uma por parcela. Vale daqui em diante: mudar a data não cria nem apaga o que já existe. Em branco, nenhum pedido novo vira conta.";
+  "O pedido de compra enviado ao fornecedor nesta data ou depois vira conta sozinho, uma por parcela. Ao salvar a data, as compras do AliExpress e do Mercado Livre feitas desde ela e as contas fixas viram conta na hora. As contas que já existem não são apagadas. Em branco, nenhuma conta nasce sozinha.";
 const linhaDoCartao = (cartao) => ({ ...cartao, chave: cartao.id, diaDoFechamento: String(cartao.diaDoFechamento), diaDoVencimento: String(cartao.diaDoVencimento) });
 const semPadrao = { forma: "", cartaoId: null, contaBancariaId: null };
 const padroesDa = (config) => Object.fromEntries(SITES_DE_COMPRA.map(({ id, coluna }) => [id, { ...semPadrao, ...config[coluna] }]));

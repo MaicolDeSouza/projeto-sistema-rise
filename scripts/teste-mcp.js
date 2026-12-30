@@ -2834,7 +2834,7 @@ try {
       const mudanca = { desde: "2026-01-01", categorias: [{ nome: "ZZ-MCP Categoria" }] };
       const previaConfig = await pedir("configurarContasAPagar", mudanca);
       const lerConfig = () => pedir("lerConfiguracaoDoAPagar", {});
-      conferir("a previa do corte diz que a troca da data nao cria nem apaga", /não cria nem apaga/.test(previaConfig.aviso ?? ""), true);
+      conferir("a previa do corte diz que as compras dos sites e as contas fixas nascem agora", /compras do AliExpress e do Mercado Livre desde essa data e as contas fixas viram conta agora/.test(previaConfig.aviso ?? ""), true);
       conferir("configurarContasAPagar sem confirmo: antes e depois, nada grava", [previaConfig.previa, previaConfig.antes, previaConfig.depois, (await lerConfig()).desde], [true, { desde: null, categorias: [null] }, { desde: "2026-01-01", categorias: [{ nome: "ZZ-MCP Categoria", ativa: true }] }, null]);
       conferir("configurarContasAPagar sem editar recusa", NAO_PODE.test(await recusaDe("configurarContasAPagar", mudanca, semNivel("tela.financeiro.pagar", "editar"))), true);
       await pedir("configurarContasAPagar", { ...mudanca, confirmo: true });

@@ -63,7 +63,7 @@ async function mudarSituacao(atual, situacao, confirmo, usuario) {
     antes: { situacao: SITUACOES_DO_MODELO[atual.status] },
     depois: { situacao: SITUACOES_DO_MODELO[nova] },
     ...(sai && { contasQueSaem: await contasQueSairiam(atual.id) }),
-    efeito: sai ? "As contas futuras ainda não pagas saem; as vencidas, as pagas e as editadas à mão ficam." : "As contas dos próximos meses voltam.",
+    efeito: sai ? "As contas futuras ainda não pagas saem; as vencidas e as pagas ficam." : "As contas dos próximos meses voltam.",
     registro: SO_REGISTRA,
   };
   if (!confirmo) return previa(resumo);

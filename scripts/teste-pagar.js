@@ -1799,7 +1799,10 @@ try {
       [resumo.aPagar.n - resumoAntes.aPagar.n, Math.round((resumo.aPagar.valor - resumoAntes.aPagar.valor) * 100)],
       [1, 17030],
     );
+    const zerada = await prisma.contaAPagar.create({ data: { origem: "FATURA", nomeDoCredor: "ZZ PAG Zerada", categoriaId: "outras", valor: 0, vencimento: new Date("2031-04-05"), vencimentoOriginal: new Date("2031-04-05") } });
     const aviso = await avisoDasContasAPagar({ agora: Date.parse("2031-04-05T20:00:00Z") });
+    await prisma.contaAPagar.delete({ where: { id: zerada.id } });
+    conferir("aviso: a fatura sem nada a pagar fica de fora", aviso.contas.some((c) => c.nome === "ZZ PAG Zerada"), false);
     conferir("fatura: o Telegram avisa a fatura e nao as compras", aviso.contas.filter(({ nome }) => ["ZZ PAG Azul", "ZZ PAG Compra"].includes(nome)).map(({ nome, valor }) => [nome, valor]), [["ZZ PAG Azul", 170.3]]);
 
     conferir("fatura: a compra de dentro nao se paga sozinha", (await pagar(tres[0], 100)).erro, "Esta conta é paga pela fatura do cartão.");
@@ -2013,6 +2016,14 @@ try {
       const parado = await retrato();
       conferir("pedido no cartão: repetir não escreve nada", [await sincronizarContasDoPedidoDeCompra(p.id), (await retrato()) === parado], [{ criadas: 0, atualizadas: 0, canceladas: 0, encerradas: 0, avisos: 0 }, true]);
 
+      await prisma.cartaoDeCredito.update({ where: { id: verde.id }, data: { diaDoFechamento: 5 } });
+      await sincronizarContasDoPedidoDeCompra(p.id);
+      conferir("pedido no cartão: mudar o fechamento não troca a fatura das parcelas", (await retrato()) === parado, true);
+      await mudarTotal(p, 360);
+      conferir("pedido no cartão: e o valor novo ainda chega às faturas", await faturas(verde), [["2027-01", 120, "ABERTA"], ["2027-02", 120, "ABERTA"], ["2027-03", 120, "ABERTA"]]);
+      await mudarTotal(p, 300);
+      await prisma.cartaoDeCredito.update({ where: { id: verde.id }, data: { diaDoFechamento: 25 } });
+
       await compras.salvarPedido(p.id, { parcelasDoPagamento: linhas(verde.id, preto.id, verde.id) });
       conferir("troca de cartão: sai de uma e entra na outra", [await faturas(verde), await faturas(preto)], [[["2027-01", 100, "ABERTA"], ["2027-03", 100, "ABERTA"]], [["2027-02", 100, "ABERTA"]]]);
       await compras.salvarPedido(p.id, { parcelasDoPagamento: [{ dias: 30 }, { dias: 60 }, { dias: 95 }] });
@@ -2159,6 +2170,17 @@ try {
       await p1.sincronizar();
       conferir("site (g): o total muda, conta e fatura seguem", await resumo(p1.id), [[75, "NA_FATURA", "Cartão", 75, null, 0]]);
 
+      await prisma.cartaoDeCredito.update({ where: { id: cartao.id }, data: { diaDoFechamento: 15 } });
+      conferir("site: mudar o fechamento do cartão não troca a fatura da compra", [await escritas(1, p1.id), await resumo(p1.id)], [[true, true], [[75, "NA_FATURA", "Cartão", 75, null, 0]]]);
+      await prisma.cartaoDeCredito.update({ where: { id: cartao.id }, data: { diaDoFechamento: 25 } });
+      await p1.site({ dataDoPedido: new Date("2026-12-28T15:00:00Z") });
+      await p1.sincronizar();
+      const mesDaP1 = async () => (await contasDe(p1.id))[0].mesDaFatura;
+      const outroMes = await mesDaP1();
+      await p1.site({ dataDoPedido: new Date("2026-12-20T15:00:00Z") });
+      await p1.sincronizar();
+      conferir("site: a data da compra corrigida troca de fatura", [outroMes, await mesDaP1()], ["2027-02", "2027-01"]);
+
       // (d) (e)
       const p2 = await compra({ total: 40 });
       await p2.sincronizar();
@@ -2190,7 +2212,13 @@ try {
       const [{ faturaId: daTela }] = await contasDe(tela.id);
       const pagaATela = await pagarConta(daTela, { valor: 93, data: hojeEmSaoPaulo() }, "zz");
       conferir("como foi paga: com a fatura paga não troca", [(await trocar(noPix)).erro, await naTela()], ["A fatura desta compra já está paga.", [noCartao, ["QUITADA"]]]);
+      const tarde = await compra({ total: 11 });
+      await trocarForma(tarde, noCartao);
+      const daTarde = async () => (await contasDe(tarde.id)).map((c) => [c.mesDaFatura, c.aviso?.tipo ?? null]);
+      const comAFaturaPaga = await daTarde();
       await desfazerPagamento(pagaATela.pagamento.id, "zz");
+      conferir("site: desfazer o pagamento não puxa de volta a compra que foi para a seguinte", [comAFaturaPaga, await escritas(1, tarde.id), await daTarde()], [[["2027-02", "faturaJaPaga"]], [true, true], [["2027-02", "faturaJaPaga"]]]);
+      await trocarForma(tarde, noPix);
       conferir("como foi paga: de volta ao padrão do site", [(await trocar({ forma: null })).ok, await naTela(), await resumo(tela.id), await prisma.parcelaDoPedidoDeCompra.count({ where: { pedidoId: tela.id } })], [true, [{ forma: null, cartaoId: null, contaBancariaId: null }, ["QUITADA"]], [[18, "QUITADA", "Pix ou saldo", null, null, 1]], 0]);
       await configurar({ padraoAliExpress: null });
       const semPadrao = await compra({ total: 21 });
@@ -2407,6 +2435,10 @@ try {
       const comum = { id: site.modelo.id, ...base, nome: "ZZ PAG Assinatura", dia: 15, forma: null };
       await salvarModelo({ ...comum, valor: 45, cartaoId: cartao.id }, "zz", { hoje });
       conferir("fixas: o valor novo chega à fatura", (await noCartao()).map((c) => c[3]), [45, 45, 45]);
+      await prisma.cartaoDeCredito.update({ where: { id: cartao.id }, data: { diaDoFechamento: 10 } });
+      await salvarModelo({ ...comum, valor: 46, cartaoId: cartao.id }, "zz", { hoje });
+      conferir("fixas: mudar o fechamento do cartão não troca de fatura", (await noCartao()).map((c) => [c[2], c[3]]), [["2027-02", 46], ["2027-03", 46], ["2027-04", 46]]);
+      await prisma.cartaoDeCredito.update({ where: { id: cartao.id }, data: { diaDoFechamento: 25 } });
       await salvarModelo({ ...comum, dia: 28, valor: 45, cartaoId: cartao.id }, "zz", { hoje });
       conferir("fixas: o dia novo troca de fatura", (await noCartao()).map((c) => c[2]), ["2027-03", "2027-04", "2027-05"]);
       await salvarModelo({ ...comum, valor: 45, forma: "Pix", cartaoId: null }, "zz", { hoje });

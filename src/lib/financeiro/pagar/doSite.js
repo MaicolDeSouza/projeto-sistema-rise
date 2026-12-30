@@ -71,18 +71,17 @@ async function pagarNaHora(tx, conta, { valor, vencimento, forma }, agora) {
 }
 
 /** Poe na fatura do dia da compra. Devolve `{ mudou, aviso }`. */
-async function porNoCartao(tx, conta, { vencimento, forma }, agora) {
+async function porNoCartao(tx, conta, { vencimento, diaAnterior, forma }, agora) {
   // Fora da fatura e com o mesmo cartao: foi o dono quem tirou.
   if (conta.status === "ABERTA" && conta.cartaoId === forma.cartaoId) return { mudou: false, aviso: null };
   if (conta.pagamentos.length > 0) {
     await desfazerOsDoSistema(tx, conta.id, agora);
     await tx.contaAPagar.update({ where: { id: conta.id }, data: { status: "ABERTA", valorPago: 0, quitadaEm: null } });
   }
-  const { ok, faturaId, aviso } = await porNaFatura(tx, conta.id, { cartaoId: forma.cartaoId, dia: vencimento, agora });
+  const { ok, faturaId, aviso } = await porNaFatura(tx, conta.id, { cartaoId: forma.cartaoId, dia: vencimento, diaAnterior, agora });
   return { mudou: Boolean(ok) && faturaId !== conta.faturaId, aviso: ok ? aviso : null };
 }
 
-/** Leva a conta ja gravada para a forma decidida. */
 /** De volta ao padrao de um site que nao tem padrao: a conta espera de novo que digam como foi paga. */
 async function soltarForma(tx, conta, agora) {
   if (!conta.forma && !conta.cartaoId && conta.pagamentos.length === 0) return false;
@@ -92,6 +91,7 @@ async function soltarForma(tx, conta, agora) {
   return true;
 }
 
+/** Leva a conta ja gravada para a forma decidida. */
 async function aplicarForma(tx, conta, esperada, { agora, peloPadrao }) {
   if (!esperada.forma) return { mudou: peloPadrao ? await soltarForma(tx, conta, agora) : false, aviso: null };
   if (esperada.forma.tipo === "CARTAO") return porNoCartao(tx, conta, esperada, agora);
@@ -145,7 +145,7 @@ async function acompanhar(tx, conta, pedido, daRegra, { agora, peloPadrao }) {
   if (campos.length > 0) await tx.contaAPagar.update({ where: { id: conta.id }, data: paraGravar(mudou, agora) });
   // O valor que o dono editou fica: e ele que o Pix registra.
   const comoFicou = { ...conta, ...mudou };
-  const movimento = doDono ? { mudou: false, aviso: null } : await aplicarForma(tx, comoFicou, { ...esperada, valor: Number(comoFicou.valor) }, { agora, peloPadrao });
+  const movimento = doDono ? { mudou: false, aviso: null } : await aplicarForma(tx, comoFicou, { ...esperada, valor: Number(comoFicou.valor), diaAnterior: diaDe(conta.vencimentoOriginal) }, { agora, peloPadrao });
   if ("valor" in mudou && conta.status === "NA_FATURA" && !movimento.mudou) await refazerFatura(tx, conta.faturaId, { agora });
 
   const atualizada = movimento.mudou || campos.some((campo) => campo !== "aviso");

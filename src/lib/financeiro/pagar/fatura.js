@@ -107,10 +107,20 @@ export async function entrarNaFaturaDoMes(tx, contaId, cartao, mes, { agora = ne
   return { ...resultado, faturaId: fatura.id };
 }
 
-/** Poe a conta na fatura do cartao em que a compra de `dia` cai; `mesesAFrente` e o da parcela. */
-export async function porNaFatura(tx, contaId, { cartaoId, dia, mesesAFrente = 0, agora = new Date() }) {
+/**
+ * Poe a conta na fatura do cartao em que a compra de `dia` cai; `mesesAFrente` e o da parcela. `diaAnterior` e o dia com que
+ * ela entrou na fatura em que ja esta: sem mudar o dia nem o cartao, ela fica onde esta. Refazer a conta do mes levaria a
+ * compra para outra fatura so porque os dias do cartao mudaram, ou porque desfizeram o pagamento da fatura anterior.
+ */
+export async function porNaFatura(tx, contaId, { cartaoId, dia, diaAnterior = null, mesesAFrente = 0, agora = new Date() }) {
   const cartao = await travarCartao(tx, cartaoId);
   if (!cartao) return recusa("Cartão não encontrado.");
+  if (dia === diaAnterior) {
+    const conta = await tx.contaAPagar.findUniqueOrThrow({ where: { id: contaId } });
+    if (conta.status === "NA_FATURA" && conta.cartaoId === cartaoId) {
+      return { ok: true, mesDaFatura: conta.mesDaFatura, faturaId: conta.faturaId, aviso: conta.aviso?.tipo === "faturaJaPaga" ? conta.aviso : null };
+    }
+  }
   return entrarNaFaturaDoMes(tx, contaId, cartao, faturaDaData(dia, cartao, mesesAFrente).mesDaFatura, { agora });
 }
 
