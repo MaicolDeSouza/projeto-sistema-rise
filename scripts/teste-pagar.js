@@ -2221,6 +2221,17 @@ try {
       await p5.site({ canceladoNoAliExpressEm: new Date() });
       await p5.sincronizar();
       conferir("site (h): paga em parte e cancelada não deve mais o resto", await resumo(p5.id), [[66, "QUITADA", null, null, "conferirReembolso", 1]]);
+      const editada = await compra({ total: 90 });
+      await editada.sincronizar();
+      const [aEditar] = await contasDe(editada.id);
+      const { editarContaAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+      await editarContaAPagar(aEditar.id, { valor: 85 }, "zz");
+      await editada.sincronizar();
+      conferir("site: o valor editado pelo dono não volta atrás na releitura", await resumo(editada.id), [[85, "ABERTA", null, null, "semPadrao", 0]]);
+      await editada.site({ totalInformado: 95 });
+      await editada.sincronizar();
+      conferir("site: e o total que mudou depois só avisa", await resumo(editada.id), [[85, "ABERTA", null, null, "pedidoMudou", 0]]);
+      conferir("site: a forma não se edita na conta", (await editarContaAPagar(aEditar.id, { forma: "Pix" }, "zz")).ok, false);
       const p6 = await compra({ total: 15 });
       await p6.sincronizar();
       await cancelarContaAPagar((await contasDe(p6.id))[0].id, "não é da loja", "zz");
@@ -2276,6 +2287,116 @@ try {
       await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: antes.desde } });
       if (freteAntes) await prisma.configDeFrete.update({ where: { id: "frete" }, data: { senhaDaRecarga: freteAntes.senhaDaRecarga } });
       else await prisma.configDeFrete.delete({ where: { id: "frete" } });
+    }
+  }
+
+
+  // -------------------------------------------------------------------------
+  // Contas fixas
+  // -------------------------------------------------------------------------
+  {
+    const { mesesDoModelo, validarModelo, vencimentoDoModelo } = await import("../src/lib/financeiro/pagar/modelosRegras.js");
+    const { contasQueSairiam, listarModelos, mudarSituacaoDoModelo, rodarContasFixas, salvarModelo } = await import("../src/lib/financeiro/pagar/modelos.js");
+    const { cancelarContaAPagar, editarContaAPagar, salvarConfigDoAPagar } = await import("../src/lib/financeiro/pagar/banco.js");
+    const { pagarConta } = await import("../src/lib/financeiro/pagar/pagamento.js");
+    const antes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
+    const cortar = (dia) => prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: dia ? new Date(`${dia}T00:00:00Z`) : null } });
+    const cartao = await prisma.cartaoDeCredito.create({ data: { nome: "ZZ PAG Fixas", diaDoFechamento: 25, diaDoVencimento: 5, ordem: 930 } });
+    const hoje = "2027-01-10";
+    const base = { nome: "ZZ PAG Aluguel", nomeDoCredor: "ZZ PAG Imobiliária", categoriaId: "fixas", dia: 31, valor: 500, valorFixo: true, forma: "Boleto" };
+    const contasDe = (modeloId, mais = {}) => prisma.contaAPagar.findMany({ where: { modeloId, status: { not: "CANCELADA" }, ...mais }, orderBy: { vencimento: "asc" }, include: { fatura: true } });
+    const dias = async (id) => (await contasDe(id)).map((c) => c.vencimento.toISOString().slice(0, 10));
+    const valores = async (id) => (await contasDe(id)).map((c) => Number(c.valor));
+
+    try {
+      conferir("fixas: três meses, com virada de ano", [mesesDoModelo("2026-12-30"), mesesDoModelo("2027-01-10", 1)], [["2026-12", "2027-01", "2027-02"], ["2027-01"]]);
+      conferir("fixas: dia 31 em mês curto", [vencimentoDoModelo("2027-02", 31), vencimentoDoModelo("2028-02", 30), vencimentoDoModelo("2027-04", 5)], ["2027-02-28", "2028-02-29", "2027-04-05"]);
+      conferir("fixas: o que falta", Object.keys(validarModelo({ dia: 32, valor: 0 }).erros).sort(), ["categoria", "credor", "dia", "nome", "valor"]);
+      conferir("fixas: completo passa", validarModelo(base).ok, true);
+
+      await cortar(null);
+      const semCorte = await salvarModelo(base, "zz", { hoje });
+      conferir("fixas: sem corte, o modelo nasce sem conta", [semCorte.ok, await dias(semCorte.modelo.id)], [true, []]);
+      const { id } = semCorte.modelo;
+      await cortar("2027-01-01");
+      await rodarContasFixas({ hoje });
+      conferir("fixas: cria os 3 meses", [await dias(id), await valores(id)], [["2027-01-31", "2027-02-28", "2027-03-31"], [500, 500, 500]]);
+      const [primeira] = await contasDe(id);
+      conferir("fixas: a conta criada", [primeira.origem, primeira.mesDoModelo, primeira.descricao, primeira.nomeDoCredor, primeira.categoriaId, primeira.forma, primeira.valorAConfirmar, primeira.status], ["MODELO", "2027-01", "ZZ PAG Aluguel", "ZZ PAG Imobiliária", "fixas", "Boleto", false, "ABERTA"]);
+      const rodada = await rodarContasFixas({ hoje });
+      conferir("fixas: rodar de novo não cria nada", [rodada.ok, rodada.criadas, rodada.falhas], [true, 0, 0]);
+      conferir("fixas: a lista conta as futuras", (await listarModelos({ hoje })).find((m) => m.id === id)?.contasFuturas, 3);
+
+      // Virada do mes
+      await rodarContasFixas({ hoje: "2027-02-01" });
+      conferir("fixas: na virada do mês nasce só a de abril", await dias(id), ["2027-01-31", "2027-02-28", "2027-03-31", "2027-04-30"]);
+
+      // Edicao: paga e editada a mao ficam
+      const [jan, fev] = await contasDe(id);
+      await pagarConta(jan.id, { valor: 500, data: "2026-12-30" }, "zz");
+      await editarContaAPagar(fev.id, { valor: 480 }, "zz");
+      const editado = await salvarModelo({ id, ...base, valor: 550, dia: 10 }, "zz", { hoje });
+      conferir("fixas: editar muda as abertas, menos a paga e a editada", [editado.ok, await valores(id), await dias(id)], [true, [500, 480, 550, 550], ["2027-01-31", "2027-02-28", "2027-03-10", "2027-04-10"]]);
+
+      // Pausar, reativar
+      conferir("fixas: quantas sairiam", await contasQueSairiam(id, { hoje }), 3);
+      const pausado = await mudarSituacaoDoModelo(id, "PAUSADO", "zz", { hoje });
+      conferir("fixas: pausar cancela as futuras e deixa a paga", [pausado.canceladas, pausado.modelo.status, await dias(id)], [3, "PAUSADO", ["2027-01-31"]]);
+      conferir("fixas: a cancelada pela pausa não é cancelamento à mão", await prisma.contaAPagar.count({ where: { modeloId: id, canceladaAMao: true } }), 0);
+      await rodarContasFixas({ hoje });
+      conferir("fixas: pausado não gera", await dias(id), ["2027-01-31"]);
+      const reativado = await mudarSituacaoDoModelo(id, "ATIVO", "zz", { hoje });
+      conferir("fixas: reativar traz as contas de volta, com o valor editado", [reativado.modelo.status, await dias(id), await valores(id)], ["ATIVO", ["2027-01-31", "2027-02-28", "2027-03-10", "2027-04-10"], [500, 480, 550, 550]]);
+      await mudarSituacaoDoModelo(id, "ENCERRADO", "zz", { hoje });
+      conferir("fixas: encerrar também cancela, e se desfaz", [await dias(id), (await mudarSituacaoDoModelo(id, "ATIVO", "zz", { hoje })).ok, (await dias(id)).length], [["2027-01-31"], true, 4]);
+      conferir("fixas: situação desconhecida", (await mudarSituacaoDoModelo(id, "OUTRA", "zz", { hoje })).ok, false);
+
+      // Cancelada a mao
+      await cancelarContaAPagar((await contasDe(id, { mesDoModelo: "2027-03" }))[0].id, "este mês não", "zz");
+      await rodarContasFixas({ hoje });
+      await mudarSituacaoDoModelo(id, "PAUSADO", "zz", { hoje });
+      await mudarSituacaoDoModelo(id, "ATIVO", "zz", { hoje });
+      conferir("fixas: cancelada à mão não renasce", await dias(id), ["2027-01-31", "2027-02-28", "2027-04-10"]);
+
+      // Valor a confirmar, corte no meio
+      await cortar("2027-02-15");
+      const luz = await salvarModelo({ ...base, nome: "ZZ PAG Luz", dia: 12, valor: 200, valorFixo: false }, "zz", { hoje });
+      conferir("fixas: valor que varia nasce a confirmar, só depois do corte", (await contasDe(luz.modelo.id)).map((c) => [c.mesDoModelo, c.valorAConfirmar]), [["2027-03", true]]);
+      await cortar("2027-01-01");
+
+      // Cartao
+      const site = await salvarModelo({ ...base, nome: "ZZ PAG Assinatura", dia: 15, valor: 30, forma: null, cartaoId: cartao.id }, "zz", { hoje });
+      const noCartao = async () => (await contasDe(site.modelo.id)).map((c) => [c.status, c.forma, c.fatura?.mesDaFatura ?? null, c.fatura ? Number(c.fatura.valor) : null]);
+      conferir("fixas: no cartão, cada mês na sua fatura", await noCartao(), [["NA_FATURA", "Cartão", "2027-02", 30], ["NA_FATURA", "Cartão", "2027-03", 30], ["NA_FATURA", "Cartão", "2027-04", 30]]);
+      const comum = { id: site.modelo.id, ...base, nome: "ZZ PAG Assinatura", dia: 15, forma: null };
+      await salvarModelo({ ...comum, valor: 45, cartaoId: cartao.id }, "zz", { hoje });
+      conferir("fixas: o valor novo chega à fatura", (await noCartao()).map((c) => c[3]), [45, 45, 45]);
+      await salvarModelo({ ...comum, dia: 28, valor: 45, cartaoId: cartao.id }, "zz", { hoje });
+      conferir("fixas: o dia novo troca de fatura", (await noCartao()).map((c) => c[2]), ["2027-03", "2027-04", "2027-05"]);
+      await salvarModelo({ ...comum, valor: 45, forma: "Pix", cartaoId: null }, "zz", { hoje });
+      conferir("fixas: sem cartão, sai da fatura", [await noCartao(), await prisma.contaAPagar.count({ where: { origem: "FATURA", cartaoId: cartao.id, status: { not: "CANCELADA" } } })], [[["ABERTA", "Pix", null, null], ["ABERTA", "Pix", null, null], ["ABERTA", "Pix", null, null]], 0]);
+      await salvarModelo({ ...comum, valor: 45, cartaoId: cartao.id }, "zz", { hoje });
+      await mudarSituacaoDoModelo(site.modelo.id, "PAUSADO", "zz", { hoje });
+      conferir("fixas: pausar tira das faturas", [await noCartao(), await prisma.contaAPagar.count({ where: { origem: "FATURA", cartaoId: cartao.id, status: { not: "CANCELADA" } } })], [[], 0]);
+      await mudarSituacaoDoModelo(site.modelo.id, "ATIVO", "zz", { hoje });
+      conferir("fixas: reativar devolve às faturas", (await noCartao()).map((c) => [c[0], c[3]]), [["NA_FATURA", 45], ["NA_FATURA", 45], ["NA_FATURA", 45]]);
+
+      conferir("fixas: cartão que não existe", (await salvarModelo({ ...base, nome: "ZZ PAG X", cartaoId: "nao-existe" }, "zz", { hoje })).erros, { cartao: "Cartão não encontrado." });
+      conferir("fixas: modelo que não existe", (await salvarModelo({ ...base, id: "nao-existe" }, "zz", { hoje })).ok, false);
+
+      // O corte novo faz as contas nascerem sem esperar a rotina
+      const semEspera = await salvarModelo({ ...base, nome: "ZZ PAG Depois do corte" }, "zz", { hoje });
+      await prisma.contaAPagar.deleteMany({ where: { modeloId: semEspera.modelo.id } });
+      await salvarConfigDoAPagar({ desde: "2027-01-01" });
+      let nasceram = 0;
+      for (let i = 0; i < 40 && nasceram === 0; i += 1) {
+        await new Promise((resolver) => setTimeout(resolver, 100));
+        nasceram = (await contasDe(semEspera.modelo.id)).length;
+      }
+      conferir("fixas: salvar o corte cria as contas", nasceram > 0, true);
+      await new Promise((resolver) => setTimeout(resolver, 500));
+    } finally {
+      await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: antes.desde } });
     }
   }
 } finally {

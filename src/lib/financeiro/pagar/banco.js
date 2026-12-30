@@ -9,6 +9,7 @@ import { escaparLike } from "@/lib/texto";
 
 import { contaSemPagamento, sincronizarContasDoPedidoDeCompra } from "./doPedidoDeCompra.js";
 import { sincronizarContaDoSite, sincronizarSitesDepois } from "./doSite.js";
+import { rodarContasFixas } from "./modelos.js";
 import { ID_DA_CONFIG, listarCartoes } from "./cartoes.js";
 import { DENTRO_DA_FATURA, entrarNaFaturaDoMes, porNaFatura, refazerFatura, travarCartao } from "./fatura.js";
 import { porQueNaoSaiDaFatura } from "./faturaRegras.js";
@@ -416,6 +417,8 @@ export async function criarContasAPagarManuais(dados, quem, { hoje = hojeEmSaoPa
   return { ok: true, contas: contas.map((conta) => contaAPagarParaTela(conta, hoje)) };
 }
 
+const DO_MODELO = ["valor", "vencimento", "forma", "descricao", "categoriaId"];
+
 /**
  * O que a edicao mudaria numa conta (a linha do banco ou a de `lerContaAPagar`, sempre com `pagamentos`), ou a recusa;
  * nao grava nada. Separado para a previa do MCP recusar com as mesmas regras da gravacao. Muda so os campos presentes em
@@ -430,6 +433,7 @@ export function mudancasDaEdicaoAPagar(conta, dados) {
   }
   // A sincronizacao reescreveria: a edicao pareceria salva e voltaria atras.
   if (conta.origem === "COMPRA" && "forma" in mudar) return recusa("A forma de pagamento desta conta vem do pedido de compra.");
+  if (conta.origem === "SITE" && "forma" in mudar) return recusa("Use Como foi paga para mudar a forma desta compra.");
   const [longo] = Object.values(errosDeTamanho(mudar));
   if (longo) return recusa(longo);
 
@@ -457,13 +461,15 @@ export function mudancasDaEdicaoAPagar(conta, dados) {
     if ("valor" in mudar && centavos(mudar.valor) < centavos(conta.valorPago)) {
       return recusa(`O valor não pode ser menor que o já pago (${emDinheiro(Number(conta.valorPago))}).`);
     }
-    if (conta.origem === "COMPRA") {
+    if (NASCEM_DO_PEDIDO.has(conta.origem)) {
       mudar.editadaAMao = true;
       // So o valor novo responde ao "o pedido mudou". Adiar o vencimento guarda a base e o aviso: sem eles a diferenca
       // sumiria da tela, e o dono pagaria a menos sem saber.
       if ("valor" in mudar) mudar.valorDaOrigem = null;
     }
   }
+  // O Salvar da conta fixa reescreve tudo isto nas contas dela.
+  if (conta.origem === "MODELO" && DO_MODELO.some((campo) => campo in mudar)) mudar.editadaAMao = true;
   return { ok: true, mudar };
 }
 
@@ -661,6 +667,10 @@ export async function salvarConfigDoAPagar({ desde } = {}) {
   if (desde && !dia) return recusa("Informe uma data válida.");
   const dados = desde === undefined ? {} : { desde: colunaDate(dia) };
   const config = await prisma.configDeContasAPagar.upsert({ where: { id: ID_DA_CONFIG }, create: { id: ID_DA_CONFIG, ...dados }, update: dados });
-  if (dados.desde) sincronizarSitesDepois();
+  if (dados.desde) {
+    // Sem `await`: a tela nao espera, e nenhuma das duas lanca.
+    sincronizarSitesDepois();
+    rodarContasFixas();
+  }
   return { ok: true, config: await configParaTela(config) };
 }

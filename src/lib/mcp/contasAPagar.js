@@ -256,6 +256,11 @@ export async function criarContaAPagar({ fornecedor, nome, categoria, pedido, co
   return { gravado: true, ...resumo, codigos: contas.map((c) => c.codigo), contas: contas.map(contaParaMostrar) };
 }
 
+const DEIXA_DE_ACOMPANHAR = {
+  COMPRA: "A conta deixa de acompanhar o valor e o vencimento do pedido de compra.",
+  SITE: "A conta deixa de acompanhar o valor e a data da compra no site.",
+  MODELO: "A conta deixa de acompanhar as mudanças da conta fixa.",
+};
 const NOME_NA_EDICAO = { documento: "numeroDoDocumento", categoriaId: "categoria" };
 const DIGITADOS = new Set(["descricao", "forma", "observacoes"]);
 const EDITAVEIS = ["descricao", "categoriaId", "valor", "vencimento", "forma", "documento", "observacoes"];
@@ -289,7 +294,7 @@ export async function editarContaAPagar({ conta, categoria, confirmo, ...dados }
   const { efeito, ...situacao } = efeitoDoValor(atual, mudar, hoje);
   const avisos = [
     efeito,
-    mudar.editadaAMao && !atual.editadaAMao && "A conta deixa de acompanhar o valor e o vencimento do pedido de compra.",
+    mudar.editadaAMao && !atual.editadaAMao && DEIXA_DE_ACOMPANHAR[atual.origem],
     "valor" in mudar && atual.valorAConfirmar && "O valor deixa de ser uma estimativa.",
   ].filter(Boolean);
   const resumo = { ...identificacao(antes), antes: lado(antes), depois: lado(depois), ...situacao, ...(avisos.length && { aviso: avisos.join(" ") }) };
