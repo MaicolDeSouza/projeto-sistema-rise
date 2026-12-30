@@ -2234,6 +2234,50 @@ try {
       await prisma.contaBancaria.delete({ where: { id: banco.id } });
     }
   }
+
+
+  // -------------------------------------------------------------------------
+  // Recarga do frete
+  // -------------------------------------------------------------------------
+  {
+    const { contaDaRecarga } = await import("../src/lib/financeiro/pagar/doFrete.js");
+    const { gerarRecarga } = await import("../src/lib/frete/saldo.js");
+    const { hojeEmSaoPaulo } = await import("../src/lib/propostas/regras.js");
+    const hoje = hojeEmSaoPaulo();
+    const antes = await prisma.configDeContasAPagar.findUnique({ where: { id: "pagar" } });
+    const freteAntes = await prisma.configDeFrete.findUnique({ where: { id: "frete" } });
+    const cortar = (dia) => prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: dia ? new Date(`${dia}T00:00:00Z`) : null } });
+    const provedor = (link) => ({ recarregar: async () => ({ link, digitavel: null, id: "zz", resposta: {} }) });
+    const pedir = (mais = {}) => gerarRecarga({ valor: "57", forma: "PIX", senha: "123", login: "zz-pagar", provedor: provedor("https://exemplo.invalid/pix"), ...mais });
+    const contasDa = (recargaId) => prisma.contaAPagar.findMany({ where: { recargaId } });
+    try {
+      // A senha inicial so vale sem outra gravada.
+      await prisma.configDeFrete.upsert({ where: { id: "frete" }, update: { senhaDaRecarga: null }, create: { id: "frete" } });
+      await cortar(null);
+      const semCorte = await pedir();
+      conferir("recarga: sem corte não gera conta", [semCorte.ok, await contasDa(semCorte.recarga.id)], [true, []]);
+      await cortar(hoje);
+      const pix = await pedir();
+      const [conta] = await contasDa(pix.recarga.id);
+      conferir("recarga: GERADA cria a conta em aberto", [conta.origem, conta.status, conta.nomeDoCredor, conta.categoriaId, Number(conta.valor), conta.vencimento.toISOString().slice(0, 10), conta.forma, conta.descricao], ["FRETE", "ABERTA", "Melhor Envio", "frete", 57, hoje, "Pix", "Recarga do Melhor Envio"]);
+      const recarga = await prisma.recargaDoFrete.findUnique({ where: { id: pix.recarga.id } });
+      conferir("recarga: repetir não cria a segunda", [await contaDaRecarga(recarga), (await contasDa(recarga.id)).length], [{ criada: false }, 1]);
+      const boleto = await pedir({ forma: "BOLETO" });
+      conferir("recarga: boleto", (await contasDa(boleto.recarga.id)).map(({ forma }) => forma), ["Boleto"]);
+      const falhou = await pedir({ provedor: provedor(null) });
+      conferir("recarga: FALHOU não gera conta", [falhou.ok, await contasDa(falhou.recarga.id)], [false, []]);
+      conferir("recarga: antes do corte não gera", await contaDaRecarga({ ...recarga, id: "zz-outra" }, { hoje: "2020-01-01" }), { criada: false });
+      const semConta = await pedir({ criarConta: async () => { throw new Error("ZZ de propósito"); } });
+      conferir("recarga: a falha da conta não derruba a recarga", semConta.ok, true);
+    } finally {
+      const recargas = (await prisma.recargaDoFrete.findMany({ where: { pedidoPor: "zz-pagar" }, select: { id: true } })).map(({ id }) => id);
+      await prisma.contaAPagar.deleteMany({ where: { recargaId: { in: recargas } } });
+      await prisma.recargaDoFrete.deleteMany({ where: { id: { in: recargas } } });
+      await prisma.configDeContasAPagar.update({ where: { id: "pagar" }, data: { desde: antes.desde } });
+      if (freteAntes) await prisma.configDeFrete.update({ where: { id: "frete" }, data: { senhaDaRecarga: freteAntes.senhaDaRecarga } });
+      else await prisma.configDeFrete.delete({ where: { id: "frete" } });
+    }
+  }
 } finally {
   await limpar();
   if (MANTER) await deixarContasParaATela();
